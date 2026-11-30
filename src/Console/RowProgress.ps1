@@ -215,7 +215,7 @@ function Add-RowMenu {
         $row = $t.DataGrid.SelectedItem
         foreach ($e in $t.Entries) {
             $m = $e.MenuItem
-            $m.IsEnabled = if ($e.When) { [bool](try { & $e.When $row $e.Data } catch { $false }) } else { [bool]$row }
+            $m.IsEnabled = if ($e.When) { [bool]$(try { & $e.When $row $e.Data } catch { $false }) } else { [bool]$row }
             if ($e.Text) { $m.Header = try { & $e.Text $row $e.Data } catch { $e.Header } }
         }
     })
