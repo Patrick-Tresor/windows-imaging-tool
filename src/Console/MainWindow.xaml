@@ -548,6 +548,14 @@
               <Label Content="Share"/>
               <TextBox x:Name="TxtSharePath" Grid.Column="1" ToolTip="For example \\SERVER01\Deploy."/>
             </Grid>
+            <!-- At most this many PCs copy the image from the share at once; the others wait their turn in WinPE. -->
+            <Grid Margin="0,8,0,0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Label Content="PCs at once"/>
+              <TextBox x:Name="TxtMaxAtOnce" Grid.Column="1" Width="60" HorizontalAlignment="Left"
+                       ToolTip="How many PCs may copy the image from the share at the same time. The others wait their turn in WinPE, so a big batch does not overload the network. Empty: no limit."/>
+              <TextBlock Grid.Column="2" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0" Text="copy the image from the share at the same time; the others wait their turn. Empty: no limit."/>
+            </Grid>
             <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0" Text="After the restart, Windows reports as the computer account: give Domain Computers Modify on the share's Status folder, or the PC shows Stalled after first boot."/>
 
             <!-- 2. The account -->

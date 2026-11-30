@@ -344,6 +344,8 @@ function Update-Settings {
     $get = { param($name, $default) if ($c.PSObject.Properties[$name] -and "$($c.$name)" -ne '') { $c.$name } else { $default } }
     $ui.TxtCheckIgnore.Text = @(& $get 'ignoreDevices' @()) -join '; '
     $ui.TxtAdServer.Text = "$((Get-AdSettings).server)"
+    $max = if ($s.PSObject.Properties['share'] -and $s.share -and $s.share.PSObject.Properties['maxDeploysAtOnce']) { [int]"$($s.share.maxDeploysAtOnce)" } else { 0 }
+    $ui.TxtMaxAtOnce.Text = if ($max -gt 0) { "$max" } else { '' }
     # 5. Message when a deploy ends.
     $n = if ($s.PSObject.Properties['notify'] -and $s.notify) { $s.notify } else { [pscustomobject]@{} }
     $nget = { param($k) if ($n.PSObject.Properties[$k] -and $null -ne $n.$k) { "$($n.$k)" } else { '' } }
@@ -1818,6 +1820,11 @@ $ui.BtnScanTipDone.Add_Click({ Invoke-Safely {
 $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     if (-not (Test-RootReady)) { return }
     $notifyPage = Get-NotifyPage
+    $maxText = $ui.TxtMaxAtOnce.Text.Trim()
+    $maxAtOnce = 0
+    if ($maxText -and (-not [int]::TryParse($maxText, [ref]$maxAtOnce) -or $maxAtOnce -lt 1 -or $maxAtOnce -gt 500)) {
+        $ui.TxtSettingsProblem.Text = 'PCs at once must be a number from 1 to 500, or empty for no limit.'; Set-Status "Not saved: $($ui.TxtSettingsProblem.Text)"; return
+    }
     $problems = @(@(Get-DeploySettingsProblems -SharePath $ui.TxtSharePath.Text -ShareUser $ui.TxtShareUser.Text `
         -PasswordSaved $script:sharePwSaved -NewPassword $ui.PwdShare.Password) + @($notifyPage.Problems) | Where-Object { $_ })
     if ($problems) { $ui.TxtSettingsProblem.Text = $problems[0]; Set-Status "Not saved: $($problems[0])"; return }
@@ -1830,6 +1837,13 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
         ignoreDevices = @($ui.TxtCheckIgnore.Text -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     }
     if ($s.PSObject.Properties['checks']) { $s.checks = $checks } else { $s | Add-Member -NotePropertyName checks -NotePropertyValue $checks }
+    # PCs at once: share.maxDeploysAtOnce, read by WinPE (Get-MaxDeploysAtOnce).
+    if ($s.PSObject.Properties['share'] -and $s.share) {
+        $oldMax = if ($s.share.PSObject.Properties['maxDeploysAtOnce']) { [int]"$($s.share.maxDeploysAtOnce)" } else { 0 }
+        $s.share.PSObject.Properties.Remove('maxDeploysAtOnce')
+        if ($maxAtOnce -gt 0) { $s.share | Add-Member -NotePropertyName maxDeploysAtOnce -NotePropertyValue $maxAtOnce }
+        if ($oldMax -ne $maxAtOnce) { $r.MediaOutOfDate = $true }
+    }
     $notifyBefore = if ($s.PSObject.Properties['notify']) { $s.notify | ConvertTo-Json -Compress } else { '' }
     $s.PSObject.Properties.Remove('notify')
     if ($notifyPage.Settings) { $s | Add-Member -NotePropertyName notify -NotePropertyValue $notifyPage.Settings }
