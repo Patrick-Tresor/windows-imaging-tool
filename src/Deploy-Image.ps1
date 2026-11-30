@@ -749,6 +749,8 @@ try {
         started = $deployStarted.ToString('o'); toolVersion = $toolVersion.Text; answerFile = $answer.Name; image = $answer.ImageFile
         maker = $hw.Maker; model = $hw.Model; serial = $hw.Serial; computerName = $ComputerName
         driverPack = $driverPackName; driversAdded = $script:DriversInjected })
+    # A Teams or mail message when first boot ends (deploy-settings "notify"); first boot sends it.
+    if (Get-DeployNotifySettings $settings) { $plan | Add-Member -NotePropertyName notify -NotePropertyValue $settings.notify }
     # The new Windows can keep reporting only to a UNC path (as the computer account), not to WinPE's drive letters.
     if ($statusTarget -and $statusTarget.Unc) {
         $plan | Add-Member -NotePropertyName status -NotePropertyValue ([pscustomobject]@{ folder = $statusTarget.Unc; id = $statusId })
@@ -816,6 +818,17 @@ finally {
         }
         'CANCELLED' { Set-DeployStatus -Step 'Cancelled by operator' -State Cancelled -Fields $final }
         default     { Set-DeployStatus -Message $failure -State Failed -Fields $final }
+    }
+    if ($status -eq 'FAILED') {
+        # The Teams or mail message (deploy-settings "notify"): a failure in WinPE is always sent. Best effort.
+        try {
+            $notify = Get-DeployNotifySettings $settings
+            if ($notify) {
+                $who = @($(if ($ComputerName) { $ComputerName }), $(if ($hw) { "($($hw.Maker) $($hw.Model), serial $($hw.Serial))" })) -join ' '
+                $body = @("Error: $failure", $(if ($answer) { "Answer file: $($answer.Name)" }), $(if ($logName) { "Log: $(Join-Path $root "Logs\$logName")" })) | Where-Object { $_ }
+                foreach ($e in @(Send-DeployNotice -Notify $notify -Subject "$("$who".Trim()) - Deployment failed in WinPE" -Body ($body -join [Environment]::NewLine))) { Write-DeployLog $e -Level WARN }
+            }
+        } catch { Write-DeployLog "Deployment message not sent: $($_.Exception.Message)" -Level WARN }
     }
     if ($status -eq 'OK') {
         # A PC reimaged from the console restarts into Windows by itself: nobody may be there to do it.

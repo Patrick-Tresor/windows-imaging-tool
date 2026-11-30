@@ -344,7 +344,23 @@ function Update-Settings {
     $get = { param($name, $default) if ($c.PSObject.Properties[$name] -and "$($c.$name)" -ne '') { $c.$name } else { $default } }
     $ui.TxtCheckIgnore.Text = @(& $get 'ignoreDevices' @()) -join '; '
     $ui.TxtAdServer.Text = "$((Get-AdSettings).server)"
+    # 5. Message when a deploy ends.
+    $n = if ($s.PSObject.Properties['notify'] -and $s.notify) { $s.notify } else { [pscustomobject]@{} }
+    $nget = { param($k) if ($n.PSObject.Properties[$k] -and $null -ne $n.$k) { "$($n.$k)" } else { '' } }
+    $ui.CmbNotifyOnly.SelectedIndex = if ((& $nget 'only') -eq 'all') { 1 } else { 0 }
+    $ui.TxtNotifyTeams.Text = & $nget 'teamsWebhook'
+    $ui.TxtNotifyTo.Text = & $nget 'to'
+    $port = & $nget 'smtpPort'
+    $ui.TxtNotifySmtp.Text = (& $nget 'smtpServer') + $(if ((& $nget 'smtpServer') -and $port -and $port -ne '25') { ":$port" } else { '' })
+    $ui.TxtNotifyFrom.Text = & $nget 'from'
+    $ui.TxtNotifyTest.Text = ''
     Update-SettingsState
+}
+
+function Get-NotifyPage {
+    # The page's message boxes as deploy-settings "notify" (ConvertTo-NotifySettings): Settings and Problems.
+    ConvertTo-NotifySettings -Only "$($ui.CmbNotifyOnly.SelectedItem.Tag)" -TeamsUrl $ui.TxtNotifyTeams.Text -To $ui.TxtNotifyTo.Text `
+        -SmtpServer $ui.TxtNotifySmtp.Text -From $ui.TxtNotifyFrom.Text
 }
 
 function Update-SettingsState {
@@ -1787,8 +1803,9 @@ $ui.BtnScanTipDone.Add_Click({ Invoke-Safely {
 
 $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     if (-not (Test-RootReady)) { return }
-    $problems = @(Get-DeploySettingsProblems -SharePath $ui.TxtSharePath.Text -ShareUser $ui.TxtShareUser.Text `
-        -PasswordSaved $script:sharePwSaved -NewPassword $ui.PwdShare.Password)
+    $notifyPage = Get-NotifyPage
+    $problems = @(@(Get-DeploySettingsProblems -SharePath $ui.TxtSharePath.Text -ShareUser $ui.TxtShareUser.Text `
+        -PasswordSaved $script:sharePwSaved -NewPassword $ui.PwdShare.Password) + @($notifyPage.Problems) | Where-Object { $_ })
     if ($problems) { $ui.TxtSettingsProblem.Text = $problems[0]; Set-Status "Not saved: $($problems[0])"; return }
     $ui.TxtSettingsProblem.Text = ''
     $r = Save-DeploySettingsPage -ContentRoot $script:root -SharePath $ui.TxtSharePath.Text -ShareUser $ui.TxtShareUser.Text `
@@ -1799,6 +1816,11 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
         ignoreDevices = @($ui.TxtCheckIgnore.Text -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     }
     if ($s.PSObject.Properties['checks']) { $s.checks = $checks } else { $s | Add-Member -NotePropertyName checks -NotePropertyValue $checks }
+    $notifyBefore = if ($s.PSObject.Properties['notify']) { $s.notify | ConvertTo-Json -Compress } else { '' }
+    $s.PSObject.Properties.Remove('notify')
+    if ($notifyPage.Settings) { $s | Add-Member -NotePropertyName notify -NotePropertyValue $notifyPage.Settings }
+    $notifyChanged = $notifyBefore -ne $(if ($notifyPage.Settings) { $notifyPage.Settings | ConvertTo-Json -Compress } else { '' })
+    if ($notifyChanged) { $r.MediaOutOfDate = $true }
     Save-DeploySettings -ContentRoot $script:root -Settings $s
     Update-MediaKind   # the Media tab names the share a WinPE-only stick loads from
     # The domain controller is this console's own (console.json). The Computers tab's next Search uses this account
@@ -1809,6 +1831,21 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     $null = Get-SettingsChangedAt -Fresh
     Update-StickVersionBanner
     Set-Status $(if ($r.MediaOutOfDate) { 'Deploy settings saved. WinPE reads them from the boot image: a stick built before now gets the Update the stick banner when it is plugged in (Reimage rebuilds the network boot image by itself).' } else { 'Deploy settings saved' })
+} })
+
+$ui.BtnNotifyTest.Add_Click({ Invoke-Safely {
+    # Sends a sample from this PC, the same way the PCs will (Send-DeployNotice). The PCs send through the same
+    # relay, so it must also accept mail from them.
+    $page = Get-NotifyPage
+    if ($page.Problems) { $ui.TxtNotifyTest.Text = $page.Problems[0]; return }
+    $n = if ($page.Settings) { Get-DeployNotifySettings ([pscustomobject]@{ notify = $page.Settings }) }
+    if (-not $n) { $ui.TxtNotifyTest.Text = 'Type a Teams webhook, or a mail server and who gets the mail, first.'; return }
+    $window.Cursor = [Windows.Input.Cursors]::Wait
+    try {
+        $failed = @(Send-DeployNotice -Notify $n -Subject "$env:COMPUTERNAME - Test message from the imaging console" `
+            -Body "Each PC sends a message like this when its deployment ends.$([Environment]::NewLine)Sent for: $(if ($n.Only -eq 'all') { 'every deploy' } else { 'problems only' })")
+    } finally { $window.Cursor = $null }
+    $ui.TxtNotifyTest.Text = if ($failed) { $failed -join ' ' } else { 'Sent. Check Teams or the mailbox. Click Save to keep it.' }
 } })
 
 #endregion

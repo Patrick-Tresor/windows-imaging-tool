@@ -584,6 +584,34 @@
               <TextBox x:Name="TxtCheckIgnore" Grid.Column="1"
                        ToolTip="Device names or ids to leave out of the driver check, separated by semicolons. Wildcards work, for example *Smart Card*; PCI\VEN_8086&amp;DEV_9D3A*"/>
             </Grid>
+
+            <!-- 5. A message when a deploy ends (Patrick, 2026-11-30) -->
+            <TextBlock Style="{StaticResource SettingsHead}" Text="5. Message when a deploy ends"/>
+            <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
+                       Text="Each PC sends one line to a Teams channel and/or by mail when its deployment ends, so nobody has to watch the Dashboard. Leave it empty to send nothing."/>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
+              <Label Content="Send for"/>
+              <ComboBox x:Name="CmbNotifyOnly" Grid.Column="1" Width="320" HorizontalAlignment="Left">
+                <ComboBoxItem Content="Problems only (failed, not ready, warnings)" Tag="problems"/>
+                <ComboBoxItem Content="Every deploy" Tag="all"/>
+              </ComboBox>
+              <Label Grid.Row="2" Content="Teams webhook"/>
+              <TextBox x:Name="TxtNotifyTeams" Grid.Row="2" Grid.Column="1"
+                       ToolTip="In Teams: the channel's ... menu > Workflows > 'Post to a channel when a webhook request is received', then copy its URL here."/>
+              <Label Grid.Row="4" Content="Mail to"/>
+              <TextBox x:Name="TxtNotifyTo" Grid.Row="4" Grid.Column="1" ToolTip="One or more addresses separated by semicolons, for example it@boreal.example; tech@boreal.example"/>
+              <Label Grid.Row="6" Content="Mail server"/>
+              <TextBox x:Name="TxtNotifySmtp" Grid.Row="6" Grid.Column="1" Width="320" HorizontalAlignment="Left"
+                       ToolTip="A mail relay that accepts mail from your PCs without a password, for example smtp.boreal.local (port 25), or smtp.boreal.local:587 for TLS."/>
+              <Label Grid.Row="8" Content="From"/>
+              <TextBox x:Name="TxtNotifyFrom" Grid.Row="8" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="The sender address, for example imaging@boreal.example"/>
+              <StackPanel Grid.Row="10" Grid.Column="1" Orientation="Horizontal">
+                <Button x:Name="BtnNotifyTest" Content="Send a test"/>
+                <TextBlock x:Name="TxtNotifyTest" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="560"/>
+              </StackPanel>
+            </Grid>
           </StackPanel>
         </ScrollViewer>
         </DockPanel>

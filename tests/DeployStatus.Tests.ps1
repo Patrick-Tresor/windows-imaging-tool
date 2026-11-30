@@ -185,4 +185,24 @@ finally {
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
 }
 
+# Message when a deploy ends (deploy-settings "notify").
+Assert-Equal (Get-DeployNotifySettings ([pscustomobject]@{ share = @{} })) $null 'notify: nothing set, nothing sent'
+Assert-Equal (Get-DeployNotifySettings ([pscustomobject]@{ notify = [pscustomobject]@{ to = 'a@b.com' } })) $null 'notify: mail needs a server'
+$n = Get-DeployNotifySettings ([pscustomobject]@{ notify = [pscustomobject]@{ smtpServer = 'smtp.corp.local'; to = 'a@corp.com; b@corp.com'; teamsWebhook = 'https://t.example/x' } })
+Assert-Equal "$($n.SmtpPort)|$($n.To -join ',')|$($n.Only)|$($n.TeamsUrl)" '25|a@corp.com,b@corp.com|problems|https://t.example/x' 'notify: port 25, addresses split, problems only by default'
+Assert-Equal "$(Test-DeployNotifyWanted $n 'Ready')|$(Test-DeployNotifyWanted $n 'Warning')|$(Test-DeployNotifyWanted $n 'Failed')" 'False|True|True' 'notify: problems only leaves Ready out'
+$n.Only = 'all'
+Assert-Equal (Test-DeployNotifyWanted $n 'Ready') $true 'notify: every deploy'
+$summary = Get-DeployResultSummary -Deploy ([pscustomobject]@{ computerName = 'PC7'; maker = 'Dell'; model = 'Latitude 5521'; driverPack = 'Dell\Latitude 5521'; driversAdded = 40; state = 'Succeeded' })
+$notice = New-DeployNotice -Summary $summary
+Assert-Equal $notice.Subject 'PC7 (Dell Latitude 5521) - Ready' 'notify: subject is the first line of the result'
+Assert-Equal ($notice.Body -like '*Drivers*') $true 'notify: body has the result lines'
+$card = ConvertTo-TeamsMessage -Subject 'S' -Body "a`nb" | ConvertFrom-Json
+Assert-Equal "$($card.attachments[0].contentType)|$(@($card.attachments[0].content.body).Count)|$($card.text -like '**S***')" 'application/vnd.microsoft.card.adaptive|3|True' 'notify: Teams adaptive card and text'
+$sent = [Collections.Generic.List[string]]::new()
+$fail = Send-DeployNotice -Notify $n -Subject 'S' -Body 'B' -Poster { param($u, $j) $sent.Add("post $u") } -Mailer { param($x, $s, $b) $sent.Add("mail $s") }
+Assert-Equal "$(@($fail).Count)|$($sent -join ',')" '0|post https://t.example/x,mail S' 'notify: Teams and mail both sent'
+$fail = @(Send-DeployNotice -Notify $n -Subject 'S' -Poster { throw 'no route' } -Mailer { })
+Assert-Equal "$($fail.Count)|$($fail[0] -like 'Teams message not sent: no route')" '1|True' 'notify: a failure is a line, never a throw'
+
 Complete-Tests 'All tests passed'

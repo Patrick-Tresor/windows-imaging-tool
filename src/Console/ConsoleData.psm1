@@ -1210,11 +1210,45 @@ function Read-WinPEPassword {
     } catch { '' }
 }
 
+#region Message when a deploy ends
+
+function ConvertTo-NotifySettings {
+    <#
+    .SYNOPSIS
+        deploy-settings.json "notify" from the Deploy Settings page's boxes (Get-DeployNotifySettings in
+        DeployStatus.psm1 reads it on the PCs). "server:587" in the mail server box gives the port. Problems: what
+        stops it from saving, one short sentence each. Settings is $null when every box is empty.
+    #>
+    param([string]$Only, [string]$TeamsUrl, [string]$To, [string]$SmtpServer, [string]$From)
+    $TeamsUrl = "$TeamsUrl".Trim(); $To = "$To".Trim(); $SmtpServer = "$SmtpServer".Trim(); $From = "$From".Trim()
+    $problems = @()
+    $port = 25
+    if ($SmtpServer -match '^(?<h>[^:\s]+):(?<p>\d{1,5})$') { $SmtpServer = $Matches.h; $port = [int]$Matches.p }
+    $addresses = @($To -split '[;,]' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($TeamsUrl -and $TeamsUrl -notmatch '^https://\S+$') { $problems += 'The Teams webhook must be the https:// link Teams gave you.' }
+    foreach ($a in @($addresses) + @($(if ($From) { $From }))) {
+        if ($a -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { $problems += "$a is not a mail address." }
+    }
+    if ($addresses -and -not $SmtpServer) { $problems += 'Type the mail server that sends the mail.' }
+    if ($SmtpServer -and -not $addresses) { $problems += 'Type who gets the mail (Mail to).' }
+    if ($SmtpServer -and $SmtpServer -notmatch '^[A-Za-z0-9.-]+$') { $problems += "The mail server must be a name like smtp.boreal.local, not $SmtpServer." }
+    $settings = $null
+    if ($TeamsUrl -or $addresses -or $SmtpServer -or $From) {
+        $settings = [pscustomobject][ordered]@{
+            only = $(if ($Only -eq 'all') { 'all' } else { 'problems' })
+            teamsWebhook = $TeamsUrl; to = ($addresses -join '; '); smtpServer = $SmtpServer; smtpPort = $port; from = $From
+        }
+    }
+    [pscustomobject]@{ Settings = $settings; Problems = @($problems) }
+}
+
+#endregion
+
 Export-ModuleMember -Function Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot, Remove-SampleDriverEntries, Merge-LenovoSkuEntries,
     Get-ImageList, Get-DriverCatalog, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
     Get-DeploySettings, Save-DeploySettings, Get-WinPEPasswordPath, Save-WinPEPassword, Read-WinPEPassword,
     Get-ScanExclusionFolders, Get-ScanExclusionTodo, Add-ScanExclusionsDone, Read-ScanExclusionResult, Get-ScanExclusionTip,
-    Get-UncRoot, Test-ExampleShare, Get-DeploySettingsView, Get-SharePassword, Get-DeploySettingsProblems, Save-DeploySettingsPage, Get-ShareErrorText, Test-ShareConnection,
+    Get-UncRoot, Test-ExampleShare, ConvertTo-NotifySettings, Get-DeploySettingsView, Get-SharePassword, Get-DeploySettingsProblems, Save-DeploySettingsPage, Get-ShareErrorText, Test-ShareConnection,
     Get-DeploymentLogs, Get-DeploymentHistoryRows, Get-ImageLogPath,
     Update-ContentTools, Test-ImageName,
     Get-AnswerFilePath, Get-AnswerFileIssues, Get-AnswerFileRows, Get-ImageUsage,
