@@ -530,6 +530,52 @@ function Add-DriverPackLibraryStatus {
     }
 }
 
+function Get-DriverPackUpdates {
+    <#
+    .SYNOPSIS
+        The driver packs in the library that their maker has replaced with a newer one (Patrick, 2026-11-30: a pack
+        otherwise stays old until someone thinks to check). Only packs the tool downloaded are checked: their folder
+        holds the pack.json Install-VendorDriverPack wrote, with the download link. The maker's newest pack for the
+        same model is newer when its link differs and it is not older than the one in the library.
+        -Packs: the catalog packs (tests); otherwise each maker's catalog is read from the cache (downloaded once a day).
+        Returns Updates (Path = the row's folder under Drivers, Have = pack.json, Pack = the newer pack) and Errors
+        (one line per catalog that could not be read).
+    #>
+    param([Parameter(Mandatory)][string]$ContentRoot, [object[]]$Packs, [hashtable]$CatalogPaths = @{})
+    $updates = @(); $errors = @()
+    foreach ($maker in 'Dell', 'HP', 'Lenovo') {
+        $dir = Join-ContentPath $ContentRoot "Drivers\$maker"
+        if (-not (Test-Path -LiteralPath $dir)) { continue }
+        $have = @(foreach ($d in @(Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue)) {
+            $f = Join-Path $d.FullName 'pack.json'
+            if (-not (Test-Path -LiteralPath $f)) { continue }
+            try { $j = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json } catch { continue }
+            if ($j.model -and $j.url) { [pscustomobject]@{ Path = "$maker\$($d.Name)"; Info = $j } }
+        })
+        if (-not $have) { continue }
+        if ($PSBoundParameters.ContainsKey('Packs')) { $catalog = @($Packs | Where-Object Maker -eq $maker) }
+        else {
+            try { $catalog = @(Get-VendorDriverPacks -Maker $maker -CatalogPath $CatalogPaths[$maker]) }
+            catch { $errors += "Could not read the $maker catalog: $($_.Exception.Message)"; continue }
+        }
+        foreach ($h in $have) {
+            $new = @($catalog | Where-Object { $_.Model -eq $h.Info.model } | Sort-Object Released -Descending)[0]
+            if (-not $new -or "$($new.Url)" -eq "$($h.Info.url)") { continue }
+            if ($h.Info.released -and $new.Released -and "$($new.Released)" -lt "$($h.Info.released)") { continue }
+            $updates += [pscustomobject]@{ Path = $h.Path; Have = $h.Info; Pack = $new }
+        }
+    }
+    [pscustomobject]@{ Updates = $updates; Errors = $errors }
+}
+
+function Format-DriverPackUpdate {
+    # The Status a library row shows when its pack has a newer version: "Newer pack: A12, 2026-11-02".
+    param([Parameter(Mandatory)]$Update)
+    $p = $Update.Pack
+    $ver = @($p.Version, $p.Released | Where-Object { $_ }) -join ', '
+    if ($ver) { "Newer pack: $ver" } else { 'Newer pack available' }
+}
+
 function Register-DriverPack {
     # Points the pack at its folder in driver-catalog.json with ONE entry: its SKUs (Dell, HP), machine types (Lenovo)
     # and model name together (Patrick, 2026-11-11: a SKU row and a model row for the same pack looked like the same
@@ -871,6 +917,6 @@ function Format-VendorDriverPack {
 
 Export-ModuleMember -Function Invoke-VendorExtract, Get-InnoSetupFailure, Get-InnoSetupExtractFolder, Get-DriverPackCacheDir, ConvertFrom-DellDriverPackCatalog, ConvertFrom-DellWinPEDriverPacks, Save-WinPEDriverPack, Test-VmdDriverPresent, ConvertFrom-HpWinPEPage, Save-HpWinPEDriverPack, ConvertFrom-HpDriverPackCatalog,
     ConvertFrom-LenovoDriverPackCatalog, Select-LatestDriverPacks, Get-DownloadKind, Get-BitsPercent, Resolve-CatalogDownload, Update-VendorCatalog, Get-VendorDriverPacks,
-    Get-DriverPackFolder, Get-InstalledDriverPack, Add-DriverPackLibraryStatus, Register-DriverPack,
+    Get-DriverPackFolder, Get-InstalledDriverPack, Add-DriverPackLibraryStatus, Get-DriverPackUpdates, Format-DriverPackUpdate, Register-DriverPack,
     Expand-VendorDriverPack, Install-VendorDriverPack,
     Find-VendorDriverPack, Find-VendorDriverPackOnline, Find-DriverPackIds, Format-DriverPackName, Format-VendorDriverPack

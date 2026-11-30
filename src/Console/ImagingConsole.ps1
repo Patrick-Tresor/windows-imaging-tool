@@ -313,6 +313,8 @@ function Update-Drivers {
             foreach ($p in 'Maker', 'Model', 'Sku', 'MachineType', 'ModelPattern', 'Path', 'Status') { $row.$p = $r.$p }
             $script:drivers.Add($row)
         }
+        Show-DriverPackUpdates
+        Start-DriverUpdateCheck
     }
     # Packs downloading now show in their rows again (a new row on top for a model not in the library yet).
     Update-DriverDownloadRows
@@ -1099,9 +1101,73 @@ $window.Add_Closing({
     if (-not $script:driversEdited) { return }
     try { [void]$ui.GridDrivers.CommitEdit('Row', $true); Save-DriverLibrary } catch { }
 })
-# Right-click a row: Remove row (also the Delete key), and for a download Open the log, Clear the message (as on the
-# Images and Computers tabs).
-Add-RowJobMenu -DataGrid $ui.GridDrivers -Grid 'drivers' -Items @(@{ Header = 'Remove row'; Click = { Remove-DriverRow } })
+# Newer driver packs: each time the Driver Library opens, the Dell, HP and Lenovo catalogs (read from the cache,
+# downloaded at most once a day) are checked in the background for packs newer than the downloaded ones in the
+# library. Their rows say "Newer pack: A12, 2026-11-02"; right-click > Download the newer pack (Patrick, 2026-11-30).
+$script:driverUpdates = @{}
+$script:driverUpdateCheck = $null
+$script:driverUpdateTimer = [Windows.Threading.DispatcherTimer]::new()
+$script:driverUpdateTimer.Interval = [timespan]::FromMilliseconds(500)
+$script:driverUpdateTimer.Add_Tick({ try { Complete-DriverUpdateCheck } catch { $script:driverUpdateTimer.Stop(); $script:driverUpdateCheck = $null } })
+
+function Start-DriverUpdateCheck {
+    if ($script:driverUpdateCheck -or -not (Test-ContentRoot $script:root)) { return }
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript({
+        param($Module, $Root)
+        Import-Module $Module -Force
+        Get-DriverPackUpdates -ContentRoot $Root
+    }).AddArgument((Join-Path $PSScriptRoot 'DriverPacks.psm1')).AddArgument($script:root)
+    $script:driverUpdateCheck = [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke(); Root = $script:root }
+    $script:driverUpdateTimer.Start()
+}
+
+function Complete-DriverUpdateCheck {
+    $c = $script:driverUpdateCheck
+    if (-not $c) { $script:driverUpdateTimer.Stop(); return }
+    if (-not $c.Handle.IsCompleted) { return }
+    $script:driverUpdateTimer.Stop()
+    $script:driverUpdateCheck = $null
+    try {
+        $r = @($c.PS.EndInvoke($c.Handle))[0]
+        if (-not $r -or $c.Root -ne $script:root) { return }
+        $found = @{}
+        foreach ($u in @($r.Updates)) { $found["$($u.Path)"] = $u }
+        $script:driverUpdates = $found
+    } catch { return } finally { try { $c.PS.Dispose() } catch { } }
+    Show-DriverPackUpdates
+    if ($script:driverUpdates.Count -and $ui.Tabs.SelectedItem -eq $ui.TabDrivers) {
+        Set-Status "$($script:driverUpdates.Count) driver pack(s) have a newer version from their maker. Right-click the row: Download the newer pack."
+    }
+}
+
+function Show-DriverPackUpdates {
+    # The rows whose pack has a newer version say so in Status (the drivers count goes to the tooltip).
+    foreach ($row in @($script:drivers)) {
+        if ($row.DownloadJob -or -not $row.Path) { continue }
+        $u = $script:driverUpdates["$($row.Path)"]
+        if (-not $u) { continue }
+        if ("$($row.Status)" -like 'Newer pack*') { continue }
+        $row.StatusTip = "$($row.Status) in the library ($($u.Have.version), $($u.Have.released)). $($u.Pack.Maker) has a newer pack: $($u.Pack.Version), $($u.Pack.Released), $($u.Pack.SizeMB) MB.`nRight-click the row: Download the newer pack."
+        $row.Status = Format-DriverPackUpdate $u
+    }
+}
+
+function Start-DriverPackUpdate {
+    $u = $script:driverUpdates["$($ui.GridDrivers.SelectedItem.Path)"]
+    if (-not $u -or -not (Test-RootReady)) { return }
+    $p = $u.Pack
+    Start-DriverPackDownload -Packs @($p) -ContentRoot $script:root -SrcDir $srcDir -Owner $window
+    $script:driverUpdates.Remove("$($u.Path)")
+    Set-Status "Downloading the newer $(Format-DriverPackName $p) driver pack ($($p.SizeMB) MB). Its row shows the progress; the old drivers stay until the new ones are extracted."
+}
+
+# Right-click a row: Download the newer pack (when there is one), Remove row (also the Delete key), and for a
+# download Open the log, Clear the message (as on the Images and Computers tabs).
+Add-RowJobMenu -DataGrid $ui.GridDrivers -Grid 'drivers' -Items @(
+    @{ Header = 'Download the newer pack'; Click = { Start-DriverPackUpdate }
+       When = { param($row) [bool]($row -and $row.Path -and $script:driverUpdates.ContainsKey("$($row.Path)") -and -not $row.DownloadJob) } }
+    @{ Header = 'Remove row'; Click = { Remove-DriverRow } })
 Add-RowDeleteKey -DataGrid $ui.GridDrivers -Action { Remove-DriverRow }
 
 $ui.BtnDriverImport.Add_Click({ Invoke-Safely {
