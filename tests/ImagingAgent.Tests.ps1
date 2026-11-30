@@ -453,4 +453,20 @@ foreach ($f in 'src/ImagingAgent.psm1', 'src/ImagingAgent.ps1', 'src/Install-Rem
     Assert-Equal (@($bytes | Where-Object { $_ -gt 127 }).Count) 0 "$f is ASCII"
 }
 
+# Files kept only on the PC, for the Reimage warning.
+$users = Join-Path ([IO.Path]::GetTempPath()) ("users-" + [guid]::NewGuid())
+try {
+    foreach ($f in 'jdoe/Desktop/a.txt', 'jdoe/Documents/Sub/b.docx', 'jdoe/Desktop/Chrome.lnk', 'jdoe/Desktop/desktop.ini', 'Public/Desktop/c.txt', 'asmith/Downloads/setup.exe') {
+        $path = Join-Path $users $f
+        New-Item -ItemType Directory -Path (Split-Path $path) -Force | Out-Null
+        [IO.File]::WriteAllBytes($path, [byte[]](1..10))
+    }
+    New-Item -ItemType Directory -Path (Join-Path $users 'empty/Desktop') -Force | Out-Null
+    $uf = Get-UserFilesSummary -UsersRoot $users
+    Assert-Equal "$($uf.files)|$((@($uf.users) | Sort-Object) -join ';')" '3|asmith: 1 file(s), 0 MB;jdoe: 2 file(s), 0 MB' 'user files: Desktop, Documents and Downloads, no shortcuts, no Public'
+    $ci = @([pscustomobject]@{ computerName = 'PC1'; serial = 'S1'; userFiles = $uf }, [pscustomobject]@{ computerName = 'PC2'; serial = 'S2'; userFiles = [pscustomobject]@{ files = 0 } })
+    $warn = @(Get-UserFilesWarning -Rows @([pscustomobject]@{ Name = 'PC1' }, [pscustomobject]@{ Name = 'PC2' }) -CheckIns $ci)
+    Assert-Equal "$($warn.Count)|$($warn[0] -like 'PC1: *jdoe: 2 file(s)*')" '1|True' 'user files: only PCs with files are named'
+} finally { Remove-Item $users -Recurse -Force -ErrorAction SilentlyContinue }
+
 Complete-Tests 'All agent tests passed.'

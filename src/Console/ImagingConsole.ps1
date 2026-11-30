@@ -1614,6 +1614,12 @@ function Start-AdReimage {
         $text += "`n`nNo agent (or one with another console's key) on ${names}: it is installed first (PowerShell remoting or file sharing, your Deploy Settings account), and each one is reimaged once it checks in. One that can't get it is left as it is."
     }
     if ($rebuild) { $text += "`n`nThe network boot image is built first ($rebuild), which takes a few minutes." }
+    # Files people keep only on these PCs (their agents count them about once an hour): nothing copies them.
+    $userFiles = @(try { Get-UserFilesWarning -Rows $rows -CheckIns @(Get-ConsoleAgentCheckIns) } catch { })
+    if ($userFiles) {
+        $text += "`n`nFILES ONLY ON THESE PCS (Desktop, Documents, Downloads, not in OneDrive). They are erased; copy them first if they are needed:`n" +
+            ((@($userFiles | Select-Object -First 8) + $(if ($userFiles.Count -gt 8) { "... and $($userFiles.Count - 8) more PC(s)" })) -join "`n")
+    }
     if (-not (Confirm-Action $text)) { return }
 
     $script:pendingReimage = [pscustomobject]@{ Rows = $rows; Answer = "$answer"; Share = $share; WaitingAgent = [bool]$noAgent; StartAt = $startAt }

@@ -466,6 +466,60 @@ function Get-AgentJobStartTime {
     $null
 }
 
+function Get-UserFilesSummary {
+    <#
+    .SYNOPSIS
+        PC (the agent, about hourly): the files people keep only on this PC, in each profile's Desktop, Documents and
+        Downloads, so the console can warn before a reimage erases them (Patrick, 2026-11-30). Nothing is copied.
+        Shortcuts, desktop.ini and folders that are links (OneDrive's known folder move puts the real ones in OneDrive)
+        don't count; system and service profiles are skipped. Stops counting after -MaxSeconds.
+        Returns { files, mb, users = @('jdoe: 34 files, 120 MB'), checkedAt } or files 0.
+    #>
+    param([string]$UsersRoot = $(if ($env:SystemDrive) { "$env:SystemDrive\Users" } else { 'C:\Users' }), [int]$MaxSeconds = 30, [datetime]$Now = (Get-Date))
+    $skip = @('Public', 'Default', 'Default User', 'All Users', 'defaultuser0', 'WDAGUtilityAccount')
+    $until = (Get-Date).AddSeconds($MaxSeconds)
+    $total = 0; $bytes = [int64]0; $users = @(); $partial = $false
+    $profiles = @(if ([IO.Directory]::Exists($UsersRoot)) { [IO.Directory]::GetDirectories($UsersRoot) })
+    foreach ($p in $profiles) {
+        $name = [IO.Path]::GetFileName($p)
+        if ($skip -contains $name -or $name -like 'defaultuser*' -or $name -like '.*') { continue }
+        $n = 0; $b = [int64]0
+        foreach ($sub in 'Desktop', 'Documents', 'Downloads') {
+            $dir = [IO.Path]::Combine($p, $sub)
+            $stack = [Collections.Generic.Stack[string]]::new()
+            $stack.Push($dir)
+            while ($stack.Count) {
+                $d = $stack.Pop()
+                try { $info = New-Object IO.DirectoryInfo $d; if (-not $info.Exists -or ($info.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue } } catch { continue }
+                try {
+                    foreach ($f in $info.GetFiles()) {
+                        if ($f.Name -eq 'desktop.ini' -or $f.Extension -in '.lnk', '.url') { continue }
+                        # Cloud-only files (OneDrive placeholders) are safe in the cloud already.
+                        if ($f.Attributes -band [IO.FileAttributes]::Offline -or ([int]$f.Attributes -band 0x400000)) { continue }
+                        $n++; $b += $f.Length
+                    }
+                    foreach ($s in $info.GetDirectories()) { $stack.Push($s.FullName) }
+                } catch { }
+                if ((Get-Date) -gt $until) { $partial = $true; break }
+            }
+            if ($partial) { break }
+        }
+        if ($n) { $users += '{0}: {1} file(s), {2} MB' -f $name, $n, [Math]::Round($b / 1MB) ; $total += $n; $bytes += $b }
+        if ($partial) { break }
+    }
+    [pscustomobject][ordered]@{ files = $total; mb = [Math]::Round($bytes / 1MB); users = @($users); partial = $partial; checkedAt = $Now.ToUniversalTime().ToString('o') }
+}
+
+function Get-UserFilesWarning {
+    # Console: one line per PC whose agent reports files kept only on it, for the Reimage confirmation. Empty when none.
+    param([object[]]$Rows, [object[]]$CheckIns)
+    @(foreach ($r in @($Rows)) {
+        $a = Find-AgentCheckIn -CheckIns $CheckIns -ComputerName $r.Name
+        if (-not $a -or -not $a.PSObject.Properties['userFiles'] -or -not $a.userFiles -or -not [int]$a.userFiles.files) { continue }
+        "$($r.Name): $(@($a.userFiles.users) -join '; ')$(if ($a.userFiles.partial) { ' (or more)' })"
+    })
+}
+
 function Test-AgentFeature {
     # Console: does this agent (its check-in) know -Feature ('startAt', 'userFiles')?
     param($Agent, [Parameter(Mandatory)][string]$Feature)
@@ -554,6 +608,7 @@ function New-AgentCheckIn {
         [Nullable[int64]]$FreeC,
         [string]$Result,
         $Job,
+        $UserFiles,
         [datetime]$Now = (Get-Date)
     )
     $get = { param($o, $n) if ($o -and $o.PSObject.Properties[$n]) { $o.$n } else { $null } }
@@ -594,6 +649,8 @@ function New-AgentCheckIn {
         lastSeen       = $Now.ToUniversalTime().ToString('o')
         job            = $Job
         features       = @($script:AgentFeatures)
+        # Files kept only on this PC (Get-UserFilesSummary): the console warns before a reimage erases them.
+        userFiles      = $UserFiles
     }
 }
 
@@ -1014,6 +1071,6 @@ function Publish-AgentInstaller {
 
 Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
-    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentBitLockerCheck, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature,
+    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentBitLockerCheck, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature, Get-UserFilesSummary, Get-UserFilesWarning,
     New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Find-AgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, Get-AgentKnownAddresses, Select-RowsWithoutAgent, Get-AgentRowView,
     Get-AgentCheckInSeconds, New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem

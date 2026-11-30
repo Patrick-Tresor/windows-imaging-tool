@@ -163,7 +163,7 @@ function Send-CheckIn {
     # A problem building the record is logged (once) and tried again at the next check-in: the agent keeps running.
     $record = try { New-AgentCheckIn -Identity $identity -Network $net -Deploy $deploy -AgentId $state.agentId -AgentVersion $script:agentVersion -AgentCode $script:agentCode -KeyIds $script:keyIds -CheckInSeconds $every `
         -Account $script:account -AccountSid $script:accountSid -Os $(if ($os) { "$($os.Caption) $($os.Version)".Trim() }) -UserSignedIn "$($cs.UserName)" `
-        -BootTime $(if ($os) { $os.LastBootUpTime }) -FreeC $free -Result (Get-DeployResultLine) -Job $state.lastJob -ErrorAction Stop
+        -BootTime $(if ($os) { $os.LastBootUpTime }) -FreeC $free -Result (Get-DeployResultLine) -Job $state.lastJob -UserFiles $script:userFiles -ErrorAction Stop
     } catch {
         $m = "Could not make the check-in: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
         if ($script:lastError -ne $m) { Write-Log $m }
@@ -269,7 +269,14 @@ function Invoke-SlowRound {
         $script:lastBitLockerError = $m
     }
     Invoke-FailedAppsRetry
+    # The files people keep only on this PC, counted about once an hour (the Reimage confirmation warns about them).
+    if (((Get-Date) - $script:lastUserFiles).TotalMinutes -ge 55) {
+        $script:lastUserFiles = Get-Date
+        try { $script:userFiles = Get-UserFilesSummary } catch { $script:userFiles = $null }
+    }
 }
+$script:lastUserFiles = [datetime]::MinValue
+$script:userFiles = $null
 
 function Invoke-FailedAppsRetry {
     # The applications that failed at first boot (C:\ProgramData\ImagingTool\RetryApps): installed again an hour
