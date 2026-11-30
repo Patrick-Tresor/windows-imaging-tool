@@ -381,6 +381,7 @@ function Show-DeployWizard {
         Shows the wizard and returns the operator's choices, or $null when they cancel.
     .OUTPUTS
         Answer (with DiskNumber, OrganizationalUnit and Applications set to the choices), Plan, ComputerName.
+        Or, from Erase this PC: Erase = $true and Disks (every internal disk, to wipe instead of deploying).
     #>
     param(
         [Parameter(Mandatory)]$Hardware,
@@ -428,16 +429,24 @@ function Show-DeployWizard {
     # Bottom left: a command prompt and the logs, for when an answer file or a disk is not found.
     $cmdBtn  = New-Object Windows.Forms.Button -Property @{ Text = 'Command prompt' }
     $logsBtn = New-Object Windows.Forms.Button -Property @{ Text = 'Copy logs' }
+    # Erase this PC (a PC given away or recycled): its own page, with the disks and a confirmation box.
+    $eraseBtn = New-Object Windows.Forms.Button -Property @{ Text = 'Erase this PC...' }
+    $eraseBtn.add_Click({
+        $w = $script:wiz
+        if (-not $w.Disks) { $w.Error.Text = 'This PC has no internal disk to erase.'; return }
+        $w.EraseConfirm.Checked = $false
+        $w.Page = 5; & $w.Show
+    })
     $cmdBtn.add_Click({ Start-Process -FilePath 'cmd.exe' })
     $logsBtn.add_Click({
         $r = try { Copy-DeployLogs -Serial $script:wiz.Serial } catch { $null }
         $script:wiz.Error.Text = if ($r) { "Logs copied to $($r.Path) ($($r.Count) file(s))." } else { 'No USB stick or share to copy the logs to.' }
     })
     $form.CancelButton = $cancel
-    $form.Controls.AddRange(@($title, $hwLabel, $err, $back, $next, $cancel, $cmdBtn, $logsBtn))
+    $form.Controls.AddRange(@($title, $hwLabel, $err, $back, $next, $cancel, $cmdBtn, $logsBtn, $eraseBtn))
     $w.Sidebar = New-DeploySidebar -Form $form
 
-    $pages = foreach ($i in 0..4) {
+    $pages = foreach ($i in 0..5) {
         $p = New-Object Windows.Forms.Panel -Property @{ Location = (New-Object Drawing.Point(224, 84)); Size = (New-Object Drawing.Size(672, 320)); Visible = $false }
         $form.Controls.Add($p); $p
     }
@@ -489,19 +498,30 @@ function Show-DeployWizard {
     $w.Confirm = New-Object Windows.Forms.CheckBox -Property @{ Location = (New-Object Drawing.Point(0, 276)); Size = (New-Object Drawing.Size(672, 26)); ForeColor = (Get-ThemeColor 'Bad') }
     $pages[4].Controls.AddRange(@($w.Summary, $w.Confirm))
 
+    # Page 5: Erase this PC, instead of deploying. Every internal disk (not the USB stick) is overwritten.
+    $w.EraseIntro = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 66))
+        Text = 'For a PC that leaves the company (given away, sold or recycled): every sector of these disks is overwritten with zeros, so nothing on them can be recovered. No Windows is installed. An erase report is saved in Logs\Erase on the USB stick or share. An SSD takes minutes, a hard disk can take hours.' }
+    $w.EraseDisks = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 76)); Size = (New-Object Drawing.Size(672, 80)); Font = New-Object Drawing.Font('Segoe UI Semibold', 10)
+        Text = (@($Disks | ForEach-Object { Format-DiskChoice $_ }) -join "`n") }
+    $w.EraseConfirm = New-Object Windows.Forms.CheckBox -Property @{ Location = (New-Object Drawing.Point(0, 170)); Size = (New-Object Drawing.Size(672, 26)); ForeColor = (Get-ThemeColor 'Bad')
+        Text = 'Erase every disk listed above. Nothing on them can be recovered.' }
+    $pages[5].Controls.AddRange(@($w.EraseIntro, $w.EraseDisks, $w.EraseConfirm))
+    $w.EraseConfirm.add_CheckedChanged({ if ($script:wiz.Page -eq 5) { $script:wiz.Next.Enabled = $script:wiz.EraseConfirm.Checked } })
+
     $w.Pages = $pages; $w.Title = $title; $w.Error = $err; $w.Back = $back; $w.Next = $next; $w.Cancel = $cancel; $w.Form = $form
-    $w.HwLabel = $hwLabel; $w.IsDomain = $true; $w.Cmd = $cmdBtn; $w.CopyLogs = $logsBtn; $w.Serial = $Hardware.Serial
+    $w.HwLabel = $hwLabel; $w.IsDomain = $true; $w.Cmd = $cmdBtn; $w.CopyLogs = $logsBtn; $w.EraseButton = $eraseBtn; $w.Serial = $Hardware.Serial
     $w.Layout = { Update-DeployWizardLayout -Wiz $script:wiz }
     Set-ModernLook -Root $form -Primary $next
 
     $w.Show = {
         $w = $script:wiz
         for ($i = 0; $i -lt $w.Pages.Count; $i++) { $w.Pages[$i].Visible = $i -eq $w.Page }
-        $w.Title.Text = @('Choose an answer file', 'Type the passwords', $(if ($w.OneDisk) { 'Name this computer' } else { 'Name this computer and pick the disk' }), 'Choose applications', 'Ready to deploy')[$w.Page]
-        Set-DeploySidebarStep -Labels $w.Sidebar -Current $w.Page
+        $w.Title.Text = @('Choose an answer file', 'Type the passwords', $(if ($w.OneDisk) { 'Name this computer' } else { 'Name this computer and pick the disk' }), 'Choose applications', 'Ready to deploy', 'Erase this PC')[$w.Page]
+        Set-DeploySidebarStep -Labels $w.Sidebar -Current $(if ($w.Page -eq 5) { -1 } else { $w.Page })
         $w.Back.Enabled = $w.Page -gt 0
-        $w.Next.Text = if ($w.Page -eq 4) { 'Deploy' } else { 'Next >' }
-        $w.Next.Enabled = if ($w.Page -eq 4) { $w.Confirm.Checked } else { $true }
+        $w.Next.Text = if ($w.Page -eq 4) { 'Deploy' } elseif ($w.Page -eq 5) { 'Erase' } else { 'Next >' }
+        $w.Next.Enabled = if ($w.Page -eq 4) { $w.Confirm.Checked } elseif ($w.Page -eq 5) { $w.EraseConfirm.Checked } else { $true }
+        $w.EraseButton.Visible = $w.Page -eq 0
         $w.Error.Text = ''
         & $w.Layout
         if ($w.Page -eq 1) {
@@ -561,6 +581,8 @@ function Show-DeployWizard {
 
     $back.add_Click({
         $w = $script:wiz
+        # Back from Erase this PC: the first page.
+        if ($w.Page -eq 5) { $w.Page = 0; & $w.Show; return }
         $w.Page--
         # The Passwords page only when the answer file needed some.
         if ($w.Page -eq 1 -and -not $w.SecretRows) { $w.Page = 0 }
@@ -611,6 +633,12 @@ function Show-DeployWizard {
                 }
                 4 {
                     $w.Result = [pscustomobject]@{ Answer = $w.Chosen; Plan = $w.Plan; ComputerName = $w.NameBox.Text.Trim() }
+                    $w.Form.DialogResult = 'OK'
+                    return
+                }
+                5 {
+                    if (-not $w.EraseConfirm.Checked) { return }
+                    $w.Result = [pscustomobject]@{ Erase = $true; Disks = @($w.Disks) }
                     $w.Form.DialogResult = 'OK'
                     return
                 }
@@ -681,7 +709,7 @@ function Update-DeployWizardLayout {
     $headerBottom = Set-StackLayout -Controls @($w.Title, $w.HwLabel) -Top 12 -Gap 2
 
     $buttonsTop = Set-ButtonRow -Buttons @($w.Back, $w.Next, $w.Cancel) -Right ($client.Width - 24) -Bottom ($client.Height - 12)
-    if ($w.Cmd) { [void](Set-ButtonRow -Buttons @($w.Cmd, $w.CopyLogs) -Right $left -Bottom ($client.Height - 12) -FromLeft) }
+    if ($w.Cmd) { [void](Set-ButtonRow -Buttons @(@($w.Cmd, $w.CopyLogs, $w.EraseButton) | Where-Object { $_ }) -Right $left -Bottom ($client.Height - 12) -FromLeft) }
     Set-FittedHeight -Control $w.Error -MinLines 2 -MaxLines 2
     $w.Error.Top = $buttonsTop - 6 - $w.Error.Height
     $pagesBottom = $w.Error.Top
@@ -731,6 +759,15 @@ function Update-DeployWizardLayout {
     $w.Confirm.Top = $pageHeight - $w.Confirm.Height
     $w.Summary.SetBounds(0, 0, $width, $w.Confirm.Top - 8)
     Update-SummaryLayout -Wiz $w
+
+    # Page 5 (Erase this PC): the note, the disks, the confirmation.
+    if ($w.EraseIntro) {
+        foreach ($c in $w.EraseIntro, $w.EraseDisks, $w.EraseConfirm) { $c.Width = $width }
+        Set-FittedHeight -Control $w.EraseIntro -MaxLines 5
+        Set-FittedHeight -Control $w.EraseDisks -MinLines 1 -MaxLines 6
+        Set-FittedHeight -Control $w.EraseConfirm -MaxLines 2
+        [void](Set-StackLayout -Controls @($w.EraseIntro, $w.EraseDisks, $w.EraseConfirm) -Top 0 -Gap 12)
+    }
 }
 
 function Set-SummaryRows {

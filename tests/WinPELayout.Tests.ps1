@@ -91,15 +91,19 @@ $w = @{
     Confirm = New-Object Windows.Forms.CheckBox -Property @{ Text = 'Erase disk 0 and everything on it, then deploy' }
     SecretIntro = (& $lbl 'These passwords are not on this USB stick. Type them once here: they are kept in memory for this deployment only, and nothing else is asked once Windows starts installing.')
     SecretRows = @()
+    EraseIntro = (& $lbl 'For a PC that leaves the company (given away, sold or recycled): every sector of these disks is overwritten with zeros, so nothing on them can be recovered. No Windows is installed. An erase report is saved in Logs\Erase on the USB stick or share. An SSD takes minutes, a hard disk can take hours.')
+    EraseDisks = (& $lbl "0: NVMe SSD (512 GB, NVMe)`n1: ST1000LM035 (932 GB, SATA)")
+    EraseConfirm = New-Object Windows.Forms.CheckBox -Property @{ Text = 'Erase every disk listed above. Nothing on them can be recovered.' }
 }
 $w.Title.Font = New-Object Drawing.Font('Segoe UI', 20)
-$w.Pages = foreach ($i in 0..4) { New-Object Windows.Forms.Panel }
+$w.Pages = foreach ($i in 0..5) { New-Object Windows.Forms.Panel }
 $form.Controls.AddRange(@($w.Title, $w.HwLabel, $w.Error, $w.Back, $w.Next, $w.Cancel) + $w.Pages)
 $w.Pages[0].Controls.AddRange(@($w.ListLabel, $w.List, $w.About))
 $w.Pages[1].Controls.Add($w.SecretIntro)
 $w.Pages[2].Controls.AddRange(@($w.NameLabel, $w.NameBox, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.OuBox, $w.DiskLabel, $w.DiskBox, $w.DiskText))
 $w.Pages[3].Controls.AddRange(@($w.AppsLabel, $w.Apps))
 $w.Pages[4].Controls.AddRange(@($w.Summary, $w.Confirm))
+$w.Pages[5].Controls.AddRange(@($w.EraseIntro, $w.EraseDisks, $w.EraseConfirm))
 Set-SecretRows -Wiz $w -Secrets @(
     [pscustomobject]@{ Key = 'config\secrets\admin.txt'; Label = 'Local Administrator password' },
     [pscustomobject]@{ Key = 'config\secrets\join.txt'; Label = 'Join account password (CORP\svc-join)' })
@@ -112,6 +116,10 @@ try {
     Test-NoOverlap @($w.Title, $w.HwLabel) 'wizard header:'
     Test-NoOverlap @($w.NameLabel, $w.NameBox, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.OuBox, $w.DiskLabel, $w.DiskBox) 'wizard name page:'
     Test-NoOverlap @($w.Summary, $w.Confirm) 'wizard confirm page:'
+    # Erase this PC: the note, the disks and the confirmation box, one under the other, inside the page.
+    Test-NoOverlap @($w.EraseIntro, $w.EraseDisks, $w.EraseConfirm) 'wizard erase page:'
+    Test-Fits $w.EraseConfirm 'wizard erase:'
+    Assert-Equal ($w.EraseConfirm.Bottom -le $w.Pages[5].Height) $true 'wizard erase: the confirmation box is inside the page'
     Assert-Equal ($w.DiskBox.Bottom -le $w.Pages[2].Height) $true 'wizard: the disk box is inside the page'
     Assert-Equal ($w.Pages[2].Top -ge $w.HwLabel.Bottom) $true 'wizard: pages start under the header'
     Assert-Equal ($w.Pages[2].Bottom -le $w.Error.Top -and $w.Error.Bottom -le $w.Next.Top) $true 'wizard: page, error and buttons stack'

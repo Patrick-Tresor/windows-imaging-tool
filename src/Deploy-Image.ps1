@@ -571,6 +571,31 @@ try {
         $choice = Show-DeployWizard -Hardware $hw -AnswerFiles $names -Default $AnswerFile -ComputerName $ComputerName `
             -ReadAnswer $readAnswer -PreparePlan $preparePlan -MissingSecrets $missingSecrets -SaveSecrets $saveSecrets -Disks @(Get-TargetDisks -Exclude @(Get-ContentDiskNumber $root)) -Notice $wizardNotice
         if (-not $choice) { Write-DeployLog 'Cancelled by operator' -Level WARN; $status = 'CANCELLED'; return }
+        if ($choice.PSObject.Properties['Erase'] -and $choice.Erase) {
+            # Erase this PC (a PC given away or recycled): every internal disk overwritten, no Windows installed, and
+            # an erase report kept in Logs\Erase on the stick or share as proof.
+            $eraseDisks = @($choice.Disks)
+            Write-DeployLog "Erase this PC, asked by the operator: $($eraseDisks.Count) disk(s)" -Level WARN
+            Set-DeployStatus -Step 'Erasing this PC' -Percent 2 -Fields @{ answerFile = '(erase this PC)'; toolVersion = $toolVersion.Text }
+            $eraseResults = @(Invoke-DiskErase -Disks $eraseDisks -OnProgress {
+                param($Index, $Disk, $Elapsed)
+                Set-DeployStatus -Step ('Erasing disk {0} of {1} ({2:N0} GB): {3} min so far' -f ($Index + 1), $eraseDisks.Count, ($Disk.Size / 1GB), [int]$Elapsed.TotalMinutes) `
+                    -Percent ([int](2 + 96 * $Index / [Math]::Max(1, $eraseDisks.Count)))
+            })
+            $eraseReport = New-EraseReport -Hardware $hw -Results $eraseResults -ToolVersion $toolVersion.Text
+            Add-Content -Path 'X:\Windows\Temp\Deploy.log' -Value $eraseReport.Text -ErrorAction SilentlyContinue
+            try {
+                $eraseDir = [IO.Path]::Combine($root, 'Logs', 'Erase')
+                [void][IO.Directory]::CreateDirectory($eraseDir)
+                $eraseFile = [IO.Path]::Combine($eraseDir, ('Erase_{0}_{1:yyyyMMdd-HHmm}.txt' -f $hw.Serial, (Get-Date)))
+                [IO.File]::WriteAllText($eraseFile, $eraseReport.Text)
+                Write-DeployLog "Erase report saved: $eraseFile"
+            } catch { Write-DeployLog "Could not save the erase report: $($_.Exception.Message). It is in Deploy.log." -Level WARN }
+            if (-not $eraseReport.Ok) { throw "Erase not complete: $(@($eraseResults | Where-Object Result -ne 'Erased' | ForEach-Object { "disk $($_.Number): $($_.Result)" }) -join '; ')" }
+            Write-DeployLog 'Every disk is erased. No Windows was installed: turn the PC off.'
+            $status = 'ERASED'
+            return
+        }
         $answer = $choice.Answer; $deployPlan = $choice.Plan; $ComputerName = $choice.ComputerName
         $confirmed = $true
     }
@@ -817,6 +842,7 @@ finally {
             }
         }
         'CANCELLED' { Set-DeployStatus -Step 'Cancelled by operator' -State Cancelled -Fields $final }
+        'ERASED'    { Set-DeployStatus -Step 'PC erased (no Windows installed): turn it off' -Percent 100 -State Succeeded -Fields $final }
         default     { Set-DeployStatus -Message $failure -State Failed -Fields $final }
     }
     if ($status -eq 'FAILED') {
@@ -854,4 +880,4 @@ elseif ($status -eq 'OK' -and $answer.Reboot) { & wpeutil.exe reboot }
 # would look like the PC hung.
 if ($progressWindow -is [Diagnostics.Process]) { try { $progressWindow.WaitForExit() } catch { } }
 [void](Set-DeployConsoleWindow -Show)
-if ($status -ne 'OK') { exit 1 }
+if ($status -notin 'OK', 'ERASED') { exit 1 }
