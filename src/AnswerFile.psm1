@@ -745,7 +745,24 @@ function Get-AnswerFileUsage {
     $usage
 }
 
-Export-ModuleMember -Function Read-AnswerFile, Get-ComputerNameExample, Get-AnswerFileNames, Get-AnswerFileUsage, Join-ContentPath, Test-AnswerFile, Resolve-ComputerName, Get-WmiNamingValue,
+function Get-DeployShareProblems {
+    <#
+    .SYNOPSIS
+        What stops WinPE from loading from the network share in deploy-settings.json, one short line each: no share
+        (-Why says what needs it), not a \\SERVER\Share path, or a share account with no saved password. Used before a
+        WinPE-only stick is built and before a reimage, so neither fails later on the PC.
+    #>
+    param([Parameter(Mandatory)]$Settings, [string]$Why = 'WinPE loads everything from there.')
+    $share = "$($Settings.share.path)".Trim()
+    if (-not $share) { "No network share: set it on the Deploy Settings tab. $Why".Trim(); return }
+    if ($share -notmatch '^\\\\[^\\]+\\[^\\]+') { "The share $share is not a \\SERVER\Share path: set it on the Deploy Settings tab."; return }
+    $user = "$($Settings.share.user)".Trim()
+    if ($user -and -not ($Settings.share.PSObject.Properties['encryptedPassword'] -and "$($Settings.share.encryptedPassword)")) {
+        "The share account $user has no saved password: type it on the Deploy Settings tab and click Save."
+    }
+}
+
+Export-ModuleMember -Function Get-DeployShareProblems, Read-AnswerFile, Get-ComputerNameExample, Get-AnswerFileNames, Get-AnswerFileUsage, Join-ContentPath, Test-AnswerFile, Resolve-ComputerName, Get-WmiNamingValue,
     ConvertFrom-SecretBytes, Resolve-JoinAccount, New-UnattendXml, Test-UnattendXml, Test-UnattendComputerName,
     Test-ProductKeyValue, Test-TimeZoneId, Get-FirstBootTaskName, Get-FirstBootTaskCommand, New-FirstBootPlan, Get-AppDefinition, Export-AnswerFile,
     Join-InputLocale, Get-DefaultKeyboardId, Get-RegionalSettings

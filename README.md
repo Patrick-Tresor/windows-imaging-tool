@@ -56,6 +56,8 @@ reloads when you open it, so there are no Refresh buttons. The tabs, top to bott
   downloads, checks, extracts and registers it. You can also import a pack you already have
   (folder, .cab or .zip), edit how PCs are matched (SKU, machine type, model,
   pattern), and see which entries are missing drivers.
+  A download shows in its model's row while it runs; right-click a row for
+  **Open the log** or **Clear the message** (the same menu as on Images and Computers).
   To import, type the model (Latitude 5521, HP EliteBook 840 G8): the maker is
   read from the model or the pack's name, and its SKUs (Dell, HP) or machine types
   (Lenovo, `20FR`) from the maker's catalog. A model the catalog doesn't know is

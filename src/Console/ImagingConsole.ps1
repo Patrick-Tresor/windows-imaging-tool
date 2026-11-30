@@ -1058,8 +1058,11 @@ $ui.BtnDriversRemove.Add_Click({ Invoke-Safely {
     $row = $ui.GridDrivers.SelectedItem
     if ($row -isnot [ImagingTool.DriverRow]) { return }
     # A download's row: the failed download's message goes (a running one stays); the catalog entry is not touched.
-    $msg = Remove-DriverDownloadRow -Row $row
-    if ($msg) { Set-Status $msg; return }
+    if ($row.DownloadJob) {
+        if ($row.Busy) { Set-Status "$($row.Maker) $($row.Model) is still downloading. It can be removed once it ends." }
+        elseif (Clear-RowJobMessage -Grid 'drivers' -Row $row) { Set-Status "Removed the failed download of $($row.Maker) $($row.Model)." }
+        return
+    }
     if (Confirm-Action "Remove the catalog entry for $($row.Maker) $(@($row.Model, $row.Sku, $row.MachineType, $row.ModelPattern) -ne '' | Select-Object -First 1)? The driver files stay on disk. Click Save to keep the change.") {
         [void]$script:drivers.Remove($row)
         $script:driversEdited = $true
@@ -1068,8 +1071,8 @@ $ui.BtnDriversRemove.Add_Click({ Invoke-Safely {
 
 # Typed in the grid and not saved yet: opening the tab again does not reload (and lose) it.
 $ui.GridDrivers.Add_CellEditEnding({ $script:driversEdited = $true })
-# Double-click on a row that shows a download (a failed one, say): its log.
-$ui.GridDrivers.Add_MouseDoubleClick({ Invoke-Safely { [void](Open-DriverDownloadLog $ui.GridDrivers.SelectedItem) } })
+# Right-click on a row that shows a download: Open the log, Clear the message (as on the Images and Computers tabs).
+Add-RowJobMenu -DataGrid $ui.GridDrivers -Grid 'drivers'
 
 $ui.BtnDriversSave.Add_Click({ Invoke-Safely {
     if (-not (Test-RootReady)) { return }

@@ -4,7 +4,8 @@
 # BuildProgress.ps1.
 #   Images tab: a capture (a new row on top until the image is there), an update, a rollback: the image's Status.
 #   Computers tab: Install agent in each PC's Agent column, Reimage in its Reimage column.
-#   Driver library: driver pack downloads (DriverDownloader.ps1, its own rows and wording).
+#   Driver library: driver pack downloads (DriverDownloader.ps1 puts them on the rows, in its own words; the
+#   right-click menu and Clear the message are these).
 # The job runs and is read as before (Start-ConsoleJob, Show-BuildProgress -NoWindow); a job that worked lets go
 # 5 s after it ends and the page reloads; a failed one keeps its message on the row until Clear the message (right-
 # click), and Open the log (right-click) has the details.
@@ -97,6 +98,7 @@ function Get-RowJobState {
 function Update-RowJobs {
     # Writes the jobs onto the rows of -Grid; redraws only when something changed.
     param([Parameter(Mandatory)][string]$Grid)
+    if ($Grid -eq 'drivers') { Update-DriverDownloadRows; return }   # its rows are $script:drivers, not a grid's
     if (-not $script:ui) { return }
     if ($Grid -eq 'images') { Update-ImageRowJobs } else { Update-AdRowJobs }
 }
@@ -171,6 +173,11 @@ function Get-RowJobsOn {
     # The jobs shown on a row (for its right-click menu).
     param([string]$Grid, $Row)
     if (-not $Row) { return @() }
+    # Driver library (DriverDownloader.ps1): the row holds its download's job and pack index.
+    if ($Grid -eq 'drivers') {
+        if (-not ($Row.PSObject.Properties['DownloadJob'] -and $Row.DownloadJob)) { return @() }
+        return @([pscustomobject]@{ Job = $Row.DownloadJob; Key = $Row.DownloadIndex; Status = [pscustomobject]@{ Busy = $Row.Busy } })
+    }
     @(foreach ($col in $(if ($Grid -eq 'ad') { 'Agent', 'Reimage' } else { '' })) { Get-RowJobState -Grid $Grid -Key "$($Row.Name)" -Column $col }) | Where-Object { $_ }
 }
 
