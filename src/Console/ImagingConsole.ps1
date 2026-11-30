@@ -109,6 +109,7 @@ Import-Module (Join-Path $srcDir 'ToolVersion.psm1') -Force
 . (Join-Path $PSScriptRoot 'ImageVersions.ps1')
 . (Join-Path $PSScriptRoot 'UpdateImage.ps1')
 . (Join-Path $PSScriptRoot 'DriverDownloader.ps1')
+. (Join-Path $PSScriptRoot 'DriverImport.ps1')
 . (Join-Path $PSScriptRoot 'AppPackEditor.ps1')
 . (Join-Path $PSScriptRoot 'TaskEditor.ps1')
 . (Join-Path $PSScriptRoot 'BuildProgress.ps1')
@@ -182,7 +183,7 @@ function Update-Answers {
     # @() outside the if: an if statement unrolls its output, so one answer file would come back as a lone object.
     $rows = @(if (Test-ContentRoot $script:root) { Get-AnswerFileRows -ContentRoot $script:root })
     $ui.GridAnswers.ItemsSource = $rows
-    $ui.TxtAnswerIssues.Text = ''
+    $ui.TxtAnswerIssues.Text = ''; $ui.TxtAnswerIssues.Visibility = 'Collapsed'
     Update-MediaAnswers
     Update-ScanTip
 }
@@ -543,11 +544,6 @@ function Update-DashboardDetail {
     $r = $ui.GridDash.SelectedItem
     $history = $r -and $r.PSObject.Properties['IsHistory']
     $live = $r -and -not $history
-    $ui.BtnDashLog.IsEnabled = [bool]($r -and $r.LogPath)
-    $ui.BtnDashReimage.IsEnabled = [bool]($live -and $r.ComputerName -and $r.State -ne 'Running')
-    $failed = @(if ($live) { Get-FailedApps -Row $r })
-    $ui.BtnDashRetry.IsEnabled = [bool]($failed -and $r.State -notin 'Running', 'Stalled')
-    $ui.BtnDashRetry.Content = if ($failed.Count -eq 1) { "Retry $($failed[0])" } else { 'Retry failed apps' }
     if (-not $r) {
         $ui.TxtDashVerdict.Text = 'Select a PC to see its details.'; $ui.TxtDashInfo.Text = ''
         $ui.LstDashChecks.ItemsSource = $null; $ui.TxtDashLog.Text = ''; return
@@ -651,7 +647,7 @@ function Update-Library {
     $rows = @(if (Test-ContentRoot $script:root) { Get-LibraryRows -ContentRoot $script:root })
     $ui.GridLibrary.ItemsSource = $rows
     if ($keep) { $ui.GridLibrary.SelectedItem = @($rows | Where-Object { $_.Kind -eq $keep.Kind -and $_.Name -eq $keep.Name })[0] }
-    if (-not $ui.GridLibrary.SelectedItem) { $ui.TxtLibIssues.Text = '' }
+    if (-not $ui.GridLibrary.SelectedItem) { $ui.TxtLibIssues.Text = ''; $ui.TxtLibIssues.Visibility = 'Collapsed' }
 }
 
 function Get-UsbDiskChoices {
@@ -812,33 +808,42 @@ $ui.BtnCapture.Add_Click({ Invoke-Safely {
         Set-Status 'Capture started. It shows on top of the Images list; the list refreshes when it finishes.'
     }
 } })
-$ui.BtnImageVersions.Add_Click({ Invoke-Safely {
-    if (-not (Test-RootReady)) { return }
+function Get-SelectedImage {
+    # The image picked in the list, or $null with the reason in the status bar (still capturing, none selected).
     $image = $ui.GridImages.SelectedItem
-    if (-not $image) { Show-Error 'Select an image first.'; return }
-    if ($image.PSObject.Properties['IsJobEntry'] -and $image.IsJobEntry) { Show-Error "$($image.Name) is still being captured."; return }
+    if (-not $image) { Set-Status 'Select an image first.'; return }
+    if ($image.PSObject.Properties['IsJobEntry'] -and $image.IsJobEntry) { Set-Status "$($image.Name) is still being captured."; return }
+    $image
+}
+function Show-ImageVersions {
+    if (-not (Test-RootReady)) { return }
+    $image = Get-SelectedImage
+    if (-not $image) { return }
     if (Show-ImageVersionsDialog -Owner $window -ContentRoot $script:root -SrcDir $srcDir -Image $image) {
         Update-Images; Update-Answers
         Set-Status "Versions of $($image.Name) changed. A rollback shows in the image's Status; the list refreshes when it ends."
     }
-} })
-# Right-click an image whose capture, update or rollback shows in its Status: Open the log, Clear the message.
-# Right-click an image: Open the log of what runs on it, else its newest capture or update log (no Open log button).
+}
+function Start-ImageUpdate {
+    if (-not (Test-RootReady)) { return }
+    $image = Get-SelectedImage
+    if (-not $image) { return }
+    if (Show-UpdateImageDialog -Owner $window -ContentRoot $script:root -SrcDir $srcDir -Image $image) {
+        Set-Status "Updating $($image.Name). Its Status on the Images tab shows each step; right-click it for the log."
+    }
+}
+# Right-click an image: Update image, Versions, then Open the log of what runs on it (else its newest capture or
+# update log) and Clear the message. No buttons for them under the list. Double-click opens Versions.
+$imageReady = { param($row) [bool]($row -and -not ($row.PSObject.Properties['IsJobEntry'] -and $row.IsJobEntry)) }
 Add-RowJobMenu -DataGrid $ui.GridImages -Grid 'images' -FallbackLog {
     param($row)
     if (-not (Test-ContentRoot $script:root)) { return $null }
     Get-ImageLogPath -ContentRoot $script:root -ImageName ([IO.Path]::GetFileNameWithoutExtension("$($row.Name)"))
-}
-$ui.GridImages.Add_MouseDoubleClick({ Invoke-Safely { if ($ui.GridImages.SelectedItem) { $ui.BtnImageVersions.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent)) } } })
-$ui.BtnImageUpdate.Add_Click({ Invoke-Safely {
-    if (-not (Test-RootReady)) { return }
-    $image = $ui.GridImages.SelectedItem
-    if (-not $image) { Show-Error 'Select an image first.'; return }
-    if ($image.PSObject.Properties['IsJobEntry'] -and $image.IsJobEntry) { Show-Error "$($image.Name) is still being captured."; return }
-    if (Show-UpdateImageDialog -Owner $window -ContentRoot $script:root -SrcDir $srcDir -Image $image) {
-        Set-Status "Updating $($image.Name). Its Status on the Images tab shows each step; right-click it for the log."
-    }
-} })
+} -Items @(
+    @{ Header = 'Update image...'; Click = { Start-ImageUpdate }; When = $imageReady }
+    @{ Header = 'Versions...'; Click = { Show-ImageVersions }; When = $imageReady }
+)
+$ui.GridImages.Add_MouseDoubleClick({ Invoke-Safely { if ($ui.GridImages.SelectedItem) { Show-ImageVersions } } })
 
 #endregion
 
@@ -854,6 +859,8 @@ function Edit-AnswerFile([string]$Path, [string]$NewName) {
 $ui.GridAnswers.Add_SelectionChanged({
     $row = $ui.GridAnswers.SelectedItem
     $ui.TxtAnswerIssues.Text = if ($row -and $row.Issues) { ($row.Issues | ForEach-Object { "- $_" }) -join "`r`n" } else { '' }
+    # The red box only shows while the selected answer file has a problem.
+    $ui.TxtAnswerIssues.Visibility = if ($ui.TxtAnswerIssues.Text) { 'Visible' } else { 'Collapsed' }
 })
 
 $ui.GridAnswers.Add_MouseDoubleClick({ Invoke-Safely { $row = $ui.GridAnswers.SelectedItem; if ($row) { Edit-AnswerFile -Path $row.FullName } } })
@@ -866,21 +873,22 @@ $ui.BtnAnswerNew.Add_Click({ Invoke-Safely {
     Edit-AnswerFile -NewName $name
 } })
 
-$ui.BtnAnswerEdit.Add_Click({ Invoke-Safely {
+function Remove-SelectedAnswerFile {
     $row = $ui.GridAnswers.SelectedItem
-    if (-not $row) { Show-Error 'Select an answer file first.'; return }
-    Edit-AnswerFile -Path $row.FullName
-} })
-
-$ui.BtnAnswerDelete.Add_Click({ Invoke-Safely {
-    $row = $ui.GridAnswers.SelectedItem
-    if (-not $row) { Show-Error 'Select an answer file first.'; return }
+    if (-not $row) { return }
     $check = Get-AnswerFileDeleteCheck -ContentRoot $script:root -Name $row.Name
     if (-not (Confirm-Action $check.Text)) { return }
     [void](Remove-AnswerFile -ContentRoot $script:root -Name $row.Name)
     Update-Answers; Update-Images; Update-Library
     Set-Status "Deleted $($row.Name)"
-} })
+}
+# Right-click an answer file: Edit, Delete (also the Delete key). Double-click edits.
+[void](Add-RowMenu -DataGrid $ui.GridAnswers -Items @(
+    @{ Header = 'Edit...'; Click = { param($g) Edit-AnswerFile -Path $g.SelectedItem.FullName } }
+    @{ Separator = $true }
+    @{ Header = 'Delete'; Click = { Remove-SelectedAnswerFile } }
+))
+Add-RowDeleteKey -DataGrid $ui.GridAnswers -Action { Remove-SelectedAnswerFile }
 
 #endregion
 
@@ -899,12 +907,6 @@ function Remove-LibraryRow($Row) {
     Remove-LibraryItem -Kind $Row.Kind -ContentRoot $script:root -Name $Row.Name
     Update-Library
     Set-Status "Deleted $($Row.Name)"
-}
-
-function Get-SelectedLibraryRow {
-    $row = $ui.GridLibrary.SelectedItem
-    if (-not $row) { Show-Error 'Select an application or a task first.'; return }
-    $row
 }
 
 function Edit-App([string]$Name) {
@@ -926,9 +928,14 @@ function Edit-LibraryRow($Row) {
 
 $ui.BtnAppNew.Add_Click({ Invoke-Safely { if (Test-RootReady) { Edit-App } } })
 $ui.BtnTaskNew.Add_Click({ Invoke-Safely { if (Test-RootReady) { Edit-Task } } })
-$ui.BtnLibEdit.Add_Click({ Invoke-Safely { Edit-LibraryRow (Get-SelectedLibraryRow) } })
 $ui.GridLibrary.Add_MouseDoubleClick({ Invoke-Safely { Edit-LibraryRow $ui.GridLibrary.SelectedItem } })
-$ui.BtnLibDelete.Add_Click({ Invoke-Safely { Remove-LibraryRow (Get-SelectedLibraryRow) } })
+# Right-click an application or a task: Edit, Delete (also the Delete key).
+[void](Add-RowMenu -DataGrid $ui.GridLibrary -Items @(
+    @{ Header = 'Edit...'; Click = { param($g) Edit-LibraryRow $g.SelectedItem } }
+    @{ Separator = $true }
+    @{ Header = 'Delete'; Click = { param($g) Remove-LibraryRow $g.SelectedItem } }
+))
+Add-RowDeleteKey -DataGrid $ui.GridLibrary -Action { param($g) Remove-LibraryRow $g.SelectedItem }
 
 # Find an app online: winget's catalog gives the publisher's download address and the file's SHA256.
 $script:appFound = @()
@@ -978,6 +985,10 @@ $ui.GridLibrary.Add_SelectionChanged({
         $lines += @($row.Issues | ForEach-Object { "- $_" })
         $lines -join "`r`n"
     }
+    # The details box only shows while a row is selected; a problem shows in red.
+    $ui.TxtLibIssues.Visibility = if ($ui.TxtLibIssues.Text) { 'Visible' } else { 'Collapsed' }
+    if ($row -and $row.Issues) { $ui.TxtLibIssues.SetResourceReference([Windows.Controls.Control]::ForegroundProperty, 'ErrorBrush') }
+    else { $ui.TxtLibIssues.ClearValue([Windows.Controls.Control]::ForegroundProperty) }
 })
 
 #endregion
@@ -1051,7 +1062,7 @@ $ui.BtnUnknownInbox.Add_Click({ Invoke-Safely {
     Set-Status "$($rows.Count) model(s) set to Windows inbox drivers"
 } })
 
-$ui.BtnDriversRemove.Add_Click({ Invoke-Safely {
+function Remove-DriverRow {
     $row = $ui.GridDrivers.SelectedItem
     if ($row -isnot [ImagingTool.DriverRow]) { return }
     # A download's row: the failed download's message goes (a running one stays); the catalog entry is not touched.
@@ -1060,52 +1071,53 @@ $ui.BtnDriversRemove.Add_Click({ Invoke-Safely {
         elseif (Clear-RowJobMessage -Grid 'drivers' -Row $row) { Set-Status "Removed the failed download of $($row.Maker) $($row.Model)." }
         return
     }
-    if (Confirm-Action "Remove the catalog entry for $($row.Maker) $(@($row.Model, $row.Sku, $row.MachineType, $row.ModelPattern) -ne '' | Select-Object -First 1)? The driver files stay on disk. Click Save to keep the change.") {
+    if (Confirm-Action "Remove the catalog entry for $($row.Maker) $(@($row.Model, $row.Sku, $row.MachineType, $row.ModelPattern) -ne '' | Select-Object -First 1)? The driver files stay on disk.") {
         [void]$script:drivers.Remove($row)
-        $script:driversEdited = $true
+        Save-DriverLibrary
     }
-} })
+}
 
-# Typed in the grid and not saved yet: opening the tab again does not reload (and lose) it.
-$ui.GridDrivers.Add_CellEditEnding({ $script:driversEdited = $true })
-# Right-click on a row that shows a download: Open the log, Clear the message (as on the Images and Computers tabs).
-Add-RowJobMenu -DataGrid $ui.GridDrivers -Grid 'drivers'
-
-$ui.BtnDriversSave.Add_Click({ Invoke-Safely {
-    if (-not (Test-RootReady)) { return }
-    $ui.GridDrivers.CommitEdit('Row', $true) | Out-Null
+function Save-DriverLibrary {
+    # The library saves itself after each row edit and each removal: there is no Save button to forget.
+    if (-not (Test-ContentRoot $script:root)) { return }
     # Rows that only show a download are not in the catalog yet: the download adds them when it is done.
-    Save-DriverCatalog -ContentRoot $script:root -Rows @($script:drivers | Where-Object { -not $_.IsDownloadEntry })
-    Update-Drivers
-    Set-Status "Saved $($script:drivers.Count) driver catalog entries"
-} })
+    Save-DriverCatalog -ContentRoot $script:root -Rows @($script:drivers | Where-Object { -not $_.IsDownloadEntry -and ($_.Maker -or $_.Model -or $_.Sku -or $_.MachineType -or $_.ModelPattern -or $_.Path) })
+    $script:driversEdited = $false
+    Set-Status "Driver library saved ($(@($script:drivers | Where-Object { -not $_.IsDownloadEntry }).Count) entries)"
+}
 
-$ui.BtnSrcFolder.Add_Click({ $p = Select-Folder 'Choose an extracted driver pack folder'; if ($p) { $ui.TxtSource.Text = $p } })
-$ui.BtnSrcFile.Add_Click({
-    $dlg = [Microsoft.Win32.OpenFileDialog]::new()
-    $dlg.Filter = 'Driver packs (*.cab;*.zip)|*.cab;*.zip'
-    if ($dlg.ShowDialog($window)) { $ui.TxtSource.Text = $dlg.FileName }
+# Typed in the grid: opening the tab again does not reload (and lose) a row still being edited.
+$ui.GridDrivers.Add_CellEditEnding({ $script:driversEdited = $true })
+# A finished row edit (Enter, or another row clicked) is saved at once, after the grid has put it in the row.
+$ui.GridDrivers.Add_RowEditEnding({
+    param($sender, $e)
+    if ($e.EditAction -ne 'Commit') { return }
+    [void]$window.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Background, [action]{ Invoke-Safely { Save-DriverLibrary } })
 })
+# A row still being typed in when the console closes is kept too.
+$window.Add_Closing({
+    if (-not $script:driversEdited) { return }
+    try { [void]$ui.GridDrivers.CommitEdit('Row', $true); Save-DriverLibrary } catch { }
+})
+# Right-click a row: Remove row (also the Delete key), and for a download Open the log, Clear the message (as on the
+# Images and Computers tabs).
+Add-RowJobMenu -DataGrid $ui.GridDrivers -Grid 'drivers' -Items @(@{ Header = 'Remove row'; Click = { Remove-DriverRow } })
+Add-RowDeleteKey -DataGrid $ui.GridDrivers -Action { Remove-DriverRow }
 
-$ui.BtnImport.Add_Click({ Invoke-Safely {
+$ui.BtnDriverImport.Add_Click({ Invoke-Safely {
     if (-not (Test-RootReady)) { return }
-    $model = $ui.TxtModel.Text.Trim()
-    if (-not $model -or -not $ui.TxtSource.Text) { Show-Error 'Model and source are required.'; return }
-    $maker = Get-DriverPackMaker -Model $model -Source $ui.TxtSource.Text
-    if (-not $maker) { Show-Error 'Could not tell the maker. Start the model with Dell, HP or Lenovo, for example Dell Latitude 5521.'; return }
-    # 'Dell Latitude 5521' is stored as maker Dell, model Latitude 5521.
-    $model = ($model -replace "^(?i)(dell|hp|hewlett[- ]packard|lenovo)\s+", '').Trim()
-    if (-not $model) { Show-Error 'Type the model after the maker, for example Dell Latitude 5521.'; return }
+    $pick = Show-DriverImportDialog -Owner $window
+    if (-not $pick) { return }
+    $maker = $pick.Maker; $model = $pick.Model
     $window.Cursor = 'Wait'
     Set-Status "Importing $maker $model..."
     try {
         # The SKUs / machine types come from the maker's catalog; without them the pack matches by model name.
         $ids = Find-DriverPackIds -Maker $maker -Model $model
-        $result = Import-DriverPack -ContentRoot $script:root -Source $ui.TxtSource.Text -Maker $maker -Model $model `
+        $result = Import-DriverPack -ContentRoot $script:root -Source $pick.Source -Maker $maker -Model $model `
             -Sku "$($ids.Sku)" -MachineType "$($ids.MachineType)"
     } finally { $window.Cursor = $null }
     Update-Drivers
-    $ui.TxtModel.Text = ''; $ui.TxtSource.Text = ''
     $idText = (@($ids.Sku, $ids.MachineType) | Where-Object { $_ }) -join ', '
     Set-Status ("Imported $($result.InfCount) drivers to Drivers\$($result.Path)" +
         $(if ($idText) { " (matches $idText)" } else { ' (not in the maker''s catalog: matches by model name)' }))
@@ -1259,8 +1271,11 @@ function Update-AgentInstaller {
         $config = New-AgentConfig -StatusFolder $statusFolder -PublicKeys @($key) -CheckInSeconds (Get-AgentCheckInSeconds $settings) `
             -Deploy ([pscustomobject]@{ answerFile = ''; image = ''; toolVersion = ''; deployedAt = '' })
         $folder = Publish-AgentInstaller -Folder "$($share.TrimEnd('\'))\Agent" -SourceDir $srcDir -Config $config
-        $ui.BtnAdAgent.ToolTip = "Puts the agent on the selected PCs over PowerShell remoting or file sharing, for PCs imaged before the agent existed. " +
-            "For a PC the console cannot reach: on that PC, right-click $folder\Install-Agent.cmd and pick Run as administrator."
+        $agentItem = @($ui.GridAd.ContextMenu.Items | Where-Object { $_ -is [Windows.Controls.MenuItem] -and "$($_.Header)" -eq 'Install agent' })[0]
+        if ($agentItem) {
+            $agentItem.ToolTip = "Puts the agent on the selected PCs over PowerShell remoting or file sharing, for PCs imaged before the agent existed. " +
+                "For a PC the console cannot reach: on that PC, right-click $folder\Install-Agent.cmd and pick Run as administrator."
+        }
     } catch { }
 }
 
@@ -1476,8 +1491,12 @@ function Start-AgentInstall {
 
 # Right-click a PC whose Install agent or Reimage shows in its row: Open the log, Clear the message.
 # Right-click a PC: Open the log, Clear the message, and Cancel reimage (no button for it).
-Add-RowJobMenu -DataGrid $ui.GridAd -Grid 'ad' -Items @(@{ Header = 'Cancel reimage'; Click = { Stop-AdReimage } })
-$ui.BtnAdReimage.Add_Click({ Invoke-Safely {
+Add-RowJobMenu -DataGrid $ui.GridAd -Grid 'ad' -Items @(
+    @{ Header = 'Reimage...'; Click = { Start-AdReimage } }
+    @{ Header = 'Install agent'; Click = { Install-AgentOnSelected }; ToolTip = 'Puts the agent on the selected PCs over PowerShell remoting or file sharing, for PCs imaged before the agent existed. From then on they check in by themselves and take reimage jobs through it. Newly deployed PCs get it at deploy.' }
+    @{ Header = 'Cancel reimage'; Click = { Stop-AdReimage } }
+)
+function Start-AdReimage {
     if (-not (Test-RootReady)) { return }
     $rows = @($ui.GridAd.SelectedItems)
     if (-not $rows) { Show-Error 'Select one or more PCs first (Ctrl+click or Shift+click for several).'; return }
@@ -1527,7 +1546,8 @@ $ui.BtnAdReimage.Add_Click({ Invoke-Safely {
         return
     }
     Start-PendingReimage
-} })
+}
+$ui.BtnAdReimage.Add_Click({ Invoke-Safely { Start-AdReimage } })
 
 function Stop-AdReimage {
     # Cancel reimage (the Computers tab's right-click menu): removes the waiting job of the selected PCs.
@@ -1549,12 +1569,13 @@ function Stop-AdReimage {
     Set-Status "Cancelled $n waiting reimage(s). A PC already restarting into WinPE then waits for someone at its screen."
 }
 
-$ui.BtnAdAgent.Add_Click({ Invoke-Safely {
+function Install-AgentOnSelected {
+    # Install agent (the Computers tab's right-click menu).
     if (-not (Test-RootReady)) { return }
     $rows = @($ui.GridAd.SelectedItems)
     if (-not $rows) { Show-Error 'Select the PCs to put the agent on (Ctrl+click or Shift+click for several).'; return }
     if (Start-AgentInstall -Rows $rows) { Set-Status "Installing the agent on $($rows.Count) PC(s). Each one checks in within a few minutes." }
-} })
+}
 
 #endregion
 
@@ -1734,13 +1755,13 @@ foreach ($card in $ui.CardDashRunning, $ui.CardDashSucceeded, $ui.CardDashWarnin
 }
 $ui.BtnDashHistory.Add_Click({ Invoke-Safely { $script:dashFilter = 'History'; Update-Dashboard } })
 
-$ui.BtnDashLog.Add_Click({ Invoke-Safely {
+function Open-DashLog {
     $r = $ui.GridDash.SelectedItem
     if (-not $r -or -not $r.LogPath) { Show-Error 'This PC has not sent a log yet.'; return }
     Start-Process -FilePath notepad.exe -ArgumentList (ConvertTo-Arg $r.LogPath)
-} })
+}
 
-$ui.BtnDashReimage.Add_Click({ Invoke-Safely {
+function Show-DashPcOnComputers {
     # The Computers tab has the answer file, the boot image and the confirmation: open the PC there.
     $r = $ui.GridDash.SelectedItem
     if (-not $r -or -not $r.ComputerName) { return }
@@ -1756,9 +1777,9 @@ $ui.BtnDashReimage.Add_Click({ Invoke-Safely {
         $ui.GridAd.SelectedItems.Clear(); $ui.GridAd.SelectedItem = $row; $ui.GridAd.ScrollIntoView($row)
         Set-Status "$name is selected: choose the answer file and click Reimage."
     } else { Set-Status "$name is not in the domain list: search for it by name or IP on this tab." }
-} })
+}
 
-$ui.BtnDashRetry.Add_Click({ Invoke-Safely {
+function Start-DashRetry {
     if (-not (Test-RootReady)) { return }
     $r = $ui.GridDash.SelectedItem
     if (-not $r -or $r.PSObject.Properties['IsHistory']) { return }
@@ -1778,10 +1799,10 @@ $ui.BtnDashRetry.Add_Click({ Invoke-Safely {
         -Message "IT is installing $($apps -join ', ') on this PC."
     $script:agentCache = $null
     Set-Status "Sent $($r.ComputerName) a job to install $($apps -join ', ') (job $($job.id.Substring(0, 8))). Agent job shows its progress under the list."
-} })
+}
 $ui.GridDash.Add_SelectionChanged({ Invoke-Safely { Update-DashboardDetail } })
 
-$ui.BtnDashRemove.Add_Click({ Invoke-Safely {
+function Remove-DashRow {
     $r = $ui.GridDash.SelectedItem
     if (-not $r) { Show-Error 'Select a PC first.'; return }
     if ($r.PSObject.Properties['IsHistory']) { Show-Error 'This deployment is already off the Dashboard.'; return }
@@ -1789,7 +1810,23 @@ $ui.BtnDashRemove.Add_Click({ Invoke-Safely {
     Remove-DeploymentStatus -Rows @($r)
     Update-Dashboard
     Set-Status "Removed $($r.Serial) from the dashboard. History has its final log."
-} })
+}
+# Right-click a PC: Open log, Retry failed apps, Reimage..., Remove (also the Delete key). Each is greyed out when it
+# does not apply to that PC.
+$dashLive = { param($r) [bool]($r -and -not $r.PSObject.Properties['IsHistory']) }
+[void](Add-RowMenu -DataGrid $ui.GridDash -Items @(
+    @{ Header = 'Open log'; Click = { Open-DashLog }; When = { param($r) [bool]($r -and $r.LogPath) } }
+    @{ Header = 'Retry failed apps'; Click = { Start-DashRetry }; Data = $dashLive
+       ToolTip = 'Sends this PC''s agent a signed job to install again only the applications that failed, without reimaging. The PC must be on with its agent checking in.'
+       When = { param($r, $live) $failed = @(if (& $live $r) { Get-FailedApps -Row $r }); [bool]($failed -and $r.State -notin 'Running', 'Stalled') }
+       Text = { param($r, $live) $failed = @(if (& $live $r) { Get-FailedApps -Row $r }); if ($failed.Count -eq 1) { "Retry $($failed[0])" } else { 'Retry failed apps' } } }
+    @{ Header = 'Reimage...'; Click = { Show-DashPcOnComputers }; Data = $dashLive
+       ToolTip = 'Opens this PC on the Computers tab, where you choose the answer file and reimage it.'
+       When = { param($r, $live) [bool]((& $live $r) -and $r.ComputerName -and $r.State -ne 'Running') } }
+    @{ Separator = $true }
+    @{ Header = 'Remove from the Dashboard'; Click = { Remove-DashRow }; Data = $dashLive; When = { param($r, $live) & $live $r } }
+))
+Add-RowDeleteKey -DataGrid $ui.GridDash -Action { Remove-DashRow }
 
 $ui.BtnDashOpen.Add_Click({ Invoke-Safely {
     if (-not (Test-RootReady)) { return }

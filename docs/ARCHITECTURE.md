@@ -388,7 +388,7 @@ The downloads run in a hidden PowerShell process (`Get-DriverPacks.ps1
 -JobFile`, the script's only mode), like media builds, so the console stays usable.
 
 Packs can still be added by hand: extract one to `Drivers\<Maker>\<Model>\`
-and import it from the Driver Library tab.
+and import it from the Driver Library tab (**Import...**).
 
 ### Models deployed without a driver pack
 

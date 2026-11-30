@@ -1,0 +1,88 @@
+# The console's pages (Patrick, 2026-11-30): one-line intros with the details in a tooltip, row actions in the
+# lists' right-click menus (and the Delete key), a Driver Library that saves itself, problem boxes only when there
+# is a problem, search bars at the top, Build media and Save always visible, tabs in the order of the work.
+# Run: powershell -File tests/ConsoleUx.Tests.ps1 (the WPF part needs Windows).
+
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
+$console = Join-Path $repo 'src/Console'
+
+. (Join-Path $PSScriptRoot 'TestHelpers.ps1')
+
+$xamlText = Get-Content -Raw -LiteralPath (Join-Path $console 'MainWindow.xaml')
+[xml]$xaml = $xamlText
+$code = Get-Content -Raw -LiteralPath (Join-Path $console 'ImagingConsole.ps1')
+$byName = @{}
+foreach ($n in $xaml.SelectNodes('//*[@*[local-name()="Name"]]')) { $byName[$n.GetAttribute('Name', 'http://schemas.microsoft.com/winfx/2006/xaml')] = $n }
+
+# Tabs follow the work.
+$tabs = @($xaml.SelectNodes('//*[local-name()="TabItem"]') | ForEach-Object { $_.GetAttribute('Header') })
+Assert-Equal ($tabs -join ', ') 'Images, Driver Library, Apps and Tasks, Answer Files, Media, Computers, Dashboard, Deploy Settings' 'tabs in the order of the work'
+
+# Row actions: in right-click menus, no buttons for them.
+foreach ($b in 'BtnImageVersions', 'BtnImageUpdate', 'BtnAnswerEdit', 'BtnAnswerDelete', 'BtnLibEdit', 'BtnLibDelete',
+               'BtnDriversSave', 'BtnDriversRemove', 'BtnAdAgent', 'BtnDashRetry', 'BtnDashLog', 'BtnDashReimage', 'BtnDashRemove',
+               'BtnImport', 'BtnSrcFile', 'BtnSrcFolder') {
+    Assert-Equal $byName.ContainsKey($b) $false "no $b button: the right-click menu (or Import...) has it"
+}
+foreach ($g in 'GridAnswers', 'GridLibrary', 'GridDash') {
+    Assert-Equal ($code -match "Add-RowMenu -DataGrid \`$ui\.$g ") $true "$g has a right-click menu"
+}
+foreach ($g in 'GridAnswers', 'GridLibrary', 'GridDash', 'GridDrivers') {
+    Assert-Equal ($code -match "Add-RowDeleteKey -DataGrid \`$ui\.$g ") $true "${g}: the Delete key removes the row"
+}
+Assert-Equal ($code -match "Header = 'Update image\.\.\.'" -and $code -match "Header = 'Versions\.\.\.'") $true 'images: Update image and Versions in the right-click menu'
+Assert-Equal ($code -match "Header = 'Install agent'" -and $code -match "Header = 'Reimage\.\.\.'; Click = \{ Start-AdReimage \}") $true 'computers: Reimage and Install agent in the right-click menu'
+Assert-Equal ($code -match "Header = 'Remove row'; Click = \{ Remove-DriverRow \}") $true 'driver library: Remove row in the right-click menu'
+Assert-Equal ($code -match "Header = 'Retry failed apps'" -and $code -match "Header = 'Open log'" -and $code -match "Header = 'Remove from the Dashboard'") $true 'dashboard: the PC''s actions in the right-click menu'
+$rowSrc = Get-Content -Raw -LiteralPath (Join-Path $console 'RowProgress.ps1')
+Assert-Equal ($rowSrc -match 'GetNewClosure') $false 'menu entries are no closures (they would not see the console''s functions)'
+Assert-Equal ($rowSrc -match 'TextBoxBase\]') $true 'Delete while typing in a cell deletes a letter, not the row'
+
+# The Driver Library saves itself.
+Assert-Equal ($code -match 'GridDrivers\.Add_RowEditEnding' -and $code -match 'Save-DriverLibrary') $true 'driver library: a finished row edit is saved'
+Assert-Equal ($code -match "\`$window\.Add_Closing\(\{\s+if \(-not \`$script:driversEdited\)") $true 'driver library: a row still being typed in is saved when the console closes'
+Assert-Equal ($byName['GridDrivers'].GetAttribute('CanUserDeleteRows')) 'False' 'driver library: the grid itself never deletes a row without asking'
+
+# Problem and details boxes only when there is something to show.
+foreach ($b in 'TxtAnswerIssues', 'TxtLibIssues') {
+    Assert-Equal $byName[$b].GetAttribute('Visibility') 'Collapsed' "$b is hidden until a row needs it"
+    Assert-Equal ($code -match "\`$ui\.$b\.Visibility = if \(\`$ui\.$b\.Text\)") $true "$b shows when it has text"
+}
+
+# Search bars at the top of their page, like Find a model online.
+$appFind = $byName['TxtAppFind'].ParentNode
+Assert-Equal $appFind.GetAttribute('DockPanel.Dock') 'Top' 'Find an app online is at the top of Apps and Tasks'
+
+# Build media and Save: outside the page's scrolling part, so always visible.
+foreach ($b in 'BtnBuild', 'BtnSettingsSave') {
+    $node = $byName[$b]; $inScroll = $false
+    while ($node -and $node.LocalName -ne 'TabItem') { if ($node.LocalName -eq 'ScrollViewer') { $inScroll = $true }; $node = $node.ParentNode }
+    Assert-Equal $inScroll $false "$b stays at the bottom of its page, outside the scrolling part"
+}
+
+# One-line intros; the details are in the tooltip.
+$intros = @($xaml.SelectNodes('//*[local-name()="TextBlock"][@Style="{StaticResource HelpHint}"]'))
+Assert-Equal ($intros.Count -ge 8) $true "every page has a help intro ($($intros.Count))"
+foreach ($t in $intros) {
+    $text = $t.GetAttribute('Text')
+    Assert-Equal ($text.Length -le 130) $true "intro is short: '$text'"
+}
+$styles = Get-Content -Raw -LiteralPath (Join-Path $console 'Styles.xaml')
+Assert-Equal ($styles -match '<Style TargetType="ToolTip">' -and $styles -match 'TextWrapping="Wrap"') $true 'long tooltips wrap'
+
+# Import a driver pack: its own small window, the same checks as before.
+Import-Module (Join-Path $console 'ConsoleData.psm1') -Force
+. (Join-Path $console 'DriverImport.ps1')
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("drvimport-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $tmp | Out-Null
+try {
+    Assert-Equal (Get-DriverImportProblem -Model '' -Source $tmp) 'Type the model, for example Dell Latitude 5521.' 'import: the model is needed'
+    Assert-Equal (Get-DriverImportProblem -Model 'Dell Latitude 5521' -Source '') 'Pick the pack: an extracted folder, a .cab or a .zip.' 'import: the source is needed'
+    Assert-Equal ((Get-DriverImportProblem -Model 'Dell Latitude 5521' -Source (Join-Path $tmp 'nope')) -like '*does not exist.') $true 'import: a missing source is refused'
+    Assert-Equal (Get-DriverImportProblem -Model 'Dell Latitude 5521' -Source $tmp) '' 'import: model and folder are enough'
+    Assert-Equal ((Get-DriverImportProblem -Model 'Model 5' -Source $tmp) -like 'Could not tell the maker*') $true 'import: an unknown maker is refused'
+} finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+Assert-Equal ($code -match 'Show-DriverImportDialog -Owner \$window') $true 'Import... opens the import window'
+
+Complete-Tests 'All console page tests passed.'
