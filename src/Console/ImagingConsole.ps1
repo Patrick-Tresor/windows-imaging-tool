@@ -413,11 +413,21 @@ function Get-ConsoleAgentCheckIns {
 # job, once per PC while the console runs (Send-AgentUpdates, from the Computers tab and the Dashboard).
 $script:agentCode = try { Get-AgentCodeHash -Folder $srcDir } catch { '' }
 $script:agentUpdatesSent = @{}
+function Get-ConsoleKeyId {
+    # The id of this content root's agent key (Get-AgentKeyId), '' when it has none yet. Kept per content root.
+    $c = $script:consoleKeyId
+    if ($c -and $c.Root -eq $script:root) { return $c.Id }
+    $id = try { $k = Get-AgentPublicKey -ContentRoot $script:root; if ($k) { Get-AgentKeyId $k } else { '' } } catch { '' }
+    $script:consoleKeyId = [pscustomobject]@{ Root = $script:root; Id = $id }
+    $id
+}
 function Send-AgentUpdates([object[]]$CheckIns) {
     # Never fails the page: an update that can't go now is tried at the next refresh (or the next console start).
     try {
         if (-not $script:agentCode -or -not (Test-ContentRoot $script:root)) { return }
-        $todo = @(Select-AgentsToUpdate -CheckIns @($CheckIns) -CurrentCode $script:agentCode -Sent $script:agentUpdatesSent)
+        # An agent that trusts another console key would refuse the update: Install agent fixes both.
+        $keyId = Get-ConsoleKeyId
+        $todo = @(Select-AgentsToUpdate -CheckIns @($CheckIns) -CurrentCode $script:agentCode -Sent $script:agentUpdatesSent | Where-Object { -not (Test-AgentKeyMismatch -Agent $_ -KeyId $keyId) })
         if (-not $todo) { return }
         $folder = Get-DashboardFolder
         $key = Get-AgentSigningKey -ContentRoot $script:root
@@ -1207,10 +1217,11 @@ function Update-AdRowsLive {
 function Set-AdRowValues($States, $CheckIns) {
     $checkIns = @($CheckIns)
     $states = if ($States) { $States } else { @{} }
+    $keyId = Get-ConsoleKeyId
     @($script:adRows | ForEach-Object {
         $check = if ($script:adOnline.ContainsKey($_.Address)) { $script:adOnline[$_.Address] }
         $agent = Find-AgentCheckIn -CheckIns $checkIns -ComputerName $_.Name
-        $view = Get-AgentRowView -Check $check -Agent $agent -Name $_.Name -CurrentCode $script:agentCode -Checking:([bool]$script:adCheck)
+        $view = Get-AgentRowView -Check $check -Agent $agent -Name $_.Name -CurrentCode $script:agentCode -KeyId $keyId -Checking:([bool]$script:adCheck)
         # The address the online check reached; when the network check got no way in, the one the PC's agent reported
         # lately (the PC's own word, DNS can be old); a PC found by IP shows that IP.
         $agentIp = if ($agent -and $agent.Online -and $agent.ipAddress) { "$($agent.ipAddress)" } else { '' }
@@ -1219,6 +1230,8 @@ function Set-AdRowValues($States, $CheckIns) {
         $_ | Add-Member -NotePropertyName Agent -NotePropertyValue $view.Agent -Force
         $_ | Add-Member -NotePropertyName AgentDetail -NotePropertyValue $view.AgentDetail -Force
         $_ | Add-Member -NotePropertyName HasAgent -NotePropertyValue ([bool]($agent -and $agent.Online)) -Force
+        # An agent that trusts another console key refuses this console's jobs: Reimage installs it again first.
+        $_ | Add-Member -NotePropertyName AgentOtherKey -NotePropertyValue ([bool]($agent -and $agent.Online -and (Test-AgentKeyMismatch -Agent $agent -KeyId $keyId))) -Force
         $_ | Add-Member -NotePropertyName Reimage -NotePropertyValue $(if ($states.ContainsKey($_.Name)) { $states[$_.Name] } else { '' }) -Force -PassThru
     })
 }
@@ -1483,12 +1496,15 @@ $ui.BtnAdReimage.Add_Click({ Invoke-Safely {
     # once it checks in. A PC outside the domain can't run the agent.
     $local = @($rows | Where-Object { -not $_.HasAgent -and $_.PSObject.Properties['NotInDomain'] -and $_.NotInDomain })
     if ($local) { Show-Error "$($local[0].Name) is not in the domain, so it can't have the agent: reimage it from the USB stick."; return }
-    $noAgent = @($rows | Where-Object { -not $_.HasAgent })
+    # A PC whose agent trusts another console key (TES: "Refused, it is not signed by the console") gets the agent
+    # again too: Install agent gives it this console's key.
+    $otherKey = @($rows | Where-Object { $_.HasAgent -and $_.PSObject.Properties['AgentOtherKey'] -and $_.AgentOtherKey })
+    $noAgent = @($rows | Where-Object { -not $_.HasAgent }) + $otherKey
     $text = "ERASE and reinstall Windows on $($rows.Count) PC(s) with answer file ${answer}?`n`n$(($rows | ForEach-Object Name) -join ', ')`n`n" +
         'Each PC restarts after a 60 second warning, and anyone logged on loses unsaved work.'
     if ($noAgent) {
         $names = (@($noAgent | Select-Object -First 5 | ForEach-Object Name) -join ', ') + $(if ($noAgent.Count -gt 5) { ', ...' })
-        $text += "`n`nNo agent checks in from ${names}: it is installed first (PowerShell remoting or file sharing, your Deploy Settings account), and each one is reimaged once it checks in. One that can't get it is left as it is."
+        $text += "`n`nNo agent (or one with another console's key) on ${names}: it is installed first (PowerShell remoting or file sharing, your Deploy Settings account), and each one is reimaged once it checks in. One that can't get it is left as it is."
     }
     if ($rebuild) { $text += "`n`nThe network boot image is built first ($rebuild), which takes a few minutes." }
     if (-not (Confirm-Action $text)) { return }

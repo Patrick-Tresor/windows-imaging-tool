@@ -24,6 +24,8 @@ try {
     Remove-Item (Join-Path $root 'config/agent-public-key.xml')
     Assert-Equal (Get-AgentPublicKey -ContentRoot $root) $public 'a deleted public key file is written again from the private key'
     Assert-Equal ((Get-AgentKeyId $public).Length) 12 'a key has a short id for the logs'
+    [IO.File]::WriteAllText((Join-Path $root 'config/agent-public-key.xml'), (New-AgentKeyPair).Public)
+    Assert-Equal (Get-AgentPublicKey -ContentRoot $root) $public 'a public key file from another key pair is written again from the private key'
 
     # A PC's check-in.
     $now = [datetime]::new(2026, 11, 23, 15, 0, 0, [DateTimeKind]::Local)
@@ -80,6 +82,25 @@ try {
     $pc1v = $pc1.PSObject.Copy(); $pc1v.agentVersion = 'v1.35'; $pc1v | Add-Member -NotePropertyName agentCode -NotePropertyValue 'c1' -Force
     Assert-Equal (Get-AgentRowView -Check $null -Agent $pc1v -Name 'PC01' -CurrentCode 'c1').Agent 'v1.35, seen 4 min ago' 'the Agent column: its version (v1.x) and when it last checked in'
     Assert-Equal (Get-AgentRowView -Check $null -Agent $pc1v -Name 'PC01' -CurrentCode 'c2').Agent 'v1.35 updating, seen 4 min ago' 'an agent the console is updating'
+    # TES: an agent that trusts another console key refuses every job from this one.
+    $keyed = New-AgentCheckIn -Identity $identity -AgentId 'agent-1' -KeyIds @('aaaaaaaaaaaa') -Now $now
+    Assert-Equal (@($keyed.keyIds) -join ',') 'aaaaaaaaaaaa' 'a check-in says which console keys the agent trusts'
+    Assert-Equal (@(($keyed | ConvertTo-Json -Depth 4 | ConvertFrom-Json).keyIds).Count) 1 'one key stays a list in the check-in file'
+    Assert-Equal (Test-AgentKeyMismatch -Agent $keyed -KeyId 'aaaaaaaaaaaa') $false 'an agent with this console key'
+    Assert-Equal (Test-AgentKeyMismatch -Agent $keyed -KeyId 'bbbbbbbbbbbb') $true 'an agent with another console key'
+    Assert-Equal (Test-AgentKeyMismatch -Agent $keyed -KeyId '') $false 'no console key yet: nothing to compare'
+    $oldRefused = [pscustomobject]@{ computerName = 'TES'; job = [pscustomobject]@{ action = 'reimage'; state = 'Refused'; message = 'it is not signed by the console' } }
+    Assert-Equal (Test-AgentKeyMismatch -Agent $oldRefused -KeyId 'bbbbbbbbbbbb') $true 'an agent from before keyIds that refused a job as not signed'
+    $oldRefused.job.message = 'it expired'
+    Assert-Equal (Test-AgentKeyMismatch -Agent $oldRefused -KeyId 'bbbbbbbbbbbb') $false 'an old agent that refused a job for another reason'
+    $pcKey = $pc1v.PSObject.Copy(); $pcKey | Add-Member -NotePropertyName keyIds -NotePropertyValue @('aaaaaaaaaaaa') -Force
+    $view = Get-AgentRowView -Check $null -Agent $pcKey -Name 'PC01' -CurrentCode 'c2' -KeyId 'bbbbbbbbbbbb'
+    Assert-Equal $view.Agent 'v1.35 other key, seen 4 min ago' 'the Agent column says the agent has another console key'
+    Assert-Equal ($view.AgentDetail -match 'another console key') $true 'and the tooltip says what to do'
+    Assert-Equal (Get-AgentRowView -Check $null -Agent $pcKey -Name 'PC01' -CurrentCode 'c1' -KeyId 'aaaaaaaaaaaa').Agent 'v1.35, seen 4 min ago' 'an agent with this console key'
+    $consoleText = [IO.File]::ReadAllText((Join-Path $repo 'src/Console/ImagingConsole.ps1'))
+    Assert-Equal ($consoleText -match '\$noAgent = @\(\$rows \| Where-Object \{ -not \$_.HasAgent \}\) \+ \$otherKey') $true 'Reimage installs the agent again first on a PC with another console key'
+    Assert-Equal ($console -match 'Test-AgentKeyMismatch -Agent \$agent') $true 'the reimage stops with a clear reason on a PC with another console key'
     $pc1v.agentVersion = 'abc1234 (2026-11-26 10:00)'
     Assert-Equal (Get-AgentRowView -Check $null -Agent $pc1v -Name 'PC01' -CurrentCode 'c1').Agent 'abc1234, seen 4 min ago' 'a commit shows without its date'
     $view = Get-AgentRowView -Check ([pscustomobject]@{ Online = $true; State = 'Yes'; Detail = 'WinRM answers' }) -Agent $null -Name 'PC03'
@@ -144,6 +165,17 @@ try {
     & $refuse 'a job without signature is refused' { param($j) $j.signature = '' } '*not signed*'
     $other = (New-AgentKeyPair)
     & $refuse 'a job signed with another key is refused' { param($j) $null = Set-AgentJobSignature -Job $j -PrivateKey $other.Private } '*not signed*'
+    # TES: the PC trusts another console's key; the refusal names both keys.
+    Assert-Equal $read.keyId (Get-AgentKeyId $public) 'a job says which console key signed it'
+    & $refuse 'a PC that trusts another console key says so' { param($j) } "*another console key ($(Get-AgentKeyId $public), this PC trusts $(Get-AgentKeyId $other.Public))*Install agent*" -Keys @($other.Public)
+    & $refuse 'a PC that trusts the console key among others takes it' { param($j) $j.delaySeconds = 0 } '*not signed by the console*' -Keys @($other.Public, $public)
+    Assert-Equal ($null -eq (Test-AgentJob -Job $read -PublicKeys @($other.Public, $public) -Identity $mine -Now $now.AddMinutes(1))) $true 'a PC that trusts several keys takes a job signed with one of them'
+    # Old consoles signed with SignData(..., 'SHA256'): the same signature as SignHash over SHA256CryptoServiceProvider.
+    $old = $read | ConvertTo-Json -Depth 4 | ConvertFrom-Json
+    $rsa = New-Object Security.Cryptography.RSACryptoServiceProvider
+    try { $rsa.PersistKeyInCsp = $false; $rsa.FromXmlString($private); $old.signature = [Convert]::ToBase64String($rsa.SignData([Text.Encoding]::UTF8.GetBytes((Get-AgentJobText $old)), 'SHA256')) } finally { $rsa.Dispose() }
+    Assert-Equal $old.signature $read.signature 'the signature is the same as old consoles made'
+    Assert-Equal (Test-AgentJobSignature -Job $old -PublicKeys @($public)) $true 'a job signed by an old console is taken'
     & $refuse 'a PC with no console key takes no job' { param($j) } '*no console key*' -Keys @()
     & $refuse 'another PC refuses it' { param($j) } '*serial*' -Identity ([pscustomobject]@{ serial = 'XYZ'; uuid = '4C4C4544-0001'; agentId = 'agent-1' })
     & $refuse 'a PC with the same serial but another UUID refuses it' { param($j) } '*UUID*' -Identity ([pscustomobject]@{ serial = 'ABC123'; uuid = 'OTHER'; agentId = 'agent-1' })

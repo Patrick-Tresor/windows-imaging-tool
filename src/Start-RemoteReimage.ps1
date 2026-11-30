@@ -90,6 +90,8 @@ try {
     if (-not $StatusFolder) { $StatusFolder = Join-Path $ContentRoot 'Status' }
     $agentKey = Get-AgentSigningKey -ContentRoot $(if ($KeyRoot) { $KeyRoot } else { $ContentRoot })
     if (-not $agentKey) { throw 'No agent signing key (config\secrets\agent-key.xml) on this content root: click Install agent on the Computers tab once, it makes the key.' }
+    $keyId = Get-AgentKeyId (ConvertTo-AgentPublicKey $agentKey)
+    Write-Host "Jobs are signed with console key $keyId ($(if ($KeyRoot) { $KeyRoot } else { $ContentRoot })\config\secrets\agent-key.xml)"
     try { $checkIns = @(Get-AgentCheckIns -StatusFolder $StatusFolder) } catch { Write-Host "Could not read the agents' check-ins in ${StatusFolder}: $($_.Exception.Message)" }
     # The agents write their job's progress there as their computer accounts.
     if ($checkIns) { try { $null = Grant-StatusFolderAccess -StatusFolder $StatusFolder } catch { } }
@@ -105,6 +107,12 @@ try {
         if (-not $agent.Online) {
             Write-Host "$($p.Name): its agent last checked in $($agent.LastSeenText): the PC is off, asleep or off the network."
             Stop-PcStep $p "Not reimaged: its agent last checked in $($agent.LastSeenText); turn the PC on and try again"; continue
+        }
+        # TES: its agent trusted another console key and refused the job as "not signed by the console".
+        if (Test-AgentKeyMismatch -Agent $agent -KeyId $keyId) {
+            $trusts = if ($agent.PSObject.Properties['keyIds']) { "console key $(@($agent.keyIds) -join ', ')" } else { 'another console key (its last job was refused as not signed)' }
+            Write-Host "$($p.Name): its agent trusts $trusts, not this console's key $keyId, so it refuses this console's jobs. The agent was put there by another console or content root. Select the PC and click Install agent: that gives it this console's key. Then reimage it."
+            Stop-PcStep $p 'Not reimaged: its agent trusts another console key; click Install agent on it, then Reimage (see the log)'; continue
         }
         try {
             $problems = @(Test-RemoteTarget -Info (ConvertTo-AgentTargetInfo $agent) -ExpectedName $p.Name)
@@ -154,6 +162,9 @@ try {
                 if (($js -and $js.state -in 'Refused', 'Failed') -or (Get-Date) -gt $p.QueuedAt.AddMinutes($AgentPickupMinutes)) {
                     $why = if ($js) { "its agent: $($js.state), $($js.message)" } else { "its agent did not take the job within $AgentPickupMinutes min" }
                     Write-Host "$($p.Name): $why"
+                    if ($js -and "$($js.message)" -match 'not signed by the console|another console key') {
+                        Write-Host "$($p.Name): its agent does not trust this console's key $keyId (agent put there by another console or content root, or before a key change). Select the PC and click Install agent, then reimage it. Its log: C:\Windows\Temp\ImagingAgent.log."
+                    }
                     Remove-AgentJob -StatusFolder $StatusFolder -Serial $p.Serial
                     Remove-ReimageJob -ContentRoot $ContentRoot -Serial $p.Serial
                     Stop-PcStep $p "Not reimaged: $why (see the log)"

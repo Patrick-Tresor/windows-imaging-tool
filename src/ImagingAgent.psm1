@@ -105,8 +105,11 @@ function Get-AgentSigningKey {
     $pub = Join-AgentPath $ContentRoot $script:PublicKeyFile
     if ([IO.File]::Exists($path)) {
         $key = [IO.File]::ReadAllText($path).Trim()
-        # The public key file was deleted (or never copied): write it again from the private key.
-        if (-not [IO.File]::Exists($pub)) { [IO.File]::WriteAllText($pub, (ConvertTo-AgentPublicKey $key), [Text.Encoding]::ASCII) }
+        # The public key file was deleted (or never copied), or belongs to another key pair (a config folder copied
+        # from elsewhere): write it again from the private key, or every PC would trust a key no job is signed with.
+        $want = ConvertTo-AgentPublicKey $key
+        $have = if ([IO.File]::Exists($pub)) { [IO.File]::ReadAllText($pub).Trim() } else { '' }
+        if ($have -ne $want) { [IO.File]::WriteAllText($pub, $want, [Text.Encoding]::ASCII) }
         return $key
     }
     if (-not $Create) { return $null }
@@ -131,12 +134,38 @@ function Get-AgentPublicKey {
     [IO.File]::ReadAllText((Join-AgentPath $ContentRoot $script:PublicKeyFile)).Trim()
 }
 
+function Get-AgentSha256([byte[]]$Bytes) {
+    # SHA-256 through Windows' own provider: [SHA256]::Create() and SignData(..., 'SHA256') use SHA256Managed in
+    # Windows PowerShell, which throws on a PC whose policy turns on FIPS mode (the job was then "not signed").
+    $sha = New-Object Security.Cryptography.SHA256CryptoServiceProvider
+    try { , $sha.ComputeHash($Bytes) } finally { $sha.Dispose() }
+}
+
 function Get-AgentKeyId {
     # A short name for a public key (first 12 hex of its SHA-256), for the logs: which console's key a PC trusts.
     param([Parameter(Mandatory)][string]$PublicKey)
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try { (($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($PublicKey.Trim())) | ForEach-Object { $_.ToString('x2') }) -join '').Substring(0, 12) }
-    finally { $sha.Dispose() }
+    $hash = Get-AgentSha256 ([Text.Encoding]::UTF8.GetBytes($PublicKey.Trim()))
+    (($hash | ForEach-Object { $_.ToString('x2') }) -join '').Substring(0, 12)
+}
+
+function Get-AgentKeyIds {
+    # The ids of the console keys an agent trusts (agent.json publicKeys).
+    param([string[]]$PublicKeys)
+    @($PublicKeys | Where-Object { $_ } | ForEach-Object { Get-AgentKeyId $_ } | Select-Object -Unique)
+}
+
+function Test-AgentKeyMismatch {
+    <#
+    .SYNOPSIS
+        Console: $true when a PC's agent does not trust this console's key (-KeyId, Get-AgentKeyId of the public key),
+        so it refuses every job from it (reimage, update, apps). An agent reports the keys it trusts (keyIds); an older
+        one that does not shows it by refusing a job as not signed. Install agent puts this console's key on it.
+    #>
+    param($Agent, [string]$KeyId)
+    if (-not $Agent -or -not $KeyId) { return $false }
+    if ($Agent.PSObject.Properties['keyIds']) { return @(@($Agent.keyIds) | Where-Object { $_ } | ForEach-Object { "$_" }) -notcontains $KeyId }
+    $job = if ($Agent.PSObject.Properties['job']) { $Agent.job } else { $null }
+    [bool]($job -and "$($job.state)" -eq 'Refused' -and "$($job.message)" -match 'not signed by the console|another console key')
 }
 
 #endregion
@@ -195,6 +224,10 @@ function Get-AgentCodeHash {
     try { ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($lines -join "`n"))))).Replace('-', '').Substring(0, 12) } finally { $sha.Dispose() }
 }
 
+# RSA PKCS#1 v1.5 over the SHA-256 of Get-AgentJobText: the same signature SignData(..., 'SHA256') made before, so
+# old consoles and old agents still agree with new ones. The hash comes from Get-AgentSha256 (FIPS-safe).
+$script:Sha256Oid = '2.16.840.1.101.3.4.2.1'
+
 function Set-AgentJobSignature {
     # Adds signature (base64 RSA SHA-256 over Get-AgentJobText) to the job.
     param([Parameter(Mandatory)]$Job, [Parameter(Mandatory)][string]$PrivateKey)
@@ -202,24 +235,26 @@ function Set-AgentJobSignature {
     try {
         $rsa.PersistKeyInCsp = $false
         $rsa.FromXmlString($PrivateKey)
-        $sig = $rsa.SignData([Text.Encoding]::UTF8.GetBytes((Get-AgentJobText $Job)), 'SHA256')
+        $sig = $rsa.SignHash((Get-AgentSha256 ([Text.Encoding]::UTF8.GetBytes((Get-AgentJobText $Job)))), $script:Sha256Oid)
     } finally { $rsa.Dispose() }
     $Job | Add-Member -NotePropertyName signature -NotePropertyValue ([Convert]::ToBase64String($sig)) -Force
     $Job
 }
 
 function Test-AgentJobSignature {
-    param([Parameter(Mandatory)]$Job, [string[]]$PublicKeys)
+    # $true when one of -PublicKeys signed the job. -Problem gets why a check could not run (logged by the agent).
+    param([Parameter(Mandatory)]$Job, [string[]]$PublicKeys, [ref]$Problem)
     if (-not $Job.PSObject.Properties['signature'] -or -not $Job.signature) { return $false }
     try { $sig = [Convert]::FromBase64String("$($Job.signature)") } catch { return $false }
-    $data = [Text.Encoding]::UTF8.GetBytes((Get-AgentJobText $Job))
+    try { $hash = Get-AgentSha256 ([Text.Encoding]::UTF8.GetBytes((Get-AgentJobText $Job))) }
+    catch { if ($Problem) { $Problem.Value = $_.Exception.Message }; return $false }
     foreach ($k in @($PublicKeys | Where-Object { $_ })) {
         $rsa = New-Object Security.Cryptography.RSACryptoServiceProvider
         try {
             $rsa.PersistKeyInCsp = $false
             $rsa.FromXmlString($k)
-            if ($rsa.VerifyData($data, 'SHA256', $sig)) { return $true }
-        } catch { } finally { $rsa.Dispose() }
+            if ($rsa.VerifyHash($hash, $script:Sha256Oid, $sig)) { return $true }
+        } catch { if ($Problem) { $Problem.Value = $_.Exception.Message } } finally { $rsa.Dispose() }
     }
     $false
 }
@@ -302,6 +337,8 @@ function New-AgentJob {
         if ($Action -eq 'installapps') { $job | Add-Member -NotePropertyName apps -NotePropertyValue ($Apps -join ', ') }
         if ($Action -in 'installapps', 'update') { $job | Add-Member -NotePropertyName payloadSha256 -NotePropertyValue $payload }
         $job = Set-AgentJobSignature -Job $job -PrivateKey $PrivateKey
+        # Which console key signed it (outside the signature, only for the PC's refusal message).
+        $job | Add-Member -NotePropertyName keyId -NotePropertyValue (Get-AgentKeyId (ConvertTo-AgentPublicKey $PrivateKey)) -Force
         Save-JsonFile -Path (Join-AgentPath $dir 'job.json') -InputObject $job
         $job
     } catch {
@@ -376,7 +413,14 @@ function Test-AgentJob {
     )
     if ($Job.PSObject.Properties['unreadable']) { return "the job file can't be read ($($Job.unreadable))" }
     if (-not @($PublicKeys | Where-Object { $_ })) { return 'this PC has no console key, so it takes no jobs' }
-    if (-not (Test-AgentJobSignature -Job $Job -PublicKeys $PublicKeys)) { return 'it is not signed by the console' }
+    $problem = ''
+    if (-not (Test-AgentJobSignature -Job $Job -PublicKeys $PublicKeys -Problem ([ref]$problem))) {
+        # TES: the PC trusted another console key (agent put there by another console or content root).
+        $mine = @(Get-AgentKeyIds $PublicKeys)
+        $by = if ($Job.PSObject.Properties['keyId'] -and $Job.keyId) { "$($Job.keyId)" } else { '' }
+        if ($by -and $mine -notcontains $by) { return "it is signed with another console key ($by, this PC trusts $($mine -join ', ')): click Install agent on it" }
+        return "it is not signed by the console (this PC trusts key $($mine -join ', ')$(if ($problem) { "; check failed: $problem" }))"
+    }
     if ("$($Job.version)" -ne '1') { return "job version $($Job.version) is not known to this agent" }
     if ($Job.action -notin 'reimage', 'installapps', 'update') { return "action '$($Job.action)' is not known to this agent" }
     if ("$($Job.serial)".Trim().ToUpperInvariant() -ne "$($Identity.serial)".Trim().ToUpperInvariant()) { return "it is for serial $($Job.serial)" }
@@ -472,6 +516,7 @@ function New-AgentCheckIn {
         [Parameter(Mandatory)][string]$AgentId,
         [string]$AgentVersion,
         [string]$AgentCode,
+        [string[]]$KeyIds,
         [int]$CheckInSeconds = 30,
         [string]$ComputerName = $env:COMPUTERNAME,
         [string]$Account,
@@ -514,6 +559,8 @@ function New-AgentCheckIn {
         agentId        = $AgentId
         agentVersion   = $AgentVersion
         agentCode      = $AgentCode
+        # The console keys it takes jobs from (Get-AgentKeyId): the console sees a PC that would refuse its jobs.
+        keyIds         = @($KeyIds | Where-Object { $_ })
         # Minutes too, rounded up: a console from before checkInSeconds reads only that.
         checkInMinutes = [int][Math]::Max(1, [Math]::Ceiling($CheckInSeconds / 60))
         checkInSeconds = $CheckInSeconds
@@ -630,12 +677,13 @@ function Get-AgentRowView {
         a PC with no agent shows what the network check found ("None, PC online": Install agent can reach it).
         -Checking: the network check is still running.
     #>
-    param($Check, $Agent, [string]$Name, [string]$CurrentCode, [switch]$Checking)
+    param($Check, $Agent, [string]$Name, [string]$CurrentCode, [string]$KeyId, [switch]$Checking)
     $version = Get-AgentVersionText -Agent $Agent -CurrentCode $CurrentCode
+    $wrongKey = Test-AgentKeyMismatch -Agent $Agent -KeyId $KeyId
     $detail = @()
     if ($Agent) {
         $v = if ($Agent.PSObject.Properties['agentVersion'] -and $Agent.agentVersion) { "$($Agent.agentVersion)" -replace '\s*\(.*\)$' } else { 'Agent' }
-        if ($version.Text -eq 'Updating') { $v += ' updating' } elseif ($version.Text -eq 'Old') { $v += ' old' }
+        if ($wrongKey) { $v += ' other key' } elseif ($version.Text -eq 'Updating') { $v += ' updating' } elseif ($version.Text -eq 'Old') { $v += ' old' }
         $seen = "$($Agent.LastSeenText)"
         if ($seen -notmatch '^\d') { $seen = $seen.Substring(0, 1).ToLowerInvariant() + $seen.Substring(1) }
         $text = if ($Agent.Online) { "$v, seen $seen" } else { "$v, off (seen $seen)" }
@@ -645,7 +693,8 @@ function Get-AgentRowView {
         if ($Agent.result) { $detail += "$($Agent.result)" }
         if ($Agent.userSignedIn) { $detail += "Signed in: $($Agent.userSignedIn)" }
         if ($Agent.job -and $Agent.job.state) { $detail += "Last job: $($Agent.job.action) $($Agent.job.state)$(if ($Agent.job.message) { " ($($Agent.job.message))" })" }
-        if ($version.Detail) { $detail += $version.Detail }
+        if ($wrongKey) { $detail += 'Its agent trusts another console key, so it refuses this console''s jobs. Reimage installs the agent again first; or select the PC and click Install agent.' }
+        elseif ($version.Detail) { $detail += $version.Detail }
     } else {
         $state = if ($Check) { "$($Check.State)" } else { '' }
         $text = if ($Checking -and -not $Check) { 'None, checking...' } else {
@@ -936,7 +985,7 @@ function Publish-AgentInstaller {
 #endregion
 
 Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
-    New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId,
+    New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
     Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentBitLockerCheck, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob,
     New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Find-AgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, Get-AgentKnownAddresses, Select-RowsWithoutAgent, Get-AgentRowView,
     Get-AgentCheckInSeconds, New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem

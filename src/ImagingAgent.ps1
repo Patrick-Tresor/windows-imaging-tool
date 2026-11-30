@@ -144,8 +144,10 @@ $identity = Get-Identity
 $script:agentVersion = if ($config.deploy -and $config.deploy.toolVersion) { "$($config.deploy.toolVersion)" } else { '' }
 # This agent's code version: the console compares it with its own and sends an update job when they differ.
 $script:agentCode = try { Get-AgentCodeHash -Folder $dir } catch { '' }
+# The console keys it takes jobs from, in every check-in: the console sees a PC that would refuse its jobs.
+$script:keyIds = @(try { Get-AgentKeyIds $keys } catch { Write-Log "Could not read the console keys: $($_.Exception.Message)" })
 Write-Log ("Agent started: {0}, serial {1}, agent id {2}, checks in to {3} every {4} s; {5}" -f $env:COMPUTERNAME, $identity.serial, $state.agentId, $statusFolder, $every,
-    $(if ($keys) { "takes jobs signed by console key $(@($keys | ForEach-Object { Get-AgentKeyId $_ }) -join ', ')" } else { 'no console key: takes no jobs' }))
+    $(if ($keys) { "takes jobs signed by console key $($script:keyIds -join ', ')" } else { 'no console key: takes no jobs' }))
 if (-not (Test-UsableSerial $identity.serial)) { Write-Log "The BIOS serial '$($identity.serial)' is not unique to this PC: the agent can't check in. It stops."; exit 1 }
 
 $script:lastCheckIn = [datetime]::MinValue
@@ -159,7 +161,7 @@ function Send-CheckIn {
     $deploy = if ($config.PSObject.Properties['deploy']) { $config.deploy } else { $null }
     $script:lastCheckIn = Get-Date
     # A problem building the record is logged (once) and tried again at the next check-in: the agent keeps running.
-    $record = try { New-AgentCheckIn -Identity $identity -Network $net -Deploy $deploy -AgentId $state.agentId -AgentVersion $script:agentVersion -AgentCode $script:agentCode -CheckInSeconds $every `
+    $record = try { New-AgentCheckIn -Identity $identity -Network $net -Deploy $deploy -AgentId $state.agentId -AgentVersion $script:agentVersion -AgentCode $script:agentCode -KeyIds $script:keyIds -CheckInSeconds $every `
         -Account $script:account -AccountSid $script:accountSid -Os $(if ($os) { "$($os.Caption) $($os.Version)".Trim() }) -UserSignedIn "$($cs.UserName)" `
         -BootTime $(if ($os) { $os.LastBootUpTime }) -FreeC $free -Result (Get-DeployResultLine) -Job $state.lastJob -ErrorAction Stop
     } catch {
