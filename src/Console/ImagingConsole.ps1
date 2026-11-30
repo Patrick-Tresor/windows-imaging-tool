@@ -1871,6 +1871,21 @@ foreach ($card in $ui.CardDashRunning, $ui.CardDashSucceeded, $ui.CardDashWarnin
     $card.Add_MouseLeftButtonUp({ param($sender, $e) Invoke-Safely { $script:dashFilter = "$($sender.Tag)"; Update-Dashboard } })
 }
 $ui.BtnDashHistory.Add_Click({ Invoke-Safely { $script:dashFilter = 'History'; Update-Dashboard } })
+$ui.BtnDashExport.Add_Click({ Invoke-Safely {
+    # Every deployment, on the Dashboard and in History, to a CSV for Excel (its list separator: ; on a French PC).
+    if (-not (Test-RootReady)) { return }
+    $folder = Get-DashboardFolder
+    $live = @(if ($folder) { Get-DeploymentStatus -Folder $folder })
+    $history = @(Get-DeploymentHistoryRows -ContentRoot $script:root -DashboardLogFiles @($live | ForEach-Object LogFile))
+    $report = @(ConvertTo-DeploymentReportRows -Rows (@($live) + @($history)))
+    if (-not $report) { Show-Error 'There is no deployment to export yet.'; return }
+    $dlg = New-Object Microsoft.Win32.SaveFileDialog
+    $dlg.Filter = 'CSV file (*.csv)|*.csv'
+    $dlg.FileName = 'Deployments-{0:yyyy-MM-dd}.csv' -f (Get-Date)
+    if (-not $dlg.ShowDialog($window)) { return }
+    $report | Export-Csv -LiteralPath $dlg.FileName -NoTypeInformation -UseCulture -Encoding UTF8
+    Set-Status "Exported $($report.Count) deployment(s) to $($dlg.FileName)"
+} })
 
 function Open-DashLog {
     $r = $ui.GridDash.SelectedItem

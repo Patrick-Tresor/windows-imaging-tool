@@ -419,6 +419,7 @@
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
               <TextBlock x:Name="TxtDashShowing" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
               <Button x:Name="BtnDashOpen" DockPanel.Dock="Right" Content="Open folder" Margin="8,0,0,0"/>
+              <Button x:Name="BtnDashExport" DockPanel.Dock="Right" Content="Export..." Margin="8,0,0,0" ToolTip="Save every deployment (on the Dashboard and in History) to a CSV file that opens in Excel: computer, serial, model, result, answer file, image, date."/>
               <Button x:Name="BtnDashHistory" DockPanel.Dock="Right" Content="History" Margin="8,0,0,0" ToolTip="Deployments removed or cleared from the Dashboard, with their final log. Click a count box to go back."/>
               <TextBlock/>
             </DockPanel>
