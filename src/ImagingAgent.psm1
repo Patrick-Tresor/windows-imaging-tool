@@ -177,7 +177,11 @@ function Test-AgentKeyMismatch {
 $script:JobFields = @('version', 'id', 'action', 'serial', 'uuid', 'agentId', 'computerName', 'createdAt', 'expiresAt', 'bootWimSha256', 'delaySeconds', 'message', 'requestedBy')
 # Fields added later (install apps jobs): signed too, but only when the job has them, so a reimage job reads the same
 # as before and agents installed before them still take it.
-$script:OptionalJobFields = @('apps', 'payloadSha256')
+# startAt: a reimage scheduled for later (Patrick, 2026-11-30); an agent from before it can't check the signature
+# of such a job and refuses it, so the console only schedules on agents that report the 'startAt' feature.
+$script:OptionalJobFields = @('apps', 'payloadSha256', 'startAt')
+# What this agent knows beyond the first version, in its check-in, so the console only asks for what it can do.
+$script:AgentFeatures = @('startAt', 'userFiles')
 
 function Get-AgentJobText {
     param([Parameter(Mandatory)]$Job)
@@ -280,6 +284,8 @@ function New-AgentJob {
         [int]$DelaySeconds = 60,
         [string]$Message = 'IT is reinstalling Windows on this PC. Save your work: it restarts shortly.',
         [int]$ExpiresMinutes = 60,
+        # A reimage at a later time: the agent keeps the job (state Scheduled) until then. It expires ExpiresMinutes after it.
+        [Nullable[datetime]]$StartAt,
         [datetime]$Now = (Get-Date),
         [scriptblock]$SetFolderAccess = { param($Folder, $Account) Set-AgentJobFolderAccess -Folder $Folder -Account $Account }
     )
@@ -336,6 +342,11 @@ function New-AgentJob {
         }
         if ($Action -eq 'installapps') { $job | Add-Member -NotePropertyName apps -NotePropertyValue ($Apps -join ', ') }
         if ($Action -in 'installapps', 'update') { $job | Add-Member -NotePropertyName payloadSha256 -NotePropertyValue $payload }
+        if ($StartAt -and $Action -eq 'reimage' -and ([datetime]$StartAt) -gt $Now) {
+            $at = ([datetime]$StartAt).ToUniversalTime()
+            $job | Add-Member -NotePropertyName startAt -NotePropertyValue $at.ToString('o')
+            $job.expiresAt = $at.AddMinutes($ExpiresMinutes).ToString('o')
+        }
         $job = Set-AgentJobSignature -Job $job -PrivateKey $PrivateKey
         # Which console key signed it (outside the signature, only for the PC's refusal message).
         $job | Add-Member -NotePropertyName keyId -NotePropertyValue (Get-AgentKeyId (ConvertTo-AgentPublicKey $PrivateKey)) -Force
@@ -435,6 +446,7 @@ function Test-AgentJob {
     if ($expires.ToUniversalTime() -lt $utc.AddMinutes(-$ClockSkewMinutes)) { return "it expired at $($expires.ToLocalTime().ToString('yyyy-MM-dd HH:mm'))" }
     if ($created.ToUniversalTime() -gt $utc.AddMinutes($ClockSkewMinutes)) { return 'it was made in the future (is this PC''s clock right?)' }
     if ($Job.action -eq 'reimage' -and "$($Job.bootWimSha256)" -notmatch '^[0-9A-Fa-f]{64}$') { return 'it has no boot image checksum' }
+    if ($Job.PSObject.Properties['startAt'] -and "$($Job.startAt)" -and -not (ConvertFrom-AgentTime $Job.startAt)) { return 'its start time can''t be read' }
     if ($Job.action -eq 'update' -and "$(if ($Job.PSObject.Properties['payloadSha256']) { $Job.payloadSha256 })" -notmatch '^[0-9A-Fa-f]{64}$') { return 'it has no checksum for the agent files' }
     if ($Job.action -eq 'installapps') {
         if (-not (Get-AgentJobApps $Job)) { return 'it names no application' }
@@ -443,6 +455,75 @@ function Test-AgentJob {
         if (@(Get-AgentJobApps $Job | Where-Object { $_ -match '[\\/:*?"<>|]|\.\.' })) { return 'an application name is not a folder name' }
     }
     $null
+}
+
+function Get-AgentJobStartTime {
+    # PC: when a scheduled job starts (local time), while that is still to come; $null when it runs now.
+    param([Parameter(Mandatory)]$Job, [datetime]$Now = (Get-Date))
+    if (-not $Job.PSObject.Properties['startAt'] -or -not "$($Job.startAt)") { return $null }
+    $at = ConvertFrom-AgentTime $Job.startAt
+    if ($at -and $at.ToUniversalTime() -gt $Now.ToUniversalTime()) { return $at.ToLocalTime() }
+    $null
+}
+
+function Get-UserFilesSummary {
+    <#
+    .SYNOPSIS
+        PC (the agent, about hourly): the files people keep only on this PC, in each profile's Desktop, Documents and
+        Downloads, so the console can warn before a reimage erases them (Patrick, 2026-11-30). Nothing is copied.
+        Shortcuts, desktop.ini and folders that are links (OneDrive's known folder move puts the real ones in OneDrive)
+        don't count; system and service profiles are skipped. Stops counting after -MaxSeconds.
+        Returns { files, mb, users = @('jdoe: 34 files, 120 MB'), checkedAt } or files 0.
+    #>
+    param([string]$UsersRoot = $(if ($env:SystemDrive) { "$env:SystemDrive\Users" } else { 'C:\Users' }), [int]$MaxSeconds = 30, [datetime]$Now = (Get-Date))
+    $skip = @('Public', 'Default', 'Default User', 'All Users', 'defaultuser0', 'WDAGUtilityAccount')
+    $until = (Get-Date).AddSeconds($MaxSeconds)
+    $total = 0; $bytes = [int64]0; $users = @(); $partial = $false
+    $profiles = @(if ([IO.Directory]::Exists($UsersRoot)) { [IO.Directory]::GetDirectories($UsersRoot) })
+    foreach ($p in $profiles) {
+        $name = [IO.Path]::GetFileName($p)
+        if ($skip -contains $name -or $name -like 'defaultuser*' -or $name -like '.*') { continue }
+        $n = 0; $b = [int64]0
+        foreach ($sub in 'Desktop', 'Documents', 'Downloads') {
+            $dir = [IO.Path]::Combine($p, $sub)
+            $stack = [Collections.Generic.Stack[string]]::new()
+            $stack.Push($dir)
+            while ($stack.Count) {
+                $d = $stack.Pop()
+                try { $info = New-Object IO.DirectoryInfo $d; if (-not $info.Exists -or ($info.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue } } catch { continue }
+                try {
+                    foreach ($f in $info.GetFiles()) {
+                        if ($f.Name -eq 'desktop.ini' -or $f.Extension -in '.lnk', '.url') { continue }
+                        # Cloud-only files (OneDrive placeholders) are safe in the cloud already.
+                        if ($f.Attributes -band [IO.FileAttributes]::Offline -or ([int]$f.Attributes -band 0x400000)) { continue }
+                        $n++; $b += $f.Length
+                    }
+                    foreach ($s in $info.GetDirectories()) { $stack.Push($s.FullName) }
+                } catch { }
+                if ((Get-Date) -gt $until) { $partial = $true; break }
+            }
+            if ($partial) { break }
+        }
+        if ($n) { $users += '{0}: {1} file(s), {2} MB' -f $name, $n, [Math]::Round($b / 1MB) ; $total += $n; $bytes += $b }
+        if ($partial) { break }
+    }
+    [pscustomobject][ordered]@{ files = $total; mb = [Math]::Round($bytes / 1MB); users = @($users); partial = $partial; checkedAt = $Now.ToUniversalTime().ToString('o') }
+}
+
+function Get-UserFilesWarning {
+    # Console: one line per PC whose agent reports files kept only on it, for the Reimage confirmation. Empty when none.
+    param([object[]]$Rows, [object[]]$CheckIns)
+    @(foreach ($r in @($Rows)) {
+        $a = Find-AgentCheckIn -CheckIns $CheckIns -ComputerName $r.Name
+        if (-not $a -or -not $a.PSObject.Properties['userFiles'] -or -not $a.userFiles -or -not [int]$a.userFiles.files) { continue }
+        "$($r.Name): $(@($a.userFiles.users) -join '; ')$(if ($a.userFiles.partial) { ' (or more)' })"
+    })
+}
+
+function Test-AgentFeature {
+    # Console: does this agent (its check-in) know -Feature ('startAt', 'userFiles')?
+    param($Agent, [Parameter(Mandatory)][string]$Feature)
+    [bool]($Agent -and $Agent.PSObject.Properties['features'] -and @($Agent.features) -contains $Feature)
 }
 
 function Update-AgentDeployStatus {
@@ -527,6 +608,7 @@ function New-AgentCheckIn {
         [Nullable[int64]]$FreeC,
         [string]$Result,
         $Job,
+        $UserFiles,
         [datetime]$Now = (Get-Date)
     )
     $get = { param($o, $n) if ($o -and $o.PSObject.Properties[$n]) { $o.$n } else { $null } }
@@ -566,6 +648,9 @@ function New-AgentCheckIn {
         checkInSeconds = $CheckInSeconds
         lastSeen       = $Now.ToUniversalTime().ToString('o')
         job            = $Job
+        features       = @($script:AgentFeatures)
+        # Files kept only on this PC (Get-UserFilesSummary): the console warns before a reimage erases them.
+        userFiles      = $UserFiles
     }
 }
 
@@ -986,6 +1071,6 @@ function Publish-AgentInstaller {
 
 Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
-    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentBitLockerCheck, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob,
+    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentBitLockerCheck, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature, Get-UserFilesSummary, Get-UserFilesWarning,
     New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Find-AgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, Get-AgentKnownAddresses, Select-RowsWithoutAgent, Get-AgentRowView,
     Get-AgentCheckInSeconds, New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem

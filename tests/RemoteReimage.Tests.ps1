@@ -409,4 +409,12 @@ Assert-Equal ($consoleText -match 'Get-AgentRowView[^\r\n]*-Checking:') $true 't
 Assert-Equal ($consoleText -match 'Stop-AdOnlineCheck \}\)') $true 'closing the console stops a check still running'
 Assert-Equal ($consoleText -match '\$check\.Ip -and \(\$check\.Online -or -not \$agentIp\)') $true 'a PC the network check could not get into shows the address its agent reported'
 
+# When: the next time the clock shows that time.
+$base = [datetime]'2026-11-30T15:00:00'
+Assert-Equal (Get-ReimageStartTime -At 'Now' -Now $base) $null 'When Now: no time'
+Assert-Equal (Get-ReimageStartTime -At '20:00' -Now $base) ([datetime]'2026-11-30T20:00:00') 'a time later today'
+Assert-Equal (Get-ReimageStartTime -At '06:00' -Now $base) ([datetime]'2026-12-01T06:00:00') 'a time that passed: tomorrow'
+Assert-Throws { Get-ReimageStartTime -At 'tonight' -Now $base } '*20:00*' 'a time that is not a time'
+Assert-Equal "$(Format-ReimageStartTime ([datetime]'2026-11-30T20:00:00') -Now $base)|$(Format-ReimageStartTime ([datetime]'2026-12-01T06:00:00') -Now $base)" '20:00|tomorrow 06:00' 'start time text'
+
 Complete-Tests 'All remote reimage tests passed.'

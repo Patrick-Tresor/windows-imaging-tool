@@ -1029,6 +1029,141 @@ function Test-GenericComputerName {
     "$Name".Trim() -match '^(DESKTOP|LAPTOP|WIN)-[A-Z0-9]{7,11}$'
 }
 
+#region How many PCs copy the image at once
+
+function Get-MaxDeploysAtOnce {
+    # deploy-settings.json share.maxDeploysAtOnce: how many PCs may copy the image from the share at the same time
+    # (Patrick, 2026-11-30: a big batch must not overload the network). 0 or missing = no limit.
+    param($Settings)
+    $share = if ($Settings -and $Settings.PSObject.Properties['share']) { $Settings.share } else { $null }
+    $n = 0
+    if ($share -and $share.PSObject.Properties['maxDeploysAtOnce'] -and [int]::TryParse("$($share.maxDeploysAtOnce)", [ref]$n) -and $n -gt 0) { return $n }
+    0
+}
+
+function Enter-ImageCopySlot {
+    <#
+    .SYNOPSIS
+        Waits for one of -Max places to copy the image from the share: files slot-1 ... slot-N in -Folder (the
+        share's Status\Slots), each made with CreateNew so two PCs never take the same one. A place older than
+        -StaleMinutes is freed (its PC lost power or the network). -OnWait { param($Busy) } every -PollSeconds while
+        all are taken. Returns the slot file to give back with Exit-ImageCopySlot.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][int]$Max, [string]$Id = $env:COMPUTERNAME,
+        [scriptblock]$OnWait, [int]$PollSeconds = 15, [int]$StaleMinutes = 120, [int]$MaxWaitMinutes = 0, [datetime]$Started = (Get-Date)
+    )
+    [void][IO.Directory]::CreateDirectory($Folder)
+    while ($true) {
+        for ($i = 1; $i -le $Max; $i++) {
+            $path = [IO.Path]::Combine($Folder, "slot-$i")
+            if ([IO.File]::Exists($path)) {
+                try { if ([IO.File]::GetLastWriteTime($path) -lt (Get-Date).AddMinutes(-$StaleMinutes)) { [IO.File]::Delete($path) } } catch { }
+            }
+            try {
+                $fs = [IO.File]::Open($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+                try { $b = [Text.Encoding]::ASCII.GetBytes("$Id $((Get-Date).ToString('o'))"); $fs.Write($b, 0, $b.Length) } finally { $fs.Dispose() }
+                return $path
+            } catch [IO.IOException] { }
+        }
+        if ($MaxWaitMinutes -gt 0 -and (Get-Date) -gt $Started.AddMinutes($MaxWaitMinutes)) { return $null }
+        if ($OnWait) { & $OnWait $Max }
+        Start-Sleep -Seconds $PollSeconds
+    }
+}
+
+function Exit-ImageCopySlot {
+    # Gives the place back (the image is on this PC's disk now). Never throws.
+    param([string]$Path)
+    if ($Path) { try { [IO.File]::Delete($Path) } catch { } }
+}
+
+#endregion
+
+#region Erase a retired PC
+
+function Get-EraseScript {
+    # diskpart: clean all writes zeros over every sector of the disk (partitions, data, old BitLocker volumes).
+    param([Parameter(Mandatory)][int]$DiskNumber)
+    "select disk $DiskNumber`r`nonline disk noerr`r`nattributes disk clear readonly noerr`r`nclean all`r`n"
+}
+
+function Invoke-DiskErase {
+    <#
+    .SYNOPSIS
+        WinPE's Erase this PC (Patrick, 2026-11-30: before a PC is given away or recycled): every internal disk in
+        -Disks, one after the other, with diskpart clean all. -OnProgress { param($Index, $Disk, $Elapsed) } every
+        few seconds; -Runner { param($ScriptPath) } runs diskpart and returns its exit code (tests pass a stand-in).
+        Returns one row per disk: Number, Model, Serial, SizeGB, Bus, Started, Finished, Result ('Erased' or the error).
+    #>
+    param(
+        [Parameter(Mandatory)][object[]]$Disks,
+        [scriptblock]$OnProgress,
+        [scriptblock]$Runner = {
+            param($ScriptPath)
+            $out = [IO.Path]::Combine($env:TEMP, 'erase-diskpart.txt')
+            $proc = Start-Process -FilePath 'diskpart.exe' -ArgumentList @('/s', "`"$ScriptPath`"") -RedirectStandardOutput $out -PassThru -WindowStyle Hidden
+            while (-not $proc.WaitForExit(5000)) { Send-EraseProgress }
+            if ([IO.File]::Exists($out)) { foreach ($l in [IO.File]::ReadAllLines($out)) { if ($l.Trim()) { Write-DeployLog "  $($l.Trim())" } } }
+            $proc.ExitCode
+        }
+    )
+    $rows = @()
+    $i = 0
+    foreach ($d in $Disks) {
+        $started = Get-Date
+        $script:EraseState = @{ OnProgress = $OnProgress; Index = $i; Disk = $d; Started = $started }
+        Send-EraseProgress
+        $dpFile = [IO.Path]::Combine($env:TEMP, "erase-disk$($d.Number).txt")
+        [IO.File]::WriteAllText($dpFile, (Get-EraseScript -DiskNumber $d.Number))
+        Write-DeployLog ("Erasing disk {0}: {1}, serial {2}, {3:N0} GB ({4}) with diskpart clean all" -f $d.Number, "$($d.FriendlyName)".Trim(), "$($d.SerialNumber)".Trim(), ($d.Size / 1GB), $d.BusType)
+        $result = 'Erased'
+        try {
+            $code = & $Runner $dpFile
+            if ($code -ne 0) { $result = "diskpart exited with code $code" }
+        } catch { $result = $_.Exception.Message }
+        $finished = Get-Date
+        Write-DeployLog "Disk $($d.Number): $result in $([int]($finished - $started).TotalMinutes) min" -Level $(if ($result -eq 'Erased') { 'INFO' } else { 'ERROR' })
+        $rows += [pscustomobject]@{
+            Number = $d.Number; Model = "$($d.FriendlyName)".Trim(); Serial = "$($d.SerialNumber)".Trim(); SizeGB = [Math]::Round($d.Size / 1GB)
+            Bus = "$($d.BusType)"; Started = $started; Finished = $finished; Result = $result
+        }
+        $i++
+    }
+    $script:EraseState = $null
+    $rows
+}
+
+function Send-EraseProgress {
+    # Invoke-DiskErase's -OnProgress for the disk being erased now (called while diskpart runs).
+    $st = $script:EraseState
+    if ($st -and $st.OnProgress) { try { & $st.OnProgress $st.Index $st.Disk ((Get-Date) - $st.Started) } catch { } }
+}
+
+function New-EraseReport {
+    # The erase report kept as proof (Logs\Erase on the share or stick): the PC, each disk, the method and the result.
+    param([Parameter(Mandatory)]$Hardware, [Parameter(Mandatory)][object[]]$Results, [string]$ToolVersion)
+    $ok = -not @($Results | Where-Object Result -ne 'Erased')
+    $lines = @(
+        'Erase report',
+        '',
+        "Result:     $(if ($ok) { 'ERASED: every disk below was overwritten with zeros' } else { 'NOT COMPLETE: see the disks below' })",
+        "Computer:   $($Hardware.Maker) $($Hardware.Model)",
+        "Serial:     $($Hardware.Serial)",
+        "Method:     diskpart clean all (every sector of each internal disk written with zeros), from WinPE",
+        "Tool:       imaging tool $ToolVersion",
+        ''
+    )
+    foreach ($r in $Results) {
+        $lines += "Disk $($r.Number): $($r.Model), serial $($r.Serial), $($r.SizeGB) GB, $($r.Bus)"
+        $lines += "  Started $($r.Started.ToString('yyyy-MM-dd HH:mm:ss')), finished $($r.Finished.ToString('yyyy-MM-dd HH:mm:ss')): $($r.Result)"
+    }
+    [pscustomobject]@{ Ok = $ok; Text = ($lines -join "`r`n") }
+}
+
+#endregion
+
 Export-ModuleMember -Function Test-GenericComputerName, Get-WinPEDriverPlan, New-WinPEDriverStaging, Get-WinPEDriverResults, Get-WinPEBuildKey, Get-WinPEBuildCacheDir, Find-WinPEBuildCache, Save-WinPEBuildCache, Get-WinPEPackCopyPlan, Format-ConsoleText, Set-DeployConsole, Test-WinPE, Set-DeployConsoleWindow, Get-NativeProgress, Get-NativeLogLines, Read-SharedText, Get-AddDriverArgs, Get-WinPEDriverInfs, Import-WinPEDrivers, Format-WinPEDriverReport, Write-WinPEDriverReport, Get-DevicesWithoutDriver, Set-DeployLogPath, Write-DeployLog, Invoke-Native, Invoke-NativeWithProgress, Get-HardwareIdentity, Test-UefiBoot, New-DiskpartScript, ConvertTo-CatalogIdentity, Find-DriverCatalogMatch, Find-WinPEFallbackPack, Resolve-DriverPack,
     Find-ContentRoot, Mount-NetworkShare, Get-DeployNetworkState, Format-DeployNetwork, Wait-DeployNetwork, Get-NoNetworkMessage, Get-ShareCandidates, Connect-DeployShare, Get-ShareHosts, Get-NetUseErrorCode, Get-JoinCheckResult, Test-JoinAccount, Get-ShareCredential, Get-DiskConversionCommand, Get-OfflineImageState,
-    Select-WindowsBootEntry, Get-WindowsBootNextArgs, Set-WindowsBootNext, New-DeployedMarker, Find-UnstartedDeployment
+    Select-WindowsBootEntry, Get-WindowsBootNextArgs, Set-WindowsBootNext, New-DeployedMarker, Find-UnstartedDeployment,
+    Get-EraseScript, Invoke-DiskErase, New-EraseReport, Get-MaxDeploysAtOnce, Enter-ImageCopySlot, Exit-ImageCopySlot

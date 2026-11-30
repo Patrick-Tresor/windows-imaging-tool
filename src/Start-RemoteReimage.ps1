@@ -32,6 +32,7 @@ param(
     [string]$StatusFolder,          # where the agents check in (the Dashboard's folder); default <ContentRoot>\Status
     [string]$KeyRoot,               # the content root whose config\secrets holds the agent signing key; default ContentRoot
     [int]$AgentPickupMinutes = 10,  # how long an agent has to take its job
+    [string]$StartAt,               # a scheduled reimage ('o' date): each agent keeps its job and restarts the PC then
     [string]$ProgressFile,
     [string]$LogPath
 )
@@ -42,6 +43,12 @@ Import-Module (Join-Path $PSScriptRoot 'BuildSteps.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImagingAgent.psm1') -Force
 
 $LogPath = Start-BuildLog -LogPath $LogPath
+$startTime = $null
+if ($StartAt) {
+    $startTime = [datetime]::Parse($StartAt, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime()
+    if ($startTime -le (Get-Date)) { $startTime = $null }
+}
+$whenText = if ($startTime) { Format-ReimageStartTime $startTime } else { '' }
 
 $targets = @(Get-ReimageTargetList -TargetsFile $TargetsFile -Computers $Computers)
 if (-not $targets) { throw 'No computers to reimage.' }
@@ -81,7 +88,7 @@ if ($officeApps) {
     if ($bad) { Complete-BuildStep 'office' -State failed -Detail "Not downloaded: the PCs download Office at first boot ($($bad[0].Message))" }
     else { Complete-BuildStep 'office' -Detail $(if ($ok) { "Office $($ok[0].Version) on the share" } else { 'Nothing to do' }) }
 }
-Write-Host "Reimaging $($pcs.Count) PC(s) with answer file $AnswerFile from $ContentRoot" -ForegroundColor Cyan
+Write-Host "Reimaging $($pcs.Count) PC(s) with answer file $AnswerFile from $ContentRoot$(if ($startTime) { " at $($startTime.ToString('yyyy-MM-dd HH:mm'))" })" -ForegroundColor Cyan
 
 try {
     if (-not (Test-Path -LiteralPath (Join-Path $ContentRoot "AnswerFiles\$AnswerFile.xml"))) { throw "Answer file $AnswerFile is not on $ContentRoot." }
@@ -122,13 +129,19 @@ try {
                 Write-Host "$($p.Name): its agent says it has no network cable connected (Wi-Fi only). WinPE has no Wi-Fi, so it could not reach the share. Connect a cable or a dock, wait for its next check-in (about $(if ($agent.CheckInSeconds -ge 120) { "$([int]($agent.CheckInSeconds / 60)) min" } else { 'a minute' })), then try again."
                 Stop-PcStep $p 'Not reimaged: it is on Wi-Fi only; WinPE needs a network cable or dock (see the log)'; continue
             }
+            # An agent from before scheduled jobs would refuse one (it can't check its signature): it updates itself
+            # within minutes while the console is open.
+            if ($startTime -and -not (Test-AgentFeature -Agent $agent -Feature 'startAt')) {
+                Write-Host "$($p.Name): its agent is older than scheduled reimages. The console updates it within a few minutes while it is open; then schedule it again, or reimage it now."
+                Stop-PcStep $p 'Not scheduled: its agent is too old for a later time; try again in a few minutes, or reimage now'; continue
+            }
             Set-BuildStepProgress $p.Id -Percent 20 -Detail 'Giving the job to its agent'
             if (-not $bootHash) { $bootHash = (Get-FileHash -LiteralPath $BootWim -Algorithm SHA256).Hash }
             $p.Serial = "$($agent.serial)"
             $queued = (New-ReimageJob -ContentRoot $ContentRoot -Serial $p.Serial -Uuid "$($agent.uuid)" -AnswerFile $AnswerFile `
-                -ComputerName $(if ($KeepNames) { $p.Name } else { '' }) -OU $(if ($KeepOU) { $p.OU } else { '' }) -ExpiresHours ([Math]::Max(2, [Math]::Ceiling($TimeoutMinutes / 60) + 1)))
+                -ComputerName $(if ($KeepNames) { $p.Name } else { '' }) -OU $(if ($KeepOU) { $p.OU } else { '' }) -ExpiresHours ([Math]::Max(2, [Math]::Ceiling($TimeoutMinutes / 60) + 1)) -StartAt $startTime)
             $p.RequestedAt = "$($queued.requestedAt)"
-            $p.AgentJob = New-AgentJob -StatusFolder $StatusFolder -PrivateKey $agentKey -CheckIn $agent -BootWim $BootWim -BootWimSha256 $bootHash -DelaySeconds $RestartDelay
+            $p.AgentJob = New-AgentJob -StatusFolder $StatusFolder -PrivateKey $agentKey -CheckIn $agent -BootWim $BootWim -BootWimSha256 $bootHash -DelaySeconds $RestartDelay -StartAt $startTime
             $p.Agent = $agent; $p.State = 'AgentQueued'; $p.QueuedAt = Get-Date
             Write-Host "$($p.Name): job given to its agent (last check-in $($agent.LastSeenText), $($agent.ipAddress))"
             Set-BuildStepProgress $p.Id -Percent 40 -Detail 'Waiting for its agent to take the job'
@@ -149,6 +162,13 @@ try {
                 # The agent says what it did with the job in its check-in.
                 $now = Find-AgentCheckIn -CheckIns $checkIns -Serial $p.Serial
                 $js = if ($now -and $now.job -and "$($now.job.id)" -eq "$($p.AgentJob.id)") { $now.job } else { $null }
+                if ($js -and $js.state -eq 'Scheduled') {
+                    # Its agent has the job and restarts the PC at that time by itself: nothing more to wait for here.
+                    $p.State = 'Started'
+                    Write-Host "$($p.Name): its agent has the job and reimages it at $($startTime.ToString('yyyy-MM-dd HH:mm'))" -ForegroundColor Green
+                    Complete-BuildStep $p.Id -Detail "Scheduled for ${whenText}: follow it on the Dashboard then"
+                    continue
+                }
                 if ($js -and $js.state -in 'Running', 'Restarting') {
                     if ($js.state -eq 'Restarting') {
                         $p.State = 'Restarting'; $p.RestartAt = (Get-Date).AddSeconds($RestartDelay)

@@ -326,6 +326,17 @@ try {
     Write-Log ('Deployment result:' + [Environment]::NewLine + $summary.Text)
     # What it was made from: an app installed again later (logon retry, the agent) or BitLocker turned on makes it again whole.
     try { Save-LocalDeployResult -Deploy $deployInfo -Checks $checkResults } catch { Write-Log "Could not keep the deployment result's checks: $($_.Exception.Message)" }
+    # A Teams or mail message with this result (deploy-settings "notify", copied into firstboot.json): every deploy,
+    # or only the ones that are not plain Ready.
+    try {
+        $notify = if ($plan.PSObject.Properties['notify']) { Get-DeployNotifySettings ([pscustomobject]@{ notify = $plan.notify }) }
+        if (Test-DeployNotifyWanted $notify $summary.Result) {
+            $notice = New-DeployNotice -Summary $summary
+            $failedSends = @(Send-DeployNotice -Notify $notify -Subject $notice.Subject -Body $notice.Body)
+            foreach ($e in $failedSends) { Write-Log $e }
+            if (-not $failedSends) { Write-Log "Deployment message sent: $($notice.Subject)" }
+        }
+    } catch { Write-Log "Deployment message not sent: $($_.Exception.Message)" }
 } catch { Write-Log "Could not write the deployment result: $($_.Exception.Message)" }
 
 # Applications that failed are installed again later, silently as SYSTEM (Invoke-AppRetryPlan): by the agent at its

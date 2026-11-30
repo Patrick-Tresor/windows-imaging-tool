@@ -328,4 +328,12 @@ try {
     Assert-Equal ($r.Ok -and @($r.Added).Count -eq 1) $true 'scan exclusions: reads the script''s result'
 } finally { Remove-Item $resPath -Force -ErrorAction SilentlyContinue }
 
+# Deploy Settings: message when a deploy ends.
+$ns = ConvertTo-NotifySettings -Only 'all' -TeamsUrl ' https://t.example/hook ' -To 'it@corp.com, tech@corp.com' -SmtpServer 'smtp.corp.local:587' -From 'img@corp.com'
+Assert-Equal "$(@($ns.Problems).Count)|$($ns.Settings.only)|$($ns.Settings.smtpServer)|$($ns.Settings.smtpPort)|$($ns.Settings.to)" '0|all|smtp.corp.local|587|it@corp.com; tech@corp.com' 'notify page: server:port and addresses'
+Assert-Equal (ConvertTo-NotifySettings).Settings $null 'notify page: empty boxes send nothing'
+Assert-Equal @((ConvertTo-NotifySettings -To 'it@corp.com').Problems)[0] 'Type the mail server that sends the mail.' 'notify page: mail needs a server'
+Assert-Equal @((ConvertTo-NotifySettings -TeamsUrl 'teams').Problems)[0] 'The Teams webhook must be the https:// link Teams gave you.' 'notify page: Teams needs its link'
+Assert-Equal @((ConvertTo-NotifySettings -To 'nobody' -SmtpServer 'smtp').Problems)[0] 'nobody is not a mail address.' 'notify page: bad address'
+
 Complete-Tests 'All tests passed'

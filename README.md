@@ -67,6 +67,11 @@ menu (the buttons under a list add something new or run the page's main action).
   read from the model or the pack's name, and its SKUs (Dell, HP) or machine types
   (Lenovo, `20FR`) from the maker's catalog. A model the catalog doesn't know is
   matched by name.
+  **Newer driver packs**: each time the page opens, the Dell, HP and Lenovo catalogs (read from the
+  cache, downloaded at most once a day) are checked in the background for packs newer than the ones the
+  library downloaded. Such a row's Status says **Newer pack: A12, 2026-11-02** (point at it for the version
+  you have); right-click it for **Download the newer pack**. The old drivers stay until the new ones are
+  extracted. Packs imported by hand are not checked.
   **Deployed without a driver pack** shows, on the same page and only when there
   are any, the models without their pack: deployed PCs that got the maker
   fallback, inbox drivers only, or a catalog entry whose folder is missing, and
@@ -123,15 +128,28 @@ menu (the buttons under a list add something new or run the page's main action).
   **History** are above the list. **History**
   lists the final log of each deployment cleared from the Dashboard; capture and
   image update logs open from an image's right-click **Open the log** on the Images tab.
-- **Deploy Settings**: four short sections. 1) The network share, left empty
+  **Export...** saves every deployment, on the Dashboard and in History, to a CSV file that opens in
+  Excel (computer, serial, model, state, result, answer file, image, driver pack, date, duration,
+  addresses, tool version, log), for an inventory or an audit.
+- **Deploy Settings**: five short sections. 1) The network share, left empty
   for USB sticks only (needed for ISO boot and the Computers tab; with a share,
-  every PC, USB ones too, reports to its `Status` folder for the Dashboard).
+  every PC, USB ones too, reports to its `Status` folder for the Dashboard), and **PCs at once**: how
+  many PCs may copy the image from the share at the same time (empty = no limit). The others wait
+  their turn in WinPE (**Waiting for its turn** on the PC and the Dashboard), so a big batch does not
+  overload the network; a turn held over 2 hours (a PC that lost power) is freed. USB deploys never wait.
   2) The Active Directory account WinPE signs in
   with: type its password in the console (saved encrypted in
   `deploy-settings.json`, like the answer files' passwords, no password file) and click **Test connection** to check the sign-in and
   that the Dashboard's `Status` folder can be written. 3) Active Directory: the
   **Domain controller** the Computers tab reads, left empty when the console PC
-  is joined to the domain. 4) Checks after deploy: they always run; only the devices to ignore are set here. Save refuses the example values
+  is joined to the domain. 4) Checks after deploy: they always run; only the devices to ignore are set here.
+  5) **Message when a deploy ends**: each PC sends one message to a Teams channel (a Workflows
+  "Post to a channel when a webhook request is received" link) and/or by mail (a relay that takes mail
+  from the PCs without a password, `server` or `server:587`), for **Problems only** (failed, not ready,
+  warnings) or **Every deploy**. The message is the first lines of `DeployResult.txt`: the PC, the verdict
+  and one line per part. First boot sends it; a deploy that fails in WinPE sends its error from there.
+  **Send a test** sends one from the console PC. A message that can't be sent is a line in the log, never
+  a failed deploy. Save refuses the example values
   (`\\deploy-server`, `DOMAIN\...`), a share not written `\\server\share` and an
   account not written `DOMAIN\user` or `user@domain`. **Save** stays at the bottom of the tab. A change WinPE reads (share,
   account, password) gets the top **Update the stick** banner for sticks built before it.
@@ -147,9 +165,9 @@ AnswerFiles\   Default.xml, W11-Office-FR.xml, ...
 Applications\  Zoom\app.json + installer, Teams\app.json + installer, ...
 Tasks\         Set-Wallpaper\task.json + script.ps1, ... (scripts answer files run)
 config\        deploy-settings.json, driver-catalog.json, secrets\ (answer-key.txt)
-Logs\          one log per deployed PC or capture
+Logs\          one log per deployed PC or capture; Erase\ the erase reports
 Reports\       Drivers\<serial>.json: which drivers each deployed PC got (for the Driver Library)
-Status\        <serial>.json + <serial>.log per PC, for the Dashboard
+Status\        <serial>.json + <serial>.log per PC, for the Dashboard; Slots\ for PCs at once
 Boot\          boot.wim + boot.json + Deploy-WinPE.iso: the network boot image, and the same WinPE as an ISO
 Reimage\       <serial>.json per PC waiting to be reimaged, Started\ for the ones WinPE took
 ```
@@ -220,6 +238,17 @@ on the ones you pick, with nobody at the PCs.
    if it needs to) and is reimaged once it checks in; one the agent can't reach
    is left as it is. A PC outside the domain can't have the agent: reimage it
    from the USB stick.
+   **When** is **Now**, or a time of day (18:00 to 06:00 in the list, or type one such as 21:30): the next
+   time the clock shows it, today or tomorrow. Each PC's agent gets the signed job right away, says
+   **Scheduled** in its check-in (the Reimage column shows **Scheduled 20:00: <answer file>**) and
+   restarts the PC at that time by itself, so the console PC need not stay on; the PCs must. A job
+   whose PC was off at that time expires an hour later. **Cancel reimage** removes a scheduled one too.
+   An agent from before scheduled reimages is refused (it updates itself within minutes while the
+   console is open; then try again).
+   **Files only on these PCs**: each agent counts, about once an hour, the files in every profile's
+   Desktop, Documents and Downloads (not shortcuts, not OneDrive files or folders moved to OneDrive, not
+   system profiles). The Reimage confirmation names the PCs and users that have some, for example
+   `PC-114: jdoe: 34 file(s), 120 MB`, so they can be copied first. Nothing is copied for you.
 
 For each PC, the console (Start-RemoteReimage.ps1): checks from its agent's
 check-in that it answers with its own name, starts in UEFI mode, has a BIOS
@@ -551,7 +580,8 @@ or with **New task...** on the answer file editor's Tasks page:
 1. Start from a **template** (`config\task-templates.json`): sync the clock,
    turn on Remote Desktop, no sleep on mains power, remove consumer Store apps,
    copy the deployment logs to a share, set the wallpaper (Enterprise/Education),
-   Dell Command | Update. The ones marked *verify* are best guesses to test on a VM.
+   Dell Command | Update, HP Image Assistant updates and Lenovo Thin Installer updates (extract the tool
+   into the task's folder first). The ones marked *verify* are best guesses to test on a VM.
    Or type the script in the editor, or import a file, or a folder when the script
    needs other files next to it. The file name says how it runs: `.ps1` with
    Windows PowerShell (`-ExecutionPolicy Bypass`), `.cmd`/`.bat` with cmd, `.exe`
@@ -829,6 +859,8 @@ that is redeployed replaces its earlier entry. PCs with a placeholder serial
    the elapsed time and the end of the log. At the end it shows the result, with
    **Restart**, **Shut down**, **View log** and **Command prompt** buttons; a
    failure names the step and the error.
+   To retire a PC instead, click **Erase this PC...** in the wizard: it wipes every internal disk
+   (diskpart clean all) and saves an erase report under `Logs\Erase` on the stick or share as proof.
    `Unattended` answer files skip the wizard after their
    countdown (the progress window's **Change settings** button, or any key on the
    console, opens it instead), and `Deploy-Image.ps1 -AnswerFile <name> -NoPrompt` skips it

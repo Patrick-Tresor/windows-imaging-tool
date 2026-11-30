@@ -344,6 +344,35 @@ function Get-DeploymentStatus {
     @($rows) | Sort-Object Started -Descending
 }
 
+function ConvertTo-DeploymentReportRows {
+    <#
+    .SYNOPSIS
+        The Dashboard's Export: one flat row per deployment (Dashboard and History rows) for Excel, for an inventory
+        or an audit (Patrick, 2026-11-30). Newest first, dates as yyyy-MM-dd HH:mm.
+    #>
+    param([object[]]$Rows = @())
+    $get = { param($r, $n) if ($r -and $r.PSObject.Properties[$n] -and $null -ne $r.$n) { $r.$n } else { '' } }
+    $date = { param($d) if ($d -is [datetime]) { $d.ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) } else { "$d" } }
+    @($Rows | Where-Object { $_ } | Sort-Object { if ($_.Started -is [datetime]) { $_.Started } else { [datetime]::MinValue } } -Descending | ForEach-Object {
+        [pscustomobject][ordered]@{
+            Computer     = & $get $_ 'ComputerName'
+            Serial       = & $get $_ 'Serial'
+            Model        = & $get $_ 'Model'
+            State        = & $get $_ 'State'
+            Result       = & $get $_ 'Result'
+            'Answer file' = & $get $_ 'AnswerFile'
+            Image        = & $get $_ 'Image'
+            'Driver pack' = & $get $_ 'DriverPack'
+            Started      = & $date (& $get $_ 'Started')
+            Duration     = & $get $_ 'Duration'
+            'IP address' = & $get $_ 'IpAddress'
+            'MAC address' = & $get $_ 'MacAddress'
+            'Tool version' = & $get $_ 'ToolVersion'
+            Log          = $(if (& $get $_ 'LogPath') { [IO.Path]::GetFileName("$(& $get $_ 'LogPath')") } else { '' })
+        }
+    })
+}
+
 function Get-DeploymentSummary {
     param([object[]]$Rows = @())
     $count = { param($s) @($Rows | Where-Object State -in $s).Count }
@@ -813,9 +842,109 @@ function Format-Duration($Span) {
 
 #endregion
 
+#region Messages when a deploy ends
+
+function Get-DeployNotifySettings {
+    <#
+    .SYNOPSIS
+        Where a PC sends one message when its deployment ends (Patrick, 2026-11-30: nobody has to watch the Dashboard
+        during a long deploy): deploy-settings.json "notify" = { teamsWebhook, smtpServer, smtpPort, from, to, only }.
+        teamsWebhook: a Teams channel's incoming webhook or Workflows "When a Teams webhook request is received" URL.
+        smtpServer: a mail relay that takes mail from the PCs without a password (port 25 by default). to: addresses
+        separated by ; or ,. only: 'problems' (the default: failed, not ready or with warnings) or 'all'.
+        $null when neither Teams nor mail is set up.
+    #>
+    param($Settings)
+    $n = if ($Settings -and $Settings.PSObject.Properties['notify']) { $Settings.notify } else { $null }
+    if (-not $n) { return $null }
+    $get = { param($k) if ($n.PSObject.Properties[$k] -and $null -ne $n.$k) { "$($n.$k)".Trim() } else { '' } }
+    $port = 0
+    if (-not [int]::TryParse((& $get 'smtpPort'), [ref]$port) -or $port -le 0) { $port = 25 }
+    $o = [pscustomobject]@{
+        TeamsUrl   = & $get 'teamsWebhook'
+        SmtpServer = & $get 'smtpServer'
+        SmtpPort   = $port
+        From       = & $get 'from'
+        To         = @((& $get 'to') -split '[;,]' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        Only       = if ((& $get 'only') -eq 'all') { 'all' } else { 'problems' }
+    }
+    if (-not $o.TeamsUrl -and -not ($o.SmtpServer -and $o.To.Count)) { return $null }
+    if (-not $o.From) { $o.From = 'imaging-tool@' + $(if ($env:USERDNSDOMAIN) { $env:USERDNSDOMAIN.ToLowerInvariant() } else { 'localhost' }) }
+    $o
+}
+
+function Test-DeployNotifyWanted {
+    # Is a message sent for this result (Ready, Warning, NotReady, Failed)? 'problems' leaves Ready out.
+    param($Notify, [string]$Result)
+    [bool]($Notify -and ($Notify.Only -eq 'all' -or $Result -ne 'Ready'))
+}
+
+function New-DeployNotice {
+    # The message: a subject (the PC and the verdict, the first line of DeployResult.txt) and the result's lines.
+    param([Parameter(Mandatory)]$Summary)
+    $lines = @("$($Summary.Text)" -split "`r?`n")
+    [pscustomobject]@{ Subject = $lines[0].Trim(); Body = (@($lines | Select-Object -Skip 1 | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join [Environment]::NewLine); Result = $Summary.Result }
+}
+
+function ConvertTo-TeamsMessage {
+    # One Teams message for both kinds of webhook: an Adaptive Card (Workflows) and plain text (older connectors).
+    param([Parameter(Mandatory)][string]$Subject, [string]$Body)
+    $blocks = @(@{ type = 'TextBlock'; text = $Subject; weight = 'Bolder'; wrap = $true; size = 'Medium' })
+    foreach ($l in @("$Body" -split "`r?`n" | Where-Object { $_ })) { $blocks += @{ type = 'TextBlock'; text = $l; wrap = $true; spacing = 'None' } }
+    $card = @{ type = 'AdaptiveCard'; '$schema' = 'http://adaptivecards.io/schemas/adaptive-card.json'; version = '1.4'; body = $blocks }
+    @{
+        type = 'message'
+        text = "**$Subject**`n`n" + (@("$Body" -split "`r?`n" | Where-Object { $_ }) -join "`n`n")
+        attachments = @(@{ contentType = 'application/vnd.microsoft.card.adaptive'; contentUrl = $null; content = $card })
+    } | ConvertTo-Json -Depth 10
+}
+
+function Send-DeployNotice {
+    <#
+    .SYNOPSIS
+        Sends the message to Teams and/or by mail. Never throws: returns one line per way that failed (empty when all
+        worked), for the log. -Poster { param($Url, $Json) } and -Mailer { param($Notify, $Subject, $Body) } replace
+        the real sending in tests.
+    #>
+    param(
+        [Parameter(Mandatory)]$Notify, [Parameter(Mandatory)][string]$Subject, [string]$Body,
+        [scriptblock]$Poster = {
+            param($Url, $Json)
+            # Windows PowerShell 5.1 and WinPE may not offer TLS 1.2 by themselves; Teams needs it.
+            try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
+            $bytes = [Text.Encoding]::UTF8.GetBytes($Json)
+            [void](Invoke-WebRequest -Uri $Url -Method Post -ContentType 'application/json; charset=utf-8' -Body $bytes -UseBasicParsing -TimeoutSec 30)
+        },
+        [scriptblock]$Mailer = {
+            param($Notify, $Subject, $Body)
+            $client = New-Object Net.Mail.SmtpClient($Notify.SmtpServer, $Notify.SmtpPort)
+            $client.EnableSsl = $Notify.SmtpPort -ne 25
+            $client.Timeout = 30000
+            $msg = New-Object Net.Mail.MailMessage
+            $msg.From = $Notify.From
+            foreach ($t in $Notify.To) { $msg.To.Add($t) }
+            $msg.Subject = $Subject; $msg.Body = $Body
+            try { $client.Send($msg) } finally { $msg.Dispose(); $client.Dispose() }
+        }
+    )
+    $failed = @()
+    if ($Notify.TeamsUrl) {
+        try { & $Poster $Notify.TeamsUrl (ConvertTo-TeamsMessage -Subject $Subject -Body $Body) }
+        catch { $failed += "Teams message not sent: $($_.Exception.Message)" }
+    }
+    if ($Notify.SmtpServer -and $Notify.To.Count) {
+        try { & $Mailer $Notify $Subject $Body }
+        catch { $failed += "Mail to $($Notify.To -join ', ') not sent: $($_.Exception.GetBaseException().Message)" }
+    }
+    $failed
+}
+
+#endregion
+
 Export-ModuleMember -Function Get-StatusId, Resolve-StatusTarget, Start-DeployStatus, Resume-DeployStatus, Set-DeployStatus, Set-DeployCheckResult,
     Start-LocalProgress, Get-ProgressCancelPath, Receive-ProgressCancel,
     Get-DeployStatusRecord, Get-PrimaryNetworkAddress, Get-StatusFolder, Get-DeploymentStatus, Get-DeploymentSummary,
     Get-DeployChecklist, Get-FailedApps, Get-DeployNotices, Update-DeployAppResults, Update-DeployCheckResults, Update-DeployResultText,
     Merge-CheckResults, ConvertTo-AppChecks, Get-LocalDeployResultPath, Read-LocalDeployResult, Save-LocalDeployResult, Update-LocalDeployResult, Publish-AppRetryResults,
-    Remove-DeploymentStatus, Get-ExpiredDeployments, Import-StickDeployStatus, Get-DeployStickRoots, Format-Duration, Get-DeployResultSummary
+    Remove-DeploymentStatus, Get-ExpiredDeployments, Import-StickDeployStatus, Get-DeployStickRoots, Format-Duration, Get-DeployResultSummary,
+    ConvertTo-DeploymentReportRows, Get-DeployNotifySettings, Test-DeployNotifyWanted, New-DeployNotice, ConvertTo-TeamsMessage, Send-DeployNotice

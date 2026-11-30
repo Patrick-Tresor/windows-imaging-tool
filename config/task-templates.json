@@ -191,7 +191,7 @@
         "models": []
       },
       "verify": true,
-      "notes": "Needs the Dell Command Update application pack in the same answer file; it installs first.",
+      "notes": "Needs the Dell Command Update application pack in the same answer file; it installs first. Dell Command Update pauses BitLocker itself for a BIOS update.",
       "text": [
         "@echo off",
         "set DCU=\"%ProgramFiles%\\Dell\\CommandUpdate\\dcu-cli.exe\"",
@@ -200,6 +200,74 @@
         "%DCU% /applyUpdates -silent -reboot=disable",
         "rem 0 = updated, 1 = restart needed, 500 = nothing to update",
         "exit /b %ERRORLEVEL%"
+      ]
+    },
+    {
+      "name": "HP-ImageAssistant-Updates",
+      "description": "Install HP BIOS, driver and firmware updates with HP Image Assistant",
+      "phase": "FIRSTBOOT",
+      "script": "hpia.ps1",
+      "arguments": "",
+      "timeoutMinutes": 90,
+      "successCodes": [
+        0,
+        256,
+        257,
+        3010
+      ],
+      "requirements": {
+        "makers": [
+          "HP"
+        ],
+        "models": []
+      },
+      "verify": true,
+      "notes": "Extract HP Image Assistant (hp.com/go/hpia) into this task's folder, next to hpia.ps1. The PC downloads the updates from HP. Report: C:\\Windows\\Temp\\HPIA. 256 = nothing to update, 3010 = restart needed.",
+      "text": [
+        "# HP Image Assistant: finds the BIOS, driver and firmware updates this model needs and installs them, silently.",
+        "$exe = Join-Path $PSScriptRoot 'HPImageAssistant.exe'",
+        "if (-not (Test-Path $exe)) { Write-Output 'HPImageAssistant.exe is not in this task folder: extract HP Image Assistant (hp.com/go/hpia) into it.'; exit 1 }",
+        "# A BIOS update needs BitLocker paused for one restart, or the PC asks for its recovery key.",
+        "$bl = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction SilentlyContinue",
+        "if ($bl -and $bl.ProtectionStatus -eq 'On') { Suspend-BitLocker -MountPoint $env:SystemDrive -RebootCount 1 | Out-Null; Write-Output 'BitLocker paused for the next restart' }",
+        "$report = Join-Path $env:WINDIR 'Temp\\HPIA'",
+        "$p = Start-Process -FilePath $exe -Wait -PassThru -WindowStyle Hidden -ArgumentList @('/Operation:Analyze', '/Action:Install', '/Selection:All', '/Category:BIOS,Drivers,Firmware', '/Silent', '/Noninteractive', \"/ReportFolder:$report\", \"/SoftpaqDownloadFolder:$report\\Softpaqs\")",
+        "Write-Output \"HP Image Assistant exit code $($p.ExitCode) (0 = updated, 256 = nothing to update, 3010 = restart needed). Report: $report\"",
+        "exit $p.ExitCode"
+      ]
+    },
+    {
+      "name": "Lenovo-ThinInstaller-Updates",
+      "description": "Install Lenovo BIOS, driver and firmware updates with Lenovo Thin Installer",
+      "phase": "FIRSTBOOT",
+      "script": "thininstaller.ps1",
+      "arguments": "",
+      "timeoutMinutes": 90,
+      "successCodes": [
+        0,
+        1,
+        3010
+      ],
+      "requirements": {
+        "makers": [
+          "Lenovo"
+        ],
+        "models": []
+      },
+      "verify": true,
+      "notes": "Extract Lenovo Thin Installer (support.lenovo.com, search Thin Installer) into this task's folder, next to thininstaller.ps1. The PC downloads the updates from Lenovo. Log: C:\\Windows\\Temp\\ThinInstaller.",
+      "text": [
+        "# Lenovo Thin Installer: installs the updates this model needs (BIOS, drivers, firmware), silently, no restart.",
+        "$exe = Join-Path $PSScriptRoot 'ThinInstaller.exe'",
+        "if (-not (Test-Path $exe)) { Write-Output 'ThinInstaller.exe is not in this task folder: extract Lenovo Thin Installer into it.'; exit 1 }",
+        "# A BIOS update needs BitLocker paused for one restart, or the PC asks for its recovery key.",
+        "$bl = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction SilentlyContinue",
+        "if ($bl -and $bl.ProtectionStatus -eq 'On') { Suspend-BitLocker -MountPoint $env:SystemDrive -RebootCount 1 | Out-Null; Write-Output 'BitLocker paused for the next restart' }",
+        "$log = Join-Path $env:WINDIR 'Temp\\ThinInstaller'",
+        "New-Item -ItemType Directory -Path $log -Force | Out-Null",
+        "$p = Start-Process -FilePath $exe -Wait -PassThru -WindowStyle Hidden -ArgumentList @('/CM', '-search', 'A', '-action', 'INSTALL', '-includerebootpackages', '1,3,4,5', '-noicon', '-noreboot', '-exporttowmi', '-log', \"`\"$log`\"\")",
+        "Write-Output \"Lenovo Thin Installer exit code $($p.ExitCode). Log: $log\"",
+        "exit $p.ExitCode"
       ]
     }
   ]

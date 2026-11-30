@@ -189,6 +189,23 @@ try {
         Assert-Equal ((Get-AgentJobText $read) -match "(?m)^$f=") $true "the signature covers $f"
     }
 
+    Assert-Equal (Get-AgentJobStartTime -Job $read -Now $now) $null 'a job without a time runs now'
+
+    # A reimage scheduled for later: signed with its time, kept by the agent until then, and expires an hour after it.
+    $at = $now.AddHours(5)
+    $later = New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -BootWim $wim -Now $now -StartAt $at -SetFolderAccess { param($f, $a) }
+    $readLater = Get-AgentJob -StatusFolder $status -Serial 'ABC123'
+    Assert-Equal ((Get-AgentJobText $readLater) -match '(?m)^startAt=') $true 'the signature covers startAt'
+    Assert-Equal ($null -eq (Test-AgentJob -Job $readLater -PublicKeys @($public) -Identity $mine -Now $now.AddMinutes(1))) $true 'a scheduled job is valid before its time'
+    Assert-Equal ((Get-AgentJobStartTime -Job $readLater -Now $now.AddMinutes(1)) -ne $null) $true 'the agent keeps it until its time'
+    Assert-Equal (Get-AgentJobStartTime -Job $readLater -Now $at.AddMinutes(1)) $null 'at its time it runs'
+    Assert-Equal ($null -eq (Test-AgentJob -Job $readLater -PublicKeys @($public) -Identity $mine -Now $at.AddMinutes(30))) $true 'it can still run half an hour after its time'
+    $moved = $readLater | ConvertTo-Json -Depth 4 | ConvertFrom-Json
+    $moved.startAt = $now.AddMinutes(2).ToUniversalTime().ToString('o')
+    Assert-Equal ((Test-AgentJob -Job $moved -PublicKeys @($public) -Identity $mine -Now $now.AddMinutes(1)) -like '*not signed*') $true 'a changed start time is refused'
+    Assert-Equal "$(Test-AgentFeature -Agent ([pscustomobject]@{ features = @('startAt') }) -Feature 'startAt')|$(Test-AgentFeature -Agent ([pscustomobject]@{ serial = 'x' }) -Feature 'startAt')" 'True|False' 'old agents do not report scheduled jobs'
+    $job = New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -BootWim $wim -Now $now -SetFolderAccess { param($f, $a) }
+
     Remove-AgentJob -StatusFolder $status -Serial 'ABC123' -JobFileOnly
     Assert-Equal "$(Test-Path (Join-Path $jobDir 'job.json'))|$(Test-Path (Join-Path $jobDir 'boot.wim'))" 'False|True' 'the PC deletes the job file once taken'
     # A folder another PC made beforehand is never reused: the console makes it fresh.
@@ -435,5 +452,21 @@ foreach ($f in 'src/ImagingAgent.psm1', 'src/ImagingAgent.ps1', 'src/Install-Rem
     $bytes = [IO.File]::ReadAllBytes((Join-Path $repo $f))
     Assert-Equal (@($bytes | Where-Object { $_ -gt 127 }).Count) 0 "$f is ASCII"
 }
+
+# Files kept only on the PC, for the Reimage warning.
+$users = Join-Path ([IO.Path]::GetTempPath()) ("users-" + [guid]::NewGuid())
+try {
+    foreach ($f in 'jdoe/Desktop/a.txt', 'jdoe/Documents/Sub/b.docx', 'jdoe/Desktop/Chrome.lnk', 'jdoe/Desktop/desktop.ini', 'Public/Desktop/c.txt', 'asmith/Downloads/setup.exe') {
+        $path = Join-Path $users $f
+        New-Item -ItemType Directory -Path (Split-Path $path) -Force | Out-Null
+        [IO.File]::WriteAllBytes($path, [byte[]](1..10))
+    }
+    New-Item -ItemType Directory -Path (Join-Path $users 'empty/Desktop') -Force | Out-Null
+    $uf = Get-UserFilesSummary -UsersRoot $users
+    Assert-Equal "$($uf.files)|$((@($uf.users) | Sort-Object) -join ';')" '3|asmith: 1 file(s), 0 MB;jdoe: 2 file(s), 0 MB' 'user files: Desktop, Documents and Downloads, no shortcuts, no Public'
+    $ci = @([pscustomobject]@{ computerName = 'PC1'; serial = 'S1'; userFiles = $uf }, [pscustomobject]@{ computerName = 'PC2'; serial = 'S2'; userFiles = [pscustomobject]@{ files = 0 } })
+    $warn = @(Get-UserFilesWarning -Rows @([pscustomobject]@{ Name = 'PC1' }, [pscustomobject]@{ Name = 'PC2' }) -CheckIns $ci)
+    Assert-Equal "$($warn.Count)|$($warn[0] -like 'PC1: *jdoe: 2 file(s)*')" '1|True' 'user files: only PCs with files are named'
+} finally { Remove-Item $users -Recurse -Force -ErrorAction SilentlyContinue }
 
 Complete-Tests 'All agent tests passed.'

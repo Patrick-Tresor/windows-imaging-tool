@@ -571,6 +571,31 @@ try {
         $choice = Show-DeployWizard -Hardware $hw -AnswerFiles $names -Default $AnswerFile -ComputerName $ComputerName `
             -ReadAnswer $readAnswer -PreparePlan $preparePlan -MissingSecrets $missingSecrets -SaveSecrets $saveSecrets -Disks @(Get-TargetDisks -Exclude @(Get-ContentDiskNumber $root)) -Notice $wizardNotice
         if (-not $choice) { Write-DeployLog 'Cancelled by operator' -Level WARN; $status = 'CANCELLED'; return }
+        if ($choice.PSObject.Properties['Erase'] -and $choice.Erase) {
+            # Erase this PC (a PC given away or recycled): every internal disk overwritten, no Windows installed, and
+            # an erase report kept in Logs\Erase on the stick or share as proof.
+            $eraseDisks = @($choice.Disks)
+            Write-DeployLog "Erase this PC, asked by the operator: $($eraseDisks.Count) disk(s)" -Level WARN
+            Set-DeployStatus -Step 'Erasing this PC' -Percent 2 -Fields @{ answerFile = '(erase this PC)'; toolVersion = $toolVersion.Text }
+            $eraseResults = @(Invoke-DiskErase -Disks $eraseDisks -OnProgress {
+                param($Index, $Disk, $Elapsed)
+                Set-DeployStatus -Step ('Erasing disk {0} of {1} ({2:N0} GB): {3} min so far' -f ($Index + 1), $eraseDisks.Count, ($Disk.Size / 1GB), [int]$Elapsed.TotalMinutes) `
+                    -Percent ([int](2 + 96 * $Index / [Math]::Max(1, $eraseDisks.Count)))
+            })
+            $eraseReport = New-EraseReport -Hardware $hw -Results $eraseResults -ToolVersion $toolVersion.Text
+            Add-Content -Path 'X:\Windows\Temp\Deploy.log' -Value $eraseReport.Text -ErrorAction SilentlyContinue
+            try {
+                $eraseDir = [IO.Path]::Combine($root, 'Logs', 'Erase')
+                [void][IO.Directory]::CreateDirectory($eraseDir)
+                $eraseFile = [IO.Path]::Combine($eraseDir, ('Erase_{0}_{1:yyyyMMdd-HHmm}.txt' -f $hw.Serial, (Get-Date)))
+                [IO.File]::WriteAllText($eraseFile, $eraseReport.Text)
+                Write-DeployLog "Erase report saved: $eraseFile"
+            } catch { Write-DeployLog "Could not save the erase report: $($_.Exception.Message). It is in Deploy.log." -Level WARN }
+            if (-not $eraseReport.Ok) { throw "Erase not complete: $(@($eraseResults | Where-Object Result -ne 'Erased' | ForEach-Object { "disk $($_.Number): $($_.Result)" }) -join '; ')" }
+            Write-DeployLog 'Every disk is erased. No Windows was installed: turn the PC off.'
+            $status = 'ERASED'
+            return
+        }
         $answer = $choice.Answer; $deployPlan = $choice.Plan; $ComputerName = $choice.ComputerName
         $confirmed = $true
     }
@@ -637,12 +662,27 @@ try {
     $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\')
     # The longest step: DISM's percentage maps to 10-70 % overall. The window on this PC follows every few seconds;
     # the dashboard gets a write at most every 15 s (Update-NativeStepStatus).
-    Set-DeployStatus -Step 'Applying the image' -Percent 10
-    Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList $applyArgs -OnProgress {
-        param($pct)
-        if ($null -ne $pct) { Update-NativeStepStatus -Step "Applying the image: $pct %" -Percent (10 + [int]($pct * 0.6)) }
-        else { Update-NativeStepStatus }
+    # From the share, at most share.maxDeploysAtOnce PCs copy the image at the same time (Deploy Settings): the
+    # others wait their turn here, so a big batch does not overload the network. Never from a USB stick.
+    $copySlot = $null
+    $maxAtOnce = Get-MaxDeploysAtOnce $settings
+    if ($maxAtOnce -and $statusTarget -and $statusTarget.Local -and $null -eq (Get-ContentDiskNumber $root)) {
+        try {
+            $copySlot = Enter-ImageCopySlot -Folder ([IO.Path]::Combine($statusTarget.Local, 'Slots')) -Max $maxAtOnce -Id "$($hw.Serial)" -OnWait {
+                param($Busy)
+                Set-DeployStatus -Step "Waiting for its turn: $Busy PCs are copying the image from the share" -Percent 9
+            }
+            Write-DeployLog "Copying the image now (at most $maxAtOnce PCs at once): $copySlot"
+        } catch { Write-DeployLog "Could not wait for a turn to copy the image, copying now: $($_.Exception.Message)" -Level WARN }
     }
+    Set-DeployStatus -Step 'Applying the image' -Percent 10
+    try {
+        Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList $applyArgs -OnProgress {
+            param($pct)
+            if ($null -ne $pct) { Update-NativeStepStatus -Step "Applying the image: $pct %" -Percent (10 + [int]($pct * 0.6)) }
+            else { Update-NativeStepStatus }
+        }
+    } finally { Exit-ImageCopySlot $copySlot }
 
     # 3. Inject the OEM driver pack offline.
     if ($driverPack) {
@@ -749,6 +789,8 @@ try {
         started = $deployStarted.ToString('o'); toolVersion = $toolVersion.Text; answerFile = $answer.Name; image = $answer.ImageFile
         maker = $hw.Maker; model = $hw.Model; serial = $hw.Serial; computerName = $ComputerName
         driverPack = $driverPackName; driversAdded = $script:DriversInjected })
+    # A Teams or mail message when first boot ends (deploy-settings "notify"); first boot sends it.
+    if (Get-DeployNotifySettings $settings) { $plan | Add-Member -NotePropertyName notify -NotePropertyValue $settings.notify }
     # The new Windows can keep reporting only to a UNC path (as the computer account), not to WinPE's drive letters.
     if ($statusTarget -and $statusTarget.Unc) {
         $plan | Add-Member -NotePropertyName status -NotePropertyValue ([pscustomobject]@{ folder = $statusTarget.Unc; id = $statusId })
@@ -815,7 +857,19 @@ finally {
             }
         }
         'CANCELLED' { Set-DeployStatus -Step 'Cancelled by operator' -State Cancelled -Fields $final }
+        'ERASED'    { Set-DeployStatus -Step 'PC erased (no Windows installed): turn it off' -Percent 100 -State Succeeded -Fields $final }
         default     { Set-DeployStatus -Message $failure -State Failed -Fields $final }
+    }
+    if ($status -eq 'FAILED') {
+        # The Teams or mail message (deploy-settings "notify"): a failure in WinPE is always sent. Best effort.
+        try {
+            $notify = Get-DeployNotifySettings $settings
+            if ($notify) {
+                $who = @($(if ($ComputerName) { $ComputerName }), $(if ($hw) { "($($hw.Maker) $($hw.Model), serial $($hw.Serial))" })) -join ' '
+                $body = @("Error: $failure", $(if ($answer) { "Answer file: $($answer.Name)" }), $(if ($logName) { "Log: $(Join-Path $root "Logs\$logName")" })) | Where-Object { $_ }
+                foreach ($e in @(Send-DeployNotice -Notify $notify -Subject "$("$who".Trim()) - Deployment failed in WinPE" -Body ($body -join [Environment]::NewLine))) { Write-DeployLog $e -Level WARN }
+            }
+        } catch { Write-DeployLog "Deployment message not sent: $($_.Exception.Message)" -Level WARN }
     }
     if ($status -eq 'OK') {
         # A PC reimaged from the console restarts into Windows by itself: nobody may be there to do it.
@@ -841,4 +895,4 @@ elseif ($status -eq 'OK' -and $answer.Reboot) { & wpeutil.exe reboot }
 # would look like the PC hung.
 if ($progressWindow -is [Diagnostics.Process]) { try { $progressWindow.WaitForExit() } catch { } }
 [void](Set-DeployConsoleWindow -Show)
-if ($status -ne 'OK') { exit 1 }
+if ($status -notin 'OK', 'ERASED') { exit 1 }

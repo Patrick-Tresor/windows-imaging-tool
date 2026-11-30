@@ -146,6 +146,18 @@ try {
     @{ url = 'https://downloads.dell.com/old.cab'; os = 'Windows 11'; version = 'A05' } | ConvertTo-Json | Set-Content (Join-Path $root 'Drivers/Dell/Latitude 5440/pack.json')
     Assert-Equal ((@($d) | Add-DriverPackLibraryStatus -ContentRoot $root).Installed) 'Update available (have Windows 11 A05)' 'older pack shows an update'
 
+    # Driver Library: packs the maker has replaced since they were downloaded.
+    @{ model = 'Latitude 5440'; url = 'https://downloads.dell.com/old.cab'; os = 'Windows 11'; version = 'A05'; released = '2025-01-01' } |
+        ConvertTo-Json | Set-Content (Join-Path $root 'Drivers/Dell/Latitude 5440/pack.json')
+    $newer = [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5440'; Version = 'A07'; Released = '2026-11-02'; Url = $d.Url }
+    $older = [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5440'; Version = 'A04'; Released = '2024-06-01'; Url = 'https://downloads.dell.com/a04.cab' }
+    $u = Get-DriverPackUpdates -ContentRoot $root -Packs @($newer)
+    Assert-Equal "$(@($u.Updates).Count)|$($u.Updates[0].Path)|$($u.Updates[0].Pack.Version)" '1|Dell\Latitude 5440|A07' 'a newer catalog pack is an update'
+    Assert-Equal (Format-DriverPackUpdate $u.Updates[0]) 'Newer pack: A07, 2026-11-02' 'update status text'
+    Assert-Equal @((Get-DriverPackUpdates -ContentRoot $root -Packs @($older)).Updates).Count 0 'an older catalog pack is not an update'
+    @{ model = 'Latitude 5440'; url = $d.Url; os = 'Windows 11'; version = 'A07' } | ConvertTo-Json | Set-Content (Join-Path $root 'Drivers/Dell/Latitude 5440/pack.json')
+    Assert-Equal @((Get-DriverPackUpdates -ContentRoot $root -Packs @($newer)).Updates).Count 0 'the same pack is not an update'
+
     # A .zip pack (no vendor .exe) goes through the whole install without the network: the url is a local file.
     $zipSrc = Join-Path $root 'zipsrc'
     New-Item -ItemType Directory -Path (Join-Path $zipSrc 'net') -Force | Out-Null

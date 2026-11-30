@@ -313,6 +313,8 @@ function Update-Drivers {
             foreach ($p in 'Maker', 'Model', 'Sku', 'MachineType', 'ModelPattern', 'Path', 'Status') { $row.$p = $r.$p }
             $script:drivers.Add($row)
         }
+        Show-DriverPackUpdates
+        Start-DriverUpdateCheck
     }
     # Packs downloading now show in their rows again (a new row on top for a model not in the library yet).
     Update-DriverDownloadRows
@@ -342,7 +344,25 @@ function Update-Settings {
     $get = { param($name, $default) if ($c.PSObject.Properties[$name] -and "$($c.$name)" -ne '') { $c.$name } else { $default } }
     $ui.TxtCheckIgnore.Text = @(& $get 'ignoreDevices' @()) -join '; '
     $ui.TxtAdServer.Text = "$((Get-AdSettings).server)"
+    $max = if ($s.PSObject.Properties['share'] -and $s.share -and $s.share.PSObject.Properties['maxDeploysAtOnce']) { [int]"$($s.share.maxDeploysAtOnce)" } else { 0 }
+    $ui.TxtMaxAtOnce.Text = if ($max -gt 0) { "$max" } else { '' }
+    # 5. Message when a deploy ends.
+    $n = if ($s.PSObject.Properties['notify'] -and $s.notify) { $s.notify } else { [pscustomobject]@{} }
+    $nget = { param($k) if ($n.PSObject.Properties[$k] -and $null -ne $n.$k) { "$($n.$k)" } else { '' } }
+    $ui.CmbNotifyOnly.SelectedIndex = if ((& $nget 'only') -eq 'all') { 1 } else { 0 }
+    $ui.TxtNotifyTeams.Text = & $nget 'teamsWebhook'
+    $ui.TxtNotifyTo.Text = & $nget 'to'
+    $port = & $nget 'smtpPort'
+    $ui.TxtNotifySmtp.Text = (& $nget 'smtpServer') + $(if ((& $nget 'smtpServer') -and $port -and $port -ne '25') { ":$port" } else { '' })
+    $ui.TxtNotifyFrom.Text = & $nget 'from'
+    $ui.TxtNotifyTest.Text = ''
     Update-SettingsState
+}
+
+function Get-NotifyPage {
+    # The page's message boxes as deploy-settings "notify" (ConvertTo-NotifySettings): Settings and Problems.
+    ConvertTo-NotifySettings -Only "$($ui.CmbNotifyOnly.SelectedItem.Tag)" -TeamsUrl $ui.TxtNotifyTeams.Text -To $ui.TxtNotifyTo.Text `
+        -SmtpServer $ui.TxtNotifySmtp.Text -From $ui.TxtNotifyFrom.Text
 }
 
 function Update-SettingsState {
@@ -1099,9 +1119,73 @@ $window.Add_Closing({
     if (-not $script:driversEdited) { return }
     try { [void]$ui.GridDrivers.CommitEdit('Row', $true); Save-DriverLibrary } catch { }
 })
-# Right-click a row: Remove row (also the Delete key), and for a download Open the log, Clear the message (as on the
-# Images and Computers tabs).
-Add-RowJobMenu -DataGrid $ui.GridDrivers -Grid 'drivers' -Items @(@{ Header = 'Remove row'; Click = { Remove-DriverRow } })
+# Newer driver packs: each time the Driver Library opens, the Dell, HP and Lenovo catalogs (read from the cache,
+# downloaded at most once a day) are checked in the background for packs newer than the downloaded ones in the
+# library. Their rows say "Newer pack: A12, 2026-11-02"; right-click > Download the newer pack (Patrick, 2026-11-30).
+$script:driverUpdates = @{}
+$script:driverUpdateCheck = $null
+$script:driverUpdateTimer = [Windows.Threading.DispatcherTimer]::new()
+$script:driverUpdateTimer.Interval = [timespan]::FromMilliseconds(500)
+$script:driverUpdateTimer.Add_Tick({ try { Complete-DriverUpdateCheck } catch { $script:driverUpdateTimer.Stop(); $script:driverUpdateCheck = $null } })
+
+function Start-DriverUpdateCheck {
+    if ($script:driverUpdateCheck -or -not (Test-ContentRoot $script:root)) { return }
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript({
+        param($Module, $Root)
+        Import-Module $Module -Force
+        Get-DriverPackUpdates -ContentRoot $Root
+    }).AddArgument((Join-Path $PSScriptRoot 'DriverPacks.psm1')).AddArgument($script:root)
+    $script:driverUpdateCheck = [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke(); Root = $script:root }
+    $script:driverUpdateTimer.Start()
+}
+
+function Complete-DriverUpdateCheck {
+    $c = $script:driverUpdateCheck
+    if (-not $c) { $script:driverUpdateTimer.Stop(); return }
+    if (-not $c.Handle.IsCompleted) { return }
+    $script:driverUpdateTimer.Stop()
+    $script:driverUpdateCheck = $null
+    try {
+        $r = @($c.PS.EndInvoke($c.Handle))[0]
+        if (-not $r -or $c.Root -ne $script:root) { return }
+        $found = @{}
+        foreach ($u in @($r.Updates)) { $found["$($u.Path)"] = $u }
+        $script:driverUpdates = $found
+    } catch { return } finally { try { $c.PS.Dispose() } catch { } }
+    Show-DriverPackUpdates
+    if ($script:driverUpdates.Count -and $ui.Tabs.SelectedItem -eq $ui.TabDrivers) {
+        Set-Status "$($script:driverUpdates.Count) driver pack(s) have a newer version from their maker. Right-click the row: Download the newer pack."
+    }
+}
+
+function Show-DriverPackUpdates {
+    # The rows whose pack has a newer version say so in Status (the drivers count goes to the tooltip).
+    foreach ($row in @($script:drivers)) {
+        if ($row.DownloadJob -or -not $row.Path) { continue }
+        $u = $script:driverUpdates["$($row.Path)"]
+        if (-not $u) { continue }
+        if ("$($row.Status)" -like 'Newer pack*') { continue }
+        $row.StatusTip = "$($row.Status) in the library ($($u.Have.version), $($u.Have.released)). $($u.Pack.Maker) has a newer pack: $($u.Pack.Version), $($u.Pack.Released), $($u.Pack.SizeMB) MB.`nRight-click the row: Download the newer pack."
+        $row.Status = Format-DriverPackUpdate $u
+    }
+}
+
+function Start-DriverPackUpdate {
+    $u = $script:driverUpdates["$($ui.GridDrivers.SelectedItem.Path)"]
+    if (-not $u -or -not (Test-RootReady)) { return }
+    $p = $u.Pack
+    Start-DriverPackDownload -Packs @($p) -ContentRoot $script:root -SrcDir $srcDir -Owner $window
+    $script:driverUpdates.Remove("$($u.Path)")
+    Set-Status "Downloading the newer $(Format-DriverPackName $p) driver pack ($($p.SizeMB) MB). Its row shows the progress; the old drivers stay until the new ones are extracted."
+}
+
+# Right-click a row: Download the newer pack (when there is one), Remove row (also the Delete key), and for a
+# download Open the log, Clear the message (as on the Images and Computers tabs).
+Add-RowJobMenu -DataGrid $ui.GridDrivers -Grid 'drivers' -Items @(
+    @{ Header = 'Download the newer pack'; Click = { Start-DriverPackUpdate }
+       When = { param($row) [bool]($row -and $row.Path -and $script:driverUpdates.ContainsKey("$($row.Path)") -and -not $row.DownloadJob) } }
+    @{ Header = 'Remove row'; Click = { Remove-DriverRow } })
 Add-RowDeleteKey -DataGrid $ui.GridDrivers -Action { Remove-DriverRow }
 
 $ui.BtnDriverImport.Add_Click({ Invoke-Safely {
@@ -1452,9 +1536,11 @@ function Start-PendingReimage {
     if ($statusFolder) { $runArgs += @('-StatusFolder', (ConvertTo-Arg $statusFolder), '-KeyRoot', (ConvertTo-Arg $script:root)) }
     # Each PC keeps its name and joins back into the OU it is in now.
     $runArgs += @('-KeepNames', '-KeepOU')
+    # A time picked in When: the agents keep the job until then (a time that passed while the agents were installed runs now).
+    if ($p.StartAt -and $p.StartAt -gt (Get-Date)) { $runArgs += @('-StartAt', (ConvertTo-Arg $p.StartAt.ToString('o'))) }
     $job = Start-ConsoleJob -Name 'reimage' -ArgumentList $runArgs -Hidden
     # Each PC's Reimage column shows its part (RowProgress.ps1), not the Progress window (Patrick, 2026-11-27).
-    $null = Start-RowJob -Job $job -Title "Reimaging $($rows.Count) PC(s) with $($p.Answer)" -Grid 'ad' -Column 'Reimage' -Keys @($rows | ForEach-Object Name) `
+    $null = Start-RowJob -Job $job -Title "Reimaging $($rows.Count) PC(s) with $($p.Answer)$(if ($p.StartAt) { " at $(Format-ReimageStartTime $p.StartAt)" })" -Grid 'ad' -Column 'Reimage' -Keys @($rows | ForEach-Object Name) `
         -Noun 'reimage' -Owner $window -OnFinished { try { Show-AdRows } catch { } }
     Set-Status "Reimage of $($rows.Count) PC(s) started. Each deploy then shows on the Dashboard.$(if ($left) { " Not reimaged (no agent checking in): $($left -join ', ')." })"
 }
@@ -1502,6 +1588,7 @@ function Start-AdReimage {
     if (-not $rows) { Show-Error 'Select one or more PCs first (Ctrl+click or Shift+click for several).'; return }
     $answer = $ui.CmbAdAnswer.SelectedItem
     if (-not $answer) { Show-Error 'Choose the answer file to deploy.'; return }
+    try { $startAt = Get-ReimageStartTime -At $ui.CmbAdWhen.Text } catch { Show-Error $_.Exception.Message; return }
     $self = @($rows | Where-Object { $_.Name -eq "$env:COMPUTERNAME".ToUpperInvariant() })
     if ($self) { Show-Error "$($self[0].Name) is this PC, the one running the console: reimage it from the USB stick."; return }
     $problems = @(Get-RemoteReimageProblems -Settings (Get-DeploySettings -ContentRoot $script:root))
@@ -1520,16 +1607,24 @@ function Start-AdReimage {
     # again too: Install agent gives it this console's key.
     $otherKey = @($rows | Where-Object { $_.HasAgent -and $_.PSObject.Properties['AgentOtherKey'] -and $_.AgentOtherKey })
     $noAgent = @($rows | Where-Object { -not $_.HasAgent }) + $otherKey
-    $text = "ERASE and reinstall Windows on $($rows.Count) PC(s) with answer file ${answer}?`n`n$(($rows | ForEach-Object Name) -join ', ')`n`n" +
-        'Each PC restarts after a 60 second warning, and anyone logged on loses unsaved work.'
+    $when = if ($startAt) { " at $(Format-ReimageStartTime $startAt) ($($startAt.ToString('yyyy-MM-dd HH:mm')))" } else { '' }
+    $text = "ERASE and reinstall Windows on $($rows.Count) PC(s) with answer file ${answer}${when}?`n`n$(($rows | ForEach-Object Name) -join ', ')`n`n" +
+        $(if ($startAt) { 'Each PC must stay on until then. At that time it restarts after a 60 second warning, and anyone logged on loses unsaved work.' }
+          else { 'Each PC restarts after a 60 second warning, and anyone logged on loses unsaved work.' })
     if ($noAgent) {
         $names = (@($noAgent | Select-Object -First 5 | ForEach-Object Name) -join ', ') + $(if ($noAgent.Count -gt 5) { ', ...' })
         $text += "`n`nNo agent (or one with another console's key) on ${names}: it is installed first (PowerShell remoting or file sharing, your Deploy Settings account), and each one is reimaged once it checks in. One that can't get it is left as it is."
     }
     if ($rebuild) { $text += "`n`nThe network boot image is built first ($rebuild), which takes a few minutes." }
+    # Files people keep only on these PCs (their agents count them about once an hour): nothing copies them.
+    $userFiles = @(try { Get-UserFilesWarning -Rows $rows -CheckIns @(Get-ConsoleAgentCheckIns) } catch { })
+    if ($userFiles) {
+        $text += "`n`nFILES ONLY ON THESE PCS (Desktop, Documents, Downloads, not in OneDrive). They are erased; copy them first if they are needed:`n" +
+            ((@($userFiles | Select-Object -First 8) + $(if ($userFiles.Count -gt 8) { "... and $($userFiles.Count - 8) more PC(s)" })) -join "`n")
+    }
     if (-not (Confirm-Action $text)) { return }
 
-    $script:pendingReimage = [pscustomobject]@{ Rows = $rows; Answer = "$answer"; Share = $share; WaitingAgent = [bool]$noAgent }
+    $script:pendingReimage = [pscustomobject]@{ Rows = $rows; Answer = "$answer"; Share = $share; WaitingAgent = [bool]$noAgent; StartAt = $startAt }
     if ($rebuild -and -not (Start-NetworkBootBuild)) { $script:pendingReimage = $null; return }
     if ($noAgent) {
         $started = Start-AgentInstall -Rows $noAgent -OnFinished {
@@ -1548,6 +1643,9 @@ function Start-AdReimage {
     Start-PendingReimage
 }
 $ui.BtnAdReimage.Add_Click({ Invoke-Safely { Start-AdReimage } })
+# When: now, or the evening and night hours (any other time can be typed).
+foreach ($t in @('Now', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00', '00:00', '02:00', '05:00', '06:00')) { [void]$ui.CmbAdWhen.Items.Add($t) }
+$ui.CmbAdWhen.SelectedIndex = 0
 
 function Stop-AdReimage {
     # Cancel reimage (the Computers tab's right-click menu): removes the waiting job of the selected PCs.
@@ -1721,8 +1819,14 @@ $ui.BtnScanTipDone.Add_Click({ Invoke-Safely {
 
 $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     if (-not (Test-RootReady)) { return }
-    $problems = @(Get-DeploySettingsProblems -SharePath $ui.TxtSharePath.Text -ShareUser $ui.TxtShareUser.Text `
-        -PasswordSaved $script:sharePwSaved -NewPassword $ui.PwdShare.Password)
+    $notifyPage = Get-NotifyPage
+    $maxText = $ui.TxtMaxAtOnce.Text.Trim()
+    $maxAtOnce = 0
+    if ($maxText -and (-not [int]::TryParse($maxText, [ref]$maxAtOnce) -or $maxAtOnce -lt 1 -or $maxAtOnce -gt 500)) {
+        $ui.TxtSettingsProblem.Text = 'PCs at once must be a number from 1 to 500, or empty for no limit.'; Set-Status "Not saved: $($ui.TxtSettingsProblem.Text)"; return
+    }
+    $problems = @(@(Get-DeploySettingsProblems -SharePath $ui.TxtSharePath.Text -ShareUser $ui.TxtShareUser.Text `
+        -PasswordSaved $script:sharePwSaved -NewPassword $ui.PwdShare.Password) + @($notifyPage.Problems) | Where-Object { $_ })
     if ($problems) { $ui.TxtSettingsProblem.Text = $problems[0]; Set-Status "Not saved: $($problems[0])"; return }
     $ui.TxtSettingsProblem.Text = ''
     $r = Save-DeploySettingsPage -ContentRoot $script:root -SharePath $ui.TxtSharePath.Text -ShareUser $ui.TxtShareUser.Text `
@@ -1733,6 +1837,18 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
         ignoreDevices = @($ui.TxtCheckIgnore.Text -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     }
     if ($s.PSObject.Properties['checks']) { $s.checks = $checks } else { $s | Add-Member -NotePropertyName checks -NotePropertyValue $checks }
+    # PCs at once: share.maxDeploysAtOnce, read by WinPE (Get-MaxDeploysAtOnce).
+    if ($s.PSObject.Properties['share'] -and $s.share) {
+        $oldMax = if ($s.share.PSObject.Properties['maxDeploysAtOnce']) { [int]"$($s.share.maxDeploysAtOnce)" } else { 0 }
+        $s.share.PSObject.Properties.Remove('maxDeploysAtOnce')
+        if ($maxAtOnce -gt 0) { $s.share | Add-Member -NotePropertyName maxDeploysAtOnce -NotePropertyValue $maxAtOnce }
+        if ($oldMax -ne $maxAtOnce) { $r.MediaOutOfDate = $true }
+    }
+    $notifyBefore = if ($s.PSObject.Properties['notify']) { $s.notify | ConvertTo-Json -Compress } else { '' }
+    $s.PSObject.Properties.Remove('notify')
+    if ($notifyPage.Settings) { $s | Add-Member -NotePropertyName notify -NotePropertyValue $notifyPage.Settings }
+    $notifyChanged = $notifyBefore -ne $(if ($notifyPage.Settings) { $notifyPage.Settings | ConvertTo-Json -Compress } else { '' })
+    if ($notifyChanged) { $r.MediaOutOfDate = $true }
     Save-DeploySettings -ContentRoot $script:root -Settings $s
     Update-MediaKind   # the Media tab names the share a WinPE-only stick loads from
     # The domain controller is this console's own (console.json). The Computers tab's next Search uses this account
@@ -1745,6 +1861,21 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     Set-Status $(if ($r.MediaOutOfDate) { 'Deploy settings saved. WinPE reads them from the boot image: a stick built before now gets the Update the stick banner when it is plugged in (Reimage rebuilds the network boot image by itself).' } else { 'Deploy settings saved' })
 } })
 
+$ui.BtnNotifyTest.Add_Click({ Invoke-Safely {
+    # Sends a sample from this PC, the same way the PCs will (Send-DeployNotice). The PCs send through the same
+    # relay, so it must also accept mail from them.
+    $page = Get-NotifyPage
+    if ($page.Problems) { $ui.TxtNotifyTest.Text = $page.Problems[0]; return }
+    $n = if ($page.Settings) { Get-DeployNotifySettings ([pscustomobject]@{ notify = $page.Settings }) }
+    if (-not $n) { $ui.TxtNotifyTest.Text = 'Type a Teams webhook, or a mail server and who gets the mail, first.'; return }
+    $window.Cursor = [Windows.Input.Cursors]::Wait
+    try {
+        $failed = @(Send-DeployNotice -Notify $n -Subject "$env:COMPUTERNAME - Test message from the imaging console" `
+            -Body "Each PC sends a message like this when its deployment ends.$([Environment]::NewLine)Sent for: $(if ($n.Only -eq 'all') { 'every deploy' } else { 'problems only' })")
+    } finally { $window.Cursor = $null }
+    $ui.TxtNotifyTest.Text = if ($failed) { $failed -join ' ' } else { 'Sent. Check Teams or the mailbox. Click Save to keep it.' }
+} })
+
 #endregion
 
 #region Dashboard
@@ -1754,6 +1885,21 @@ foreach ($card in $ui.CardDashRunning, $ui.CardDashSucceeded, $ui.CardDashWarnin
     $card.Add_MouseLeftButtonUp({ param($sender, $e) Invoke-Safely { $script:dashFilter = "$($sender.Tag)"; Update-Dashboard } })
 }
 $ui.BtnDashHistory.Add_Click({ Invoke-Safely { $script:dashFilter = 'History'; Update-Dashboard } })
+$ui.BtnDashExport.Add_Click({ Invoke-Safely {
+    # Every deployment, on the Dashboard and in History, to a CSV for Excel (its list separator: ; on a French PC).
+    if (-not (Test-RootReady)) { return }
+    $folder = Get-DashboardFolder
+    $live = @(if ($folder) { Get-DeploymentStatus -Folder $folder })
+    $history = @(Get-DeploymentHistoryRows -ContentRoot $script:root -DashboardLogFiles @($live | ForEach-Object LogFile))
+    $report = @(ConvertTo-DeploymentReportRows -Rows (@($live) + @($history)))
+    if (-not $report) { Show-Error 'There is no deployment to export yet.'; return }
+    $dlg = New-Object Microsoft.Win32.SaveFileDialog
+    $dlg.Filter = 'CSV file (*.csv)|*.csv'
+    $dlg.FileName = 'Deployments-{0:yyyy-MM-dd}.csv' -f (Get-Date)
+    if (-not $dlg.ShowDialog($window)) { return }
+    $report | Export-Csv -LiteralPath $dlg.FileName -NoTypeInformation -UseCulture -Encoding UTF8
+    Set-Status "Exported $($report.Count) deployment(s) to $($dlg.FileName)"
+} })
 
 function Open-DashLog {
     $r = $ui.GridDash.SelectedItem

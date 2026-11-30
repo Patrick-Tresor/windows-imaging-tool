@@ -1,0 +1,42 @@
+# Plain-PowerShell tests for WinPE's Erase this PC: the diskpart script, each disk in turn with its progress, and
+# the erase report kept as proof. No disk is touched: diskpart is a stand-in. Run: pwsh -File tests/EraseDisk.Tests.ps1
+
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
+Import-Module (Join-Path $repo 'src/DeployCommon.psm1') -Force
+
+. (Join-Path $PSScriptRoot 'TestHelpers.ps1')
+
+$log = Join-Path ([IO.Path]::GetTempPath()) "EraseDisk-$([guid]::NewGuid().ToString('N')).log"
+Set-DeployLogPath -Path $log
+if (-not $env:TEMP) { $env:TEMP = [IO.Path]::GetTempPath() }
+
+try {
+    $dp = Get-EraseScript -DiskNumber 1
+    Assert-Equal ($dp -match '(?m)^select disk 1\r?$' -and $dp -match '(?m)^clean all\r?$') $true 'erase: diskpart selects the disk and cleans every sector'
+
+    $disks = @(
+        [pscustomobject]@{ Number = 0; FriendlyName = 'NVMe SSD '; SerialNumber = ' S1 '; Size = 512GB; BusType = 'NVMe' },
+        [pscustomobject]@{ Number = 1; FriendlyName = 'ST1000'; SerialNumber = 'S2'; Size = 1000GB; BusType = 'SATA' })
+    $ran = [Collections.Generic.List[string]]::new()
+    $ticks = [Collections.Generic.List[string]]::new()
+    $results = @(Invoke-DiskErase -Disks $disks -Runner { param($p) $ran.Add([IO.File]::ReadAllText($p)); 0 } `
+        -OnProgress { param($i, $d, $e) $ticks.Add("${i}:$($d.Number)") })
+    Assert-Equal "$($ran.Count)|$($ran[1] -match 'select disk 1')" '2|True' 'erase: each disk in turn'
+    Assert-Equal ($ticks -join ',') '0:0,1:1' 'erase: progress for each disk'
+    Assert-Equal "$($results[0].Result)|$($results[0].Model)|$($results[0].Serial)|$($results[0].SizeGB)" 'Erased|NVMe SSD|S1|512' 'erase: one row per disk'
+
+    $hw = [pscustomobject]@{ Maker = 'Dell Inc.'; Model = 'Latitude 5521'; Serial = 'GWHZLG3' }
+    $report = New-EraseReport -Hardware $hw -Results $results -ToolVersion 'v1.60'
+    Assert-Equal "$($report.Ok)|$($report.Text -match 'GWHZLG3')|$($report.Text -match 'Disk 1: ST1000, serial S2, 1000 GB, SATA')" 'True|True|True' 'erase report: the PC and every disk'
+
+    $bad = @(Invoke-DiskErase -Disks @($disks[0]) -Runner { param($p) 5 })
+    Assert-Equal $bad[0].Result 'diskpart exited with code 5' 'erase: a diskpart failure is the result'
+    $report = New-EraseReport -Hardware $hw -Results $bad
+    Assert-Equal "$($report.Ok)|$($report.Text -match 'NOT COMPLETE')" 'False|True' 'erase report: says when it is not complete'
+    $thrown = @(Invoke-DiskErase -Disks @($disks[0]) -Runner { throw 'access denied' })
+    Assert-Equal $thrown[0].Result 'access denied' 'erase: an error is the result, the next disk still goes'
+}
+finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
+
+Complete-Tests 'All erase tests passed'
