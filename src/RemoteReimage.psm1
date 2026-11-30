@@ -62,6 +62,7 @@ function New-ReimageJob {
         [string]$ComputerName,          # the name to keep; empty = the answer file's naming
         [string]$OU,                    # the OU to join it to; empty = the answer file's OU
         [int]$ExpiresHours = 4,
+        [Nullable[datetime]]$StartAt,   # a scheduled reimage: its agent restarts the PC then (the job is only shown here)
         [datetime]$Now = (Get-Date)
     )
     if (-not (Test-Path -LiteralPath (Join-ContentPath $ContentRoot "AnswerFiles\$AnswerFile.xml"))) { throw "No answer file named $AnswerFile on $ContentRoot." }
@@ -77,6 +78,10 @@ function New-ReimageJob {
         requestedBy  = "$env:USERDOMAIN\$env:USERNAME".Trim('\')
         requestedAt  = $Now.ToString('o')
         expiresAt    = $Now.AddHours($ExpiresHours).ToString('o')
+    }
+    if ($StartAt -and ([datetime]$StartAt) -gt $Now) {
+        $job | Add-Member -NotePropertyName startAt -NotePropertyValue ([datetime]$StartAt).ToString('o')
+        $job.expiresAt = ([datetime]$StartAt).AddHours($ExpiresHours).ToString('o')
     }
     Save-JsonFile -Path (Join-ContentPath $dir "$key.json") -InputObject $job
     $job
@@ -176,9 +181,36 @@ function Get-ReimageStates {
     foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter *.json -File -ErrorAction SilentlyContinue)) {
         try { $j = Get-Content -Raw -LiteralPath $f.FullName | ConvertFrom-Json } catch { continue }
         if (-not $j.computerName) { continue }
-        $states[$j.computerName] = if (Test-JobExpired -Job $j -Now $Now) { 'Expired' } else { "Waiting: $($j.answerFile)" }
+        $at = if ($j.PSObject.Properties['startAt'] -and $j.startAt) { ConvertFrom-JobTime $j.startAt } else { $null }
+        $states[$j.computerName] = if (Test-JobExpired -Job $j -Now $Now) { 'Expired' }
+            elseif ($at -and $at -gt $Now) { "Scheduled $(Format-ReimageStartTime $at -Now $Now): $($j.answerFile)" }
+            else { "Waiting: $($j.answerFile)" }
     }
     $states
+}
+
+function Get-ReimageStartTime {
+    <#
+    .SYNOPSIS
+        The Computers tab's When box: 'Now' (or empty) gives $null; a time of day ('20:00') gives the next time the
+        clock shows it (today, or tomorrow when it has passed), so a reimage runs at night, after people have left.
+    #>
+    param([string]$At, [datetime]$Now = (Get-Date))
+    $At = "$At".Trim()
+    if (-not $At -or $At -eq 'Now') { return $null }
+    if ($At -notmatch '^(?<h>\d{1,2}):(?<m>\d\d)') { throw "The time must look like 20:00, not $At." }
+    $h = [int]$Matches.h; $m = [int]$Matches.m
+    if ($h -gt 23 -or $m -gt 59) { throw "The time must look like 20:00, not $At." }
+    $t = $Now.Date.AddHours($h).AddMinutes($m)
+    if ($t -le $Now.AddMinutes(1)) { $t = $t.AddDays(1) }
+    $t
+}
+
+function Format-ReimageStartTime {
+    # "20:00" today, "tomorrow 06:00", else "Tue 06:00".
+    param([Parameter(Mandatory)][datetime]$At, [datetime]$Now = (Get-Date))
+    $hm = $At.ToString('HH:mm', [Globalization.CultureInfo]::InvariantCulture)
+    if ($At.Date -eq $Now.Date) { $hm } elseif ($At.Date -eq $Now.Date.AddDays(1)) { "tomorrow $hm" } else { "$($At.ToString('ddd', [Globalization.CultureInfo]::InvariantCulture)) $hm" }
 }
 
 function Find-ReimageJobByName {
@@ -1251,7 +1283,7 @@ function Get-ReimageTargetList {
     $targets
 }
 
-Export-ModuleMember -Function Get-ReimageTargetList, New-TaskXml, Get-ReimageNoticeScript, Get-ReimageNoticeTaskXml, Get-ReimageRestartTaskXml, Get-ReimageRestartCommand, Get-ReimageNoticeFolderAclArgs, Get-RemotingProblemText, Test-WinRMSignInError, Read-ReimageTargets, Test-UsableSerial, ConvertTo-SerialKey, New-ReimageJob, Test-JobExpired, Get-ReimageJob, Remove-ReimageJob,
+Export-ModuleMember -Function Get-ReimageTargetList, New-TaskXml, Get-ReimageNoticeScript, Get-ReimageNoticeTaskXml, Get-ReimageRestartTaskXml, Get-ReimageRestartCommand, Get-ReimageNoticeFolderAclArgs, Get-RemotingProblemText, Test-WinRMSignInError, Read-ReimageTargets, Test-UsableSerial, ConvertTo-SerialKey, New-ReimageJob, Test-JobExpired, Get-ReimageJob, Remove-ReimageJob, Get-ReimageStartTime, Format-ReimageStartTime,
     Receive-ReimageJob, Get-StartedJob, Get-ReimageStates, Find-ReimageJobByName, Get-RemoteOnlineState, Wait-PortProbes, Get-OnlineSummaryText, New-NbstatRequest, ConvertFrom-NbstatResponse, Get-NetBiosComputerNames,
     Select-ComputerAddress, Find-ComputerOnLocalNetwork, ConvertTo-AdminSharePath, Get-RemoteRunnerScript, Get-RemoteServiceArgs, Open-RemoteChannel, Close-RemoteChannel, Invoke-RemoteChannel, Copy-ToRemoteChannel, Invoke-WmiChannel, Split-WmiText, Get-WmiBootstrapScript, Get-WmiProblemText,
     Test-RemoteTarget, Get-BcdGuid, Get-LocalBootCommands, Get-LocalBootFolderAclArgs, Get-LocalBootCleanupCommand, Invoke-LocalDiskBoot, Get-NetworkBootImage, Get-RemoteReimageProblems, Get-NetworkBootRebuildReason

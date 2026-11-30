@@ -1534,9 +1534,11 @@ function Start-PendingReimage {
     if ($statusFolder) { $runArgs += @('-StatusFolder', (ConvertTo-Arg $statusFolder), '-KeyRoot', (ConvertTo-Arg $script:root)) }
     # Each PC keeps its name and joins back into the OU it is in now.
     $runArgs += @('-KeepNames', '-KeepOU')
+    # A time picked in When: the agents keep the job until then (a time that passed while the agents were installed runs now).
+    if ($p.StartAt -and $p.StartAt -gt (Get-Date)) { $runArgs += @('-StartAt', (ConvertTo-Arg $p.StartAt.ToString('o'))) }
     $job = Start-ConsoleJob -Name 'reimage' -ArgumentList $runArgs -Hidden
     # Each PC's Reimage column shows its part (RowProgress.ps1), not the Progress window (Patrick, 2026-11-27).
-    $null = Start-RowJob -Job $job -Title "Reimaging $($rows.Count) PC(s) with $($p.Answer)" -Grid 'ad' -Column 'Reimage' -Keys @($rows | ForEach-Object Name) `
+    $null = Start-RowJob -Job $job -Title "Reimaging $($rows.Count) PC(s) with $($p.Answer)$(if ($p.StartAt) { " at $(Format-ReimageStartTime $p.StartAt)" })" -Grid 'ad' -Column 'Reimage' -Keys @($rows | ForEach-Object Name) `
         -Noun 'reimage' -Owner $window -OnFinished { try { Show-AdRows } catch { } }
     Set-Status "Reimage of $($rows.Count) PC(s) started. Each deploy then shows on the Dashboard.$(if ($left) { " Not reimaged (no agent checking in): $($left -join ', ')." })"
 }
@@ -1584,6 +1586,7 @@ function Start-AdReimage {
     if (-not $rows) { Show-Error 'Select one or more PCs first (Ctrl+click or Shift+click for several).'; return }
     $answer = $ui.CmbAdAnswer.SelectedItem
     if (-not $answer) { Show-Error 'Choose the answer file to deploy.'; return }
+    try { $startAt = Get-ReimageStartTime -At $ui.CmbAdWhen.Text } catch { Show-Error $_.Exception.Message; return }
     $self = @($rows | Where-Object { $_.Name -eq "$env:COMPUTERNAME".ToUpperInvariant() })
     if ($self) { Show-Error "$($self[0].Name) is this PC, the one running the console: reimage it from the USB stick."; return }
     $problems = @(Get-RemoteReimageProblems -Settings (Get-DeploySettings -ContentRoot $script:root))
@@ -1602,8 +1605,10 @@ function Start-AdReimage {
     # again too: Install agent gives it this console's key.
     $otherKey = @($rows | Where-Object { $_.HasAgent -and $_.PSObject.Properties['AgentOtherKey'] -and $_.AgentOtherKey })
     $noAgent = @($rows | Where-Object { -not $_.HasAgent }) + $otherKey
-    $text = "ERASE and reinstall Windows on $($rows.Count) PC(s) with answer file ${answer}?`n`n$(($rows | ForEach-Object Name) -join ', ')`n`n" +
-        'Each PC restarts after a 60 second warning, and anyone logged on loses unsaved work.'
+    $when = if ($startAt) { " at $(Format-ReimageStartTime $startAt) ($($startAt.ToString('yyyy-MM-dd HH:mm')))" } else { '' }
+    $text = "ERASE and reinstall Windows on $($rows.Count) PC(s) with answer file ${answer}${when}?`n`n$(($rows | ForEach-Object Name) -join ', ')`n`n" +
+        $(if ($startAt) { 'Each PC must stay on until then. At that time it restarts after a 60 second warning, and anyone logged on loses unsaved work.' }
+          else { 'Each PC restarts after a 60 second warning, and anyone logged on loses unsaved work.' })
     if ($noAgent) {
         $names = (@($noAgent | Select-Object -First 5 | ForEach-Object Name) -join ', ') + $(if ($noAgent.Count -gt 5) { ', ...' })
         $text += "`n`nNo agent (or one with another console's key) on ${names}: it is installed first (PowerShell remoting or file sharing, your Deploy Settings account), and each one is reimaged once it checks in. One that can't get it is left as it is."
@@ -1611,7 +1616,7 @@ function Start-AdReimage {
     if ($rebuild) { $text += "`n`nThe network boot image is built first ($rebuild), which takes a few minutes." }
     if (-not (Confirm-Action $text)) { return }
 
-    $script:pendingReimage = [pscustomobject]@{ Rows = $rows; Answer = "$answer"; Share = $share; WaitingAgent = [bool]$noAgent }
+    $script:pendingReimage = [pscustomobject]@{ Rows = $rows; Answer = "$answer"; Share = $share; WaitingAgent = [bool]$noAgent; StartAt = $startAt }
     if ($rebuild -and -not (Start-NetworkBootBuild)) { $script:pendingReimage = $null; return }
     if ($noAgent) {
         $started = Start-AgentInstall -Rows $noAgent -OnFinished {
@@ -1630,6 +1635,9 @@ function Start-AdReimage {
     Start-PendingReimage
 }
 $ui.BtnAdReimage.Add_Click({ Invoke-Safely { Start-AdReimage } })
+# When: now, or the evening and night hours (any other time can be typed).
+foreach ($t in @('Now', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00', '00:00', '02:00', '05:00', '06:00')) { [void]$ui.CmbAdWhen.Items.Add($t) }
+$ui.CmbAdWhen.SelectedIndex = 0
 
 function Stop-AdReimage {
     # Cancel reimage (the Computers tab's right-click menu): removes the waiting job of the selected PCs.

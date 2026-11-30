@@ -177,7 +177,11 @@ function Test-AgentKeyMismatch {
 $script:JobFields = @('version', 'id', 'action', 'serial', 'uuid', 'agentId', 'computerName', 'createdAt', 'expiresAt', 'bootWimSha256', 'delaySeconds', 'message', 'requestedBy')
 # Fields added later (install apps jobs): signed too, but only when the job has them, so a reimage job reads the same
 # as before and agents installed before them still take it.
-$script:OptionalJobFields = @('apps', 'payloadSha256')
+# startAt: a reimage scheduled for later (Patrick, 2026-11-30); an agent from before it can't check the signature
+# of such a job and refuses it, so the console only schedules on agents that report the 'startAt' feature.
+$script:OptionalJobFields = @('apps', 'payloadSha256', 'startAt')
+# What this agent knows beyond the first version, in its check-in, so the console only asks for what it can do.
+$script:AgentFeatures = @('startAt', 'userFiles')
 
 function Get-AgentJobText {
     param([Parameter(Mandatory)]$Job)
@@ -280,6 +284,8 @@ function New-AgentJob {
         [int]$DelaySeconds = 60,
         [string]$Message = 'IT is reinstalling Windows on this PC. Save your work: it restarts shortly.',
         [int]$ExpiresMinutes = 60,
+        # A reimage at a later time: the agent keeps the job (state Scheduled) until then. It expires ExpiresMinutes after it.
+        [Nullable[datetime]]$StartAt,
         [datetime]$Now = (Get-Date),
         [scriptblock]$SetFolderAccess = { param($Folder, $Account) Set-AgentJobFolderAccess -Folder $Folder -Account $Account }
     )
@@ -336,6 +342,11 @@ function New-AgentJob {
         }
         if ($Action -eq 'installapps') { $job | Add-Member -NotePropertyName apps -NotePropertyValue ($Apps -join ', ') }
         if ($Action -in 'installapps', 'update') { $job | Add-Member -NotePropertyName payloadSha256 -NotePropertyValue $payload }
+        if ($StartAt -and $Action -eq 'reimage' -and ([datetime]$StartAt) -gt $Now) {
+            $at = ([datetime]$StartAt).ToUniversalTime()
+            $job | Add-Member -NotePropertyName startAt -NotePropertyValue $at.ToString('o')
+            $job.expiresAt = $at.AddMinutes($ExpiresMinutes).ToString('o')
+        }
         $job = Set-AgentJobSignature -Job $job -PrivateKey $PrivateKey
         # Which console key signed it (outside the signature, only for the PC's refusal message).
         $job | Add-Member -NotePropertyName keyId -NotePropertyValue (Get-AgentKeyId (ConvertTo-AgentPublicKey $PrivateKey)) -Force
@@ -435,6 +446,7 @@ function Test-AgentJob {
     if ($expires.ToUniversalTime() -lt $utc.AddMinutes(-$ClockSkewMinutes)) { return "it expired at $($expires.ToLocalTime().ToString('yyyy-MM-dd HH:mm'))" }
     if ($created.ToUniversalTime() -gt $utc.AddMinutes($ClockSkewMinutes)) { return 'it was made in the future (is this PC''s clock right?)' }
     if ($Job.action -eq 'reimage' -and "$($Job.bootWimSha256)" -notmatch '^[0-9A-Fa-f]{64}$') { return 'it has no boot image checksum' }
+    if ($Job.PSObject.Properties['startAt'] -and "$($Job.startAt)" -and -not (ConvertFrom-AgentTime $Job.startAt)) { return 'its start time can''t be read' }
     if ($Job.action -eq 'update' -and "$(if ($Job.PSObject.Properties['payloadSha256']) { $Job.payloadSha256 })" -notmatch '^[0-9A-Fa-f]{64}$') { return 'it has no checksum for the agent files' }
     if ($Job.action -eq 'installapps') {
         if (-not (Get-AgentJobApps $Job)) { return 'it names no application' }
@@ -443,6 +455,21 @@ function Test-AgentJob {
         if (@(Get-AgentJobApps $Job | Where-Object { $_ -match '[\\/:*?"<>|]|\.\.' })) { return 'an application name is not a folder name' }
     }
     $null
+}
+
+function Get-AgentJobStartTime {
+    # PC: when a scheduled job starts (local time), while that is still to come; $null when it runs now.
+    param([Parameter(Mandatory)]$Job, [datetime]$Now = (Get-Date))
+    if (-not $Job.PSObject.Properties['startAt'] -or -not "$($Job.startAt)") { return $null }
+    $at = ConvertFrom-AgentTime $Job.startAt
+    if ($at -and $at.ToUniversalTime() -gt $Now.ToUniversalTime()) { return $at.ToLocalTime() }
+    $null
+}
+
+function Test-AgentFeature {
+    # Console: does this agent (its check-in) know -Feature ('startAt', 'userFiles')?
+    param($Agent, [Parameter(Mandatory)][string]$Feature)
+    [bool]($Agent -and $Agent.PSObject.Properties['features'] -and @($Agent.features) -contains $Feature)
 }
 
 function Update-AgentDeployStatus {
@@ -566,6 +593,7 @@ function New-AgentCheckIn {
         checkInSeconds = $CheckInSeconds
         lastSeen       = $Now.ToUniversalTime().ToString('o')
         job            = $Job
+        features       = @($script:AgentFeatures)
     }
 }
 
@@ -986,6 +1014,6 @@ function Publish-AgentInstaller {
 
 Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
-    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentBitLockerCheck, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob,
+    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentBitLockerCheck, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature,
     New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Find-AgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, Get-AgentKnownAddresses, Select-RowsWithoutAgent, Get-AgentRowView,
     Get-AgentCheckInSeconds, New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem

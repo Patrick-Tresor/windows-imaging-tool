@@ -293,6 +293,16 @@ function Invoke-AgentJob {
         Set-JobState $job 'Refused' $why
         return
     }
+    # A reimage scheduled for later (the Computers tab's When): kept until then, and said once in the check-in.
+    $startAt = Get-AgentJobStartTime -Job $job
+    if ($startAt) {
+        $last = $state.lastJob
+        if (-not ($last -and "$($last.id)" -eq "$($job.id)" -and "$($last.state)" -eq 'Scheduled')) {
+            Write-Log "Job $($job.id): reimage scheduled for $($startAt.ToString('yyyy-MM-dd HH:mm')), asked by $($job.requestedBy)"
+            Set-JobState $job 'Scheduled' "Reimage at $($startAt.ToString('yyyy-MM-dd HH:mm'))"
+        }
+        return
+    }
     # Taken: it can't run twice, even if the restart below does not happen.
     $state.doneJobs = @(@($state.doneJobs) + "$($job.id)" | Select-Object -Last 20)
     Remove-AgentJob -StatusFolder $statusFolder -Serial $identity.serial -JobFileOnly
