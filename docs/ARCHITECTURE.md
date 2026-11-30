@@ -88,7 +88,7 @@ page reads twice a second (`Get-CaptureCheckView`). The temporary VHD it made is
 with a `.source` note (names, sizes and times of the VM's disk files); the capture
 gets it with `-ReuseConvertedDisk` and uses it only while that note still matches
 (`Test-ConvertedDiskReusable`). The capture then reports its steps with `-ProgressFile`
-to the same Progress window as a media build (a card that worked closes 10 seconds after it ends), which shows the time left for a
+to the console, which shows it on top of the Images list (RowProgress.ps1) with the time left for a
 step with a percent (`Format-TimeLeft` in `BuildSteps.psm1`).
 
 ## Image versions
@@ -366,7 +366,7 @@ once (`Find-VendorDriverPackOnline`): type the model ("Latitude 5521",
 "EliteBook 840 G9", "T14 Gen 4"), a Dell/HP SKU or a Lenovo machine type, pick
 the pack and click **Download**. Every word must match (a number as a whole
 word); a maker name in the query reads only that catalog. The download runs hidden
-through `Get-DriverPacks.ps1 -JobFile`, with its progress as a card in the Progress window.
+through `Get-DriverPacks.ps1 -JobFile`, with its progress in the model's row of the library.
 
 Catalogs are cached for a day in `%LOCALAPPDATA%\ImagingConsole\VendorCatalogs`.
 For each model and OS only the newest x64 pack is offered (highest Windows

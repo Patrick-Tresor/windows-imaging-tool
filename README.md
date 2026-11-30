@@ -16,7 +16,8 @@ src/                 the scripts and modules that run in WinPE, at first boot an
                      PCs), Install-RemoteAgent.ps1, Invoke-SysprepAtDeploy.ps1,
                      Get-DriverPacks.ps1, Test-Deployment.ps1, and their *.psm1 modules; Assets\ (logo)
 src/Console/         ImagingConsole.ps1 (WPF GUI, MainWindow.xaml), the capture wizard, answer file, application
-                     and task editors, Update image, Versions and Progress windows, Styles.xaml (colours and
+                     and task editors, Update image, Versions and Progress windows, RowProgress.ps1 (work shown in
+                     page rows), Styles.xaml (colours and
                      button styles), ConsoleData.psm1, DriverPacks.psm1 (vendor catalogs), DriverReport.psm1
 config/              default deploy-settings.json, driver-catalog.json, app-templates.json, task-templates.json,
                      office-configuration.xml, answer-files/Default.xml (commented sample)
@@ -34,8 +35,10 @@ The header shows the tool's version, `v1.NN`, where NN counts the pull requests 
 stick and network boot image, in WinPE and at the top of `Deploy.log`; a yellow banner says when a
 plugged-in stick is older than the console, or was built before Deploy Settings last changed
 something WinPE reads (share, account, password), with **Update the stick** (an older network boot image is
-rebuilt by **Reimage...** itself). Builds, captures, updates, downloads and reimages show as cards in
-one **Progress** window. A job that worked leaves it 10 seconds after it ends, and the window closes
+rebuilt by **Reimage...** itself). USB stick and network boot image builds show as cards in
+one **Progress** window; captures, image updates and rollbacks show in the image's row on the Images
+tab, driver downloads in the model's row on the Driver Library, and Install agent and reimages in each
+PC's row on the Computers tab (right-click a row for **Open the log** and **Clear the message**). A job that worked leaves it 10 seconds after it ends, and the window closes
 by itself once nothing is left; a failed job, or one with a failed row (such as Office not downloaded), stays, with its log. **Show progress** in the header opens
 it again after you close it.
 
@@ -111,8 +114,8 @@ reloads when you open it, so there are no Refresh buttons. The tabs, top to bott
   **Domain controller** the Computers tab reads, left empty when the console PC
   is joined to the domain. 4) Checks after deploy: they always run; only the devices to ignore are set here. Save refuses the example values
   (`\\deploy-server`, `DOMAIN\...`), a share not written `\\server\share` and an
-  account not written `DOMAIN\user` or `user@domain`, and says when the stick
-  needs updating because WinPE reads these settings from the boot image.
+  account not written `DOMAIN\user` or `user@domain`. A change WinPE reads (share,
+  account, password) gets the top **Update the stick** banner for sticks built before it.
 - **Computers**: the computers in your Active Directory, to reimage them over
   the network (see [Reimage computers from Active Directory](#reimage-computers-from-active-directory)).
 - **Dashboard**: every PC being deployed, live: computer name, model, IP,
@@ -622,7 +625,7 @@ folder to leave it out: the .NET cumulative update, or one downloaded by hand) i
 servicing stack update (`ssu` in its name) first, then Windows, then .NET,
 oldest KB first.
 
-It runs `Update-OfflineImage.ps1` in the background on this PC, with each step in the Progress window. For each edition
+It runs `Update-OfflineImage.ps1` in the background on this PC, with its step, bar and time left in the image's Status column on the Images tab. For each edition
 it mounts the image, adds the packages, cleans up the replaced
 components, and commits. It then exports the result to a fresh file (which drops
 the space the old components took), moves the old version to
@@ -780,8 +783,8 @@ that is redeployed replaces its earlier entry. PCs with a placeholder serial
       `Images` folder by default (**Default** puts it back), or **Browse...** to any folder on this PC
       or a server share (`\\server\share\Images`). An image saved outside the open content root
       shows on the Images tab when the console opens that folder's content root.
-   5. Review and click Start. The capture is a card in the Progress window with each step (copy,
-      read, capture, save), its bar and the time left.
+   5. Review and click Start. The capture shows on top of the Images list with its step (copy,
+      read, capture, save), its bar and the time left, until the image is there.
    Every capture leaves out files Windows makes again by itself: the page file, hibernation file,
    recycle bin, Windows Update downloads, Delivery Optimization cache, `Windows.old` and upgrade
    leftovers, and crash dumps (the list is `Get-CaptureExclusionList` in `src\ImageVersions.psm1`).
