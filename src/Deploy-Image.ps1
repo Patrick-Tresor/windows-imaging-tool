@@ -7,7 +7,7 @@
     from <content root>\AnswerFiles: image, applications, disk, regional settings, naming,
     domain join, tasks and BitLocker.
     A reimage started from the console's Computers tab left a job for this PC's BIOS serial in Reimage\ on the
-    share (RemoteReimage.psm1): its answer file, computer name and OU are used without asking, after a countdown.
+    share (RemoteReimage.psm1): its answer file and OU (and its computer name when the job keeps it) are used without asking, after a countdown.
     Unless -NoPrompt, an Unattended answer file or such a job starts it, a graphical wizard
     (DeployWizard.psm1) lets the operator pick the answer file, name, OU, disk and applications.
     Wipes the target disk and partitions it GPT for UEFI. WinPE must be booted in UEFI mode.
@@ -504,10 +504,12 @@ try {
     if ($job) {
         Write-DeployLog ("Reimage requested by {0} at {1}: answer file {2}, name '{3}', OU '{4}'" -f $job.requestedBy, $job.requestedAt, $job.answerFile, $job.computerName, $job.ou)
         $AnswerFile = $job.answerFile
-        if ($job.computerName -and -not $ComputerName) {
-            if (Test-GenericComputerName $job.computerName) {
-                Write-DeployLog "Not keeping the name $($job.computerName): Windows made it up; the PC is named by the answer file"
-            } else { $ComputerName = $job.computerName }
+        $kept = Get-ReimageKeptName $job
+        if ($job.computerName -and -not $kept) { Write-DeployLog "Not keeping the name $($job.computerName): the PC is named by the answer file" }
+        if ($kept -and -not $ComputerName) {
+            if (Test-GenericComputerName $kept) {
+                Write-DeployLog "Not keeping the name ${kept}: Windows made it up; the PC is named by the answer file"
+            } else { $ComputerName = $kept }
         }
     }
     $givenName = $ComputerName

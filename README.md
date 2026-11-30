@@ -232,7 +232,8 @@ on the ones you pick, with nobody at the PCs.
    WinPE password (nobody is there to type it). The same build writes
    `Boot\Deploy-WinPE.iso`, to boot a PC or VM from.
 4. Select the PCs (Ctrl+click, Shift+click), pick the answer file and click
-   **Reimage...**. Each PC keeps its name and joins back into the OU it is in.
+   **Reimage...**. Each PC is named by the answer file (for example its serial) and joins back into the OU it is in;
+   its old computer account stays in Active Directory if the name changed.
    Reimage goes through each PC's agent only. A PC without an agent checking in
    gets it first (as with **Install agent**, while the network boot image builds
    if it needs to) and is reimaged once it checks in; one the agent can't reach

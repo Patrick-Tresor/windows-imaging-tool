@@ -59,7 +59,8 @@ function New-ReimageJob {
         [Parameter(Mandatory)][string]$Serial,
         [string]$Uuid,
         [Parameter(Mandatory)][string]$AnswerFile,
-        [string]$ComputerName,          # the name to keep; empty = the answer file's naming
+        [string]$ComputerName,          # the PC's name now: the console shows and cancels the job by it
+        [switch]$KeepName,              # WinPE keeps that name; otherwise the answer file names the PC (e.g. its serial)
         [string]$OU,                    # the OU to join it to; empty = the answer file's OU
         [int]$ExpiresHours = 4,
         [Nullable[datetime]]$StartAt,   # a scheduled reimage: its agent restarts the PC then (the job is only shown here)
@@ -74,6 +75,7 @@ function New-ReimageJob {
         uuid         = "$Uuid".Trim()
         answerFile   = $AnswerFile
         computerName = "$ComputerName".Trim().ToUpperInvariant()
+        keepName     = [bool]$KeepName
         ou           = "$OU".Trim()
         requestedBy  = "$env:USERDOMAIN\$env:USERNAME".Trim('\')
         requestedAt  = $Now.ToString('o')
@@ -85,6 +87,14 @@ function New-ReimageJob {
     }
     Save-JsonFile -Path (Join-ContentPath $dir "$key.json") -InputObject $job
     $job
+}
+
+function Get-ReimageKeptName {
+    # The name WinPE gives the PC for a reimage job: the job's name only when it asked to keep it, else empty (the
+    # answer file names the PC). Jobs from before keepName existed kept the name.
+    param([Parameter(Mandatory)]$Job)
+    $keep = if ($Job.PSObject.Properties['keepName']) { [bool]$Job.keepName } else { $true }
+    if ($keep -and "$($Job.computerName)".Trim()) { "$($Job.computerName)".Trim() } else { '' }
 }
 
 function Test-JobExpired {
@@ -1283,7 +1293,7 @@ function Get-ReimageTargetList {
     $targets
 }
 
-Export-ModuleMember -Function Get-ReimageTargetList, New-TaskXml, Get-ReimageNoticeScript, Get-ReimageNoticeTaskXml, Get-ReimageRestartTaskXml, Get-ReimageRestartCommand, Get-ReimageNoticeFolderAclArgs, Get-RemotingProblemText, Test-WinRMSignInError, Read-ReimageTargets, Test-UsableSerial, ConvertTo-SerialKey, New-ReimageJob, Test-JobExpired, Get-ReimageJob, Remove-ReimageJob, Get-ReimageStartTime, Format-ReimageStartTime,
+Export-ModuleMember -Function Get-ReimageTargetList, New-TaskXml, Get-ReimageNoticeScript, Get-ReimageNoticeTaskXml, Get-ReimageRestartTaskXml, Get-ReimageRestartCommand, Get-ReimageNoticeFolderAclArgs, Get-RemotingProblemText, Test-WinRMSignInError, Read-ReimageTargets, Test-UsableSerial, ConvertTo-SerialKey, New-ReimageJob, Get-ReimageKeptName, Test-JobExpired, Get-ReimageJob, Remove-ReimageJob, Get-ReimageStartTime, Format-ReimageStartTime,
     Receive-ReimageJob, Get-StartedJob, Get-ReimageStates, Find-ReimageJobByName, Get-RemoteOnlineState, Wait-PortProbes, Get-OnlineSummaryText, New-NbstatRequest, ConvertFrom-NbstatResponse, Get-NetBiosComputerNames,
     Select-ComputerAddress, Find-ComputerOnLocalNetwork, ConvertTo-AdminSharePath, Get-RemoteRunnerScript, Get-RemoteServiceArgs, Open-RemoteChannel, Close-RemoteChannel, Invoke-RemoteChannel, Copy-ToRemoteChannel, Invoke-WmiChannel, Split-WmiText, Get-WmiBootstrapScript, Get-WmiProblemText,
     Test-RemoteTarget, Get-BcdGuid, Get-LocalBootCommands, Get-LocalBootFolderAclArgs, Get-LocalBootCleanupCommand, Invoke-LocalDiskBoot, Get-NetworkBootImage, Get-RemoteReimageProblems, Get-NetworkBootRebuildReason

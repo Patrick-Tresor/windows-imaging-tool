@@ -1534,8 +1534,8 @@ function Start-PendingReimage {
     # root's key.
     $statusFolder = Get-DashboardFolder
     if ($statusFolder) { $runArgs += @('-StatusFolder', (ConvertTo-Arg $statusFolder), '-KeyRoot', (ConvertTo-Arg $script:root)) }
-    # Each PC keeps its name and joins back into the OU it is in now.
-    $runArgs += @('-KeepNames', '-KeepOU')
+    # Each PC is named by the answer file (e.g. its serial) and joins back into the OU it is in now (Patrick, 2026-11-30).
+    $runArgs += @('-KeepOU')
     # A time picked in When: the agents keep the job until then (a time that passed while the agents were installed runs now).
     if ($p.StartAt -and $p.StartAt -gt (Get-Date)) { $runArgs += @('-StartAt', (ConvertTo-Arg $p.StartAt.ToString('o'))) }
     $job = Start-ConsoleJob -Name 'reimage' -ArgumentList $runArgs -Hidden

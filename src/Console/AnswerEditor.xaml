@@ -136,7 +136,7 @@
       <ScrollViewer x:Name="Sec4" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
         <StackPanel>
           <TextBlock Style="{StaticResource Title}" Text="Computer name"/>
-          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Text="How new PCs are named. Names keep letters, digits and dashes and are cut to 15 characters. A PC reimaged from the Computers tab keeps its name and OU."/>
+          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Text="How new PCs are named. Names keep letters, digits and dashes and are cut to 15 characters. A PC reimaged from the Computers tab is named this way too and keeps its OU."/>
           <RadioButton x:Name="RbNameWmi" GroupName="Naming" Content="From the hardware (WMI), for example the serial number" Margin="0,8,0,0"/>
           <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="22,0,0,4" Text="Prefix + the value the WMI query returns on each PC."/>
           <RadioButton x:Name="RbNameCustom" GroupName="Naming" Content="Custom scheme"/>
