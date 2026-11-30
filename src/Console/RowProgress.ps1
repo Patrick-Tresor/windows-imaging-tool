@@ -196,24 +196,41 @@ function Clear-RowJobMessage {
 }
 
 function Add-RowJobMenu {
-    # Right-click on a row of -Grid: Open the log, Clear the message, for the jobs shown on it.
-    param([Parameter(Mandatory)]$DataGrid, [Parameter(Mandatory)][string]$Grid)
+    # Right-click on a row of -Grid: Open the log, Clear the message, for the jobs shown on it. -FallbackLog: a
+    # script block that gives the row's own log when no job is on it (the Images tab: its last capture or update
+    # log), so the page needs no Open log button. -Items: more entries, @{ Header; Click } (Click gets the grid).
+    param([Parameter(Mandatory)]$DataGrid, [Parameter(Mandatory)][string]$Grid, [scriptblock]$FallbackLog, [object[]]$Items = @())
     $menu = New-Object Windows.Controls.ContextMenu
     $log = New-Object Windows.Controls.MenuItem -Property @{ Header = 'Open the log' }
     $clear = New-Object Windows.Controls.MenuItem -Property @{ Header = 'Clear the message' }
     [void]$menu.Items.Add($log); [void]$menu.Items.Add($clear)
-    $menu.Tag = @{ DataGrid = $DataGrid; Grid = $Grid }
+    $menu.Tag = @{ DataGrid = $DataGrid; Grid = $Grid; FallbackLog = $FallbackLog }
     $log.Tag = $menu.Tag; $clear.Tag = $menu.Tag
+    foreach ($i in @($Items | Where-Object { $_ })) {
+        $m = New-Object Windows.Controls.MenuItem -Property @{ Header = $i.Header }
+        $m.Tag = @{ DataGrid = $DataGrid; Click = $i.Click }
+        $m.Add_Click({ param($sender) Invoke-Safely { & $sender.Tag.Click $sender.Tag.DataGrid } })
+        [void]$menu.Items.Add($m)
+    }
     $menu.Add_Opened({
         param($sender)
         $t = $sender.Tag
-        $on = @(Get-RowJobsOn -Grid $t.Grid -Row $t.DataGrid.SelectedItem)
-        $sender.Items[0].IsEnabled = [bool]$on
+        $row = $t.DataGrid.SelectedItem
+        $on = @(Get-RowJobsOn -Grid $t.Grid -Row $row)
+        $own = if (-not $on -and $row -and $t.FallbackLog) { try { & $t.FallbackLog $row } catch { $null } }
+        $sender.Items[0].IsEnabled = [bool]($on -or $own)
         $sender.Items[1].IsEnabled = [bool](@($on | Where-Object { -not $_.Status.Busy }).Count)
+        for ($k = 2; $k -lt $sender.Items.Count; $k++) { $sender.Items[$k].IsEnabled = [bool]$row }
     })
     $log.Add_Click({ param($sender) Invoke-Safely {
         $t = $sender.Tag
-        foreach ($s in @(Get-RowJobsOn -Grid $t.Grid -Row $t.DataGrid.SelectedItem)) { Invoke-ProgressJobButton -Ctx $s.Job -Action 'log' }
+        $row = $t.DataGrid.SelectedItem
+        $on = @(Get-RowJobsOn -Grid $t.Grid -Row $row)
+        foreach ($s in $on) { Invoke-ProgressJobButton -Ctx $s.Job -Action 'log' }
+        if (-not $on -and $row -and $t.FallbackLog) {
+            $path = & $t.FallbackLog $row
+            if ($path) { Invoke-Item -LiteralPath $path }
+        }
     } })
     $clear.Add_Click({ param($sender) Invoke-Safely { $t = $sender.Tag; [void](Clear-RowJobMessage -Grid $t.Grid -Row $t.DataGrid.SelectedItem) } })
     # Right-click selects the row under the mouse first, so the menu is about that row.

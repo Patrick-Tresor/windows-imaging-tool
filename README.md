@@ -50,7 +50,8 @@ reloads when you open it, so there are no Refresh buttons. The tabs, top to bott
   **Versions...** (or double-click an image) lists its earlier versions (see
   [Image versions and rollback](#image-versions-and-rollback)).
   **Update image...** adds Windows updates to the selected image (see
-  [Updating an image](#updating-an-image)). **Open log** shows the capture or update log.
+  [Updating an image](#updating-an-image)). Right-click an image and pick **Open the log** for its
+  capture or update log (or the log of what runs on it now).
 - **Driver Library**: **Find a model online** searches the Dell, HP and Lenovo
   driver pack catalogs for a model, SKU or machine type; pick the pack and it
   downloads, checks, extracts and registers it. You can also import a pack you already have
@@ -123,7 +124,7 @@ reloads when you open it, so there are no Refresh buttons. The tabs, top to bott
   listed) are the filter: click one to show only those PCs. **Open folder**,
   **Remove** and **History**. **History**
   lists the final log of each deployment cleared from the Dashboard; capture and
-  image update logs open from the Images tab's **Open log**.
+  image update logs open from an image's right-click **Open the log** on the Images tab.
 
 Content root (USB `DEPLOY` partition or `\\server\Deploy`):
 
@@ -233,7 +234,7 @@ Needs:
   Admin, or allowed by the *Domain controller: Allow computer account re-use
   during domain join* policy. Otherwise the join fails at first boot (error 0xaac).
 
-**Cancel reimage** removes a waiting job. A PC that already restarted into WinPE
+Right-click a PC and pick **Cancel reimage** to remove its waiting job. A PC that already restarted into WinPE
 then waits at the wizard for someone at its screen.
 
 ### The agent on imaged PCs
@@ -628,7 +629,7 @@ the space the old components took), moves the old version to
 `Images\Previous\<name>_<date>\` and puts the new one in its place, under the same
 name, so answer files pick it up without changes. An `.esd` image is exported to a
 .wim, updated and exported back. The Images tab shows when each image was last updated and
-with which KBs, and **Open log** shows its `SERVICE-<name>` log.
+with which KBs, and right-clicking it, **Open the log** shows its `SERVICE-<name>` log.
 
 It needs about three times the image size free on the system drive (or pass
 `-WorkDir`). A package that does not apply to the image is logged and skipped; any
@@ -784,7 +785,7 @@ that is redeployed replaces its earlier entry. PCs with a placeholder serial
    Every capture leaves out files Windows makes again by itself: the page file, hibernation file,
    recycle bin, Windows Update downloads, Delivery Optimization cache, `Windows.old` and upgrade
    leftovers, and crash dumps (the list is `Get-CaptureExclusionList` in `src\ImageVersions.psm1`).
-   The image is saved to the Save to folder, and the Images tab's **Open log** shows its `CAPTURE-VM-<name>` log.
+   The image is saved to the Save to folder, and right-clicking it on the Images tab, **Open the log** shows its `CAPTURE-VM-<name>` log.
    Without the console: run `Prepare-Reference.ps1` in the VM, then
    `src\Capture-VMImage.ps1 -DiskPath <disk file> -Name <name> -ContentRoot <content root>` on this PC.
 
