@@ -39,7 +39,7 @@ $rowSrc = Get-Content -Raw -LiteralPath (Join-Path $console 'RowProgress.ps1')
 Assert-Equal ($rowSrc -match 'GetNewClosure') $false 'menu entries are no closures (they would not see the console''s functions)'
 # Windows PowerShell 5.1 has no try inside plain parentheses: (try { }) stops with 'The term try is not recognized'.
 # Only `$(try { })` and @(try { }) work there (Patrick, 2026-11-30: right-click on a row).
-foreach ($f in Get-ChildItem -LiteralPath (Join-Path $repo 'src') -Recurse -Include '*.ps1', '*.psm1') {
+foreach ($f in Get-ChildItem -LiteralPath (Join-Path $repo 'src') -Recurse -File -Include '*.ps1', '*.psm1') {
     $bad = [regex]::Matches((Get-Content -Raw -LiteralPath $f.FullName), '(?<![@$])\(\s*try\s*\{')
     Assert-Equal $bad.Count 0 "$($f.Name): no (try { }) in parentheses"
 }
