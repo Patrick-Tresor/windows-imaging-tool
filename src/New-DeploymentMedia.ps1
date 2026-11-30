@@ -120,6 +120,8 @@ Import-Module (Join-Path $PSScriptRoot 'SecretVault.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AppPack.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ToolVersion.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImagingAgent.psm1') -Force
+# ConvertFrom-SecretBytes (the WinPE password file). Other modules import it too, but only for themselves.
+Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')
 
 # The version of the tool this build puts on the media: shown in the WinPE wizard, written in every Deploy.log, and
 # read back by the console to say a stick is older than the console.
