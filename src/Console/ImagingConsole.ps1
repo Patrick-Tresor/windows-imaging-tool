@@ -823,7 +823,12 @@ $ui.BtnImageVersions.Add_Click({ Invoke-Safely {
     }
 } })
 # Right-click an image whose capture, update or rollback shows in its Status: Open the log, Clear the message.
-Add-RowJobMenu -DataGrid $ui.GridImages -Grid 'images'
+# Right-click an image: Open the log of what runs on it, else its newest capture or update log (no Open log button).
+Add-RowJobMenu -DataGrid $ui.GridImages -Grid 'images' -FallbackLog {
+    param($row)
+    if (-not (Test-ContentRoot $script:root)) { return $null }
+    Get-ImageLogPath -ContentRoot $script:root -ImageName ([IO.Path]::GetFileNameWithoutExtension("$($row.Name)"))
+}
 $ui.GridImages.Add_MouseDoubleClick({ Invoke-Safely { if ($ui.GridImages.SelectedItem) { $ui.BtnImageVersions.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent)) } } })
 $ui.BtnImageUpdate.Add_Click({ Invoke-Safely {
     if (-not (Test-RootReady)) { return }
@@ -833,14 +838,6 @@ $ui.BtnImageUpdate.Add_Click({ Invoke-Safely {
     if (Show-UpdateImageDialog -Owner $window -ContentRoot $script:root -SrcDir $srcDir -Image $image) {
         Set-Status "Updating $($image.Name). Its Status on the Images tab shows each step; right-click it for the log."
     }
-} })
-$ui.BtnImageLog.Add_Click({ Invoke-Safely {
-    if (-not (Test-RootReady)) { return }
-    $image = $ui.GridImages.SelectedItem
-    if (-not $image) { Show-Error 'Select an image first.'; return }
-    $log = Get-ImageLogPath -ContentRoot $script:root -ImageName ([IO.Path]::GetFileNameWithoutExtension($image.Name))
-    if (-not $log) { Show-Error "No capture or update log for $($image.Name) yet."; return }
-    Invoke-Item $log
 } })
 
 #endregion
@@ -1478,7 +1475,8 @@ function Start-AgentInstall {
 }
 
 # Right-click a PC whose Install agent or Reimage shows in its row: Open the log, Clear the message.
-Add-RowJobMenu -DataGrid $ui.GridAd -Grid 'ad'
+# Right-click a PC: Open the log, Clear the message, and Cancel reimage (no button for it).
+Add-RowJobMenu -DataGrid $ui.GridAd -Grid 'ad' -Items @(@{ Header = 'Cancel reimage'; Click = { Stop-AdReimage } })
 $ui.BtnAdReimage.Add_Click({ Invoke-Safely {
     if (-not (Test-RootReady)) { return }
     $rows = @($ui.GridAd.SelectedItems)
@@ -1531,7 +1529,8 @@ $ui.BtnAdReimage.Add_Click({ Invoke-Safely {
     Start-PendingReimage
 } })
 
-$ui.BtnAdCancel.Add_Click({ Invoke-Safely {
+function Stop-AdReimage {
+    # Cancel reimage (the Computers tab's right-click menu): removes the waiting job of the selected PCs.
     if (-not (Test-RootReady)) { return }
     $rows = @($ui.GridAd.SelectedItems)
     if (-not $rows) { Show-Error 'Select the PCs whose reimage to cancel.'; return }
@@ -1548,7 +1547,7 @@ $ui.BtnAdCancel.Add_Click({ Invoke-Safely {
     }
     Show-AdRows
     Set-Status "Cancelled $n waiting reimage(s). A PC already restarting into WinPE then waits for someone at its screen."
-} })
+}
 
 $ui.BtnAdAgent.Add_Click({ Invoke-Safely {
     if (-not (Test-RootReady)) { return }
