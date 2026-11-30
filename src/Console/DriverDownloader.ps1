@@ -65,6 +65,8 @@ function Start-DriverPackDownload {
         -Noun 'download' -Hidden -RemoveWhenDoneSeconds 5 -NoWindow -OnFinished { try { Update-Drivers } catch { } } `
         -OnUpdate { param($job) Update-DriverDownloadRows }
     $ctx.Packs = @($Packs)
+    # The shared right-click menu (Add-RowJobMenu): Open the log, Clear the message; one key per pack.
+    $ctx.RowTarget = @{ Grid = 'drivers'; Keys = @(0..(@($Packs).Count - 1)) }
     $ctx.Dismissed = @{}
     Update-DriverDownloadRows
     $ctx
@@ -74,29 +76,25 @@ function Get-DriverDownloadStatus {
     # What a pack's library row says while it downloads, from its step row in the job (Get-BuildStepView: State,
     # Percent, Status '40%, under 1 min left', Detail 'Downloading 812 MB', Indeterminate) and the job's view
     # (SummaryState, Summary, Finished). $null once the pack is in the library: the row then shows its drivers.
+    # Read like every other row (Get-JobRowStatus, RowProgress.ps1); only the words are the download's own.
     param($Step, $Job)
-    $jobFailed = $Job -and "$($Job.SummaryState)" -eq 'error'
-    $stopped = if ($jobFailed) { 'Download failed: it stopped before the end' }
     $state = if ($Step) { "$($Step.State)" } else { '' }
     if ($state -in 'done', 'reused') { return $null }
-    if ($state -eq 'failed') {
-        $why = "$($Step.Detail)".Trim()
-        return [pscustomobject]@{ Text = $(if ($why) { "Download failed: $why" } else { 'Download failed' }); Percent = 0; Busy = $false; Indeterminate = $false; Failed = $true }
+    $st = Get-JobRowStatus -Steps @($Step) -Job $Job -FailedWord 'Download failed' -UseDetail
+    $failed = { param($t) [pscustomobject]@{ Text = $t; Percent = 0; Busy = $false; Indeterminate = $false; Failed = $true } }
+    # Not in the library and the job is over: it failed (the worker ended without saying why for this pack).
+    if (-not $st) { return (& $failed 'Download failed') }
+    if ($st.Failed) {
+        if ($state -ne 'failed') { return (& $failed 'Download failed: it stopped before the end') }
+        if (-not "$($Step.Detail)".Trim()) { $st.Text = 'Download failed' }
+        return $st
     }
-    if ($stopped -or ($Job -and $Job.Finished)) {
-        return [pscustomobject]@{ Text = $(if ($stopped) { $stopped } else { 'Download failed' }); Percent = 0; Busy = $false; Indeterminate = $false; Failed = $true }
-    }
-    if ($state -eq 'running') {
-        $pct = [double]$Step.Percent
-        if ("$($Step.Detail)" -like 'Downloading*' -and -not $Step.Indeterminate -and "$($Step.Status)") {
-            return [pscustomobject]@{ Text = "Downloading $($Step.Status)"; Percent = $pct; Busy = $true; Indeterminate = $false; Failed = $false }
-        }
-        $what = if ("$($Step.Detail)" -like 'Downloading*') { 'Downloading' } elseif ("$($Step.Detail)" -eq 'Starting' -or -not "$($Step.Detail)") { 'Starting the download' }
-            else { ("$($Step.Detail)" -replace '\s*\(.*\)$', '') }
-        return [pscustomobject]@{ Text = $what; Percent = 0; Busy = $true; Indeterminate = $true; Failed = $false }
-    }
-    if ($state -eq 'pending') { return [pscustomobject]@{ Text = 'Waiting to download'; Percent = 0; Busy = $true; Indeterminate = $false; Failed = $false } }
-    [pscustomobject]@{ Text = 'Starting the download'; Percent = 0; Busy = $true; Indeterminate = $true; Failed = $false }
+    $detail = "$($Step.Detail)"
+    if ($state -eq 'pending') { $st.Text = 'Waiting to download'; $st.Indeterminate = $false }
+    elseif ($state -ne 'running' -or $detail -in '', 'Starting') { $st.Text = 'Starting the download' }
+    elseif ($detail -like 'Downloading*') { $st.Text = if (-not $st.Indeterminate -and "$($Step.Status)") { "Downloading $($Step.Status)" } else { 'Downloading' } }
+    else { $st.Text = $detail -replace '\s*\(.*\)$', '' }
+    $st
 }
 
 function Test-DriverRowForPack {
@@ -136,7 +134,7 @@ function Update-DriverDownloadRows {
             if (-not $row.DownloadJob) { $row.LibraryStatus = $row.Status }
             $row.DownloadJob = $job; $row.DownloadIndex = $i
             $row.Status = $st.Text; $row.Percent = $st.Percent; $row.Busy = $st.Busy; $row.Indeterminate = $st.Indeterminate; $row.Failed = $st.Failed
-            $row.StatusTip = if ($st.Failed) { "$($st.Text)`nDouble-click the row to open the log. Remove row takes the message off." } else { "$(Format-DriverPackName $p): $($st.Text)" }
+            $row.StatusTip = if ($st.Failed) { "$($st.Text)`nRight-click the row: Open the log, Clear the message." } else { "$(Format-DriverPackName $p): $($st.Text)" }
             [void]$shown.Add($row)
         }
     }
@@ -152,26 +150,4 @@ function Clear-DriverRowDownload {
     $Row.Status = $Row.LibraryStatus; $Row.StatusTip = $null
     $Row.Busy = $false; $Row.Indeterminate = $false; $Row.Failed = $false; $Row.Percent = 0
     $Row.DownloadJob = $null; $Row.LibraryStatus = $null
-}
-
-function Remove-DriverDownloadRow {
-    # Remove row on a row that shows a download. Returns what to tell the person, or '' when it is not a download
-    # row (Remove row then removes the catalog entry as usual). Still running: it stays. Ended: the message goes
-    # (its row too when it only existed for the download), and the job with it once none of its packs is shown.
-    param([Parameter(Mandatory)]$Row)
-    $job = $Row.DownloadJob
-    if (-not $job) { return '' }
-    if ($Row.Busy) { return "$($Row.Maker) $($Row.Model) is still downloading. It can be removed once it ends." }
-    $job.Dismissed[$Row.DownloadIndex] = $true
-    if ($Row.IsDownloadEntry) { [void]$script:drivers.Remove($Row) } else { Clear-DriverRowDownload $Row }
-    if (-not @($script:drivers | Where-Object { $_.DownloadJob -eq $job }).Count) { Remove-ProgressJob -Ctx $job }
-    "Removed the failed download of $($Row.Maker) $($Row.Model)."
-}
-
-function Open-DriverDownloadLog {
-    # Double-click on a row that shows a download: its log in Notepad. False when the row has none.
-    param($Row)
-    if (-not $Row -or -not $Row.DownloadJob) { return $false }
-    Invoke-ProgressJobButton -Ctx $Row.DownloadJob -Action 'log'
-    $true
 }

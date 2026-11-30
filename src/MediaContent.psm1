@@ -288,13 +288,9 @@ function Get-NetworkStickProblems {
         the share account, which this PC may not).
     #>
     param([Parameter(Mandatory)]$Settings, [AllowNull()][AllowEmptyCollection()][string[]]$ShareAnswerFiles, [switch]$ShareUnreachable)
+    $problems = @(Get-DeployShareProblems -Settings $Settings -Why 'A WinPE-only stick loads everything from there.')
+    if ($problems) { $problems; return }
     $share = "$($Settings.share.path)".Trim()
-    if (-not $share) { 'No network share: set it on the Deploy Settings tab. A WinPE-only stick loads everything from there.'; return }
-    if ($share -notmatch '^\\\\[^\\]+\\[^\\]+') { "The share $share is not a \\SERVER\Share path: set it on the Deploy Settings tab."; return }
-    $user = "$($Settings.share.user)".Trim()
-    if ($user -and -not ($Settings.share.PSObject.Properties['encryptedPassword'] -and "$($Settings.share.encryptedPassword)")) {
-        "The share account $user has no saved password: type it on the Deploy Settings tab and click Save."
-    }
     if (-not $ShareUnreachable -and -not @($ShareAnswerFiles | Where-Object { $_ }).Count) {
         "$share has no answer file (AnswerFiles\*.xml), so the stick would have nothing to deploy."
     }

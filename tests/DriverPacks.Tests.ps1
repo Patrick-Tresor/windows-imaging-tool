@@ -333,6 +333,7 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
     Write-Host 'SKIP driver library download rows: the console runs on Windows' -ForegroundColor Yellow
 } else {
     . (Join-Path $repo 'src/Console/DriverDownloader.ps1')
+    . (Join-Path $repo 'src/Console/RowProgress.ps1')   # the row status and the right-click menu are shared
     function Remove-ProgressJob { param($Ctx) $script:removedJob = $Ctx }
     $script:removedJob = $null
     $step = { param($state, $pct, $status, $detail, [bool]$busy) [pscustomobject]@{ State = $state; Percent = $pct; Status = $status; Detail = $detail; Indeterminate = $busy } }
@@ -350,6 +351,10 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
     Assert-Equal "$($st.Text)|$($st.Failed)|$($st.Busy)" 'Download failed: HTTP 403 from download.lenovo.com|True|False' 'row status: failed with its one-line reason'
     $st = Get-DriverDownloadStatus -Step (& $step 'running' 40 '40%' 'Downloading' $false) -Job ([pscustomobject]@{ SummaryState = 'error'; Finished = $true; Summary = 'stopped' })
     Assert-Equal "$($st.Text)|$($st.Failed)" 'Download failed: it stopped before the end|True' 'row status: the worker died mid-download'
+    $st = Get-DriverDownloadStatus -Step (& $step 'running' 40 '40%' 'Downloading' $false) -Job ([pscustomobject]@{ SummaryState = 'muted'; Finished = $true; Summary = '' })
+    Assert-Equal "$($st.Text)|$($st.Failed)" 'Download failed|True' 'row status: the job ended with the pack not in the library'
+    $st = Get-DriverDownloadStatus -Step (& $step 'pending' 0 '' '' $false) -Job $running
+    Assert-Equal "$($st.Text)|$($st.Indeterminate)" 'Waiting to download|False' 'row status: waiting for the packs before it'
 
     $pack = [pscustomobject]@{ Maker = 'Lenovo'; Model = 'ThinkPad T14 Gen 6'; Skus = @(); MachineTypes = @('21QC', '21QD'); SizeMB = 900 }
     $r = New-Object ImagingTool.DriverRow; $r.Maker = 'Lenovo'; $r.Model = 'ThinkPad T14 Gen 6 old name'; $r.MachineType = '21QD'
@@ -372,7 +377,8 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
     [void]$jobRows.Add((& $step 'running' 40 '40%, under 1 min left' 'Downloading 900 MB' $false))
     Update-DriverDownloadRows
     Assert-Equal "$($script:drivers.Count)|$($script:drivers[0].Status)|$($script:drivers[0].Percent)" '2|Downloading 40%, under 1 min left|40' 'library: the row shows the percent, no second row'
-    Assert-Equal (Remove-DriverDownloadRow -Row $script:drivers[0]) 'Lenovo ThinkPad T14 Gen 6 is still downloading. It can be removed once it ends.' 'library: a running download cannot be removed'
+    Assert-Equal "$(Clear-RowJobMessage -Grid 'drivers' -Row $script:drivers[0])|$($script:drivers.Count)" '0|2' 'library: Clear the message leaves a running download alone'
+    Assert-Equal @(Get-RowJobsOn -Grid 'drivers' -Row $script:drivers[0]).Count 1 'library: the right-click menu sees the download (Open the log)'
     $jobRows[0] = (& $step 'done' 100 'Complete' '' $false)
     Update-DriverDownloadRows
     Assert-Equal "$($script:drivers.Count)|$($script:drivers[0].Model)" '1|Virtual Machine' 'library: the download row goes when it worked (the reload shows the real row)'
@@ -387,12 +393,13 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
     $job2.View = [pscustomobject]@{ SummaryState = 'error'; Finished = $true; Summary = 'x' }
     Update-DriverDownloadRows
     Assert-Equal "$($vm.Status)|$($vm.Failed)|$($vm.Busy)" 'Download failed: hash check failed|True|False' 'library: a failed download stays on its row with the reason'
-    Assert-Equal (Remove-DriverDownloadRow -Row $vm) 'Removed the failed download of Microsoft Corporation Virtual Machine.' 'library: Remove row clears the failed download'
+    Assert-Equal (Clear-RowJobMessage -Grid 'drivers' -Row $vm) 1 'library: Clear the message clears the failed download'
     Assert-Equal "$($script:drivers.Count)|$($vm.Status)|$($vm.Failed)|$($script:removedJob -eq $job2)" '1|Inbox drivers only|False|True' 'library: the row gets its own Status back, the job is let go'
-    Assert-Equal (Remove-DriverDownloadRow -Row $vm) '' 'library: Remove row on a plain row removes the entry as usual'
+    Assert-Equal @(Get-RowJobsOn -Grid 'drivers' -Row $vm).Count 0 'library: a plain row has no download (Remove row removes the entry as usual)'
     $consoleSrc = Get-Content -Raw (Join-Path $repo 'src/Console/ImagingConsole.ps1')
     Assert-Equal ($consoleSrc -match 'Save-DriverCatalog [^\n]*-not \$_\.IsDownloadEntry') $true 'library: Save leaves out rows that only show a download'
     Assert-Equal ($consoleSrc -match 'Update-DriverDownloadRows\s+\$ui\.GridDrivers\.ItemsSource') $true 'library: a reload keeps showing the downloads'
+    Assert-Equal ($consoleSrc -match 'Add-RowJobMenu -DataGrid \$ui\.GridDrivers -Grid ''drivers''') $true 'library: the same right-click menu as the Images and Computers tabs'
 }
 $gdp = Get-Content -Raw (Join-Path $repo 'src/Get-DriverPacks.ps1')
 Assert-Equal ($gdp -match 'Install-VendorDriverPack .*-OnStage \$onStage') $true 'download: each pack reports its stage'

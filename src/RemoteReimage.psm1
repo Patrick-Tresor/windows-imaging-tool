@@ -1156,8 +1156,7 @@ function Get-RemoteReimageProblems {
     # deploy-settings.json. Boot: Get-NetworkBootImage.
     # The network boot image is not one: Reimage builds it first when Get-NetworkBootRebuildReason says so.
     param([Parameter(Mandatory)]$Settings, $Boot)
-    $share = "$($Settings.share.path)".Trim()
-    if (-not $share) { 'No deployment share: set Network share on the Deploy Settings tab (the PCs load the image from there).' }
+    Get-DeployShareProblems -Settings $Settings -Why 'The PCs load the image from there.'
 }
 
 function Get-NetworkBootRebuildReason {

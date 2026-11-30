@@ -65,7 +65,9 @@ try {
     Assert-Equal $boot.Exists $false 'no network boot image yet'
     Assert-Equal @(Get-RemoteReimageProblems -Settings $settings -Boot $boot).Count 0 'a missing boot image does not stop the reimage (it is built first)'
     Assert-Equal (Get-NetworkBootRebuildReason -Settings $settings -Boot $boot) 'there is none yet' 'a missing boot image is built first'
-    Assert-Equal (@(Get-RemoteReimageProblems -Settings ([pscustomobject]@{ share = [pscustomobject]@{ path = '' } }) -Boot $boot)[0] -like 'No deployment share*') $true 'no share stops the reimage'
+    Assert-Equal (@(Get-RemoteReimageProblems -Settings ([pscustomobject]@{ share = [pscustomobject]@{ path = '' } }) -Boot $boot)[0] -like 'No network share*') $true 'no share stops the reimage'
+    Assert-Equal (@(Get-RemoteReimageProblems -Settings ([pscustomobject]@{ share = [pscustomobject]@{ path = 'Z:\Deploy' } }) -Boot $boot)[0] -like '*not a \\SERVER\Share path*') $true 'a drive letter stops the reimage too (same check as the WinPE-only stick)'
+    Assert-Equal (@(Get-RemoteReimageProblems -Settings ([pscustomobject]@{ share = [pscustomobject]@{ path = '\\IMAGER\Imager'; user = 'DOM\svc' } }) -Boot $boot)[0] -like '*no saved password*') $true 'a share account without its password stops the reimage'
     New-Item -ItemType Directory -Path (Join-Path $root 'Boot') -Force | Out-Null
     Set-Content -Path (Join-Path $root 'Boot/boot.wim') -Value 'x'
     '{ "built": "2026-11-11 10:00", "share": "\\\\old\\Deploy" }' | Set-Content -Path (Join-Path $root 'Boot/boot.json')
