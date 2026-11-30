@@ -46,23 +46,24 @@ The window has a header bar at the top (logo, version, the **content root** with
 and **Open folder**, and **Show progress** while a job runs), the tabs down the left side, and a
 status line at the bottom. Pick a **content root** (a local folder, the USB `DEPLOY` volume, or
 the share) with **Browse...**; a new folder gets the content folders right away. Each tab
-reloads when you open it, so there are no Refresh buttons. The tabs, top to bottom:
+reloads when you open it, so there are no Refresh buttons.
+Each page has a one-line intro; point at it for the details. Row actions are in each list's right-click
+menu (the buttons under a list add something new or run the page's main action). The tabs follow the work, top to bottom:
 
 - **Images**: see captured images, their size and editions, and which answer
   files use them. **Capture new image...** opens the capture wizard (below).
-  **Versions...** (or double-click an image) lists its earlier versions (see
-  [Image versions and rollback](#image-versions-and-rollback)).
-  **Update image...** adds Windows updates to the selected image (see
-  [Updating an image](#updating-an-image)). Right-click an image and pick **Open the log** for its
-  capture or update log (or the log of what runs on it now).
+  Right-click an image for **Update image...**, which adds Windows updates to it (see
+  [Updating an image](#updating-an-image)), **Versions...** (or double-click the image), which lists its
+  earlier versions (see [Image versions and rollback](#image-versions-and-rollback)), and **Open the log**
+  for its capture or update log (or the log of what runs on it now).
 - **Driver Library**: **Find a model online** searches the Dell, HP and Lenovo
   driver pack catalogs for a model, SKU or machine type; pick the pack and it
-  downloads, checks, extracts and registers it. You can also import a pack you already have
-  (folder, .cab or .zip), edit how PCs are matched (SKU, machine type, model,
-  pattern), and see which entries are missing drivers.
-  A download shows in its model's row while it runs; right-click a row for
-  **Open the log** or **Clear the message** (the same menu as on Images and Computers).
-  To import, type the model (Latitude 5521, HP EliteBook 840 G8): the maker is
+  downloads, checks, extracts and registers it. **Import...** adds a pack you already have
+  (folder, .cab or .zip). Type in the cells to change how PCs are matched (SKU, machine type, model,
+  pattern): a row is saved by itself when you press Enter or click another row (there is no Save button).
+  Right-click a row for **Remove row** (or press Delete; the driver files stay on disk), and while a
+  download shows in its model's row, **Open the log** or **Clear the message** (the same menu as on
+  Images and Computers). To import, type the model (Latitude 5521, HP EliteBook 840 G8): the maker is
   read from the model or the pack's name, and its SKUs (Dell, HP) or machine types
   (Lenovo, `20FR`) from the maker's catalog. A model the catalog doesn't know is
   matched by name.
@@ -73,6 +74,19 @@ reloads when you open it, so there are no Refresh buttons. The tabs, top to bott
   they are reimaged), with how many PCs and which ones. **Find its pack** puts the selected model's pack
   in the Find a model online list, ready for **Download**. **No pack needed**
   marks a model (a VM, say) as needing no pack.
+- **Apps and Tasks**: one list of application packs and task scripts, with
+  when each runs. **Find an app online** (at the top) adds an application from the winget catalog
+  (see Applications and Tasks below). **New application...** opens the pack builder, **New task...**
+  the task editor; double-click a row (or right-click, **Edit...**) to change it, right-click **Delete**
+  (or the Delete key) to delete it. The selected row's install command and detection show under the list.
+- **Answer Files**: create, edit and check deployment profiles.
+  **New...** and double-click (or right-click, **Edit...**) open the answer file editor, where every
+  setting is a form field: General, Image and disk, Applications (pick and order
+  them, or add a new installer), Windows settings, Computer name (with a live example),
+  Domain or workgroup, Tasks and BitLocker. Passwords are typed into password
+  boxes and saved in the answer file, encrypted (see Passwords below). Right-click **Delete**
+  (or the Delete key) deletes one after asking. A red box under the list shows only while the selected
+  answer file has a problem.
 - **Media**: build a USB stick in one click (the ISO is made with the network
   boot image, on the Computers tab). The tab shows
   whether the Windows ADK and its WinPE add-on are installed (and their version),
@@ -85,7 +99,7 @@ reloads when you open it, so there are no Refresh buttons. The tabs, top to bott
   is erased; the tab says which), check the **Driver packs on USB** you need (the packs for the
   models you have, from the Dashboard and the agents' check-ins, start checked), type the
   **WinPE password** (twice the first time; the console remembers it for your Windows
-  account on this PC, encrypted) and click **Build media**.
+  account on this PC, encrypted) and click **Build media** (it stays at the bottom of the tab).
   **What goes on the stick** picks the kind of stick: **Everything** (above, deploys without a network)
   or **WinPE only**: no images, drivers or apps on it, so it builds in a few minutes on any PC. At deploy
   WinPE maps the share from Deploy Settings and shows every answer file there, like the network boot
@@ -93,17 +107,22 @@ reloads when you open it, so there are no Refresh buttons. The tabs, top to bott
   there with the server's share (`\\SERVER\Share`, never a mapped letter) as the content root: either
   kind of stick then takes everything from the server. When Windows refused the console's
   Defender folder exclusions, a tip lists the folders with **Open Windows Security**.
-- **Answer Files**: create, edit and check deployment profiles, and
-  **Delete** one (it asks first).
-  **New** and **Edit** (or double-click) open the answer file editor, where every
-  setting is a form field: General, Image and disk, Applications (pick and order
-  them, or add a new installer), Windows settings, Computer name (with a live example),
-  Domain or workgroup, Tasks and BitLocker. Passwords are typed into password
-  boxes and saved in the answer file, encrypted (see Passwords below).
-- **Apps and Tasks**: one list of application packs and task scripts, with
-  when each runs. **New application...** opens the pack builder, **New task...**
-  the task editor, **Edit** and **Delete** the selected one, and **Find an app online**
-  adds an application from the winget catalog (see Applications and Tasks below).
+- **Computers**: the computers in your Active Directory, to reimage them over
+  the network (see [Reimage computers from Active Directory](#reimage-computers-from-active-directory)).
+  **Reimage...** is under the list; right-click PCs for **Reimage...**, **Install agent**, **Cancel reimage**,
+  **Open the log** and **Clear the message**.
+- **Dashboard**: every PC being deployed, live: computer name, model, IP,
+  when it was last heard from, a progress bar with the current step, the result,
+  start time and duration. The selected PC's details (one line per application,
+  task and check) show underneath. Right-click a PC for **Open log** (its whole log in Notepad),
+  **Retry failed apps**, **Reimage...** and **Remove from the Dashboard** (or the Delete key); an entry
+  that does not apply to that PC is greyed out. At the end, the **Result**
+  column says whether the PC is ready (see [Deployment dashboard](#deployment-dashboard)). Refreshes every 10 seconds while it is open.
+  The counters at the top (Deploying, Succeeded, With warnings, Need attention, PCs
+  listed) are the filter: click one to show only those PCs. **Open folder** and
+  **History** are above the list. **History**
+  lists the final log of each deployment cleared from the Dashboard; capture and
+  image update logs open from an image's right-click **Open the log** on the Images tab.
 - **Deploy Settings**: four short sections. 1) The network share, left empty
   for USB sticks only (needed for ISO boot and the Computers tab; with a share,
   every PC, USB ones too, reports to its `Status` folder for the Dashboard).
@@ -114,20 +133,8 @@ reloads when you open it, so there are no Refresh buttons. The tabs, top to bott
   **Domain controller** the Computers tab reads, left empty when the console PC
   is joined to the domain. 4) Checks after deploy: they always run; only the devices to ignore are set here. Save refuses the example values
   (`\\deploy-server`, `DOMAIN\...`), a share not written `\\server\share` and an
-  account not written `DOMAIN\user` or `user@domain`. A change WinPE reads (share,
+  account not written `DOMAIN\user` or `user@domain`. **Save** stays at the bottom of the tab. A change WinPE reads (share,
   account, password) gets the top **Update the stick** banner for sticks built before it.
-- **Computers**: the computers in your Active Directory, to reimage them over
-  the network (see [Reimage computers from Active Directory](#reimage-computers-from-active-directory)).
-- **Dashboard**: every PC being deployed, live: computer name, model, IP,
-  when it was last heard from, a progress bar with the current step, the result,
-  start time and duration. The selected PC's details (one line per application,
-  task and check) show underneath; **Open log** opens its whole log in Notepad. At the end, the **Result**
-  column says whether the PC is ready (see [Deployment dashboard](#deployment-dashboard)). Refreshes every 10 seconds while it is open.
-  The counters at the top (Deploying, Succeeded, With warnings, Need attention, PCs
-  listed) are the filter: click one to show only those PCs. **Open folder**,
-  **Remove** and **History**. **History**
-  lists the final log of each deployment cleared from the Dashboard; capture and
-  image update logs open from an image's right-click **Open the log** on the Images tab.
 
 Content root (USB `DEPLOY` partition or `\\server\Deploy`):
 
@@ -363,7 +370,7 @@ feature updates through Windows Update.
 The target disk is the first internal disk (NVMe, then SATA), never the USB
 stick or the disk holding the content (WinPE often numbers the stick disk 0).
 Answer files have no disk number; the technician can pick another internal disk
-in the deploy wizard. The Disk line in
+in the deploy wizard (its **Name and disk** step; a PC with one internal disk shows it as text, with nothing to pick). The Disk line in
 the log names the disk it measured. When WinPE sees no internal disk at all
 (Intel RST/VMD, on by default on Dell 11th gen and later and many other
 laptops, hides the SSD from plain WinPE), the wizard says so in one line and
@@ -610,8 +617,8 @@ and write a `VERSION-<name>` log. Each version takes as much space as the image.
 
 ## Updating an image
 
-Patch Tuesday does not need a new capture. Select the image on the Images tab and
-click **Update image...**. It always looks for the latest cumulative update first: the
+Patch Tuesday does not need a new capture. Right-click the image on the Images tab and
+pick **Update image...**. It always looks for the latest cumulative update first: the
 update reads the image's Windows build, finds the newest x64 cumulative update for
 that version (not a preview) in the
 [Microsoft Update Catalog](https://www.catalog.update.microsoft.com) and downloads
@@ -677,8 +684,8 @@ BitLocker, total time and tool version. The Dashboard's Result column and the
 PC's details show it, and the PC keeps it in `C:\Windows\Temp\DeployResult.txt`
 (and `FirstBoot.log`). An application that failed at first boot is installed again silently: by the
 PC's agent an hour later, then hourly (up to 3 tries), or on a PC without the
-agent (no network share) 2 minutes after each logon. **Retry failed apps** on
-the Dashboard does it at once. Either way, and when a first-logon task turns
+agent (no network share) 2 minutes after each logon. **Retry failed apps** in
+the Dashboard's right-click menu does it at once. Either way, and when a first-logon task turns
 BitLocker on, the result, the Dashboard and the Computers tab are updated together.
 
 After WinPE the PC restarts into Windows, and `FirstBoot.ps1` carries on from
@@ -809,12 +816,13 @@ that is redeployed replaces its earlier entry. PCs with a placeholder serial
    its pack** finds theirs. You can also extract a pack into
    `Drivers\<Maker>\<Model>` and add a line to `driver-catalog.json` by hand.
    Find a PC's identity in WinPE with `Get-HardwareIdentity`.
-   Each month, run **Update image...** to add the latest cumulative update instead of
+   Each month, right-click the image and pick **Update image...** to add the latest cumulative update instead of
    capturing again.
 5. **Deploy**: boot the target PC from USB or ISO. The deploy wizard opens
    and shows the detected maker, model and serial. Pick the answer file, check
    or change the computer name, OU and target disk, tick the applications, then
-   review the summary, tick the erase confirmation and click **Deploy**. The
+   review the summary (one line per item, the disk to erase in red, no scrolling), tick the erase
+   confirmation and click **Deploy**. The
    tool wipes the disk, applies the image, injects the
    drivers, and reboots. BitLocker, if set, starts at first boot.
    While it works, a progress window shows the current step, a progress bar,

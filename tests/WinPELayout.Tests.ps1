@@ -86,7 +86,8 @@ $w = @{
     OuLabel = (& $lbl 'Organizational unit (empty for the default Computers container)'); OuBox = New-Object Windows.Forms.TextBox
     DiskLabel = (& $lbl 'Disk to erase and install Windows on'); DiskBox = New-Object Windows.Forms.ComboBox
     AppsLabel = (& $lbl 'Applications installed at first boot (ticked ones, top to bottom)'); Apps = New-Object Windows.Forms.CheckedListBox
-    Summary = New-Object Windows.Forms.TextBox -Property @{ Multiline = $true }
+    Summary = New-Object Windows.Forms.Panel
+    DiskText = (& $lbl '0: NVMe SSD (512 GB, NVMe)'); OneDisk = $false
     Confirm = New-Object Windows.Forms.CheckBox -Property @{ Text = 'Erase disk 0 and everything on it, then deploy' }
     SecretIntro = (& $lbl 'These passwords are not on this USB stick. Type them once here: they are kept in memory for this deployment only, and nothing else is asked once Windows starts installing.')
     SecretRows = @()
@@ -96,7 +97,7 @@ $w.Pages = foreach ($i in 0..4) { New-Object Windows.Forms.Panel }
 $form.Controls.AddRange(@($w.Title, $w.HwLabel, $w.Error, $w.Back, $w.Next, $w.Cancel) + $w.Pages)
 $w.Pages[0].Controls.AddRange(@($w.ListLabel, $w.List, $w.About))
 $w.Pages[1].Controls.Add($w.SecretIntro)
-$w.Pages[2].Controls.AddRange(@($w.NameLabel, $w.NameBox, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.OuBox, $w.DiskLabel, $w.DiskBox))
+$w.Pages[2].Controls.AddRange(@($w.NameLabel, $w.NameBox, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.OuBox, $w.DiskLabel, $w.DiskBox, $w.DiskText))
 $w.Pages[3].Controls.AddRange(@($w.AppsLabel, $w.Apps))
 $w.Pages[4].Controls.AddRange(@($w.Summary, $w.Confirm))
 Set-SecretRows -Wiz $w -Secrets @(
@@ -134,6 +135,28 @@ try {
     $w.IsDomain = $false; $w.OuLabel.Visible = $false; $w.OuBox.Visible = $false
     Update-DeployWizardLayout -Wiz $w
     Assert-Equal ($w.DiskLabel.Top -eq $ouTop -and $w.DiskLabel.Top -lt $domainDiskTop) $true 'wizard: a workgroup moves the disk up into the OU rows'
+
+    # One internal disk: its name as text in place of the drop-down, inside the page.
+    $w.OneDisk = $true; $w.DiskBox.Visible = $false
+    Update-DeployWizardLayout -Wiz $w
+    Assert-Equal ($w.DiskText.Top -gt $w.DiskLabel.Top -and $w.DiskText.Bottom -le $w.Pages[2].Height) $true 'wizard: one disk shows as text under its label'
+    Test-Fits $w.DiskText 'wizard one disk:'
+
+    # Confirm page: one label pair per summary line, no scroll bar, every row inside the panel, the ERASE line red.
+    $lines = @(
+        'Answer file:  Win11-Standard', 'Image:        E:\Images\Win11.wim (index 1)', 'Drivers:      Dell\Latitude 5521',
+        "Applications: $((1..30 | ForEach-Object { "App number $_" }) -join ', ')", 'Name:         LAB-01',
+        'Joins:        domain corp.example.com as CORP\svc-join', 'Firmware:     UEFI (GPT disk)', 'ERASE disk:   0: NVMe SSD (512 GB, NVMe)')
+    Set-SummaryRows -Wiz $w -Lines $lines
+    Update-DeployWizardLayout -Wiz $w
+    Assert-Equal @($w.SummaryRows).Count 8 'wizard confirm: one row per summary line'
+    Assert-Equal ($w.Summary -is [Windows.Forms.ScrollableControl] -and -not $w.Summary.AutoScroll) $true 'wizard confirm: the summary never scrolls'
+    Test-NoOverlap @($w.SummaryRows | ForEach-Object Value) 'wizard confirm values:'
+    Test-NoOverlap @($w.SummaryRows | ForEach-Object Key) 'wizard confirm keys:'
+    Assert-Equal (@($w.SummaryRows | Where-Object { $_.Key.Right -gt $_.Value.Left }).Count) 0 'wizard confirm: each value is beside its key'
+    Assert-Equal ($w.SummaryRows[-1].Value.Bottom -le $w.Summary.Height) $true 'wizard confirm: the last row (ERASE) is inside the panel'
+    Assert-Equal ($w.SummaryRows[3].Value.AutoEllipsis -and $w.SummaryRows[3].Value.Height -lt 4 * $big.Height) $true 'wizard confirm: a long line is cut to two lines with ...'
+    Assert-Equal "$($w.SummaryRows[-1].Key.Text)|$($w.SummaryRows[-1].Value.ForeColor.ToArgb() -eq (Get-ThemeColor 'Bad').ToArgb())" 'ERASE disk|True' 'wizard confirm: the ERASE line is red'
 }
 finally { $form.Close(); $form.Dispose() }
 

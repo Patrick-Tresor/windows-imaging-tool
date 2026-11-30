@@ -14,6 +14,7 @@ Test PC used so far: Dell Latitude 5521 (Intel VMD on). Add a second maker (HP o
 | 1.2 | Boot the 5521 from it (F12) | WinPE asks for the password first; a wrong one says "tries left"; Shut down turns the PC off |
 | 1.3 | Ctrl+C at the password window | WinPE restarts; no command prompt |
 | 1.4 | Right password, deploy wizard | The SSD shows (Intel RST/VMD driver), the USB stick is not offered as the target disk |
+| 1.4a | Deploy wizard on a PC with one internal disk, then on the Confirm page | The **Name and disk** step shows the disk as text (no drop-down); Confirm lists one line per item with no scroll bar and the ERASE line in red |
 | 1.5 | Domain answer file | "Join account ... signed in" in Deploy.log, or a clear refusal **before** the disk is erased |
 | 1.6 | Copy logs and Command prompt in the wizard | A `Logs\<serial>-<date>` folder appears on the stick; cmd opens |
 | 1.7 | Full deploy | Progress window shows percent for apply and drivers; no clipped text; PC restarts into Windows, not WinPE |
@@ -55,7 +56,7 @@ Test PC used so far: Dell Latitude 5521 (Intel VMD on). Add a second maker (HP o
 | 2.13b | On a PC the console cannot reach, run `\\server\share\Agent\Install-Agent.cmd` as administrator | "Done: <PC> checked in"; the Agent column fills in |
 | 2.13c | Reimage a laptop on Wi-Fi only through its agent, then again with a cable | First: "on Wi-Fi only", the PC does not restart. Then: WinPE maps the share (Deploy.log "Network: ..." and "Using network content at Z:\ (...)") |
 | 2.14 | Copy an old `job.json` back into `Status\Agents\Jobs\<serial>` after the reimage | The agent refuses it ("made for an earlier install"), nothing restarts |
-| 2.15 | Dashboard: a PC whose app failed at first boot (agent installed with this version), select it, **Retry failed apps** | Within a minute the details show "Agent job: installapps Running", then Done; the app's line turns green, Result says Ready (or the next problem), and the log has "Agent: <app> installed" |
+| 2.15 | Dashboard: a PC whose app failed at first boot (agent installed with this version), right-click it, **Retry failed apps** (or **Retry <app>**) | Within a minute the details show "Agent job: installapps Running", then Done; the app's line turns green, Result says Ready (or the next problem), and the log has "Agent: <app> installed" |
 | 2.16 | Dashboard: click each count box, then History | The list shows only those PCs, the box is outlined; PCs listed shows them all again |
 | 2.17 | Start a deploy, switch to another tab (or another window) until it ends | A Windows notification "<PC> is ready" (or "not ready", "failed"), the taskbar button flashes; clicking the notification opens the Dashboard on that PC |
 | 2.18 | Deploy a PC with an app that fails (agent on), wait an hour | `ImagingAgent.log` has "Retry 1 of 3 by the agent"; once it installs, the Dashboard row and `DeployResult.txt` say Ready, BitLocker stays OK if a first-logon task turned it on; no `ImagingTool\RetryApps` task on that PC |
@@ -85,3 +86,13 @@ Test PC used so far: Dell Latitude 5521 (Intel VMD on). Add a second maker (HP o
 | 4.3 | Update image (it always looks for the latest cumulative update) | The image's Status column shows "Downloading the latest cumulative update" with the KB, the `.msu` lands in `Updates`, then a new version in the Images tab, old one under Versions; with no internet it fails before touching the image and says to download the `.msu` by hand |
 | 4.4 | Roll back a version | Answer files deploy the older image |
 | 4.5 | Capture with compression **Smallest (.esd)** | The capture shows a "Compressing to the smallest size" step and logs the .esd size (about 70-80 % of Maximum); the Images tab lists `Name.esd`; a stick with it deploys normally; Update image works on it |
+
+## 5. Console pages
+
+| # | Test | Pass when |
+|---|------|-----------|
+| 5.1 | Right-click a row on each tab (Images, Driver Library, Apps and Tasks, Answer Files, Computers, Dashboard) | The menu is about the row under the mouse; entries that do not apply are greyed out; Delete removes a row (after asking) on Driver Library, Apps and Tasks, Answer Files and Dashboard |
+| 5.2 | Driver Library: change a cell, press Enter, close and reopen the console | The change is still there (saved without a Save button) |
+| 5.3 | Driver Library: **Import...** with a folder, then with a .cab | The window checks the model and source in one red line; the pack appears in the library |
+| 5.4 | Make the console window small on Media and Deploy Settings | **Build media** and **Save** stay visible at the bottom; the rest scrolls |
+| 5.5 | Point at each page's intro (the line ending in ⓘ) | The details show in a wrapped tooltip |

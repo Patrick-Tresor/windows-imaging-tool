@@ -455,6 +455,20 @@
     <Setter Property="LineHeight" Value="19"/>
     <Setter Property="Margin" Value="0,0,0,16"/>
   </Style>
+  <!-- A page's one-line intro; pointing at it shows the details (ToolTip), so the page stays short. -->
+  <Style x:Key="HelpHint" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+    <Setter Property="Cursor" Value="Help"/>
+    <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
+  </Style>
+  <!-- Long tooltips wrap instead of running across the screen. -->
+  <Style TargetType="ToolTip">
+    <Setter Property="MaxWidth" Value="520"/>
+    <Setter Property="ContentTemplate">
+      <Setter.Value>
+        <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style x:Key="Body" TargetType="TextBlock">
     <Setter Property="TextWrapping" Value="Wrap"/>
     <Setter Property="Foreground" Value="{StaticResource BodyBrush}"/>

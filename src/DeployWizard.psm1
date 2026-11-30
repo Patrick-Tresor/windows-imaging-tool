@@ -4,7 +4,7 @@
 # plan (map shares, find the image, driver pack and applications), so all deploy logic stays there.
 
 # Steps listed down the left of the wizard and of the progress window (DeployProgress.psm1).
-$script:DeploySteps = 'Answer file', 'Passwords', 'Computer name', 'Applications', 'Confirm', 'Install Windows', 'Finish'
+$script:DeploySteps = 'Answer file', 'Passwords', 'Name and disk', 'Applications', 'Confirm', 'Install Windows', 'Finish'
 
 function Get-DeploySteps { $script:DeploySteps }
 
@@ -468,18 +468,24 @@ function Show-DeployWizard {
     foreach ($d in $Disks) { [void]$w.DiskBox.Items.Add((Format-DiskChoice $d)) }
     $w.NameLabel = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 22)); Text = 'Computer name' }
     $w.DiskLabel = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 170)); Size = (New-Object Drawing.Size(672, 22)); Text = 'Disk to erase and install Windows on' }
-    $pages[2].Controls.AddRange(@($w.NameLabel, $w.NameBox, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.OuBox, $w.DiskLabel, $w.DiskBox))
+    # One internal disk: shown as text, there is nothing to pick.
+    $w.OneDisk = @($Disks).Count -eq 1
+    $w.DiskText = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 194)); Size = (New-Object Drawing.Size(672, 22)); Font = New-Object Drawing.Font('Segoe UI Semibold', 10) }
+    if ($w.OneDisk) {
+        $w.DiskText.Text = Format-DiskChoice @($Disks)[0]
+        $w.DiskLabel.Text = 'Windows is installed on this disk, which is erased'
+    }
+    $w.DiskBox.Visible = -not $w.OneDisk; $w.DiskText.Visible = $w.OneDisk
+    $pages[2].Controls.AddRange(@($w.NameLabel, $w.NameBox, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.OuBox, $w.DiskLabel, $w.DiskBox, $w.DiskText))
 
     # Page 3: applications.
     $w.Apps = New-Object Windows.Forms.CheckedListBox -Property @{ Location = (New-Object Drawing.Point(0, 24)); Size = (New-Object Drawing.Size(672, 290)); CheckOnClick = $true; IntegralHeight = $false }
     $w.AppsLabel = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 22)); Text = 'Applications installed at first boot (ticked ones, top to bottom)' }
     $pages[3].Controls.AddRange(@($w.AppsLabel, $w.Apps))
 
-    # Page 4: summary and confirmation.
-    $w.Summary = New-Object Windows.Forms.TextBox -Property @{
-        Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 260)); Multiline = $true; ReadOnly = $true; ScrollBars = 'Vertical'
-        Font = New-Object Drawing.Font([Drawing.FontFamily]::GenericMonospace, 10); BackColor = (Get-ThemeColor 'Subtle')
-    }
+    # Page 4: summary and confirmation. The summary is one label pair per line (Set-SummaryRows), sized to fit: no
+    # scroll bar.
+    $w.Summary = New-Object Windows.Forms.Panel -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 260)); BackColor = (Get-ThemeColor 'Subtle') }
     $w.Confirm = New-Object Windows.Forms.CheckBox -Property @{ Location = (New-Object Drawing.Point(0, 276)); Size = (New-Object Drawing.Size(672, 26)); ForeColor = (Get-ThemeColor 'Bad') }
     $pages[4].Controls.AddRange(@($w.Summary, $w.Confirm))
 
@@ -491,7 +497,7 @@ function Show-DeployWizard {
     $w.Show = {
         $w = $script:wiz
         for ($i = 0; $i -lt $w.Pages.Count; $i++) { $w.Pages[$i].Visible = $i -eq $w.Page }
-        $w.Title.Text = @('Choose an answer file', 'Type the passwords', 'Name this computer', 'Choose applications', 'Ready to deploy')[$w.Page]
+        $w.Title.Text = @('Choose an answer file', 'Type the passwords', $(if ($w.OneDisk) { 'Name this computer' } else { 'Name this computer and pick the disk' }), 'Choose applications', 'Ready to deploy')[$w.Page]
         Set-DeploySidebarStep -Labels $w.Sidebar -Current $w.Page
         $w.Back.Enabled = $w.Page -gt 0
         $w.Next.Text = if ($w.Page -eq 4) { 'Deploy' } else { 'Next >' }
@@ -599,7 +605,7 @@ function Show-DeployWizard {
                     $a.OrganizationalUnit = $w.OuBox.Text.Trim()
                     $a.Applications = @($w.Apps.CheckedItems | ForEach-Object { "$_" })
                     $w.Chosen = $a
-                    $w.Summary.Lines = [string[]](Get-DeploySummary -Answer $a -Plan $w.Plan -ComputerName $w.NameBox.Text.Trim() -Disk $w.Disk -Applications $a.Applications)
+                    Set-SummaryRows -Wiz $w -Lines ([string[]](Get-DeploySummary -Answer $a -Plan $w.Plan -ComputerName $w.NameBox.Text.Trim() -Disk $w.Disk -Applications $a.Applications))
                     $w.Confirm.Checked = $false
                     $w.Confirm.Text = "Erase disk $($w.Disk.Number) and everything on it, then deploy"
                 }
@@ -709,7 +715,10 @@ function Update-DeployWizardLayout {
     $w.OuBox.Width = $width; $w.DiskBox.Width = $width
     $rows = @($w.NameLabel, $w.NameBox, $w.NameHint, $w.JoinLabel)
     if ($w.IsDomain) { $rows += $w.OuLabel, $w.OuBox }
-    $rows += $w.DiskLabel, $w.DiskBox
+    if ($w.OneDisk -and $w.DiskText) {
+        $w.DiskText.Width = $width; Set-FittedHeight -Control $w.DiskText -MaxLines 1
+        $rows += $w.DiskLabel, $w.DiskText
+    } else { $rows += $w.DiskLabel, $w.DiskBox }
     $gaps = @{}; foreach ($c in $w.NameHint, $w.JoinLabel, $w.OuBox) { $gaps[$c] = 12 }
     [void](Set-StackLayout -Controls $rows -Top 0 -Gap 2 -GapAfter $gaps)
 
@@ -721,6 +730,50 @@ function Update-DeployWizardLayout {
     $w.Confirm.Width = $width; Set-FittedHeight -Control $w.Confirm -MaxLines 2
     $w.Confirm.Top = $pageHeight - $w.Confirm.Height
     $w.Summary.SetBounds(0, 0, $width, $w.Confirm.Top - 8)
+    Update-SummaryLayout -Wiz $w
+}
+
+function Set-SummaryRows {
+    <#
+    .SYNOPSIS
+        Fills the Confirm page's summary (Wiz.Summary, a panel) from Get-DeploySummary's lines: the part before the
+        first colon in bold, the rest beside it, the ERASE line in red. Replaces the previous rows.
+    #>
+    param([Parameter(Mandatory)][hashtable]$Wiz, [string[]]$Lines = @())
+    $w = $Wiz
+    $w.Summary.Controls.Clear()
+    $w.SummaryRows = @(foreach ($line in $Lines) {
+        $i = $line.IndexOf(':')
+        $k = if ($i -gt 0) { $line.Substring(0, $i).Trim() } else { '' }
+        $v = if ($i -gt 0) { $line.Substring($i + 1).Trim() } else { $line.Trim() }
+        $erase = $k -like 'ERASE*'
+        $key = New-Object Windows.Forms.Label -Property @{ Text = $k; Font = New-Object Drawing.Font('Segoe UI Semibold', 10); AutoEllipsis = $true }
+        $value = New-Object Windows.Forms.Label -Property @{ Text = $v; AutoEllipsis = $true }
+        if ($erase) { foreach ($c in $key, $value) { $c.ForeColor = Get-ThemeColor 'Bad' }; $value.Font = New-Object Drawing.Font('Segoe UI Semibold', 10) }
+        $w.Summary.Controls.AddRange(@($key, $value))
+        [pscustomobject]@{ Key = $key; Value = $value }
+    })
+    Update-SummaryLayout -Wiz $w
+}
+
+function Update-SummaryLayout {
+    # Lays out the summary rows: keys in one column as wide as the widest, each value wrapped beside its key (two
+    # lines at most, then "..."; the full plan is in Deploy.log). Rows that do not fit are cut, never scrolled.
+    param([Parameter(Mandatory)][hashtable]$Wiz)
+    $w = $Wiz
+    $rows = @($w.SummaryRows | Where-Object { $_ })
+    if (-not $rows) { return }
+    $pad = 10
+    $keyW = 0
+    foreach ($r in $rows) { $keyW = [Math]::Max($keyW, [Windows.Forms.TextRenderer]::MeasureText($r.Key.Text, $r.Key.Font).Width + 6) }
+    $keyW = [Math]::Min($keyW, [int]($w.Summary.Width * 0.35))
+    $y = $pad
+    foreach ($r in $rows) {
+        $r.Key.SetBounds($pad, $y, $keyW, 10); Set-FittedHeight -Control $r.Key -MaxLines 1
+        $r.Value.SetBounds($pad + $keyW + 8, $y, [Math]::Max(40, $w.Summary.Width - $keyW - 8 - 2 * $pad), 10)
+        Set-FittedHeight -Control $r.Value -MaxLines 2
+        $y += [Math]::Max($r.Key.Height, $r.Value.Height) + 2
+    }
 }
 
 function Show-PasswordPrompt {
@@ -809,5 +862,5 @@ function Copy-DeployLogs {
     [pscustomobject]@{ Path = $folder; Count = $count }
 }
 
-Export-ModuleMember -Function Get-DeploySteps, New-DeploySidebar, Set-FullScreen, Set-FittingFont, Get-TextHeight, Set-FittedHeight, Set-FittedButton, Set-StackLayout, Set-ButtonRow, Update-DeployWizardLayout, Get-WizardErrorText, Set-DeploySidebarStep, Format-DiskChoice, Select-TargetDisks, Get-TargetDisks, Resolve-TargetDisk, Get-AppChoices, Get-DeploySummary,
+Export-ModuleMember -Function Get-DeploySteps, New-DeploySidebar, Set-SummaryRows, Update-SummaryLayout, Set-FullScreen, Set-FittingFont, Get-TextHeight, Set-FittedHeight, Set-FittedButton, Set-StackLayout, Set-ButtonRow, Update-DeployWizardLayout, Get-WizardErrorText, Set-DeploySidebarStep, Format-DiskChoice, Select-TargetDisks, Get-TargetDisks, Resolve-TargetDisk, Get-AppChoices, Get-DeploySummary,
     Show-DeployWizard, Show-PasswordPrompt, Get-ThemeColor, Get-LogoImage, New-WinPEWallpaper, Set-ThemeButton, Set-ModernLook, Set-SecretRows, Get-LogCopyTarget, Copy-DeployLogs
