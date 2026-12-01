@@ -1909,8 +1909,9 @@ function Show-AdInstalledApps {
     try { if (Test-ContentRoot $script:root) { $cred = Get-AdCredential } } catch { $credProblem = $_.Exception.Message }
     # Its name first, then the address the tab reached (DNS can be old).
     $addresses = [string[]]@(@("$($row.Address)", "$($row.IpAddress)") | Where-Object { $_ })
-    Show-InstalledAppsDialog -Owner $window -ComputerName "$($row.Name)" -Address $addresses -Serial "$($row.Serial)" -StatusFolder "$folder" `
-        -Credential $cred -CredentialProblem $credProblem -SrcDir $srcDir
+    $next = Show-InstalledAppsDialog -Owner $window -ComputerName "$($row.Name)" -Address $addresses -Serial "$($row.Serial)" -StatusFolder "$folder" `
+        -Credential $cred -CredentialProblem $credProblem -HasAgent:([bool]$row.HasAgent) -SrcDir $srcDir
+    if ($next -eq 'installapps') { Send-AdAgentJob -Action installapps }
 }
 $ui.BtnAdInstalledApps.Add_Click({ Invoke-Safely { Show-AdInstalledApps } })
 # Double-click a PC: its installed apps (Patrick, 2026-12-01).

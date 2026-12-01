@@ -134,7 +134,7 @@ menu (the buttons under a list add something new or run the page's main action).
   **Open the log** and **Clear the message**. Lookups open in a Details window whose text you can select, with
   **Copy all**. Right-click a column header to hide or show columns (remembered).
   **Installed apps** (next to Search, under **Look up**, or double-click a PC) lists every app installed on that
-  PC with its version and publisher, a search box and **Copy list**: from the list its agent sends every 6 hours,
+  PC with its version and publisher, a search box, **Copy list** and **Install an app...** (through its agent): from the list its agent sends every 6 hours,
   or read from the PC over the network (**Read from the PC now**, and at once when it has no agent list yet).
   Hints such as "Select one or more PCs first" show in the status bar, not in a pop-up. From the PC's agent, three more columns (point at
   one for the details; orange when it needs a look): **Health** (disk health and wear, battery capacity: orange
