@@ -13,9 +13,14 @@ param(
     [switch]$HideConsole
 )
 
+# Startup check (tests/ConsoleStartup.Tests.ps1): IMAGING_CONSOLE_SELFTEST names a result file. The console then opens
+# as usual but off screen, visits every tab, and closes by itself; every error message goes to that file instead of a
+# message box, so the Windows checks catch a console that stops at start.
+$script:selfTest = "$env:IMAGING_CONSOLE_SELFTEST"
+
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin -or [Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') {
+if (-not $script:selfTest -and (-not $isAdmin -or [Threading.Thread]::CurrentThread.ApartmentState -ne 'STA')) {
     # The elevated copy runs hidden too: started from a PowerShell prompt, it still opens its own console window.
     Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoProfile', '-STA', '-WindowStyle', 'Hidden',
         '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-HideConsole')
@@ -76,9 +81,13 @@ function Write-ConsoleErrorLog($ErrorRecord) {
     } catch { }
     $log
 }
+function Write-SelfTestLine([string]$Text) {
+    if ($script:selfTest) { try { [IO.File]::AppendAllText($script:selfTest, $Text + [Environment]::NewLine) } catch { } }
+}
 trap {
     $msg = "$($_.Exception.Message)"
     $log = Write-ConsoleErrorLog $_
+    if ($script:selfTest) { Write-SelfTestLine "STOPPED: $msg $($_.InvocationInfo.PositionMessage)"; exit 1 }
     try { [void][Windows.MessageBox]::Show("The imaging console stopped: $msg`n`nDetails: $log", 'Imaging Console', 'OK', 'Error') } catch { }
     break
 }
@@ -142,10 +151,12 @@ function Set-Status([string]$Text) { $ui.TxtStatus.Text = $Text }
 
 function Show-Error([string]$Text) {
     Set-Status "Error: $Text"
+    if ($script:selfTest) { Write-SelfTestLine "ERROR: $Text"; return }
     [Windows.MessageBox]::Show($window, $Text, 'Imaging Console', 'OK', 'Error') | Out-Null
 }
 
 function Confirm-Action([string]$Text) {
+    if ($script:selfTest) { Write-SelfTestLine "ASKED: $Text"; return $false }
     [Windows.MessageBox]::Show($window, $Text, 'Imaging Console', 'YesNo', 'Warning') -eq 'Yes'
 }
 
@@ -211,6 +222,7 @@ function Update-ScanTip {
 }
 
 function Start-ScanExclusions([string[]]$Folders) {
+    if ($script:selfTest) { return }   # never change Defender on a test machine
     $id = [guid]::NewGuid().ToString('N')
     $logDir = [IO.Path]::Combine($(if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { $env:TEMP }), 'ImagingConsole', 'Logs')
     $run = @{ Folders = $Folders; ResultPath = [IO.Path]::Combine($env:TEMP, "scan-exclusions-$id.json")
@@ -2482,4 +2494,23 @@ Update-All
 Invoke-Safely { Update-UsbDisks }
 Invoke-Safely { Initialize-WinPEPassword }
 Invoke-Safely { Update-AdkStatus | Out-Null }
+if ($script:selfTest) {
+    # Off screen, every tab once (each tab's refresh and first-visit work runs), then closed after the timers ticked.
+    $window.WindowStartupLocation = 'Manual'; $window.Left = -20000; $window.Top = -20000; $window.ShowActivated = $false
+    $script:selfTestTabs = @($ui.Tabs.Items)
+    $script:selfTestTimer = [Windows.Threading.DispatcherTimer]::new()
+    $script:selfTestTimer.Interval = [timespan]::FromSeconds(1)
+    $script:selfTestTimer.Add_Tick({
+        if ($script:selfTestTabs.Count) {
+            $tab = $script:selfTestTabs[0]; $script:selfTestTabs = @($script:selfTestTabs | Select-Object -Skip 1)
+            Write-SelfTestLine "TAB: $($tab.Header)"
+            $ui.Tabs.SelectedItem = $tab
+        } else {
+            $script:selfTestTimer.Stop()
+            $window.Close()
+        }
+    })
+    $window.Add_Loaded({ $script:selfTestTimer.Start() })
+}
 [void]$window.ShowDialog()
+Write-SelfTestLine 'CLOSED'
