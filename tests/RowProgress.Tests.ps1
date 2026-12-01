@@ -124,8 +124,9 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
         @{ Header = 'Group'; Items = @(@{ Header = 'Inner 1'; Click = { } }, @{ Header = 'Inner 2'; Click = { } }) }
     )
     Assert-Equal "$($menu.Items.Count)|$($menu.Items[2].Items.Count)|$($menu.Tag.Entries.Count)" '3|2|4' 'right-click menu: entries, separator and submenu are added'
-    $jobMenu = Add-RowJobMenu -DataGrid (New-Object Windows.Controls.DataGrid) -Grid 'images' -Items @(@{ Header = 'Versions...'; Click = { } })
-    Assert-Equal ([bool]((New-Object Windows.Controls.DataGrid).ContextMenu -eq $null)) $true 'a new grid has no menu'
+    $imagesGrid = New-Object Windows.Controls.DataGrid
+    Add-RowJobMenu -DataGrid $imagesGrid -Grid 'images' -Items @(@{ Header = 'Versions...'; Click = { } })
+    Assert-Equal $imagesGrid.ContextMenu.Items.Count 4 'Images tab menu as the console makes it: Versions, a line, Open the log, Clear the message'
 }
 
 Complete-Tests 'All row progress tests passed'
