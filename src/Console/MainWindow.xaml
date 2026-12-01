@@ -344,12 +344,18 @@
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="120"/><ColumnDefinition Width="240"/><ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
                 <Label Content="Name or IP" VerticalAlignment="Center"/>
                 <TextBox x:Name="TxtAdName" Grid.Column="1" ToolTip="Part of a name (LAB), a pattern (LAB-*), an IP address (10.1.2.34), or a name and its IP (GWHZLG3 10.1.2.34) when DNS has an old address. Empty = all."/>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="16,0,0,0">
                   <Button x:Name="BtnAdSearch" MinWidth="120" Content="Search" Margin="0,0,10,0"/>
-                  <Button x:Name="BtnAdFindSoftware" MinWidth="120" Content="Find software..." Margin="0,0,10,0"
-                          ToolTip="Which PCs have a program (for example Zoom, or Chrome 13*): from the list each PC's agent sends every 6 hours."/>
+                </StackPanel>
+                <!-- Has program: selects the PCs in the list whose agent reports it (Find-AdSoftware). -->
+                <Label Grid.Row="2" Content="Has program" VerticalAlignment="Center"/>
+                <TextBox x:Name="TxtAdProgram" Grid.Row="2" Grid.Column="1"
+                         ToolTip="Part of a program's name, * for any text (Zoom, Chrome 13*), then Enter: selects the PCs that have it, from the list each PC's agent sends every 6 hours."/>
+                <StackPanel Grid.Row="2" Grid.Column="2" Orientation="Horizontal" Margin="16,0,0,0">
+                  <Button x:Name="BtnAdFindSoftware" MinWidth="120" Content="Find" Margin="0,0,10,0"/>
                 </StackPanel>
               </Grid>
             </GroupBox>
@@ -567,121 +573,150 @@
               <Style x:Key="SettingsHead" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="14"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
-                <Setter Property="Margin" Value="0,18,0,4"/>
+                <Setter Property="Margin" Value="4,0,0,0"/>
+              </Style>
+              <!-- Each section folds away with its title (Patrick, 2026-12-01); the ones not in use start folded. -->
+              <Style x:Key="SettingsSection" TargetType="Expander">
+                <Setter Property="Margin" Value="0,16,0,0"/>
+                <Setter Property="IsExpanded" Value="True"/>
               </Style>
             </StackPanel.Resources>
             <TextBlock Style="{StaticResource SectionTitle}" Text="Deploy settings"/>
             <TextBlock Style="{StaticResource Hint}" Text="How PCs reach the deployment, where they report, and what they check at the end. Everything else about a deployment is in the answer files."/>
 
             <!-- 1. Where the deployment comes from -->
-            <TextBlock Style="{StaticResource SettingsHead}" Text="1. Network share"/>
-            <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="The content root on your server. Network boot and the Computers tab load from it, and every PC reports its progress to its Status folder for the Dashboard (a USB stick still deploys from the stick). Leave it empty to use USB sticks only."/>
-            <Grid x:Name="PnlSharePath">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Label Content="Share"/>
-              <TextBox x:Name="TxtSharePath" Grid.Column="1" ToolTip="For example \\SERVER01\Deploy."/>
-            </Grid>
-            <!-- At most this many PCs copy the image from the share at once; the others wait their turn in WinPE. -->
-            <Grid Margin="0,8,0,0">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Label Content="PCs at once"/>
-              <TextBox x:Name="TxtMaxAtOnce" Grid.Column="1" Width="60" HorizontalAlignment="Left"
-                       ToolTip="How many PCs may copy the image from the share at the same time. The others wait their turn in WinPE, so a big batch does not overload the network. Empty: no limit."/>
-              <TextBlock Grid.Column="2" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0" Text="copy the image from the share at the same time; the others wait their turn. Empty: no limit."/>
-            </Grid>
-            <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0" Text="After the restart, Windows reports as the computer account: give Domain Computers Modify on the share's Status folder, or the PC shows Stalled after first boot."/>
+            <Expander x:Name="ExpSettingsShare" Style="{StaticResource SettingsSection}">
+              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="1. Network share"/></Expander.Header>
+              <StackPanel Margin="22,4,0,0">
+                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="The content root on your server. Network boot and the Computers tab load from it, and every PC reports its progress to its Status folder for the Dashboard (a USB stick still deploys from the stick). Leave it empty to use USB sticks only."/>
+                <Grid x:Name="PnlSharePath">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Label Content="Share"/>
+                  <TextBox x:Name="TxtSharePath" Grid.Column="1" ToolTip="For example \\SERVER01\Deploy."/>
+                </Grid>
+                <!-- At most this many PCs copy the image from the share at once; the others wait their turn in WinPE. -->
+                <Grid Margin="0,8,0,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Label Content="PCs at once"/>
+                  <TextBox x:Name="TxtMaxAtOnce" Grid.Column="1" Width="60" HorizontalAlignment="Left"
+                           ToolTip="How many PCs may copy the image from the share at the same time. The others wait their turn in WinPE, so a big batch does not overload the network. Empty: no limit."/>
+                  <TextBlock Grid.Column="2" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0" Text="copy the image from the share at the same time; the others wait their turn. Empty: no limit."/>
+                </Grid>
+                <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0" Text="After the restart, Windows reports as the computer account: give Domain Computers Modify on the share's Status folder, or the PC shows Stalled after first boot."/>
+              </StackPanel>
+            </Expander>
 
             <!-- 2. The account -->
-            <StackPanel x:Name="PnlShareAccount">
-              <TextBlock Style="{StaticResource SettingsHead}" Text="2. Account WinPE signs in with"/>
-              <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="An Active Directory account that can read the share (and write to its Status folder). Leave it empty if the share allows guests. The password is saved encrypted (AES-256) in deploy-settings.json, like the answer files' passwords: there is no password file."/>
-              <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
-                <Label Content="Account"/>
-                <TextBox x:Name="TxtShareUser" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="CORP\svc-deploy or svc-deploy@corp.example.com"/>
-                <Label Grid.Row="2" Content="Password"/>
-                <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
-                  <PasswordBox x:Name="PwdShare" Width="320" Padding="4,3" VerticalContentAlignment="Center"/>
-                  <TextBlock x:Name="TxtSharePwState" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource MutedBrush}"/>
+            <Expander x:Name="ExpSettingsAccount" Style="{StaticResource SettingsSection}">
+              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="2. Account WinPE signs in with"/></Expander.Header>
+              <StackPanel Margin="22,4,0,0">
+                <StackPanel x:Name="PnlShareAccount">
+                  <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="An Active Directory account that can read the share (and write to its Status folder). Leave it empty if the share allows guests. The password is saved encrypted (AES-256) in deploy-settings.json, like the answer files' passwords: there is no password file."/>
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
+                    <Label Content="Account"/>
+                    <TextBox x:Name="TxtShareUser" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="CORP\svc-deploy or svc-deploy@corp.example.com"/>
+                    <Label Grid.Row="2" Content="Password"/>
+                    <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
+                      <PasswordBox x:Name="PwdShare" Width="320" Padding="4,3" VerticalContentAlignment="Center"/>
+                      <TextBlock x:Name="TxtSharePwState" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource MutedBrush}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal">
+                      <Button x:Name="BtnShareTest" Content="Test connection"/>
+                      <TextBlock x:Name="TxtShareTest" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="560"/>
+                    </StackPanel>
+                  </Grid>
                 </StackPanel>
-                <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal">
-                  <Button x:Name="BtnShareTest" Content="Test connection"/>
-                  <TextBlock x:Name="TxtShareTest" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="560"/>
-                </StackPanel>
-              </Grid>
-            </StackPanel>
+              </StackPanel>
+            </Expander>
 
             <!-- 3. Active Directory, for the Computers tab -->
-            <TextBlock Style="{StaticResource SettingsHead}" Text="3. Active Directory"/>
-            <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="The Computers tab reads Active Directory with the account above, or with your own sign-in when there is none. The domain comes from the domain controller's full name or the account (user@corp.local), else it is the domain this PC is joined to."/>
-            <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Label Content="Domain controller"/>
-              <TextBox x:Name="TxtAdServer" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="For example dc01.corp.local. Leave it empty when this PC is joined to the domain."/>
-            </Grid>
+            <Expander x:Name="ExpSettingsAd" Style="{StaticResource SettingsSection}">
+              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="3. Active Directory"/></Expander.Header>
+              <StackPanel Margin="22,4,0,0">
+                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="The Computers tab reads Active Directory with the account above, or with your own sign-in when there is none. The domain comes from the domain controller's full name or the account (user@corp.local), else it is the domain this PC is joined to."/>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Label Content="Domain controller"/>
+                  <TextBox x:Name="TxtAdServer" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="For example dc01.corp.local. Leave it empty when this PC is joined to the domain."/>
+                </Grid>
+              </StackPanel>
+            </Expander>
 
             <!-- 4. Checks -->
-            <TextBlock Style="{StaticResource SettingsHead}" Text="4. Checks after deploy"/>
-            <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,8"
-                       Text="At the end of first boot, every PC checks its name, domain join, applications, device drivers and BitLocker, and the result shows on the Dashboard (BitLocker and driver problems are warnings)."/>
-            <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Label Content="Ignore devices"/>
-              <TextBox x:Name="TxtCheckIgnore" Grid.Column="1"
-                       ToolTip="Device names or ids to leave out of the driver check, separated by semicolons. Wildcards work, for example *Smart Card*; PCI\VEN_8086&amp;DEV_9D3A*"/>
-            </Grid>
+            <Expander x:Name="ExpSettingsChecks" Style="{StaticResource SettingsSection}">
+              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="4. Checks after deploy"/></Expander.Header>
+              <StackPanel Margin="22,4,0,0">
+                <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,8"
+                           Text="At the end of first boot, every PC checks its name, domain join, applications, device drivers and BitLocker, and the result shows on the Dashboard (BitLocker and driver problems are warnings)."/>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Label Content="Ignore devices"/>
+                  <TextBox x:Name="TxtCheckIgnore" Grid.Column="1"
+                           ToolTip="Device names or ids to leave out of the driver check, separated by semicolons. Wildcards work, for example *Smart Card*; PCI\VEN_8086&amp;DEV_9D3A*"/>
+                </Grid>
+              </StackPanel>
+            </Expander>
 
             <!-- 5. A message when a deploy ends (Patrick, 2026-11-30) -->
-            <TextBlock Style="{StaticResource SettingsHead}" Text="5. Message when a deploy ends"/>
-            <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
-                       Text="Each PC sends one line to a Teams channel and/or by mail when its deployment ends, so nobody has to watch the Dashboard. Leave it empty to send nothing."/>
-            <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
-              <Label Content="Send for"/>
-              <ComboBox x:Name="CmbNotifyOnly" Grid.Column="1" Width="320" HorizontalAlignment="Left">
-                <ComboBoxItem Content="Problems only (failed, not ready, warnings)" Tag="problems"/>
-                <ComboBoxItem Content="Every deploy" Tag="all"/>
-              </ComboBox>
-              <Label Grid.Row="2" Content="Teams webhook"/>
-              <TextBox x:Name="TxtNotifyTeams" Grid.Row="2" Grid.Column="1"
-                       ToolTip="In Teams: the channel's ... menu > Workflows > 'Post to a channel when a webhook request is received', then copy its URL here."/>
-              <Label Grid.Row="4" Content="Mail to"/>
-              <TextBox x:Name="TxtNotifyTo" Grid.Row="4" Grid.Column="1" ToolTip="One or more addresses separated by semicolons, for example it@boreal.example; tech@boreal.example"/>
-              <Label Grid.Row="6" Content="Mail server"/>
-              <TextBox x:Name="TxtNotifySmtp" Grid.Row="6" Grid.Column="1" Width="320" HorizontalAlignment="Left"
-                       ToolTip="A mail relay that accepts mail from your PCs without a password, for example smtp.boreal.local (port 25), or smtp.boreal.local:587 for TLS."/>
-              <Label Grid.Row="8" Content="From"/>
-              <TextBox x:Name="TxtNotifyFrom" Grid.Row="8" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="The sender address, for example imaging@boreal.example"/>
-              <CheckBox x:Name="ChkNotifyWeekly" Grid.Row="10" Grid.Column="1" Content="Also send a weekly summary, Mondays at 8:00, from this PC"
-                        ToolTip="How many PCs were deployed, failed or are not ready in the last 7 days, to the same Teams channel and mail. A scheduled task on this PC sends it while you are signed in (or at your next sign-in)."/>
-              <StackPanel Grid.Row="12" Grid.Column="1" Orientation="Horizontal">
-                <Button x:Name="BtnNotifyTest" Content="Send a test"/>
-                <Button x:Name="BtnNotifyWeeklyNow" Content="Send the summary now" Margin="8,0,0,0"/>
-                <TextBlock x:Name="TxtNotifyTest" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="480"/>
+            <Expander x:Name="ExpSettingsNotify" Style="{StaticResource SettingsSection}">
+              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="5. Message when a deploy ends"/></Expander.Header>
+              <StackPanel Margin="22,4,0,0">
+                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
+                           Text="Each PC sends one line to a Teams channel and/or by mail when its deployment ends, so nobody has to watch the Dashboard. Leave it empty to send nothing."/>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
+                  <Label Content="Send for"/>
+                  <ComboBox x:Name="CmbNotifyOnly" Grid.Column="1" Width="320" HorizontalAlignment="Left">
+                    <ComboBoxItem Content="Problems only (failed, not ready, warnings)" Tag="problems"/>
+                    <ComboBoxItem Content="Every deploy" Tag="all"/>
+                  </ComboBox>
+                  <Label Grid.Row="2" Content="Teams webhook"/>
+                  <TextBox x:Name="TxtNotifyTeams" Grid.Row="2" Grid.Column="1"
+                           ToolTip="In Teams: the channel's ... menu > Workflows > 'Post to a channel when a webhook request is received', then copy its URL here."/>
+                  <Label Grid.Row="4" Content="Mail to"/>
+                  <TextBox x:Name="TxtNotifyTo" Grid.Row="4" Grid.Column="1" ToolTip="One or more addresses separated by semicolons, for example it@boreal.example; tech@boreal.example"/>
+                  <Label Grid.Row="6" Content="Mail server"/>
+                  <TextBox x:Name="TxtNotifySmtp" Grid.Row="6" Grid.Column="1" Width="320" HorizontalAlignment="Left"
+                           ToolTip="A mail relay that accepts mail from your PCs without a password, for example smtp.boreal.local (port 25), or smtp.boreal.local:587 for TLS."/>
+                  <Label Grid.Row="8" Content="From"/>
+                  <TextBox x:Name="TxtNotifyFrom" Grid.Row="8" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="The sender address, for example imaging@boreal.example"/>
+                  <CheckBox x:Name="ChkNotifyWeekly" Grid.Row="10" Grid.Column="1" Content="Also send a weekly summary, Mondays at 8:00, from this PC"
+                            ToolTip="How many PCs were deployed, failed or are not ready in the last 7 days, to the same Teams channel and mail. A scheduled task on this PC sends it while you are signed in (or at your next sign-in)."/>
+                  <StackPanel Grid.Row="12" Grid.Column="1" Orientation="Horizontal">
+                    <Button x:Name="BtnNotifyTest" Content="Send a test"/>
+                    <Button x:Name="BtnNotifyWeeklyNow" Content="Send the summary now" Margin="8,0,0,0"/>
+                    <TextBlock x:Name="TxtNotifyTest" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="480"/>
+                  </StackPanel>
+                </Grid>
               </StackPanel>
-            </Grid>
+            </Expander>
 
             <!-- 6. Warranty lookup (Patrick, 2026-12-01): keys stay on this PC, encrypted for your Windows account -->
-            <TextBlock Style="{StaticResource SettingsHead}" Text="6. Warranty"/>
-            <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
-                       Text="The Computers tab shows each PC's warranty end date, asked from its maker once a week. Each maker needs your own API key: Dell from TechDirect (Warranty API), HP from the HP Developer Portal (Warranty API), Lenovo from your Lenovo rep. The keys stay on this PC, encrypted for your Windows account. Leave a maker empty to skip it."/>
-            <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
-              <Label Content="Dell client id"/>
-              <TextBox x:Name="TxtWarrantyDellId" Grid.Column="1" Width="320" HorizontalAlignment="Left"/>
-              <Label Grid.Row="2" Content="Dell client secret"/>
-              <PasswordBox x:Name="PwdWarrantyDellSecret" Grid.Row="2" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="Empty keeps the saved secret."/>
-              <Label Grid.Row="4" Content="HP API key"/>
-              <TextBox x:Name="TxtWarrantyHpKey" Grid.Row="4" Grid.Column="1" Width="320" HorizontalAlignment="Left"/>
-              <Label Grid.Row="6" Content="HP API secret"/>
-              <PasswordBox x:Name="PwdWarrantyHpSecret" Grid.Row="6" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="Empty keeps the saved secret."/>
-              <Label Grid.Row="8" Content="Lenovo client id"/>
-              <TextBox x:Name="TxtWarrantyLenovoId" Grid.Row="8" Grid.Column="1" Width="320" HorizontalAlignment="Left"/>
-              <TextBlock x:Name="TxtWarrantyState" Grid.Row="10" Grid.Column="1" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
-            </Grid>
+            <Expander x:Name="ExpSettingsWarranty" Style="{StaticResource SettingsSection}">
+              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="6. Warranty"/></Expander.Header>
+              <StackPanel Margin="22,4,0,0">
+                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
+                           Text="The Computers tab shows each PC's warranty end date, asked from its maker once a week. Each maker needs your own API key: Dell from TechDirect (Warranty API), HP from the HP Developer Portal (Warranty API), Lenovo from your Lenovo rep. The keys stay on this PC, encrypted for your Windows account. Leave a maker empty to skip it."/>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
+                  <Label Content="Dell client id"/>
+                  <TextBox x:Name="TxtWarrantyDellId" Grid.Column="1" Width="320" HorizontalAlignment="Left"/>
+                  <Label Grid.Row="2" Content="Dell client secret"/>
+                  <PasswordBox x:Name="PwdWarrantyDellSecret" Grid.Row="2" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="Empty keeps the saved secret."/>
+                  <Label Grid.Row="4" Content="HP API key"/>
+                  <TextBox x:Name="TxtWarrantyHpKey" Grid.Row="4" Grid.Column="1" Width="320" HorizontalAlignment="Left"/>
+                  <Label Grid.Row="6" Content="HP API secret"/>
+                  <PasswordBox x:Name="PwdWarrantyHpSecret" Grid.Row="6" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="Empty keeps the saved secret."/>
+                  <Label Grid.Row="8" Content="Lenovo client id"/>
+                  <TextBox x:Name="TxtWarrantyLenovoId" Grid.Row="8" Grid.Column="1" Width="320" HorizontalAlignment="Left"/>
+                  <TextBlock x:Name="TxtWarrantyState" Grid.Row="10" Grid.Column="1" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                </Grid>
+              </StackPanel>
+            </Expander>
           </StackPanel>
         </ScrollViewer>
         </DockPanel>

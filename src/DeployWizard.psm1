@@ -512,6 +512,8 @@ function Show-DeployWizard {
     $w.HwLabel = $hwLabel; $w.IsDomain = $true; $w.Cmd = $cmdBtn; $w.CopyLogs = $logsBtn; $w.EraseButton = $eraseBtn; $w.Serial = $Hardware.Serial
     $w.Layout = { Update-DeployWizardLayout -Wiz $script:wiz }
     Set-ModernLook -Root $form -Primary $next
+    # Erase this PC in red, set apart at the end of its row, so nobody clicks it for Command prompt or Copy logs.
+    $eraseBtn.ForeColor = Get-ThemeColor 'Bad'
 
     $w.Show = {
         $w = $script:wiz
@@ -709,7 +711,15 @@ function Update-DeployWizardLayout {
     $headerBottom = Set-StackLayout -Controls @($w.Title, $w.HwLabel) -Top 12 -Gap 2
 
     $buttonsTop = Set-ButtonRow -Buttons @($w.Back, $w.Next, $w.Cancel) -Right ($client.Width - 24) -Bottom ($client.Height - 12)
-    if ($w.Cmd) { [void](Set-ButtonRow -Buttons @(@($w.Cmd, $w.CopyLogs, $w.EraseButton) | Where-Object { $_ }) -Right $left -Bottom ($client.Height - 12) -FromLeft) }
+    if ($w.Cmd) {
+        [void](Set-ButtonRow -Buttons @(@($w.Cmd, $w.CopyLogs) | Where-Object { $_ }) -Right $left -Bottom ($client.Height - 12) -FromLeft)
+        # Erase stands apart from the two everyday buttons: a wider gap (up to 28), never reaching Back.
+        if ($w.EraseButton) {
+            Set-FittedButton -Button $w.EraseButton
+            $gap = [Math]::Max(6, [Math]::Min(28, $w.Back.Left - 12 - $w.CopyLogs.Right - $w.EraseButton.Width))
+            [void](Set-ButtonRow -Buttons @($w.EraseButton) -Right ($w.CopyLogs.Right + $gap) -Bottom ($client.Height - 12) -FromLeft)
+        }
+    }
     Set-FittedHeight -Control $w.Error -MinLines 2 -MaxLines 2
     $w.Error.Top = $buttonsTop - 6 - $w.Error.Height
     $pagesBottom = $w.Error.Top

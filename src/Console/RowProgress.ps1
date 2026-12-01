@@ -201,7 +201,7 @@ function Add-RowMenu {
         A right-click menu on the rows of a grid: the page's row actions, so the page needs no button for them.
         -Items: @{ Header; Click } (Click gets the grid), optionally When = { param($row) ... } (the entry is greyed
         out when it gives $false; without it the entry needs a selected row), Text = { param($row) ... } (the
-        entry's text for that row), ToolTip, Data (passed last to When, Text and Click) and Separator = $true (a line).
+        entry's text for that row), ToolTip, Items (a submenu of such entries), Data (passed last to When, Text and Click) and Separator = $true (a line).
         Right-click selects the row under the mouse first.
         Returns the menu.
     #>
@@ -235,15 +235,83 @@ function Add-RowMenu {
 
 function Add-RowMenuItem {
     # One entry of an Add-RowMenu menu (see there for -Item). Item.Data goes to When, Text and Click as their last
-    # argument (no closures: they would not see the console's functions).
-    param([Parameter(Mandatory)]$Menu, [Parameter(Mandatory)]$Item)
-    if ($Item.Separator) { [void]$Menu.Items.Add((New-Object Windows.Controls.Separator)); return }
+    # argument (no closures: they would not see the console's functions). Item.Items makes a submenu of those entries
+    # (Computers tab: On the PC, Look up); -Parent is the menu item they go under.
+    param([Parameter(Mandatory)]$Menu, [Parameter(Mandatory)]$Item, $Parent)
+    $into = if ($Parent) { $Parent.Items } else { $Menu.Items }
+    if ($Item.Separator) { [void]$into.Add((New-Object Windows.Controls.Separator)); return }
     $m = New-Object Windows.Controls.MenuItem -Property @{ Header = $Item.Header }
     if ($Item.ToolTip) { $m.ToolTip = $Item.ToolTip; [Windows.Controls.ToolTipService]::SetShowOnDisabled($m, $true) }
-    $m.Tag = @{ DataGrid = $Menu.Tag.DataGrid; Click = $Item.Click; Data = $Item.Data }
-    $m.Add_Click({ param($sender) Invoke-Safely { & $sender.Tag.Click $sender.Tag.DataGrid $sender.Tag.Data } })
-    [void]$Menu.Items.Add($m)
+    [void]$into.Add($m)
     [void]$Menu.Tag.Entries.Add(@{ MenuItem = $m; Header = $Item.Header; When = $Item.When; Text = $Item.Text; Data = $Item.Data })
+    if ($Item.Items) {
+        foreach ($c in @($Item.Items | Where-Object { $_ })) { Add-RowMenuItem -Menu $Menu -Item $c -Parent $m }
+        return
+    }
+    $m.Tag = @{ DataGrid = $Menu.Tag.DataGrid; Click = $Item.Click; Data = $Item.Data }
+    $m.Add_Click({ param($sender, $e) $e.Handled = $true; Invoke-Safely { & $sender.Tag.Click $sender.Tag.DataGrid $sender.Tag.Data } })
+}
+
+function Get-HiddenColumns {
+    # The column headers hidden on a grid (-Key, such as 'ad'), from console.json's hiddenColumns.
+    param([Parameter(Mandatory)][string]$Key, $Config)
+    if (-not $Config -or -not $Config.PSObject.Properties['hiddenColumns'] -or -not $Config.hiddenColumns) { return @() }
+    $h = $Config.hiddenColumns
+    if ($h.PSObject.Properties[$Key]) { @($h.$Key | Where-Object { $_ }) } else { @() }
+}
+
+function Set-HiddenColumns {
+    # Stores the hidden column headers of grid -Key in -Config (console.json); the caller saves it.
+    param([Parameter(Mandatory)][string]$Key, [Parameter(Mandatory)]$Config, [string[]]$Headers = @())
+    if (-not $Config.PSObject.Properties['hiddenColumns'] -or -not $Config.hiddenColumns) {
+        $Config | Add-Member -NotePropertyName hiddenColumns -NotePropertyValue ([pscustomobject]@{}) -Force
+    }
+    $Config.hiddenColumns | Add-Member -NotePropertyName $Key -NotePropertyValue @($Headers) -Force
+}
+
+$script:ColumnChooserKeys = @{}
+function Add-ColumnChooser {
+    <#
+    .SYNOPSIS
+        Right-click a column header of the grid: a menu with a tick per column, to hide the ones you do not use (the
+        first column always stays). The choice is kept in console.json under -Key and comes back at the next start.
+    #>
+    param([Parameter(Mandatory)]$DataGrid, [Parameter(Mandatory)][string]$Key)
+    $script:ColumnChooserKeys[$DataGrid.Name] = $Key
+    $hidden = @(Get-HiddenColumns -Key $Key -Config (Get-ConsoleConfig))
+    foreach ($c in @($DataGrid.Columns | Select-Object -Skip 1)) { if ("$($c.Header)" -in $hidden) { $c.Visibility = 'Collapsed' } }
+    $DataGrid.Add_ContextMenuOpening({
+        param($sender, $e)
+        $dep = $e.OriginalSource
+        while ($dep -and -not ($dep -is [Windows.Controls.Primitives.DataGridColumnHeader]) -and -not ($dep -is [Windows.Controls.DataGridRow])) {
+            $dep = if ($dep -is [Windows.Media.Visual]) { [Windows.Media.VisualTreeHelper]::GetParent($dep) } else { $dep.Parent }
+        }
+        if (-not ($dep -is [Windows.Controls.Primitives.DataGridColumnHeader])) { return }
+        $e.Handled = $true
+        $grid = $sender
+        $menu = New-Object Windows.Controls.ContextMenu
+        $head = New-Object Windows.Controls.MenuItem -Property @{ Header = 'Columns to show'; IsEnabled = $false }
+        [void]$menu.Items.Add($head)
+        foreach ($c in @($grid.Columns | Select-Object -Skip 1)) {
+            $m = New-Object Windows.Controls.MenuItem -Property @{ Header = "$($c.Header)"; IsCheckable = $true; IsChecked = ($c.Visibility -eq 'Visible'); StaysOpenOnClick = $true }
+            $m.Tag = @{ Column = $c; Grid = $grid }
+            $m.Add_Click({
+                param($item)
+                Invoke-Safely {
+                    $t = $item.Tag
+                    $t.Column.Visibility = if ($item.IsChecked) { 'Visible' } else { 'Collapsed' }
+                    $cfg = Get-ConsoleConfig
+                    $off = @($t.Grid.Columns | Where-Object { $_.Visibility -ne 'Visible' } | ForEach-Object { "$($_.Header)" })
+                    Set-HiddenColumns -Key $script:ColumnChooserKeys[$t.Grid.Name] -Config $cfg -Headers $off
+                    Save-ConsoleConfig $cfg
+                    try { Update-DataGridFit $t.Grid } catch { }
+                }
+            })
+            [void]$menu.Items.Add($m)
+        }
+        $menu.PlacementTarget = $dep
+        $menu.IsOpen = $true
+    })
 }
 
 $script:RowDeleteActions = @{}
