@@ -132,7 +132,7 @@ menu (the buttons under a list add something new or run the page's main action).
   copied to the clipboard; your account needs the right to read them), **Deploy history** (every deployment of
   that PC: date, result, answer file, image, time), **Delete old AD account...**, **Open the log** and
   **Clear the message**. **Installed apps** (next to Search, in the right-click menu, or double-click a PC)
-  lists every app installed on that PC with its version and publisher, a search box and **Copy list**: from the
+  lists every app installed on that PC with its version and publisher, a search box, **Copy list** and **Install an app...** (through its agent): from the
   list its agent sends every 6 hours, or read from the PC over the network (**Read from the PC now**, and at once
   when it has no agent list yet). From the PC's agent, three more columns (point at
   one for the details; orange when it needs a look): **Health** (disk health and wear, battery capacity: orange

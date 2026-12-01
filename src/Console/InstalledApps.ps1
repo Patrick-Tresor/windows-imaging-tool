@@ -1,4 +1,4 @@
-# Installed apps window (Computers tab): every app installed on one PC, with a search box and Copy list.
+# Installed apps window (Computers tab): every app installed on one PC, with a search box, Copy list and Install an app.
 # Dot-sourced by ImagingConsole.ps1, which loads WPF and PcHealth.psm1. The list comes from the PC's agent (it sends
 # one every 6 hours) or is read from the PC over the network, in its own runspace so the window stays free.
 
@@ -11,6 +11,7 @@ function Show-InstalledAppsDialog {
         [string]$StatusFolder,
         [pscredential]$Credential,
         [string]$CredentialProblem,
+        [switch]$HasAgent,
         [Parameter(Mandatory)][string]$SrcDir
     )
     $form = New-ConsoleWindow 'InstalledApps.xaml' -Owner $Owner
@@ -72,6 +73,11 @@ function Show-InstalledAppsDialog {
     $v.TxtFilter.Add_TextChanged({ & $show })
     $v.BtnRefresh.Add_Click({ & $startRead })
     $v.BtnClose.Add_Click({ $win.Close() })
+    # Install an app: this window closes and the console sends the agent job (Send-AdAgentJob), as the right-click does.
+    $v.BtnInstallApp.IsEnabled = [bool]$HasAgent
+    if (-not $HasAgent) { $v.BtnInstallApp.ToolTip = 'This PC has no agent checking in now: turn it on, or Install agent first (right-click the PC).' }
+    [Windows.Controls.ToolTipService]::SetShowOnDisabled($v.BtnInstallApp, $true)
+    $v.BtnInstallApp.Add_Click({ $state.Next = 'installapps'; $win.Close() })
     $v.BtnCopy.Add_Click({
         $rows = @($v.GridApps.ItemsSource)
         if (-not $rows) { & $say 'Nothing to copy.'; return }
@@ -97,4 +103,6 @@ function Show-InstalledAppsDialog {
     }
     $win.Add_ContentRendered({ $v.TxtFilter.Focus() | Out-Null })
     [void]$win.ShowDialog()
+    # What to do next: 'installapps', or nothing.
+    "$($state.Next)"
 }
