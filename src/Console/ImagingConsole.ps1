@@ -13,9 +13,14 @@ param(
     [switch]$HideConsole
 )
 
+# Startup check (tests/ConsoleStartup.Tests.ps1): IMAGING_CONSOLE_SELFTEST names a result file. The console then opens
+# as usual but off screen, visits every tab, and closes by itself; every error message goes to that file instead of a
+# message box, so the Windows checks catch a console that stops at start.
+$script:selfTest = "$env:IMAGING_CONSOLE_SELFTEST"
+
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin -or [Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') {
+if (-not $script:selfTest -and (-not $isAdmin -or [Threading.Thread]::CurrentThread.ApartmentState -ne 'STA')) {
     # The elevated copy runs hidden too: started from a PowerShell prompt, it still opens its own console window.
     Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoProfile', '-STA', '-WindowStyle', 'Hidden',
         '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-HideConsole')
@@ -76,9 +81,13 @@ function Write-ConsoleErrorLog($ErrorRecord) {
     } catch { }
     $log
 }
+function Write-SelfTestLine([string]$Text) {
+    if ($script:selfTest) { try { [IO.File]::AppendAllText($script:selfTest, $Text + [Environment]::NewLine) } catch { } }
+}
 trap {
     $msg = "$($_.Exception.Message)"
     $log = Write-ConsoleErrorLog $_
+    if ($script:selfTest) { Write-SelfTestLine "STOPPED: $msg $($_.InvocationInfo.PositionMessage)"; exit 1 }
     try { [void][Windows.MessageBox]::Show("The imaging console stopped: $msg`n`nDetails: $log", 'Imaging Console', 'OK', 'Error') } catch { }
     break
 }
@@ -142,10 +151,12 @@ function Set-Status([string]$Text) { $ui.TxtStatus.Text = $Text }
 
 function Show-Error([string]$Text) {
     Set-Status "Error: $Text"
+    if ($script:selfTest) { Write-SelfTestLine "ERROR: $Text"; return }
     [Windows.MessageBox]::Show($window, $Text, 'Imaging Console', 'OK', 'Error') | Out-Null
 }
 
 function Confirm-Action([string]$Text) {
+    if ($script:selfTest) { Write-SelfTestLine "ASKED: $Text"; return $false }
     [Windows.MessageBox]::Show($window, $Text, 'Imaging Console', 'YesNo', 'Warning') -eq 'Yes'
 }
 
@@ -211,6 +222,7 @@ function Update-ScanTip {
 }
 
 function Start-ScanExclusions([string[]]$Folders) {
+    if ($script:selfTest) { return }   # never change Defender on a test machine
     $id = [guid]::NewGuid().ToString('N')
     $logDir = [IO.Path]::Combine($(if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { $env:TEMP }), 'ImagingConsole', 'Logs')
     $run = @{ Folders = $Folders; ResultPath = [IO.Path]::Combine($env:TEMP, "scan-exclusions-$id.json")
@@ -247,6 +259,7 @@ function Complete-ScanExclusions {
 
 $script:scanRun = $null
 $script:scanTriedKey = ''
+$script:imageCompares = @()   # Compare with current runs whose changes show when they end (ImageVersions.ps1)
 $script:scanFailReason = $null
 $script:scanTimer = [Windows.Threading.DispatcherTimer]::new()
 $script:scanTimer.Interval = [timespan]::FromSeconds(1)
@@ -1317,7 +1330,9 @@ function Get-AdCredential {
 }
 
 function Get-ReimageShare {
-    # Reimage jobs go on the deployment share, where WinPE looks for them.
+    # Reimage jobs go on the deployment share, where WinPE looks for them. None before a content root is chosen (first
+    # start on a new PC), which stopped the console at start (found by tests/ConsoleStartup.Tests.ps1).
+    if (-not (Test-ContentRoot $script:root)) { return '' }
     "$((Get-DeploySettings -ContentRoot $script:root).share.path)".Trim()
 }
 
@@ -1822,6 +1837,42 @@ function Show-PickList {
     $pick.Value
 }
 
+function Show-NamePrompt {
+    # A small box to type a new computer name (Rename...), checked as it is typed with the answer file's rules
+    # (Test-UnattendComputerName): OK only for a valid name that differs from the current one; $null when cancelled.
+    param([string]$Title, [string]$Prompt, [string]$Current, [string]$Suggested)
+    $w = New-Object Windows.Window
+    $w.Title = $Title; $w.Owner = $window; $w.Width = 440; $w.SizeToContent = 'Height'; $w.ResizeMode = 'NoResize'; $w.WindowStartupLocation = 'CenterOwner'
+    try { $w.Resources.MergedDictionaries.Add($window.Resources) } catch { }
+    $panel = New-Object Windows.Controls.StackPanel; $panel.Margin = '16'
+    $label = New-Object Windows.Controls.TextBlock; $label.Text = $Prompt; $label.TextWrapping = 'Wrap'; $label.Margin = '0,0,0,10'
+    [void]$panel.Children.Add($label)
+    $box = New-Object Windows.Controls.TextBox; $box.MaxLength = 15; $box.CharacterCasing = 'Upper'; $box.Text = "$Suggested".ToUpperInvariant()
+    [void]$panel.Children.Add($box)
+    $why = New-Object Windows.Controls.TextBlock; $why.TextWrapping = 'Wrap'; $why.Margin = '0,6,0,0'; $why.MinHeight = 18
+    try { $why.Foreground = $window.FindResource('WarningBrush') } catch { }
+    [void]$panel.Children.Add($why)
+    $buttons = New-Object Windows.Controls.StackPanel; $buttons.Orientation = 'Horizontal'; $buttons.HorizontalAlignment = 'Right'; $buttons.Margin = '0,10,0,0'
+    $ok = New-Object Windows.Controls.Button; $ok.Content = 'Rename'; $ok.MinWidth = 90; $ok.IsDefault = $true; $ok.Margin = '0,0,8,0'
+    $cancel = New-Object Windows.Controls.Button; $cancel.Content = 'Cancel'; $cancel.MinWidth = 90; $cancel.IsCancel = $true
+    [void]$buttons.Children.Add($ok); [void]$buttons.Children.Add($cancel)
+    [void]$panel.Children.Add($buttons)
+    $w.Content = $panel
+    $check = {
+        $name = $box.Text.Trim()
+        $problem = if (-not $name) { '' } elseif ($name -eq "$Current".ToUpperInvariant()) { 'That is its name now.' } else { "$(Test-UnattendComputerName $name)" }
+        $why.Text = $problem
+        $ok.IsEnabled = [bool]($name -and -not $problem)
+    }
+    $box.Add_TextChanged($check)
+    & $check
+    $pick = @{ Value = $null }
+    $ok.Add_Click({ $pick.Value = $box.Text.Trim(); $w.DialogResult = $true })
+    $w.Add_ContentRendered({ $box.Focus(); $box.SelectAll() })
+    [void]$w.ShowDialog()
+    $pick.Value
+}
+
 function Send-AdAgentJob {
     # Computers tab right-click: Install an app..., Run a task..., Restart..., Rename... through the PC's agent (Patrick, 2026-12-01).
     param([ValidateSet('installapps', 'runtask', 'restart', 'rename')][string]$Action)
@@ -1862,12 +1913,9 @@ function Send-AdAgentJob {
             Set-Status "Sent $($row.Name) a restart (job $($job.id.Substring(0, 8)))."
         }
         'rename' {
-            Add-Type -AssemblyName Microsoft.VisualBasic
-            $new = [Microsoft.VisualBasic.Interaction]::InputBox("New name for $($row.Name) (letters, digits and dashes, 15 at most). The PC restarts 2 minutes later to take it.$who", 'Rename', $(if ($agent.serial) { "$($agent.serial)" } else { $row.Name }))
-            $new = "$new".Trim().ToUpperInvariant()
-            if (-not $new -or $new -eq $row.Name) { return }
-            $why = Test-UnattendComputerName $new
-            if ($why) { Show-Error $why; return }
+            $new = Show-NamePrompt -Title "Rename $($row.Name)" -Current $row.Name -Suggested $(if ($agent.serial) { "$($agent.serial)" } else { $row.Name }) `
+                -Prompt "New name for $($row.Name): letters, digits and dashes, 15 at most. The PC restarts 2 minutes later to take it.$who"
+            if (-not $new) { return }
             $job = New-AgentJob -StatusFolder $statusFolder -PrivateKey $key -CheckIn $agent -Action rename -NewName $new -DelaySeconds 120 -Message "IT is renaming this PC $new. It restarts in 2 minutes: save your work."
             Set-Status "Sent $($row.Name) a rename to $new (job $($job.id.Substring(0, 8))). The new name shows after its restart; the old AD account, if any is left, gets Delete old AD account."
         }
@@ -1913,8 +1961,7 @@ function Show-AdInstalledApps {
         -Credential $cred -CredentialProblem $credProblem -HasAgent:([bool]$row.HasAgent) -SrcDir $srcDir
     if ($next -eq 'installapps') { Send-AdAgentJob -Action installapps }
 }
-$ui.BtnAdInstalledApps.Add_Click({ Invoke-Safely { Show-AdInstalledApps } })
-# Double-click a PC: its installed apps (Patrick, 2026-12-01).
+# Double-click a PC (or right-click > Look up > Installed apps): its installed apps (Patrick, 2026-12-01).
 $ui.GridAd.Add_MouseDoubleClick({
     param($s, $e)
     Invoke-Safely {
@@ -2058,7 +2105,7 @@ $ui.BtnUsbRefresh.Add_Click({ Invoke-Safely { Update-UsbDisks } })
 
 function Show-StickCheck {
     # Check the stick: a plugged-in stick this tool built against the content root, for the answer files and driver
-    # packs it holds. The list opens in Notepad.
+    # packs it holds. The list opens in the Details window.
     if (-not (Test-RootReady)) { return }
     $roots = @(Get-DeployStickRoots)
     if (-not $roots) { Show-Error 'No stick built by this tool is plugged in. Its DEPLOY partition needs a drive letter: click Refresh after plugging it in.'; return }
@@ -2071,7 +2118,7 @@ function Show-StickCheck {
         }
     }
     if (Test-NetworkStick -StickRoot $stick) {
-        [Windows.MessageBox]::Show($window, "$stick is a WinPE-only stick: it loads the answer files, images, drivers and apps from the share at deploy, so there is nothing on it to compare.", 'Check the stick', 'OK', 'Information') | Out-Null
+        Set-Status "$stick is a WinPE-only stick: it loads the answer files, images, drivers and apps from the share at deploy, so there is nothing on it to compare."
         return
     }
     $on = Get-StickContentChoice -StickRoot $stick
@@ -2087,10 +2134,9 @@ function Show-StickCheck {
     $text = Format-StickCheck -Check $check -StickRoot $stick -ContentRoot $script:root
     $gone = @($on.AnswerFiles | Where-Object { $names -notcontains $_ })
     if ($gone) { $text += [Environment]::NewLine + [Environment]::NewLine + "Answer files on the stick that the content root no longer has: $($gone -join ', ')" }
-    $out = [IO.Path]::Combine($env:TEMP, 'ImagingConsole-stick-check.txt')
-    [IO.File]::WriteAllText($out, $text)
-    Start-Process -FilePath notepad.exe -ArgumentList (ConvertTo-Arg $out)
-    Set-Status $(if ($check.UpToDate) { "$stick matches the content root." } else { "$stick is not up to date: $(@($check.Missing).Count) missing, $(@($check.Changed).Count) changed. Build media updates it." })
+    $verdict = if ($check.UpToDate) { "$stick matches the content root." } else { "$stick is not up to date: $(@($check.Missing).Count) missing, $(@($check.Changed).Count) changed. Build media updates it." }
+    Set-Status $verdict
+    Show-DetailsWindow -Owner $window -Title 'Check the stick' -Heading $verdict -Lines @($text)
 }
 $ui.BtnStickCheck.Add_Click({ Invoke-Safely { Show-StickCheck } })
 $ui.CmbUsb.Add_SelectionChanged({ Invoke-Safely { Update-UsbMode } })
@@ -2482,4 +2528,23 @@ Update-All
 Invoke-Safely { Update-UsbDisks }
 Invoke-Safely { Initialize-WinPEPassword }
 Invoke-Safely { Update-AdkStatus | Out-Null }
+if ($script:selfTest) {
+    # Off screen, every tab once (each tab's refresh and first-visit work runs), then closed after the timers ticked.
+    $window.WindowStartupLocation = 'Manual'; $window.Left = -20000; $window.Top = -20000; $window.ShowActivated = $false
+    $script:selfTestTabs = @($ui.Tabs.Items)
+    $script:selfTestTimer = [Windows.Threading.DispatcherTimer]::new()
+    $script:selfTestTimer.Interval = [timespan]::FromSeconds(1)
+    $script:selfTestTimer.Add_Tick({
+        if ($script:selfTestTabs.Count) {
+            $tab = $script:selfTestTabs[0]; $script:selfTestTabs = @($script:selfTestTabs | Select-Object -Skip 1)
+            Write-SelfTestLine "TAB: $($tab.Header)"
+            $ui.Tabs.SelectedItem = $tab
+        } else {
+            $script:selfTestTimer.Stop()
+            $window.Close()
+        }
+    })
+    $window.Add_Loaded({ $script:selfTestTimer.Start() })
+}
 [void]$window.ShowDialog()
+Write-SelfTestLine 'CLOSED'

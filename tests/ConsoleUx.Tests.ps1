@@ -111,4 +111,26 @@ Assert-Equal ($code -match "Show-Error '(Select |Choose the )") $false 'no pop-u
 $wizSrc = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/DeployWizard.psm1')
 Assert-Equal ($wizSrc -match "\`$eraseBtn\.ForeColor = Get-ThemeColor 'Bad'" -and $wizSrc -match 'Set-ButtonRow -Buttons @\(\$w\.EraseButton\)') $true 'WinPE: Erase this PC in red, apart from Command prompt and Copy logs'
 
+# Rename asks in a console-style box that checks the name as it is typed, not the plain Visual Basic input box.
+Assert-Equal ($code -match 'Microsoft\.VisualBasic|InputBox\(') $false 'no Visual Basic input box in the console'
+$rename = [regex]::Match($code, "(?s)'rename' \{.*?\n        \}").Value
+Assert-Equal ($rename -match 'Show-NamePrompt') $true 'Rename asks in the name box'
+$prompt = [regex]::Match($code, "(?s)function Show-NamePrompt \{.*?\n\}").Value
+Assert-Equal ($prompt -match 'Add_TextChanged' -and $prompt -match 'Test-UnattendComputerName' -and $prompt -match 'MaxLength = 15') $true 'the name box checks the name as it is typed (15 at most, answer file rules)'
+
+# Installed apps: double-click a PC or right-click > Look up; no button of its own beside Search.
+Assert-Equal $byName.ContainsKey('BtnAdInstalledApps') $false 'Computers tab: no Installed apps button (double-click or Look up)'
+Assert-Equal ($code -match "Header = 'Installed apps'; Click = \{ Show-AdInstalledApps \}" -and $code -match 'GridAd\.Add_MouseDoubleClick') $true 'Installed apps opens from Look up and by double-click'
+
+# Check the stick and Compare with current: their results in the Details window, not Notepad.
+$stickCheck = [regex]::Match($code, "(?s)function Show-StickCheck \{.*?\n\}").Value
+Assert-Equal ($stickCheck -match 'Show-DetailsWindow' -and $stickCheck -notmatch '(?i)notepad|MessageBox') $true 'Check the stick: its list in the Details window, WinPE-only stick in the status line'
+$versionsCode = Get-Content -Raw -LiteralPath (Join-Path $console 'ImageVersions.ps1')
+Assert-Equal ($versionsCode -match '(?s)function Show-FinishedImageCompares.*?Show-DetailsWindow' -and $versionsCode -match '-ReportPath \$report' -and $versionsCode -match 'OnFinished \{ try \{ Show-FinishedImageCompares') $true 'Compare with current: the changes open in the Details window when it ends'
+Import-Module (Join-Path $console 'ConsoleData.psm1') -Force
+$cmpArgs = Get-ImageCompareArguments -ScriptPath 'C:\t\Compare-ImageVersions.ps1' -ContentRoot 'C:\Root' -ImageName 'Win11.wim' -Version '20261022-1530' -ReportPath 'C:\Root\Logs\COMPARE-Win11_x.txt'
+Assert-Equal (($cmpArgs -join ' ') -match '-NoOpen -ReportPath "C:\\Root\\Logs\\COMPARE-Win11_x\.txt"$') $true 'the console names the report and tells the script not to open Notepad'
+$cmpScript = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Compare-ImageVersions.ps1')
+Assert-Equal ($cmpScript -match '\$report = if \(\$ReportPath\) \{ \$ReportPath \}') $true 'Compare-ImageVersions.ps1 saves to -ReportPath'
+
 Complete-Tests 'All console page tests passed.'

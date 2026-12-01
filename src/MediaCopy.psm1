@@ -427,7 +427,7 @@ function Compare-StickContent {
 }
 
 function Format-StickCheck {
-    # Compare-StickContent as text for Notepad: a verdict first, then up to 50 paths per list.
+    # Compare-StickContent as text for the console's Details window: a verdict first, then up to 50 paths per list.
     param([Parameter(Mandatory)]$Check, [string]$StickRoot = 'the stick', [string]$ContentRoot = 'the content root')
     $lines = @()
     $lines += if ($Check.UpToDate) { "$StickRoot matches $ContentRoot." }

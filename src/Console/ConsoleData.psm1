@@ -703,10 +703,14 @@ function Get-ImageEditions {
 
 function Get-ImageCompareArguments {
     # Command line for Compare-ImageVersions.ps1 (an earlier version against the current image), run hidden.
-    param([Parameter(Mandatory)][string]$ScriptPath, [Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ImageName, [string]$Version)
+    # -ReportPath: where the changes are saved; the console then shows them itself (-NoOpen, no Notepad).
+    param([Parameter(Mandatory)][string]$ScriptPath, [Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ImageName, [string]$Version,
+        [string]$ReportPath)
     if (-not (Test-ImageVersionName $Version)) { throw 'Select one earlier version to compare with the current image.' }
     $q = { param($v) '"' + ($v -replace '"', "'") + '"' }
-    @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (& $q $ScriptPath), '-ImagePath', (& $q (Join-ContentPath $ContentRoot "Images\$ImageName")), '-Version', $Version)
+    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (& $q $ScriptPath), '-ImagePath', (& $q (Join-ContentPath $ContentRoot "Images\$ImageName")), '-Version', $Version)
+    if ($ReportPath) { $a += @('-NoOpen', '-ReportPath', (& $q $ReportPath)) }
+    $a
 }
 
 function Get-ImageVersionArguments {

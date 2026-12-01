@@ -5,7 +5,8 @@
 .DESCRIPTION
     Runs on the admin PC, hidden, from Images > Versions > Compare with current, with its steps in the image's row.
     Each image is mounted read-only once (a few minutes); what it holds is kept as <image>.inventory.json next to it, so
-    comparing again is instant. The result opens in Notepad and stays in Logs\COMPARE-<name>_<date>.txt.
+    comparing again is instant. The result stays in Logs\COMPARE-<name>_<date>.txt (or -ReportPath); run by hand it
+    opens in Notepad, from the console (-NoOpen) in the console's Details window.
 .EXAMPLE
     .\src\Compare-ImageVersions.ps1 -ImagePath D:\DeployShare\Images\Win11-Enterprise.wim -Version 20261022-1530
 #>
@@ -14,6 +15,7 @@ param(
     [Parameter(Mandatory)][string]$ImagePath,
     [Parameter(Mandatory)][string]$Version,   # the earlier version to compare with the current image
     [switch]$NoOpen,
+    [string]$ReportPath,   # where to save the changes (the console names it, to show it when the compare ends)
     [string]$ProgressFile,
     [string]$LogPath
 )
@@ -66,7 +68,8 @@ try {
     Complete-BuildStep 'new'
     Start-BuildStep 'compare'
     $text = Format-ImageComparison -Comparison (Compare-ImageInventory -Old $before -New $after) -OldLabel "$name version $Version" -NewLabel "the current $name"
-    $report = Join-Path $logDir ("COMPARE-{0}_{1:yyyyMMdd-HHmm}.txt" -f $name, (Get-Date))
+    $report = if ($ReportPath) { $ReportPath } else { Join-Path $logDir ("COMPARE-{0}_{1:yyyyMMdd-HHmm}.txt" -f $name, (Get-Date)) }
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($report))
     [IO.File]::WriteAllText($report, $text, (New-Object Text.UTF8Encoding $true))
     Write-DeployLog "Changes saved to $report"
     Complete-BuildStep 'compare' -Detail (Split-Path $report -Leaf)
