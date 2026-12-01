@@ -188,6 +188,9 @@ if ($UpdateOnly) {
     # Check the stick is one of ours before spending minutes on the build.
     if ($UsbDiskNumber -lt 0) { throw 'Pass -UsbDiskNumber (see Get-Disk).' }
     $null = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber
+} elseif ($Target -eq 'Usb' -and $UsbDiskNumber -ge 0) {
+    # Refuse a disk that is not a USB stick under 150 GB before spending minutes on the build (checked again before erasing).
+    $null = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber
 }
 
 Complete-BuildStep 'check' -Detail $(if ($copyPlan) { '{0} files, {1} to copy' -f $copyPlan.FileCount, (Format-ByteSize $copyPlan.TotalBytes) } else { '' })
