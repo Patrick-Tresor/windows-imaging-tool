@@ -91,7 +91,7 @@ try {
 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 Assert-Equal ($code -match 'Show-DriverImportDialog -Owner \$window') $true 'Import... opens the import window'
 
-# Second round (Patrick, 2026-12-01): grouped Computers menu, a column chooser, one Details window for lookups, a Has
+# Second round (Patrick, 2026-12-01): grouped Computers menu, a column chooser, one Details window for lookups,
 # folding Deploy Settings sections, hints on the status line, Erase this PC set apart in red.
 Assert-Equal ($rowSrc -match 'if \(\$Item\.Items\)' -and $rowSrc -match 'Add-RowMenuItem -Menu \$Menu -Item \$c -Parent \$m') $true 'right-click menus can have submenus'
 Assert-Equal ($code -match "Header = 'On the PC'; When = \`$adHasAgent" -and $code -match "Header = 'Look up'; Items = @\(") $true 'computers: agent jobs under On the PC, lookups under Look up'
