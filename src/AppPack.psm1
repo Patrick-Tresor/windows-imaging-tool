@@ -526,7 +526,12 @@ function New-AppDefinitionFromWinget {
     $command = if ($type -ne 'msi' -and $type -ne 'msix' -and $i.Silent) { "`"$file`" $($i.Silent)" } else { Get-SilentInstallCommand -Installer $file -Type $type }
     $shown = if ($i.DisplayName) { $i.DisplayName } elseif ($DisplayName) { $DisplayName } else { $Id }
     $rule = if ($type -eq 'msi' -and $i.ProductCode -match '^\{[0-9A-Fa-f-]{36}\}$') { @{ type = 'msi'; target = $i.ProductCode } }
-            else { @{ type = 'uninstall'; target = "$shown*" } }
+            else {
+                # winget's name often carries the language or architecture, e.g. 'Mozilla Firefox (en-US)', which the
+                # real entry does not ('Mozilla Firefox (x64 en-US)'): look for the name without it.
+                $stem = Get-UninstallNameStem $shown
+                @{ type = 'uninstall'; target = "$(if ($stem.Length -ge 3) { $stem } else { $shown })*" }
+            }
     $note = "From the winget catalog ($Id $Version). The PC downloads it from the publisher at first boot and checks its SHA256."
     if ($type -eq 'exe' -and -not $i.Silent) { $note += ' The catalog gives no silent switch: /S is a guess, test it on a VM first.' }
     ConvertTo-AppDefinition -Name $(if ($Name) { $Name } else { $Id -replace '\.', '-' }) -Json @{
@@ -624,6 +629,16 @@ function Get-UninstallEntries {
     }
 }
 
+function Get-UninstallNameStem {
+    # A Programs and Features name without the parts that change between versions, languages and builds:
+    # 'Mozilla Firefox (x64 en-US)' and 'Mozilla Firefox (en-US)*' both give 'Mozilla Firefox'; 'Foo 1.2.3' gives 'Foo'.
+    param([string]$Name)
+    $n = "$Name".TrimEnd('*').Trim()
+    $n = $n -replace '\s*\([^)]*\)', ''
+    $n = $n -replace '\s+v?\d+(\.\d+)+\b.*$', ''
+    $n.Trim()
+}
+
 function Test-DetectionRule {
     # One rule against this PC. Returns @{ Found; Detail }. -UninstallEntries can be passed in (tests, or to read the registry once).
     param([Parameter(Mandatory)]$Rule, [string]$AppFolder, [object[]]$UninstallEntries)
@@ -637,11 +652,22 @@ function Test-DetectionRule {
             & $result (Compare-AppVersion $e.DisplayVersion $r.operator $r.version) "$($e.DisplayName) $($e.DisplayVersion)"
         }
         'uninstall' {
-            $e = @(& $entries | Where-Object { $_.DisplayName -and $_.DisplayName -like $r.target })
+            $all = @(& $entries)
+            $e = @($all | Where-Object { $_.DisplayName -and $_.DisplayName -like $r.target })
+            $loose = ''
+            if (-not $e) {
+                # Publishers change the bracketed part between versions (Firefox 160: 'Mozilla Firefox (x64 en-US)',
+                # its winget entry: 'Mozilla Firefox (en-US)'), so the name without it is tried too.
+                $stem = Get-UninstallNameStem $r.target
+                if ($stem.Length -ge 3 -and "$stem*" -ne $r.target) {
+                    $e = @($all | Where-Object { $_.DisplayName -and $_.DisplayName -like "$stem*" })
+                    if ($e) { $loose = " (looked for $($r.target), matched $stem*)" }
+                }
+            }
             if (-not $e) { return & $result $false "no installed program named $($r.target)" }
             $ok = @($e | Where-Object { Compare-AppVersion $_.DisplayVersion $r.operator $r.version })
             $pick = if ($ok) { $ok[0] } else { $e[0] }
-            & $result ([bool]$ok) "$($pick.DisplayName) $($pick.DisplayVersion)"
+            & $result ([bool]$ok) "$($pick.DisplayName) $($pick.DisplayVersion)$loose".Trim()
         }
         'file' {
             $path = [Environment]::ExpandEnvironmentVariables($r.target)
@@ -1177,7 +1203,10 @@ function Invoke-AppInstall {
     param(
         [Parameter(Mandatory)]$Definition, [Parameter(Mandatory)][string]$AppFolder, [scriptblock]$Log = { param($m) Write-Host $m },
         [string]$LogPath,   # the installer's own output; default App-<name>.log in TEMP
-        [int]$IdleMinutes = 5
+        [int]$IdleMinutes = 5,
+        # Some installers return before they register the program (a setup that starts a second one): look again
+        # every 5 seconds for this long before calling it not detected.
+        [int]$DetectWaitSeconds = 60
     )
     $d = $Definition
     $out = { param($s, $code, $reboot, $msg) [pscustomobject]@{ Status = $s; ExitCode = $code; RebootNeeded = [bool]$reboot; Message = $msg } }
@@ -1221,6 +1250,11 @@ function Invoke-AppInstall {
     $reboot = $d.rebootCodes -contains $code
 
     $after = Test-AppDetection -Definition $d -AppFolder $AppFolder
+    $waited = 0
+    while ($after.HasRules -and -not $after.Detected -and $waited -lt $DetectWaitSeconds) {
+        Start-Sleep -Seconds 5; $waited += 5
+        $after = Test-AppDetection -Definition $d -AppFolder $AppFolder
+    }
     if ($after.HasRules -and -not $after.Detected) {
         # Some installers finish their work after a restart; do not fail those.
         if ($reboot) { return & $out 'Installed' $code $true "exit $code (restart needed); not detected yet: $(($after.Details | ForEach-Object Detail) -join '; ')" }
@@ -1364,7 +1398,7 @@ function Remove-AppRetry {
 
 #endregion
 
-Export-ModuleMember -Function ConvertTo-AppDefinition, ConvertTo-DetectionRule, Read-AppPack, Get-AppPackNames, ConvertTo-AppJson, Test-AppPack,
+Export-ModuleMember -Function ConvertTo-AppDefinition, Get-UninstallNameStem, ConvertTo-DetectionRule, Read-AppPack, Get-AppPackNames, ConvertTo-AppJson, Test-AppPack,
     Find-InstallerFramework, Get-SilentInstallCommand, Get-InstallerTypeNote, Get-InstallerInfo, Get-MsiProperties, Get-MsixIdentity,
     Get-AppTemplates, Copy-AppTemplateFiles,
     ConvertFrom-WingetSearch, Remove-ConsoleControl, Get-WingetSearchFailure, Find-WingetPackage, Get-WingetManifestUrl, ConvertFrom-WingetInstallerYaml, Select-WingetInstaller,
