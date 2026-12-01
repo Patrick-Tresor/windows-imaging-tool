@@ -126,15 +126,17 @@ menu (the buttons under a list add something new or run the page's main action).
   Defender folder exclusions, a tip lists the folders with **Open Windows Security**.
 - **Computers**: the computers in your Active Directory, to reimage them over
   the network (see [Reimage computers from Active Directory](#reimage-computers-from-active-directory)).
-  **Reimage...** is under the list; right-click PCs for **Reimage...**, **Install agent**, **Cancel reimage**,
-  **Install an app...**, **Run a task...**, **Restart...**, **Rename...** (through the PC's agent, see below), **BitLocker
-  recovery key** and **LAPS password** (read from the PC's computer account; the newest key or the password is
-  copied to the clipboard; your account needs the right to read them), **Deploy history** (every deployment of
-  that PC: date, result, answer file, image, time), **Delete old AD account...**, **Open the log** and
-  **Clear the message**. **Installed apps** (next to Search, in the right-click menu, or double-click a PC)
-  lists every app installed on that PC with its version and publisher, a search box, **Copy list** and **Install an app...** (through its agent): from the
-  list its agent sends every 6 hours, or read from the PC over the network (**Read from the PC now**, and at once
-  when it has no agent list yet). From the PC's agent, three more columns (point at
+  **Reimage...** is under the list; right-click PCs for **Reimage...**, **Cancel reimage**, **Install agent**,
+  **On the PC** (**Install an app...**, **Run a task...**, **Restart...**, **Rename...**, through the PC's agent, see
+  below), **Look up** (**Deploy history**: every deployment of that PC with date, result, answer file, image and
+  time; **BitLocker recovery key** and **LAPS password**, read from the PC's computer account, the newest key or
+  the password copied to the clipboard; your account needs the right to read them), **Delete old AD account...**,
+  **Open the log** and **Clear the message**. Lookups open in a Details window whose text you can select, with
+  **Copy all**. Right-click a column header to hide or show columns (remembered).
+  **Installed apps** (next to Search, under **Look up**, or double-click a PC) lists every app installed on that
+  PC with its version and publisher, a search box, **Copy list** and **Install an app...** (through its agent): from the list its agent sends every 6 hours,
+  or read from the PC over the network (**Read from the PC now**, and at once when it has no agent list yet).
+  Hints such as "Select one or more PCs first" show in the status bar, not in a pop-up. From the PC's agent, three more columns (point at
   one for the details; orange when it needs a look): **Health** (disk health and wear, battery capacity: orange
   for a disk Windows calls unhealthy or 80% worn, a battery under 60%, or less than 10 GB free on C:), **Updates** (the date of the last
   Windows update installed: orange after 45 days) and **Warranty** (the end date from the maker: orange when it
@@ -157,7 +159,7 @@ menu (the buttons under a list add something new or run the page's main action).
   **Export...** saves every deployment, on the Dashboard and in History, to a CSV file that opens in
   Excel (computer, serial, model, state, result, answer file, image, driver pack, date, duration,
   addresses, tool version, log), for an inventory or an audit.
-- **Deploy Settings**: six short sections. 1) The network share, left empty
+- **Deploy Settings**: six short sections; click a section's title to fold it (5 and 6 start folded while empty). 1) The network share, left empty
   for USB sticks only (needed for ISO boot and the Computers tab; with a share,
   every PC, USB ones too, reports to its `Status` folder for the Dashboard), and **PCs at once**: how
   many PCs may copy the image from the share at the same time (empty = no limit). The others wait
@@ -336,7 +338,7 @@ the share, written as the computer account, like first boot's status.
   starts again. An agent from before updates (old) needs **Install agent** once.
 - **Failed apps**: an hour after first boot, then hourly (up to 3 tries), the
   agent installs again the applications that failed at first boot.
-- **Install an app, run a task, restart, rename**: right-click a PC whose agent is checking in. **Install an app...**
+- **Install an app, run a task, restart, rename**: right-click a PC whose agent is checking in, **On the PC**. **Install an app...**
   sends the pack you pick as a signed job, installed as first boot does. **Run a task...** sends a task from the
   task library the same way; the agent runs it now as SYSTEM with its timeout and success codes (a FIRSTLOGON
   task too, so not as the user; a POSTIMAGE task asks first, as it was made for WinPE). Its output goes to
@@ -916,7 +918,7 @@ that is redeployed replaces its earlier entry. PCs with a placeholder serial
    the elapsed time and the end of the log. At the end it shows the result, with
    **Restart**, **Shut down**, **View log** and **Command prompt** buttons; a
    failure names the step and the error.
-   To retire a PC instead, click **Erase this PC...** in the wizard: it wipes every internal disk
+   To retire a PC instead, click **Erase this PC...** in the wizard (in red, apart from Command prompt and Copy logs): it wipes every internal disk
    (diskpart clean all) and saves an erase report under `Logs\Erase` on the stick or share as proof.
    `Unattended` answer files skip the wizard after their
    countdown (the progress window's **Change settings** button, or any key on the

@@ -115,6 +115,7 @@ Import-Module (Join-Path $srcDir 'ToolVersion.psm1') -Force
 . (Join-Path $PSScriptRoot 'UpdateImage.ps1')
 . (Join-Path $PSScriptRoot 'DriverDownloader.ps1')
 . (Join-Path $PSScriptRoot 'DriverImport.ps1')
+. (Join-Path $PSScriptRoot 'DetailsWindow.ps1')
 . (Join-Path $PSScriptRoot 'AppPackEditor.ps1')
 . (Join-Path $PSScriptRoot 'TaskEditor.ps1')
 . (Join-Path $PSScriptRoot 'BuildProgress.ps1')
@@ -367,6 +368,9 @@ function Update-Settings {
     $ui.TxtWarrantyDellId.Text = "$($k.dellId)"; $ui.TxtWarrantyHpKey.Text = "$($k.hpKey)"; $ui.TxtWarrantyLenovoId.Text = "$($k.lenovoId)"
     $ui.PwdWarrantyDellSecret.Password = ''; $ui.PwdWarrantyHpSecret.Password = ''
     $ui.TxtWarrantyState.Text = if ($script:warrantyReady) { "Looked up for: $($script:warrantyReady -join ', ')." } else { 'No warranty key saved: the Warranty column stays empty.' }
+    # Sections 5 and 6 start folded while they are empty, so the page shows what is in use; a click on the title opens them.
+    $ui.ExpSettingsNotify.IsExpanded = [bool]($ui.TxtNotifyTeams.Text -or $ui.TxtNotifyTo.Text -or $ui.TxtNotifySmtp.Text -or $ui.TxtNotifyFrom.Text -or $ui.ChkNotifyWeekly.IsChecked)
+    $ui.ExpSettingsWarranty.IsExpanded = [bool]($ui.TxtWarrantyDellId.Text -or $ui.TxtWarrantyHpKey.Text -or $ui.TxtWarrantyLenovoId.Text)
     Update-SettingsState
 }
 
@@ -947,7 +951,7 @@ function Show-DeployPreview {
     if (-not $pick) { return }
     $model = @($models | Where-Object { $_.Label -eq $pick })[0]
     $lines = @(Get-DeployPreview -Answer $answer -Identity $model.Identity -Catalog $catalog -ContentRoot $script:root)
-    [Windows.MessageBox]::Show($window, ($lines -join "`n"), "Preview: $($row.Name)", 'OK', 'Information') | Out-Null
+    Show-DetailsWindow -Owner $window -Title 'Preview a deploy' -Heading "$($row.Name) on $pick" -Lines $lines
 }
 # Right-click an answer file: Edit, Preview a deploy, Delete (also the Delete key). Double-click edits.
 [void](Add-RowMenu -DataGrid $ui.GridAnswers -Items @(
@@ -1763,28 +1767,35 @@ function Start-AgentInstall {
     $true
 }
 
-# Right-click a PC whose Install agent or Reimage shows in its row: Open the log, Clear the message.
-# Right-click a PC: Open the log, Clear the message, and Cancel reimage (no button for it).
+# Right-click a PC: Reimage, Cancel reimage, Install agent, then two submenus (On the PC: jobs through its agent;
+# Look up: history, installed apps and what Active Directory keeps for it), then Open the log and Clear the message.
+# Right-click a column header: tick the columns to show (kept in console.json).
+Add-ColumnChooser -DataGrid $ui.GridAd -Key 'ad'
+$adHasAgent = { param($r) [bool]($r -and $r.HasAgent) }
+$adInDirectory = { param($r) [bool]($r -and $r.DistinguishedName) }
 Add-RowJobMenu -DataGrid $ui.GridAd -Grid 'ad' -Items @(
     @{ Header = 'Reimage...'; Click = { Start-AdReimage } }
-    @{ Header = 'Install agent'; Click = { Install-AgentOnSelected }; ToolTip = 'Puts the agent on the selected PCs over PowerShell remoting or file sharing, for PCs imaged before the agent existed. From then on they check in by themselves and take reimage jobs through it. Newly deployed PCs get it at deploy.' }
     @{ Header = 'Cancel reimage'; Click = { Stop-AdReimage } }
-    @{ Header = 'Deploy history'; Click = { Show-AdDeployHistory }; ToolTip = 'Every deployment of this PC: date, result, answer file, image and time.' }
-    @{ Header = 'Installed apps'; Click = { Show-AdInstalledApps }; ToolTip = 'Every app installed on this PC, with a search box. Double-clicking the PC opens it too.' }
+    @{ Header = 'Install agent'; Click = { Install-AgentOnSelected }; ToolTip = 'Puts the agent on the selected PCs over PowerShell remoting or file sharing, for PCs imaged before the agent existed. From then on they check in by themselves and take reimage jobs through it. Newly deployed PCs get it at deploy.' }
     @{ Separator = $true }
-    @{ Header = 'Install an app...'; Click = { Send-AdAgentJob -Action installapps }; When = { param($r) [bool]($r -and $r.HasAgent) }
-       ToolTip = 'Installs an application pack on this PC through its agent, without reimaging. Whoever is signed in can keep working.' }
-    @{ Header = 'Run a task...'; Click = { Send-AdAgentJob -Action runtask }; When = { param($r) [bool]($r -and $r.HasAgent) }
-       ToolTip = 'Runs a script from the task library on this PC now, through its agent, as SYSTEM.' }
-    @{ Header = 'Restart...'; Click = { Send-AdAgentJob -Action restart }; When = { param($r) [bool]($r -and $r.HasAgent) }
-       ToolTip = 'Restarts this PC through its agent, after a 2-minute notice to whoever is signed in.' }
-    @{ Header = 'Rename...'; Click = { Send-AdAgentJob -Action rename }; When = { param($r) [bool]($r -and $r.HasAgent) }
-       ToolTip = 'Renames this PC through its agent, then restarts it. In a domain the PC renames its own computer account, which the domain may refuse: the Agent column then says why.' }
-    @{ Separator = $true }
-    @{ Header = 'BitLocker recovery key'; Click = { Show-AdBitLockerKey }; When = { param($r) [bool]($r -and $r.DistinguishedName) }
-       ToolTip = 'The BitLocker recovery keys saved in Active Directory for this PC (needs the right to read them).' }
-    @{ Header = 'LAPS password'; Click = { Show-AdLapsPassword }; When = { param($r) [bool]($r -and $r.DistinguishedName) }
-       ToolTip = 'The local administrator password Windows LAPS (or legacy LAPS) saved in Active Directory for this PC.' }
+    @{ Header = 'On the PC'; When = $adHasAgent; ToolTip = 'Jobs the PC''s agent runs without a reimage. Needs the agent checking in.'; Items = @(
+        @{ Header = 'Install an app...'; Click = { Send-AdAgentJob -Action installapps }; When = $adHasAgent
+           ToolTip = 'Installs an application pack on this PC through its agent, without reimaging. Whoever is signed in can keep working.' }
+        @{ Header = 'Run a task...'; Click = { Send-AdAgentJob -Action runtask }; When = $adHasAgent
+           ToolTip = 'Runs a script from the task library on this PC now, through its agent, as SYSTEM.' }
+        @{ Header = 'Restart...'; Click = { Send-AdAgentJob -Action restart }; When = $adHasAgent
+           ToolTip = 'Restarts this PC through its agent, after a 2-minute notice to whoever is signed in.' }
+        @{ Header = 'Rename...'; Click = { Send-AdAgentJob -Action rename }; When = $adHasAgent
+           ToolTip = 'Renames this PC through its agent, then restarts it. In a domain the PC renames its own computer account, which the domain may refuse: the Agent column then says why.' }
+    ) }
+    @{ Header = 'Look up'; Items = @(
+        @{ Header = 'Deploy history'; Click = { Show-AdDeployHistory }; ToolTip = 'Every deployment of this PC: date, result, answer file, image and time.' }
+        @{ Header = 'Installed apps'; Click = { Show-AdInstalledApps }; ToolTip = 'Every app installed on this PC, with a search box. Double-clicking the PC opens it too.' }
+        @{ Header = 'BitLocker recovery key'; Click = { Show-AdBitLockerKey }; When = $adInDirectory
+           ToolTip = 'The BitLocker recovery keys saved in Active Directory for this PC (needs the right to read them).' }
+        @{ Header = 'LAPS password'; Click = { Show-AdLapsPassword }; When = $adInDirectory
+           ToolTip = 'The local administrator password Windows LAPS (or legacy LAPS) saved in Active Directory for this PC.' }
+    ) }
     @{ Header = 'Delete old AD account...'; Click = { Remove-AdRenamedAccount }; When = { param($r) [bool]($r -and $r.RenamedTo -and $r.DistinguishedName) }
        ToolTip = 'A reimage renamed this PC (the answer file names it), so this computer account is no longer used. Deletes it from Active Directory, with the Deploy Settings account.' }
 )
@@ -1869,10 +1880,11 @@ function Show-AdBitLockerKey {
     if (-not $row -or -not $row.DistinguishedName) { return }
     $conn = Get-AdConnection
     $keys = @(Get-AdBitLockerKeys -DistinguishedName $row.DistinguishedName -Server $conn.Server -Credential (Get-AdCredential))
-    if (-not $keys) { Show-Error "No BitLocker recovery key for $($row.Name) in Active Directory (or this account may not read them)."; return }
+    if (-not $keys) { Set-Status "No BitLocker recovery key for $($row.Name) in Active Directory (or this account may not read them)."; return }
     $lines = @($keys | ForEach-Object { "Key ID $($_.KeyId.Substring(0, [Math]::Min(8, $_.KeyId.Length)))  saved $(if ($_.Date) { $_.Date.ToString('yyyy-MM-dd HH:mm') } else { '?' })`n$($_.Password)" })
     try { [Windows.Clipboard]::SetText("$($keys[0].Password)") } catch { }
-    [Windows.MessageBox]::Show($window, "$($row.Name): match the Key ID the PC shows on its recovery screen.`n`n$($lines -join "`n`n")`n`nThe newest key is copied to the clipboard.", 'BitLocker recovery key', 'OK', 'Information') | Out-Null
+    Show-DetailsWindow -Owner $window -Title 'BitLocker recovery key' -Heading "$($row.Name): match the Key ID the PC shows on its recovery screen" `
+        -Lines @($lines -join "`n`n") -Note 'The newest key is copied to the clipboard.'
 }
 
 function Show-AdLapsPassword {
@@ -1880,10 +1892,12 @@ function Show-AdLapsPassword {
     if (-not $row -or -not $row.DistinguishedName) { return }
     $conn = Get-AdConnection
     $p = Get-AdLapsPassword -DistinguishedName $row.DistinguishedName -Name $row.Name -Server $conn.Server -Credential (Get-AdCredential)
-    if (-not $p) { Show-Error "No LAPS password for $($row.Name) in Active Directory (LAPS is not on, or this account may not read it)."; return }
+    if (-not $p) { Set-Status "No LAPS password for $($row.Name) in Active Directory (LAPS is not on, or this account may not read it)."; return }
     if ($p.Encrypted) { Show-Error "$($row.Name)'s LAPS password is encrypted. Install the LAPS PowerShell module on this PC (it comes with Windows 11 and Server 2019+ updates) so the console can decrypt it, or use Get-LapsADPassword."; return }
     try { [Windows.Clipboard]::SetText("$($p.Password)") } catch { }
-    [Windows.MessageBox]::Show($window, "$($row.Name), $($p.Kind)`n`nAccount: $($p.Account)`nPassword: $($p.Password)$(if ($p.Expires) { "`nChanges on: $($p.Expires.ToString('yyyy-MM-dd HH:mm'))" })`n`nThe password is copied to the clipboard.", 'LAPS password', 'OK', 'Information') | Out-Null
+    Show-DetailsWindow -Owner $window -Title 'LAPS password' -Heading "$($row.Name), $($p.Kind)" `
+        -Lines @("Account:    $($p.Account)", "Password:   $($p.Password)", $(if ($p.Expires) { "Changes on: $($p.Expires.ToString('yyyy-MM-dd HH:mm'))" })) `
+        -Note 'The password is copied to the clipboard.'
 }
 
 function Show-AdInstalledApps {
@@ -1917,8 +1931,8 @@ function Show-AdDeployHistory {
     $live = @(if ($folder) { Get-DeploymentStatus -Folder $folder })
     $history = @(Get-DeploymentHistoryRows -ContentRoot $script:root -DashboardLogFiles @($live | ForEach-Object LogFile))
     $lines = @(Get-PcDeployHistory -Rows (@($live) + @($history)) -Serial "$($row.Serial)" -ComputerName "$($row.Name)")
-    $text = if ($lines) { "$($row.Name): $($lines.Count) deployment(s)`n`n" + ($lines -join "`n") } else { "No deployment of $($row.Name) on the Dashboard or in History.$(if (-not $row.Serial) { ' Its serial is not known (no agent), so only its name was looked for.' })" }
-    [Windows.MessageBox]::Show($window, $text, 'Deploy history', 'OK', 'Information') | Out-Null
+    if (-not $lines) { Set-Status "No deployment of $($row.Name) on the Dashboard or in History.$(if (-not $row.Serial) { ' Its serial is not known (no agent), so only its name was looked for.' })"; return }
+    Show-DetailsWindow -Owner $window -Title 'Deploy history' -Heading "$($row.Name): $($lines.Count) deployment(s)" -Lines $lines
 }
 function Remove-AdRenamedAccount {
     $row = $ui.GridAd.SelectedItem
@@ -1933,9 +1947,9 @@ function Remove-AdRenamedAccount {
 function Start-AdReimage {
     if (-not (Test-RootReady)) { return }
     $rows = @($ui.GridAd.SelectedItems)
-    if (-not $rows) { Show-Error 'Select one or more PCs first (Ctrl+click or Shift+click for several).'; return }
+    if (-not $rows) { Set-Status 'Select one or more PCs first (Ctrl+click or Shift+click for several).'; return }
     $answer = $ui.CmbAdAnswer.SelectedItem
-    if (-not $answer) { Show-Error 'Choose the answer file to deploy.'; return }
+    if (-not $answer) { Set-Status 'Choose the answer file to deploy.'; return }
     try { $startAt = Get-ReimageStartTime -At $ui.CmbAdWhen.Text } catch { Show-Error $_.Exception.Message; return }
     $self = @($rows | Where-Object { $_.Name -eq "$env:COMPUTERNAME".ToUpperInvariant() })
     if ($self) { Show-Error "$($self[0].Name) is this PC, the one running the console: reimage it from the USB stick."; return }
@@ -1999,7 +2013,7 @@ function Stop-AdReimage {
     # Cancel reimage (the Computers tab's right-click menu): removes the waiting job of the selected PCs.
     if (-not (Test-RootReady)) { return }
     $rows = @($ui.GridAd.SelectedItems)
-    if (-not $rows) { Show-Error 'Select the PCs whose reimage to cancel.'; return }
+    if (-not $rows) { Set-Status 'Select the PCs whose reimage to cancel.'; return }
     $share = Get-ReimageShare
     if (-not $share) { return }
     $n = 0
@@ -2019,7 +2033,7 @@ function Install-AgentOnSelected {
     # Install agent (the Computers tab's right-click menu).
     if (-not (Test-RootReady)) { return }
     $rows = @($ui.GridAd.SelectedItems)
-    if (-not $rows) { Show-Error 'Select the PCs to put the agent on (Ctrl+click or Shift+click for several).'; return }
+    if (-not $rows) { Set-Status 'Select the PCs to put the agent on (Ctrl+click or Shift+click for several).'; return }
     if (Start-AgentInstall -Rows $rows) { Set-Status "Installing the agent on $($rows.Count) PC(s). Each one checks in within a few minutes." }
 }
 
@@ -2092,7 +2106,7 @@ $ui.BtnBuild.Add_Click({ Invoke-Safely {
     $buildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (ConvertTo-Arg "$srcDir\New-DeploymentMedia.ps1"), '-SettingsPath', (ConvertTo-Arg $settingsPath))
 
     $disk = $ui.CmbUsb.SelectedItem
-    if (-not $disk) { Show-Error 'No USB stick selected. Plug one in (under 150 GB) and click Refresh.'; return }
+    if (-not $disk) { Set-Status 'No USB stick selected. Plug one in (under 150 GB) and click Refresh.'; return }
     # A stick always has a WinPE password: the answer files' passwords and the key that decrypts them are on it.
     $pePw = $ui.PwdWinPE.Password
     if (-not $pePw) { Show-Error 'Type the WinPE password. Every stick needs one: it locks the passwords on the stick.'; [void]$ui.PwdWinPE.Focus(); return }
@@ -2333,7 +2347,7 @@ function Start-DashRetry {
     $r = $ui.GridDash.SelectedItem
     if (-not $r -or $r.PSObject.Properties['IsHistory']) { return }
     $apps = @(Get-FailedApps -Row $r)
-    if (-not $apps) { Show-Error 'No application failed on this PC.'; return }
+    if (-not $apps) { Set-Status 'No application failed on this PC.'; return }
     $statusFolder = Get-DashboardFolder
     $agent = if ($r.Agent) { $r.Agent } else { Find-AgentCheckIn -CheckIns (Get-ConsoleAgentCheckIns) -Serial "$($r.Serial)" }
     if (-not $agent) { Show-Error "$($r.ComputerName) has no agent checking in. Install it from the Computers tab (Install agent), then try again."; return }
@@ -2353,7 +2367,7 @@ $ui.GridDash.Add_SelectionChanged({ Invoke-Safely { Update-DashboardDetail } })
 
 function Remove-DashRow {
     $r = $ui.GridDash.SelectedItem
-    if (-not $r) { Show-Error 'Select a PC first.'; return }
+    if (-not $r) { Set-Status 'Select a PC first.'; return }
     if ($r.PSObject.Properties['IsHistory']) { Show-Error 'This deployment is already off the Dashboard.'; return }
     if ($r.State -eq 'Running' -and -not (Confirm-Action "$($r.ComputerName) ($($r.Serial)) is still deploying. Remove it from the dashboard anyway? It reappears at its next update.")) { return }
     Remove-DeploymentStatus -Rows @($r)

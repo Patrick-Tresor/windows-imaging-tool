@@ -1,0 +1,23 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Details" Width="620" Height="420" MinWidth="420" MinHeight="240"
+        WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" FontSize="13" Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextBrush}">
+  <!-- What a lookup found (BitLocker key, LAPS password, deploy history, Preview a deploy): text you
+       can select and copy, never cut off like a message box. Show-DetailsWindow in DetailsWindow.ps1. -->
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,12">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button x:Name="BtnCopy" Content="Copy all"/>
+          <Button x:Name="BtnClose" Content="Close" Style="{StaticResource Primary}" Margin="0" IsDefault="True" IsCancel="True"/>
+        </StackPanel>
+        <TextBlock x:Name="TxtNote" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,12,0"/>
+      </DockPanel>
+    </Border>
+    <DockPanel Margin="20,16">
+      <TextBlock x:Name="TxtHeading" DockPanel.Dock="Top" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8" TextWrapping="Wrap"/>
+      <TextBox x:Name="TxtDetails" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
+               FontFamily="Consolas" FontSize="13" BorderThickness="1"/>
+    </DockPanel>
+  </DockPanel>
+</Window>

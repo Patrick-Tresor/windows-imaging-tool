@@ -30,6 +30,13 @@ content root's `deploy-settings.json`. `Deploy-Image.ps1` re-reads that file
 from the content root at run time, so settings such as the default image take
 effect without rebuilding media.
 
+Row actions live in right-click menus built by `Add-RowMenu` (`RowProgress.ps1`): an item has a Header, a Click
+script block (no closures: they would not see the console's functions), an optional When test that greys it out,
+and Items for a submenu. `Add-ColumnChooser` gives a grid's column headers a menu of columns to show, saved as
+`hiddenColumns.<grid>` in `console.json`. Results to read or copy (BitLocker key, LAPS, deploy history, a deploy
+preview) open in `DetailsWindow.xaml` (`Show-DetailsWindow`), not a message box; a hint such as
+"select a PC first" goes to the status bar.
+
 ## Deploy wizard
 
 `DeployWizard.psm1` is the window the technician sees in WinPE. WinPE-NetFX
