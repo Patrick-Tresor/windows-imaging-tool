@@ -25,6 +25,11 @@ try {
 
     $job = New-ReimageJob -ContentRoot $root -Serial 'abc123' -Uuid '4C4C4544-0001' -AnswerFile 'Staff-W11' -ComputerName 'pc01' -OU 'OU=Laptops,DC=corp,DC=local' -ExpiresHours 2 -Now $now
     Assert-Equal $job.computerName 'PC01' 'the job keeps the name in upper case'
+    Assert-Equal "[$(Get-ReimageKeptName $job)]" '[]' 'without -KeepName the answer file names the PC'
+    $kept = New-ReimageJob -ContentRoot $root -Serial 'KEEP01' -AnswerFile 'Staff-W11' -ComputerName 'pc02' -KeepName -Now $now
+    Assert-Equal (Get-ReimageKeptName $kept) 'PC02' 'with -KeepName WinPE keeps the name'
+    Assert-Equal (Get-ReimageKeptName ([pscustomobject]@{ computerName = 'OLD01' })) 'OLD01' 'an older job without keepName kept the name'
+    Remove-Item -LiteralPath (Join-Path $root 'Reimage/KEEP01.json') -Force
     Assert-Equal (Test-Path (Join-Path $root 'Reimage/ABC123.json')) $true 'the job is written by serial'
     Assert-Equal (Get-ReimageJob -ContentRoot $root -Serial 'ABC123').ou 'OU=Laptops,DC=corp,DC=local' 'the job keeps the OU'
 
@@ -51,6 +56,12 @@ try {
     Assert-Equal ($null -eq (Get-StartedJob -ContentRoot $root -Serial 'ABC123' -Since $now.AddHours(4))) $true 'by time: an older start does not count'
     $states = Get-ReimageStates -ContentRoot $root -Now $now.AddHours(3).AddMinutes(1)
     Assert-Equal $states['PC01'] "Started $($now.AddHours(3).ToString('HH:mm'))" 'the console shows when it started'
+    # The answer file renamed it: its old computer account can go (Get-ReimageRenames).
+    $renames = Get-ReimageRenames -ContentRoot $root -CheckIns @([pscustomobject]@{ serial = 'abc123'; computerName = 'ABC123' }) -Now $now.AddDays(1)
+    Assert-Equal "$($renames.Count)|$($renames['PC01'])" '1|ABC123' 'a reimage that renamed the PC is found'
+    $same = Get-ReimageRenames -ContentRoot $root -CheckIns @([pscustomobject]@{ serial = 'ABC123'; computerName = 'PC01' }) -Now $now.AddDays(1)
+    Assert-Equal $same.Count 0 'a PC that kept its name is not'
+    Assert-Equal (Get-ReimageRenames -ContentRoot $root -CheckIns @([pscustomobject]@{ serial = 'abc123'; computerName = 'ABC123' }) -Now $now.AddDays(90)).Count 0 'old reimages are not listed'
 
     # A job with no UUID (the PC did not report one) is taken by serial alone.
     [void](New-ReimageJob -ContentRoot $root -Serial 'XYZ9' -AnswerFile 'Staff-W11' -Now $now)

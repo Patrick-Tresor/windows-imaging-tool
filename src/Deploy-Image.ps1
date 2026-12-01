@@ -7,7 +7,7 @@
     from <content root>\AnswerFiles: image, applications, disk, regional settings, naming,
     domain join, tasks and BitLocker.
     A reimage started from the console's Computers tab left a job for this PC's BIOS serial in Reimage\ on the
-    share (RemoteReimage.psm1): its answer file, computer name and OU are used without asking, after a countdown.
+    share (RemoteReimage.psm1): its answer file and OU (and its computer name when the job keeps it) are used without asking, after a countdown.
     Unless -NoPrompt, an Unattended answer file or such a job starts it, a graphical wizard
     (DeployWizard.psm1) lets the operator pick the answer file, name, OU, disk and applications.
     Wipes the target disk and partitions it GPT for UEFI. WinPE must be booted in UEFI mode.
@@ -96,6 +96,9 @@ function Read-DeployAnswer([string]$Root, [string]$Name, [string]$JobOU) {
 }
 
 $script:DiskNotes = @{}
+$script:ImageSizes = @{}   # applied image sizes, read once (Get-ImageAppliedSize)
+$script:RamBytes = $null
+$script:HardwareNoted = $null
 $script:PeDriversLoaded = $false
 $script:NoDiskLogged = $false
 
@@ -167,6 +170,18 @@ function Get-DeployPlan($Root, $Answer, $Hardware) {
     }
     $script:DiskNotes[$Answer.Name] = $target.Reason
 
+    # Hardware check before anything is erased: the disk must hold the image; little memory or room only warns.
+    # No TPM or other Windows 11 check (Patrick, 2026-11-22).
+    if ($null -eq $script:RamBytes) { $script:RamBytes = try { [int64](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory } catch { [int64]0 } }
+    $sizeKey = "$imagePath|$($Answer.ImageIndex)"
+    if (-not $script:ImageSizes.ContainsKey($sizeKey)) { $script:ImageSizes[$sizeKey] = Get-ImageAppliedSize -ImagePath $imagePath -Index $Answer.ImageIndex }
+    $hwCheck = Get-DeployHardwareCheck -DiskBytes ([int64]$target.Disk.Size) -ImageBytes $script:ImageSizes[$sizeKey] -RamBytes $script:RamBytes
+    if ($hwCheck.Stop) { Write-DeployLog $hwCheck.Stop -Level ERROR; throw $hwCheck.Stop }
+    if ($script:HardwareNoted -ne $sizeKey) {
+        $script:HardwareNoted = $sizeKey
+        foreach ($w in $hwCheck.Warnings) { Write-DeployLog $w -Level WARN }
+    }
+
     # The domain join account is checked now, before the disk is wiped: a wrong password would otherwise only show
     # after the restart.
     Assert-JoinAccount -Root $Root -Answer $Answer
@@ -186,7 +201,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware) {
     $bl = $Answer.BitLocker
     $details = @(
         "BitLocker:    $(if ($bl.Enabled) { "TPM, XtsAes256, at first boot" } else { 'off' })"
-    )
+    ) + @($hwCheck.Warnings | ForEach-Object { "Warning:      $_" })
 
     [pscustomobject]@{
         ImagePath     = $imagePath
@@ -504,10 +519,12 @@ try {
     if ($job) {
         Write-DeployLog ("Reimage requested by {0} at {1}: answer file {2}, name '{3}', OU '{4}'" -f $job.requestedBy, $job.requestedAt, $job.answerFile, $job.computerName, $job.ou)
         $AnswerFile = $job.answerFile
-        if ($job.computerName -and -not $ComputerName) {
-            if (Test-GenericComputerName $job.computerName) {
-                Write-DeployLog "Not keeping the name $($job.computerName): Windows made it up; the PC is named by the answer file"
-            } else { $ComputerName = $job.computerName }
+        $kept = Get-ReimageKeptName $job
+        if ($job.computerName -and -not $kept) { Write-DeployLog "Not keeping the name $($job.computerName): the PC is named by the answer file" }
+        if ($kept -and -not $ComputerName) {
+            if (Test-GenericComputerName $kept) {
+                Write-DeployLog "Not keeping the name ${kept}: Windows made it up; the PC is named by the answer file"
+            } else { $ComputerName = $kept }
         }
     }
     $givenName = $ComputerName
@@ -731,6 +748,29 @@ try {
         if ($null -ne $script:DriversInjected) {
             Write-DeployLog "$($script:DriversInjected) driver(s) added from $driverPackName"
             Set-DeployStatus -Fields @{ driversAdded = $script:DriversInjected }
+        }
+    }
+
+    # 3b. Language packs the answer file asks for (Regional page), from LanguagePacks\<tag> next to the images.
+    $langs = @($(if ($answer.PSObject.Properties['LanguagePacks']) { $answer.LanguagePacks }) | Where-Object { $_ })
+    if ($langs) {
+        Set-DeployStatus -Step "Adding languages: $($langs -join ', ')" -Percent 79
+        $lpPlan = Get-LanguagePackPlan -ContentRoot $root -Languages $langs
+        foreach ($m in $lpPlan.Missing) {
+            Write-DeployLog "No language pack for $m in $root\LanguagePacks\$m (.cab files): Windows stays without it" -Level WARN
+            Set-DeployStatus -Warning "Language $m not added: no files in LanguagePacks\$m"
+        }
+        foreach ($lpPack in $lpPlan.Packs) {
+            $added = 0
+            foreach ($cab in $lpPack.Cabs) {
+                Write-DeployLog "Adding $($lpPack.Language): $([IO.Path]::GetFileName($cab))"
+                & dism.exe /Image:W:\ /Add-Package "/PackagePath:$cab" /English /Quiet /NoRestart | Out-Null
+                # 3010: added, needs a restart (Windows setup does it).
+                if ($LASTEXITCODE -in 0, 3010) { $added++ }
+                else { Write-DeployLog "DISM exit code $LASTEXITCODE adding $([IO.Path]::GetFileName($cab)) (is it for this Windows build?). DISM's log: X:\Windows\Logs\DISM\dism.log" -Level WARN }
+            }
+            if ($added -lt $lpPack.Cabs.Count) { Set-DeployStatus -Warning "Language $($lpPack.Language): $($lpPack.Cabs.Count - $added) of $($lpPack.Cabs.Count) file(s) not added" }
+            Write-DeployLog "Language $($lpPack.Language): $added of $($lpPack.Cabs.Count) file(s) added"
         }
     }
 

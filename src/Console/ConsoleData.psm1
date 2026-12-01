@@ -30,7 +30,7 @@ function Save-ConsoleConfig {
 function Initialize-ContentRoot {
     # Creates the folder layout and seeds config files from the repo defaults without overwriting existing ones.
     param([Parameter(Mandatory)][string]$Path)
-    foreach ($dir in 'Images', 'Drivers', 'config', 'config\secrets', 'Logs', 'Tools', 'AnswerFiles', 'Applications', 'Tasks', 'Updates') {
+    foreach ($dir in 'Images', 'Drivers', 'config', 'config\secrets', 'Logs', 'Tools', 'AnswerFiles', 'Applications', 'Tasks', 'Updates', 'LanguagePacks') {
         New-Item -ItemType Directory -Path (Join-ContentPath $Path $dir) -Force | Out-Null
     }
     foreach ($file in 'driver-catalog.json', 'deploy-settings.json') {
@@ -59,8 +59,34 @@ function Test-ContentRoot {
 
 #region Images
 
+# An image is old when its last update (or its capture, when it was never updated) is more than this many days ago:
+# Microsoft ships a cumulative update every month (Patrick, 2026-12-01).
+$script:ImageOldDays = 45
+
+function Get-ImageFreshness {
+    <#
+    .SYNOPSIS
+        Images tab, Last updated column: { Text, Detail, Warn }. -LastUpdated is the newest update record's date
+        ('yyyy-MM-dd HH:mm', or empty), -Captured the image file's date. Warn (orange) after 45 days: PCs deployed from
+        it then start without a month or more of security updates, and spend their first hours downloading them.
+    #>
+    param([string]$LastUpdated, [datetime]$Captured, [datetime]$Now = (Get-Date))
+    $at = $null; $what = 'updated'
+    $d = [datetime]::MinValue
+    if ("$LastUpdated".Trim() -and [datetime]::TryParse("$LastUpdated", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$d)) { $at = $d }
+    if (-not $at) { $at = $Captured; $what = 'captured' }
+    if (-not $at -or $at -eq [datetime]::MinValue) { return [pscustomobject]@{ Text = ''; Detail = ''; Warn = $false } }
+    $days = [int][Math]::Floor(($Now.Date - $at.Date).TotalDays)
+    $old = $days -gt $script:ImageOldDays
+    [pscustomobject]@{
+        Text   = $(if ($old) { "$days days old: update it" } else { '' })
+        Detail = "Last $what $($at.ToString('yyyy-MM-dd')), $days day$(if ($days -ne 1) { 's' }) ago.$(if ($old) { " More than $script:ImageOldDays days: right-click the image, Update image... adds the latest cumulative update." })"
+        Warn   = $old
+    }
+}
+
 function Get-ImageList {
-    param([Parameter(Mandatory)][string]$ContentRoot)
+    param([Parameter(Mandatory)][string]$ContentRoot, [datetime]$Now = (Get-Date))
     $dir = Join-Path $ContentRoot 'Images'
     $files = Get-ChildItem -Path $dir -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Extension -in '.wim', '.esd' }
@@ -74,13 +100,16 @@ function Get-ImageList {
             } catch { $indexes = '(could not read image)' }
         }
         $last = @(Get-ImageServicingHistory -ImagePath $f.FullName) | Select-Object -Last 1
+        $fresh = Get-ImageFreshness -LastUpdated $(if ($last) { "$($last.date)" }) -Captured $f.LastWriteTime -Now $Now
         [pscustomobject]@{
             Name     = $f.Name
             SizeGB   = [Math]::Round((($parts | Measure-Object Length -Sum).Sum) / 1GB, 2)
             Modified = $f.LastWriteTime
             Indexes  = $indexes
             Versions = @(Get-ImageVersions -ImagePath $f.FullName).Count
-            Updated  = if ($last) { '{0} ({1})' -f $last.date, ((@($last.packages | Where-Object result -eq 'Installed').package | Select-Object -Unique | ForEach-Object { Get-UpdateKB $_ }) -join ', ') } else { '' }
+            Updated  = (@($(if ($last) { '{0} ({1})' -f $last.date, ((@($last.packages | Where-Object result -eq 'Installed').package | Select-Object -Unique | ForEach-Object { Get-UpdateKB $_ }) -join ', ') }), $fresh.Text) | Where-Object { $_ }) -join ', '
+            UpdatedDetail = $fresh.Detail
+            UpdatedWarn   = $fresh.Warn
             FullName = $f.FullName
         }
     }
@@ -672,6 +701,14 @@ function Get-ImageEditions {
     @(Get-WindowsImage -ImagePath $ImagePath -ErrorAction Stop | ForEach-Object { "$($_.ImageIndex): $($_.ImageName)" })
 }
 
+function Get-ImageCompareArguments {
+    # Command line for Compare-ImageVersions.ps1 (an earlier version against the current image), run hidden.
+    param([Parameter(Mandatory)][string]$ScriptPath, [Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ImageName, [string]$Version)
+    if (-not (Test-ImageVersionName $Version)) { throw 'Select one earlier version to compare with the current image.' }
+    $q = { param($v) '"' + ($v -replace '"', "'") + '"' }
+    @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (& $q $ScriptPath), '-ImagePath', (& $q (Join-ContentPath $ContentRoot "Images\$ImageName")), '-Version', $Version)
+}
+
 function Get-ImageVersionArguments {
     # Command line for Invoke-ImageVersion.ps1 (roll back), run by the console hidden, with a card in
     # the Progress window (Start-ConsoleJob adds -ProgressFile and -LogPath), because copying an image takes minutes.
@@ -1212,6 +1249,43 @@ function Read-WinPEPassword {
 
 #region Message when a deploy ends
 
+$script:WeeklyTaskPath = '\ImagingTool\'
+$script:WeeklyTaskName = 'WeeklySummary'
+
+function Get-WeeklySummaryAction {
+    # The scheduled task's program and arguments: Send-WeeklySummary.ps1 for this content root, in a hidden window.
+    param([Parameter(Mandatory)][string]$ScriptPath, [Parameter(Mandatory)][string]$ContentRoot)
+    [pscustomobject]@{
+        Execute   = 'powershell.exe'
+        Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`" -ContentRoot `"$($ContentRoot.TrimEnd('\'))`""
+    }
+}
+
+function Test-WeeklySummaryTask {
+    # Is the weekly summary task there (for the Deploy Settings tick box)?
+    try { [bool](Get-ScheduledTask -TaskPath $script:WeeklyTaskPath -TaskName $script:WeeklyTaskName -ErrorAction Stop) } catch { $false }
+}
+
+function Set-WeeklySummaryTask {
+    <#
+    .SYNOPSIS
+        Creates (-Enable) or removes the scheduled task ImagingTool\WeeklySummary on this PC: Mondays at 8:00, as the
+        signed-in user (who can read the share), run at the next sign-in when the PC was off or nobody was signed in.
+    #>
+    param([switch]$Enable, [string]$ScriptPath, [string]$ContentRoot)
+    if (-not $Enable) {
+        if (Test-WeeklySummaryTask) { Unregister-ScheduledTask -TaskPath $script:WeeklyTaskPath -TaskName $script:WeeklyTaskName -Confirm:$false -ErrorAction Stop }
+        return
+    }
+    $a = Get-WeeklySummaryAction -ScriptPath $ScriptPath -ContentRoot $ContentRoot
+    $action = New-ScheduledTaskAction -Execute $a.Execute -Argument $a.Arguments
+    $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At ([datetime]::Today.AddHours(8))
+    $set = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([timespan]::FromMinutes(10))
+    $who = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $principal = New-ScheduledTaskPrincipal -UserId $who -LogonType Interactive -RunLevel Limited
+    $null = Register-ScheduledTask -TaskPath $script:WeeklyTaskPath -TaskName $script:WeeklyTaskName -Action $action -Trigger $trigger -Settings $set -Principal $principal -Force -ErrorAction Stop
+}
+
 function ConvertTo-NotifySettings {
     <#
     .SYNOPSIS
@@ -1244,7 +1318,7 @@ function ConvertTo-NotifySettings {
 
 #endregion
 
-Export-ModuleMember -Function Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot, Remove-SampleDriverEntries, Merge-LenovoSkuEntries,
+Export-ModuleMember -Function Get-ImageFreshness, Get-WeeklySummaryAction, Test-WeeklySummaryTask, Set-WeeklySummaryTask, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot, Remove-SampleDriverEntries, Merge-LenovoSkuEntries,
     Get-ImageList, Get-DriverCatalog, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
     Get-DeploySettings, Save-DeploySettings, Get-WinPEPasswordPath, Save-WinPEPassword, Read-WinPEPassword,
     Get-ScanExclusionFolders, Get-ScanExclusionTodo, Add-ScanExclusionsDone, Read-ScanExclusionResult, Get-ScanExclusionTip,
@@ -1254,7 +1328,7 @@ Export-ModuleMember -Function Join-ContentPath, Get-ConsoleConfig, Save-ConsoleC
     Get-AnswerFilePath, Get-AnswerFileIssues, Get-AnswerFileRows, Get-ImageUsage,
     Get-NewAnswer, Test-SavedPassword, Save-AnswerFromEditor, Split-JoinAccount, Get-DomainJoinProblem, Get-ApplicationList, New-Application,
     Get-TaskUsage, Get-TaskList, Get-LibraryRows, Save-Task, Remove-LibraryItem,
-    Get-ImageVersionRows, Remove-ImageVersions, Get-ImageVersionsToDelete, Get-ImageVersionArguments,
+    Get-ImageVersionRows, Remove-ImageVersions, Get-ImageVersionsToDelete, Get-ImageVersionArguments, Get-ImageCompareArguments,
     Get-ImageEditions,
     Get-UpdateKB, Get-UpdatePackageRows, Get-ImageServicingHistory, Add-ImageServicingRecord, Get-ImageUpdateArguments,
     Get-ApplicationUsage, Save-Application,

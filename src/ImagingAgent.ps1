@@ -63,8 +63,10 @@ Write-Log "Agent starting: PowerShell $($PSVersionTable.PSVersion) as $([Securit
 # script could not see Invoke-LocalDiskBoot (GWHZLG3's reimage job: "Invoke-LocalDiskBoot is not recognized").
 # DeployStatus.psm1 the same way, before ImagingAgent.psm1 (which then reuses it): Update-LocalDeployResult.
 # AppPack.psm1: install apps jobs run the same app pack code first boot runs (Invoke-AppReinstall).
+# PcHealth.psm1: the Health and Updates columns (Get-PcHealth, Get-PatchLevel).
+# TaskPack.psm1: run task jobs run a task library script as first boot does (Invoke-TaskPack).
 # Each one stops the agent with its reason in the log (an antivirus blocking a module says so here).
-foreach ($m in 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1') {
+foreach ($m in 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1', 'PcHealth.psm1', 'TaskPack.psm1') {
     try { Import-Module ([IO.Path]::Combine($dir, $m)) -Force -ErrorAction Stop }
     catch { Write-Log "Could not load ${m}: $($_.Exception.Message). The agent stops."; exit 1 }
 }
@@ -163,7 +165,7 @@ function Send-CheckIn {
     # A problem building the record is logged (once) and tried again at the next check-in: the agent keeps running.
     $record = try { New-AgentCheckIn -Identity $identity -Network $net -Deploy $deploy -AgentId $state.agentId -AgentVersion $script:agentVersion -AgentCode $script:agentCode -KeyIds $script:keyIds -CheckInSeconds $every `
         -Account $script:account -AccountSid $script:accountSid -Os $(if ($os) { "$($os.Caption) $($os.Version)".Trim() }) -UserSignedIn "$($cs.UserName)" `
-        -BootTime $(if ($os) { $os.LastBootUpTime }) -FreeC $free -Result (Get-DeployResultLine) -Job $state.lastJob -UserFiles $script:userFiles -ErrorAction Stop
+        -BootTime $(if ($os) { $os.LastBootUpTime }) -FreeC $free -Result (Get-DeployResultLine) -Job $state.lastJob -UserFiles $script:userFiles -Health $script:health -Patch $script:patch -ErrorAction Stop
     } catch {
         $m = "Could not make the check-in: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
         if ($script:lastError -ne $m) { Write-Log $m }
@@ -187,6 +189,28 @@ function Set-JobState($Job, [string]$JobState, [string]$Message) {
     $state.lastJob = [pscustomobject][ordered]@{ id = "$($Job.id)"; action = "$($Job.action)"; state = $JobState; message = $Message; at = (Get-Date).ToUniversalTime().ToString('o') }
     Save-State
     Send-CheckIn
+}
+
+function Invoke-RestartJob($Job) {
+    # Computers tab: Restart... and Rename... (Patrick, 2026-12-01). Rename takes the new name now (Windows uses it
+    # after the restart); in a domain the computer account renames itself, which the domain may refuse: the job then
+    # fails with Windows' reason and nothing changes.
+    $delay = [Math]::Max(0, [int]$Job.delaySeconds)
+    try {
+        if ($Job.action -eq 'rename') {
+            $new = "$($Job.newName)"
+            Set-JobState $Job 'Running' "Renaming to $new"
+            Rename-Computer -NewName $new -Force -ErrorAction Stop -WarningAction SilentlyContinue
+            Write-Log "Renamed to $new; restarting in $delay s"
+        }
+        $msg = "$($Job.message)"
+        & shutdown.exe /r /t $delay /c $(if ($msg) { $msg } else { 'IT is restarting this PC.' }) /d p:4:1 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "shutdown.exe exit code $LASTEXITCODE" }
+        Set-JobState $Job 'Restarting' "Restarting in $delay s$(if ($Job.action -eq 'rename') { " as $($Job.newName)" })"
+    } catch {
+        Write-Log "Job $($Job.id) FAILED: $($_.Exception.Message)"
+        Set-JobState $Job 'Failed' $_.Exception.Message
+    }
 }
 
 function Invoke-AppsJob($Job, [string]$JobDir) {
@@ -225,6 +249,38 @@ function Invoke-AppsJob($Job, [string]$JobDir) {
         Exit-AppInstallLock $lock
         try { [IO.Directory]::Delete($JobDir, $true) } catch { }
         try { if ([IO.Directory]::Exists($work)) { [IO.Directory]::Delete($work, $true) } } catch { }
+    }
+}
+
+function Invoke-TaskJob($Job, [string]$JobDir) {
+    # Computers tab, Run a task...: copy the task's folder the console put next to the job, check it against the signed
+    # hash, and run it as SYSTEM with its timeout and success codes, as first boot does. Its output goes to
+    # C:\ProgramData\ImagingTool\Agent\Logs\Task-<name>.log; the last line shows in the Computers tab.
+    $name = "$($Job.task)"
+    $work = [IO.Path]::Combine($dir, 'Work\Task', $name)
+    try {
+        Set-JobState $Job 'Running' "Copying task $name"
+        $parent = [IO.Path]::GetDirectoryName($work)
+        if ([IO.Directory]::Exists($parent)) { [IO.Directory]::Delete($parent, $true) }
+        Copy-AgentFolder -Source ([IO.Path]::Combine($JobDir, 'Task')) -Destination $work
+        $hash = Get-AgentPayloadHash $work
+        if ($hash -ne "$($Job.payloadSha256)".ToUpperInvariant()) { throw "the task's SHA-256 ($hash) is not the one the console signed" }
+        $def = Read-TaskPack -TaskRoot $parent -Name $name
+        $problems = @(Test-TaskPack -Definition $def -Folder $work)
+        if ($problems) { throw $problems[0] }
+        $logs = [IO.Path]::Combine($dir, 'Logs')
+        [void][IO.Directory]::CreateDirectory($logs)
+        $log = [IO.Path]::Combine($logs, "Task-$name.log")
+        Set-JobState $Job 'Running' "Running task $name"
+        $r = Invoke-TaskPack -Definition $def -Folder $work -LogPath $log -Log { param($m) Write-Log $m }
+        Write-Log "Task ${name}: $($r.Status), $($r.Message)"
+        Set-JobState $Job $(if ($r.Status -eq 'Succeeded') { 'Done' } else { 'Failed' }) "Task ${name}: $($r.Message)"
+    } catch {
+        Write-Log "Job $($Job.id) FAILED: $($_.Exception.Message)"
+        Set-JobState $Job 'Failed' $_.Exception.Message
+    } finally {
+        try { [IO.Directory]::Delete($JobDir, $true) } catch { }
+        try { $p = [IO.Path]::Combine($dir, 'Work\Task'); if ([IO.Directory]::Exists($p)) { [IO.Directory]::Delete($p, $true) } } catch { }
     }
 }
 
@@ -274,9 +330,21 @@ function Invoke-SlowRound {
         $script:lastUserFiles = Get-Date
         try { $script:userFiles = Get-UserFilesSummary } catch { $script:userFiles = $null }
     }
+    # Disk wear, battery and the last Windows update, every 6 hours (they change slowly).
+    if (((Get-Date) - $script:lastHealth).TotalHours -ge 6) {
+        $script:lastHealth = Get-Date
+        try { $script:health = Get-PcHealth } catch { $script:health = $null }
+        try { $script:patch = Get-PatchLevel } catch { $script:patch = $null }
+        # The installed programs, for the Computers tab's Find software (their own file: they don't change often).
+        try { Save-AgentPrograms -StatusFolder $statusFolder -Serial $identity.serial -ComputerName $env:COMPUTERNAME -Programs @(Get-InstalledPrograms) }
+        catch { Write-Log "Could not save the list of programs: $($_.Exception.Message)" }
+    }
 }
 $script:lastUserFiles = [datetime]::MinValue
 $script:userFiles = $null
+$script:lastHealth = [datetime]::MinValue
+$script:health = $null
+$script:patch = $null
 
 function Invoke-FailedAppsRetry {
     # The applications that failed at first boot (C:\ProgramData\ImagingTool\RetryApps): installed again an hour
@@ -316,6 +384,8 @@ function Invoke-AgentJob {
     Write-Log "Job $($job.id): $($job.action) asked by $($job.requestedBy) at $($job.createdAt)"
     if ($job.action -eq 'installapps') { Invoke-AppsJob $job $jobDir; return }
     if ($job.action -eq 'update') { Invoke-UpdateJob $job $jobDir; return }
+    if ($job.action -in 'restart', 'rename') { Invoke-RestartJob $job; return }
+    if ($job.action -eq 'runtask') { Invoke-TaskJob $job $jobDir; return }
     Set-JobState $job 'Running' 'Copying the boot image'
     $work = [IO.Path]::Combine($dir, 'Work')
     $wim = [IO.Path]::Combine($work, 'boot.wim')

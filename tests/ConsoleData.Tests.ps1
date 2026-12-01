@@ -186,8 +186,15 @@ try {
     Add-ImageServicingRecord -ImagePath $wimPath -Results @($res[0]) -Builds '10.0.26100.2314' -Date ([datetime]'2026-11-12 09:30')
     $hist = @(Get-ImageServicingHistory -ImagePath $wimPath)
     Assert-Equal "$($hist.Count)|$($hist[0].cleanup)|$($hist[1].builds)" '2|True|10.0.26100.2314' 'update history is appended'
-    $imgRow = Get-ImageList -ContentRoot $root | Where-Object Name -eq 'Win11.wim'
+    $imgRow = Get-ImageList -ContentRoot $root -Now ([datetime]'2026-12-01') | Where-Object Name -eq 'Win11.wim'
     Assert-Equal $imgRow.Updated '2026-11-12 09:30 (KB5044284)' 'image list shows the last update and its installed KBs'
+    Assert-Equal "$($imgRow.UpdatedWarn)|$($imgRow.UpdatedDetail -like 'Last updated 2026-11-12, 19 days ago.')" 'False|True' 'an image updated 19 days ago is not old'
+    $oldRow = Get-ImageList -ContentRoot $root -Now ([datetime]'2027-01-15') | Where-Object Name -eq 'Win11.wim'
+    Assert-Equal "$($oldRow.Updated)|$($oldRow.UpdatedWarn)" '2026-11-12 09:30 (KB5044284), 64 days old: update it|True' 'an image last updated over 45 days ago is orange'
+    $f1 = Get-ImageFreshness -LastUpdated '' -Captured ([datetime]'2026-09-01') -Now ([datetime]'2026-12-01')
+    Assert-Equal "$($f1.Text)|$($f1.Warn)|$($f1.Detail -like 'Last captured 2026-09-01, 91 days ago. More than 45 days*')" '91 days old: update it|True|True' 'a never updated image counts from its capture'
+    $f2 = Get-ImageFreshness -LastUpdated '' -Captured ([datetime]'2026-11-30') -Now ([datetime]'2026-12-01')
+    Assert-Equal "$($f2.Text)|$($f2.Warn)" '|False' 'a new capture is fine'
     Assert-Equal (@(Get-ImageList -ContentRoot $root).Name -contains 'Win11.updates.json') $false 'history file is not listed as an image'
 
     $ua = Get-ImageUpdateArguments -ScriptPath 'C:\Imaging Tool\src\Update-OfflineImage.ps1' -ImagePath "\\srv\Deploy\Images\O'Brien.wim" `

@@ -118,7 +118,7 @@ function Get-ImageSidecarFiles {
     param([Parameter(Mandatory)][string]$ImagePath)
     $dir = Split-Path $ImagePath -Parent
     $base = [IO.Path]::GetFileNameWithoutExtension($ImagePath)
-    @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object Name -eq "$base.updates.json")
+    @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq "$base.updates.json" -or $_.Name -eq "$base.inventory.json" })
 }
 
 function Get-ImageVersionFolder {

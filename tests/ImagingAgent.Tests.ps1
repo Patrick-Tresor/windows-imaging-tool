@@ -256,6 +256,43 @@ try {
     $j = $readUpd | ConvertTo-Json -Depth 4 | ConvertFrom-Json; $j.payloadSha256 = 'A' * 64
     Assert-Equal ((Test-AgentJob -Job $j -PublicKeys @($public) -Identity $mine -Now $now.AddMinutes(1)) -like '*not signed*') $true 'other agent files than the console signed are refused'
     Remove-AgentJob -StatusFolder $status -Serial 'ABC123'
+    # Restart and rename (Computers tab right-click): signed jobs with no payload; the new name is signed too.
+    $rs = New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -Action restart -DelaySeconds 120 -Message 'IT restarts this PC.' -Now $now -SetFolderAccess { param($f, $a) }
+    Assert-Equal "$($rs.action)|$($rs.delaySeconds)" 'restart|120' 'a restart job'
+    $readRs = Get-AgentJob -StatusFolder $status -Serial 'ABC123'
+    Assert-Equal ($null -eq (Test-AgentJob -Job $readRs -PublicKeys @($public) -Identity $mine -Now $now.AddMinutes(1))) $true 'the PC takes a restart job the console signed'
+    Remove-AgentJob -StatusFolder $status -Serial 'ABC123'
+    $rn = New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -Action rename -NewName 'lab-pc07' -Now $now -SetFolderAccess { param($f, $a) }
+    Assert-Equal $rn.newName 'LAB-PC07' 'a rename job carries the new name in capitals'
+    $readRn = Get-AgentJob -StatusFolder $status -Serial 'ABC123'
+    Assert-Equal ($null -eq (Test-AgentJob -Job $readRn -PublicKeys @($public) -Identity $mine -Now $now.AddMinutes(1))) $true 'the PC takes a rename job the console signed'
+    Assert-Equal ((Get-AgentJobText $readRn) -match '(?m)^newName=LAB-PC07$') $true 'the signature covers the new name'
+    $j = $readRn | ConvertTo-Json -Depth 4 | ConvertFrom-Json; $j.newName = 'EVIL01'
+    Assert-Equal ((Test-AgentJob -Job $j -PublicKeys @($public) -Identity $mine -Now $now.AddMinutes(1)) -like '*not signed*') $true 'a new name changed after signing is refused'
+    Remove-AgentJob -StatusFolder $status -Serial 'ABC123'
+    Assert-Throws { New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -Action rename -NewName 'BAD NAME' -SetFolderAccess { param($f, $a) } } '*letters, digits and dashes*' 'a name Windows refuses, no job'
+    Assert-Throws { New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -Action rename -NewName '' -SetFolderAccess { param($f, $a) } } '*empty*' 'no name, no rename job'
+    # Run a task (Computers tab right-click): the task's folder goes next to the job, its hash and name are signed.
+    $taskRoot = Join-Path $root 'Tasks'
+    New-Item -ItemType Directory -Path (Join-Path $taskRoot 'Set-Wallpaper') -Force | Out-Null
+    Set-Content (Join-Path $taskRoot 'Set-Wallpaper/task.json') '{ "script": "Set-Wallpaper.ps1", "phase": "FIRSTBOOT" }'
+    Set-Content (Join-Path $taskRoot 'Set-Wallpaper/Set-Wallpaper.ps1') 'exit 0'
+    $tj = New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -Action runtask -Task 'Set-Wallpaper' -TaskRoot $taskRoot -Now $now -SetFolderAccess { param($f, $a) }
+    Assert-Equal (Test-Path (Join-Path $jobDir 'Task/Set-Wallpaper.ps1')) $true 'the task folder is copied next to the job'
+    Assert-Equal "$($tj.task)|$($tj.payloadSha256)" "Set-Wallpaper|$(Get-AgentPayloadHash (Join-Path $jobDir 'Task'))" 'the job names the task and carries its hash'
+    $readTj = Get-AgentJob -StatusFolder $status -Serial 'ABC123'
+    Assert-Equal ($null -eq (Test-AgentJob -Job $readTj -PublicKeys @($public) -Identity $mine -Now $now.AddMinutes(1))) $true 'the PC takes a run task job the console signed'
+    $j = $readTj | ConvertTo-Json -Depth 4 | ConvertFrom-Json; $j.task = 'Other'
+    Assert-Equal ((Test-AgentJob -Job $j -PublicKeys @($public) -Identity $mine -Now $now.AddMinutes(1)) -like '*not signed*') $true 'another task name after signing is refused'
+    Remove-AgentJob -StatusFolder $status -Serial 'ABC123'
+    Assert-Throws { New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -Action runtask -Task 'Nope' -TaskRoot $taskRoot -SetFolderAccess { param($f, $a) } } '*not in*' 'a missing task, no job'
+    Assert-Throws { New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -Action runtask -Task '..\x' -TaskRoot $taskRoot -SetFolderAccess { param($f, $a) } } '*not a task folder name*' 'a path as task name, no job'
+
+    $agentText = Get-Content -Raw (Join-Path $repo 'src/ImagingAgent.ps1')
+    Assert-Equal ($agentText -match "(?s)function Invoke-RestartJob.*?Rename-Computer.*?shutdown\.exe") $true 'the agent renames, then restarts'
+    Assert-Equal ($agentText -match "Save-AgentPrograms") $true 'the agent sends its program list'
+    Assert-Equal ($agentText -match "(?s)function Invoke-TaskJob.*?Get-AgentPayloadHash.*?payloadSha256.*?Invoke-TaskPack") $true 'the agent checks the task against the signed hash before it runs it'
+
     $mk = { param($c, $online = $true) [pscustomobject]@{ serial = "S-$c"; computerName = "PC-$c"; agentId = 'a'; Online = $online; agentCode = $c } }
     $preUpdate = [pscustomobject]@{ serial = 'S-OLD'; computerName = 'PC-OLD'; agentId = 'a'; Online = $true }
     $sent = @{ 'S-111111111111' = $code }
@@ -419,7 +456,7 @@ $toolFunctions = @{}
 foreach ($m in Get-ChildItem (Join-Path $repo 'src') -Filter *.psm1) {
     foreach ($x in [regex]::Matches([IO.File]::ReadAllText($m.FullName), '(?m)^function\s+([\w-]+)')) { $toolFunctions[$x.Groups[1].Value] = $m.Name }
 }
-foreach ($s in @(@{ File = 'src/ImagingAgent.ps1'; Modules = @('ScriptLog.psm1', 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1') },
+foreach ($s in @(@{ File = 'src/ImagingAgent.ps1'; Modules = @('ScriptLog.psm1', 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1', 'PcHealth.psm1', 'TaskPack.psm1') },
                  @{ File = 'src/Install-AgentHere.ps1'; Modules = @('RemoteReimage.psm1', 'ImagingAgent.psm1') },
                  @{ File = 'src/Retry-FailedApps.ps1'; Modules = @('ScriptLog.psm1', 'AppPack.psm1', 'DeployStatus.psm1') })) {
     $text = [IO.File]::ReadAllText((Join-Path $repo $s.File))

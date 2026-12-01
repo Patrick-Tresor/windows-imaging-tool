@@ -7,6 +7,7 @@ Import-Module (Join-Path $PSScriptRoot 'DriverPacks.psm1')
 # Same matching as the deploy, so a model drops off the report as soon as the catalog covers it.
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployCommon.psm1') -Function Find-DriverCatalogMatch, ConvertTo-CatalogIdentity
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployStatus.psm1') -Function Get-StatusFolder
+Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'AnswerFile.psm1') -Function Get-ComputerNameExample
 
 function Get-DriverReportDir {
     # Where the deployment records are: the dashboard's status folder.
@@ -187,6 +188,101 @@ function Set-UnknownModelInbox {
     Save-DriverCatalog -ContentRoot $ContentRoot -Rows @(@($row) + @(Get-DriverCatalogRows -ContentRoot $ContentRoot))
 }
 
+function Get-DeployPreviewModels {
+    <#
+    .SYNOPSIS
+        Answer Files tab, Preview a deploy: the models to pick from, one per driver catalog entry, then one
+        "other model" per maker (its fallback pack, or inbox drivers), as { Label, Identity = { Maker, Model, Sku,
+        MachineType } } in the shape Get-HardwareIdentity gives the deploy.
+    #>
+    param([Parameter(Mandatory)]$Catalog)
+    $rows = @(foreach ($e in @($Catalog.entries)) {
+        if (-not $e -or -not $e.maker) { continue }
+        $model = if ($e.model) { "$($e.model)" } elseif ($e.modelPattern) { "$($e.modelPattern)" } else { '' }
+        $ids = @(@("$($e.sku)", "$($e.machineType)") | Where-Object { $_.Trim() })
+        $first = { param($v) @("$v" -split '\s*[,;]\s*' | Where-Object { $_ })[0] }
+        [pscustomobject]@{
+            Label    = ((@("$($e.maker)", $model) | Where-Object { $_ }) -join ' ') + $(if ($ids) { " ($($ids -join ', '))" })
+            Identity = [pscustomobject]@{ Maker = "$($e.maker)"; Model = $model; Sku = (& $first $e.sku); MachineType = (& $first $e.machineType) }
+        }
+    })
+    $makers = @(@($Catalog.entries | ForEach-Object { "$($_.maker)" }) + @(if ($Catalog.fallbacks) { $Catalog.fallbacks.PSObject.Properties | ForEach-Object Name }) + @('Dell', 'HP', 'Lenovo') |
+        Where-Object { $_ } | Sort-Object -Unique)
+    $others = @(foreach ($m in $makers) {
+        [pscustomobject]@{ Label = "Another $m model (not in the catalog)"; Identity = [pscustomobject]@{ Maker = $m; Model = 'Other model'; Sku = $null; MachineType = $null } }
+    })
+    @(@($rows | Sort-Object Label) + $others)
+}
+
+function Get-DeployPreview {
+    <#
+    .SYNOPSIS
+        What a deploy of -Answer (Read-AnswerFile) would do on a PC with -Identity, before deploying: the image, the
+        driver pack the catalog picks (same match as the deploy), the language packs, applications, tasks by phase,
+        the computer name and the join. Lines of text; anything that would fail or be skipped starts with "Problem:".
+    #>
+    param(
+        [Parameter(Mandatory)]$Answer,
+        [Parameter(Mandatory)]$Identity,
+        [Parameter(Mandatory)]$Catalog,
+        [Parameter(Mandatory)][string]$ContentRoot,
+        [string]$Serial = 'SERIAL123'
+    )
+    $a = $Answer
+    $exists = { param([string]$Rel) $p = [IO.Path]::Combine($ContentRoot, ($Rel -replace '[\\/]', [IO.Path]::DirectorySeparatorChar)); [IO.Directory]::Exists($p) -or [IO.File]::Exists($p) }
+    $lines = @("Answer file $($a.Name) on a $($Identity.Maker) $($Identity.Model)", '')
+
+    $img = "Image: $($a.ImageFile)$(if ($a.ImageIndex -gt 1) { " (index $($a.ImageIndex))" })$(if ($a.ImageVersion) { ", version $($a.ImageVersion)" } else { ', the current version' })"
+    $lines += $img
+    if ($a.ImageFile -and -not ($a.ImageFile -match '^[A-Za-z]:|^\\\\') -and -not (& $exists $a.ImageFile)) { $lines += "  Problem: $($a.ImageFile) is not in the content root." }
+
+    $m = Find-DriverCatalogMatch -Identity $Identity -Catalog $Catalog
+    $root = if ($a.DriverRoot) { "$($a.DriverRoot)" } else { 'Drivers' }
+    $lines += switch ($m.Status) {
+        'Matched'   { "Driver pack: $root\$($m.Path) (matched by $($m.MatchedBy))" }
+        'InboxOnly' { 'Driver pack: none, the catalog says Windows inbox drivers only for this model' }
+        'Fallback'  { "Driver pack: no exact pack, so the $($Identity.Maker) fallback $root\$($m.Path)" }
+        default     { 'Driver pack: none for this model, Windows inbox drivers only' }
+    }
+    if ($m.Path -and -not (& $exists "$root\$($m.Path)")) {
+        $lines += $(if ($m.Status -eq 'Fallback') { "  Note: $root\$($m.Path) is not there; the WinPE storage and network drivers are used instead." }
+                    else { "  Problem: $root\$($m.Path) is not in the content root, so the PC would get inbox drivers only." })
+    }
+
+    $langs = @($(if ($a.PSObject.Properties['LanguagePacks']) { $a.LanguagePacks }) | Where-Object { $_ })
+    if ($langs) {
+        $lines += "Languages added: $($langs -join ', ')"
+        foreach ($l in $langs) { if (-not (& $exists "LanguagePacks\$l")) { $lines += "  Problem: LanguagePacks\$l is not there, so $l is skipped." } }
+    }
+
+    $apps = @($a.Applications | Where-Object { $_ })
+    $lines += ''
+    $lines += "Applications at first boot ($($apps.Count)):"
+    if (-not $apps) { $lines += '  none (the deploy wizard can still add some)' }
+    $appRoot = if ($a.AppLocation) { "$($a.AppLocation)" } else { 'Applications' }
+    foreach ($app in $apps) { $lines += "  $app$(if (-not (& $exists "$appRoot\$app")) { '  Problem: not in the application library' })" }
+
+    $tasks = @($a.Tasks | Where-Object { $_ })
+    $lines += ''
+    $lines += "Tasks ($($tasks.Count)):"
+    if (-not $tasks) { $lines += '  none' }
+    $taskRoot = if ($a.PSObject.Properties['TaskLocation'] -and $a.TaskLocation) { "$($a.TaskLocation)" } else { 'Tasks' }
+    foreach ($phase in 'POSTIMAGE', 'FIRSTBOOT', 'FIRSTLOGON') {
+        foreach ($t in @($tasks | Where-Object { $_.Phase -eq $phase })) {
+            $what = if ($t.Script) { "$($t.Script)$(if ($t.Command) { " $($t.Command)" })" } else { $t.Command }
+            $lines += "  $phase  $what$(if ($t.Script -and -not (& $exists "$taskRoot\$($t.Script)")) { '  Problem: not in the task library' })"
+        }
+    }
+
+    $lines += ''
+    $name = Get-ComputerNameExample -Answer $a -WmiValue $Serial -Serial $Serial
+    $lines += "Computer name: $($name.Name) (for serial $Serial, $($a.NamingMode) naming)"
+    foreach ($n in @($name.Notes)) { $lines += "  $n" }
+    $lines += if ($a.Membership -eq 'Domain') { "Joins $($a.Domain)$(if ($a.OrganizationalUnit) { " in $($a.OrganizationalUnit)" })" } else { "Workgroup $($a.Workgroup)" }
+    $lines += "BitLocker: $(if ($a.BitLocker -and $a.BitLocker.Enabled) { 'turned on at first boot' } else { 'off' })"
+    $lines
+}
+
 Export-ModuleMember -Function Get-DriverReportDir, Get-DriverReportRecords, Get-UnknownModels, Find-VendorPackForModel,
     ConvertFrom-AgentCheckInIdentity, Get-FleetDriverPackPaths,
-    Add-UnknownModelPacks, Set-UnknownModelInbox
+    Add-UnknownModelPacks, Set-UnknownModelInbox, Get-DeployPreviewModels, Get-DeployPreview

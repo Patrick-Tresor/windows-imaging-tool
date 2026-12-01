@@ -25,7 +25,7 @@ param(
     [Parameter(Mandatory)][string]$AnswerFile,
     [string]$TargetsFile,           # JSON from the console: [{ name, address, ou, local, credentialFile }]; deleted once read
     [string[]]$Computers,           # or names/addresses (the answer file's OU and the PC's own name are kept)
-    [switch]$KeepNames,             # each PC keeps its name
+    [switch]$KeepNames,             # each PC keeps its name (else the answer file names it)
     [switch]$KeepOU,                # each PC joins back into the OU it is in now (from TargetsFile)
     [int]$RestartDelay = 60,        # seconds of warning for anyone logged on
     [int]$TimeoutMinutes = 20,      # how long to wait for each PC to start its deploy
@@ -139,7 +139,7 @@ try {
             if (-not $bootHash) { $bootHash = (Get-FileHash -LiteralPath $BootWim -Algorithm SHA256).Hash }
             $p.Serial = "$($agent.serial)"
             $queued = (New-ReimageJob -ContentRoot $ContentRoot -Serial $p.Serial -Uuid "$($agent.uuid)" -AnswerFile $AnswerFile `
-                -ComputerName $(if ($KeepNames) { $p.Name } else { '' }) -OU $(if ($KeepOU) { $p.OU } else { '' }) -ExpiresHours ([Math]::Max(2, [Math]::Ceiling($TimeoutMinutes / 60) + 1)) -StartAt $startTime)
+                -ComputerName $p.Name -KeepName:$KeepNames -OU $(if ($KeepOU) { $p.OU } else { '' }) -ExpiresHours ([Math]::Max(2, [Math]::Ceiling($TimeoutMinutes / 60) + 1)) -StartAt $startTime)
             $p.RequestedAt = "$($queued.requestedAt)"
             $p.AgentJob = New-AgentJob -StatusFolder $StatusFolder -PrivateKey $agentKey -CheckIn $agent -BootWim $BootWim -BootWimSha256 $bootHash -DelaySeconds $RestartDelay -StartAt $startTime
             $p.Agent = $agent; $p.State = 'AgentQueued'; $p.QueuedAt = Get-Date

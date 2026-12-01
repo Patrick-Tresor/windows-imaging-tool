@@ -59,7 +59,8 @@ function New-ReimageJob {
         [Parameter(Mandatory)][string]$Serial,
         [string]$Uuid,
         [Parameter(Mandatory)][string]$AnswerFile,
-        [string]$ComputerName,          # the name to keep; empty = the answer file's naming
+        [string]$ComputerName,          # the PC's name now: the console shows and cancels the job by it
+        [switch]$KeepName,              # WinPE keeps that name; otherwise the answer file names the PC (e.g. its serial)
         [string]$OU,                    # the OU to join it to; empty = the answer file's OU
         [int]$ExpiresHours = 4,
         [Nullable[datetime]]$StartAt,   # a scheduled reimage: its agent restarts the PC then (the job is only shown here)
@@ -74,6 +75,7 @@ function New-ReimageJob {
         uuid         = "$Uuid".Trim()
         answerFile   = $AnswerFile
         computerName = "$ComputerName".Trim().ToUpperInvariant()
+        keepName     = [bool]$KeepName
         ou           = "$OU".Trim()
         requestedBy  = "$env:USERDOMAIN\$env:USERNAME".Trim('\')
         requestedAt  = $Now.ToString('o')
@@ -85,6 +87,14 @@ function New-ReimageJob {
     }
     Save-JsonFile -Path (Join-ContentPath $dir "$key.json") -InputObject $job
     $job
+}
+
+function Get-ReimageKeptName {
+    # The name WinPE gives the PC for a reimage job: the job's name only when it asked to keep it, else empty (the
+    # answer file names the PC). Jobs from before keepName existed kept the name.
+    param([Parameter(Mandatory)]$Job)
+    $keep = if ($Job.PSObject.Properties['keepName']) { [bool]$Job.keepName } else { $true }
+    if ($keep -and "$($Job.computerName)".Trim()) { "$($Job.computerName)".Trim() } else { '' }
 }
 
 function Test-JobExpired {
@@ -211,6 +221,29 @@ function Format-ReimageStartTime {
     param([Parameter(Mandatory)][datetime]$At, [datetime]$Now = (Get-Date))
     $hm = $At.ToString('HH:mm', [Globalization.CultureInfo]::InvariantCulture)
     if ($At.Date -eq $Now.Date) { $hm } elseif ($At.Date -eq $Now.Date.AddDays(1)) { "tomorrow $hm" } else { "$($At.ToString('ddd', [Globalization.CultureInfo]::InvariantCulture)) $hm" }
+}
+
+function Get-ReimageRenames {
+    <#
+    .SYNOPSIS
+        Console, Computers tab: the PCs a reimage renamed (the answer file names them, Patrick 2026-11-30), as
+        @{ OLDNAME = 'NEWNAME' }: a job WinPE took in the last -Days days under one name, whose PC (same serial) now
+        checks in under another. The old computer account is left in Active Directory; the console offers to delete it.
+    #>
+    param([Parameter(Mandatory)][string]$ContentRoot, [object[]]$CheckIns, [int]$Days = 60, [datetime]$Now = (Get-Date))
+    $renames = @{}
+    $bySerial = @{}
+    foreach ($c in @($CheckIns)) { if ($c -and "$($c.serial)".Trim()) { $bySerial["$($c.serial)".Trim().ToUpperInvariant()] = "$($c.computerName)".ToUpperInvariant() } }
+    if (-not $bySerial.Count) { return $renames }
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-ContentPath (Get-JobFolder $ContentRoot) 'Started') -Filter *.json -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
+        try { $j = Get-Content -Raw -LiteralPath $f.FullName | ConvertFrom-Json } catch { continue }
+        $old = "$($j.computerName)".Trim().ToUpperInvariant()
+        if (-not $old -or -not $j.startedAt) { continue }
+        try { if ((ConvertFrom-JobTime $j.startedAt) -lt $Now.AddDays(-$Days)) { continue } } catch { continue }
+        $current = $bySerial["$($j.serial)".Trim().ToUpperInvariant()]
+        if ($current -and $current -ne $old) { $renames[$old] = $current } elseif ($current -eq $old) { $renames.Remove($old) }
+    }
+    $renames
 }
 
 function Find-ReimageJobByName {
@@ -1283,7 +1316,7 @@ function Get-ReimageTargetList {
     $targets
 }
 
-Export-ModuleMember -Function Get-ReimageTargetList, New-TaskXml, Get-ReimageNoticeScript, Get-ReimageNoticeTaskXml, Get-ReimageRestartTaskXml, Get-ReimageRestartCommand, Get-ReimageNoticeFolderAclArgs, Get-RemotingProblemText, Test-WinRMSignInError, Read-ReimageTargets, Test-UsableSerial, ConvertTo-SerialKey, New-ReimageJob, Test-JobExpired, Get-ReimageJob, Remove-ReimageJob, Get-ReimageStartTime, Format-ReimageStartTime,
-    Receive-ReimageJob, Get-StartedJob, Get-ReimageStates, Find-ReimageJobByName, Get-RemoteOnlineState, Wait-PortProbes, Get-OnlineSummaryText, New-NbstatRequest, ConvertFrom-NbstatResponse, Get-NetBiosComputerNames,
+Export-ModuleMember -Function Get-ReimageTargetList, New-TaskXml, Get-ReimageNoticeScript, Get-ReimageNoticeTaskXml, Get-ReimageRestartTaskXml, Get-ReimageRestartCommand, Get-ReimageNoticeFolderAclArgs, Get-RemotingProblemText, Test-WinRMSignInError, Read-ReimageTargets, Test-UsableSerial, ConvertTo-SerialKey, New-ReimageJob, Get-ReimageKeptName, Test-JobExpired, Get-ReimageJob, Remove-ReimageJob, Get-ReimageStartTime, Format-ReimageStartTime,
+    Receive-ReimageJob, Get-StartedJob, Get-ReimageRenames, Get-ReimageStates, Find-ReimageJobByName, Get-RemoteOnlineState, Wait-PortProbes, Get-OnlineSummaryText, New-NbstatRequest, ConvertFrom-NbstatResponse, Get-NetBiosComputerNames,
     Select-ComputerAddress, Find-ComputerOnLocalNetwork, ConvertTo-AdminSharePath, Get-RemoteRunnerScript, Get-RemoteServiceArgs, Open-RemoteChannel, Close-RemoteChannel, Invoke-RemoteChannel, Copy-ToRemoteChannel, Invoke-WmiChannel, Split-WmiText, Get-WmiBootstrapScript, Get-WmiProblemText,
     Test-RemoteTarget, Get-BcdGuid, Get-LocalBootCommands, Get-LocalBootFolderAclArgs, Get-LocalBootCleanupCommand, Invoke-LocalDiskBoot, Get-NetworkBootImage, Get-RemoteReimageProblems, Get-NetworkBootRebuildReason
