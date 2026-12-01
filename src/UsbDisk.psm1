@@ -1,11 +1,35 @@
 # Prepares the USB stick New-DeploymentMedia.ps1 -Target Usb writes to. PowerShell 5.1 compatible.
 
-# Returns the disk if it is safe to erase: on USB, and not the disk Windows boots or runs from.
+# A disk of this size or more is never a stick: a big external drive or an internal disk, so it is never listed or erased.
+$script:MaxUsbStickBytes = 150GB
+
+function Get-UsbDiskProblem {
+    <#
+    .SYNOPSIS
+        Why a disk (Get-Disk output) can't be used as the stick, in a few words, or '' when it can: it must be on USB,
+        under 150 GB, have media in it, and not hold the running Windows. The Media tab lists only disks with no
+        problem; Get-UsbTargetDisk refuses the others, also from the command line.
+    #>
+    param([Parameter(Mandatory)]$Disk)
+    $bus = "$($Disk.BusType)"
+    $size = [double]$Disk.Size
+    if ($bus -ne 'USB') { return "is $(if ($bus) { $bus } else { 'not on USB' }), not a USB stick" }
+    if ($size -le 0) { return 'has no media in it' }
+    if ($size -ge $script:MaxUsbStickBytes) { return ('is {0:N0} GB, too big for a USB stick (150 GB or more)' -f ($size / 1GB)) }
+    if ($Disk.IsBoot -or $Disk.IsSystem) { return 'holds the running Windows or its boot partition' }
+    ''
+}
+
+# Returns the disk if it is safe to erase (Get-UsbDiskProblem): a USB stick under 150 GB, not the disk Windows runs from.
+# The refusal is one short line; the disk's details go to the build log.
 function Get-UsbTargetDisk {
     param([Parameter(Mandatory)][int]$DiskNumber)
     $disk = Get-Disk -Number $DiskNumber
-    if ($disk.BusType -ne 'USB') { throw "Disk $DiskNumber is $($disk.BusType), not USB. Refusing to erase it." }
-    if ($disk.IsBoot -or $disk.IsSystem) { throw "Disk $DiskNumber ($($disk.FriendlyName)) holds the running Windows or its boot partition. Refusing to erase it." }
+    $problem = Get-UsbDiskProblem -Disk $disk
+    if ($problem) {
+        Write-Host ('USB disk check: disk {0}, "{1}", bus {2}, {3:N1} GB, boot {4}, system {5}: {6}.' -f $DiskNumber, "$($disk.FriendlyName)".Trim(), $disk.BusType, ([double]$disk.Size / 1GB), [bool]$disk.IsBoot, [bool]$disk.IsSystem, $problem)
+        throw "Disk $DiskNumber $problem. Not erased."
+    }
     $disk
 }
 
@@ -47,4 +71,4 @@ function Get-UsbStickVolumes {
     [pscustomobject]@{ Boot = $found.WINPE; Data = $found.DEPLOY }
 }
 
-Export-ModuleMember -Function Get-UsbTargetDisk, Reset-UsbDisk, Get-UsbStickVolumes
+Export-ModuleMember -Function Get-UsbDiskProblem, Get-UsbTargetDisk, Reset-UsbDisk, Get-UsbStickVolumes
