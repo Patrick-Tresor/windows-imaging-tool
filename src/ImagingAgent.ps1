@@ -63,8 +63,9 @@ Write-Log "Agent starting: PowerShell $($PSVersionTable.PSVersion) as $([Securit
 # script could not see Invoke-LocalDiskBoot (GWHZLG3's reimage job: "Invoke-LocalDiskBoot is not recognized").
 # DeployStatus.psm1 the same way, before ImagingAgent.psm1 (which then reuses it): Update-LocalDeployResult.
 # AppPack.psm1: install apps jobs run the same app pack code first boot runs (Invoke-AppReinstall).
+# PcHealth.psm1: the Health and Updates columns (Get-PcHealth, Get-PatchLevel).
 # Each one stops the agent with its reason in the log (an antivirus blocking a module says so here).
-foreach ($m in 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1') {
+foreach ($m in 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1', 'PcHealth.psm1') {
     try { Import-Module ([IO.Path]::Combine($dir, $m)) -Force -ErrorAction Stop }
     catch { Write-Log "Could not load ${m}: $($_.Exception.Message). The agent stops."; exit 1 }
 }
