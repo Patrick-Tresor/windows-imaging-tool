@@ -100,6 +100,7 @@ Import-Module (Join-Path $srcDir 'CaptureCheck.psm1') -Force
 Import-Module (Join-Path $srcDir 'Format.psm1') -Force
 Import-Module (Join-Path $srcDir 'MediaContent.psm1') -Force
 Import-Module (Join-Path $srcDir 'MediaCopy.psm1') -Force
+Import-Module (Join-Path $srcDir 'UsbDisk.psm1') -Force
 Import-Module (Join-Path $srcDir 'BuildSteps.psm1') -Force
 Import-Module (Join-Path $srcDir 'ActiveDirectory.psm1') -Force
 Import-Module (Join-Path $srcDir 'RemoteReimage.psm1') -Force
@@ -699,8 +700,9 @@ function Update-Library {
 }
 
 function Get-UsbDiskChoices {
-    # Ours: a stick this tool built (WINPE and DEPLOY partitions), which Build media updates in place.
-    Get-Disk | Where-Object BusType -eq 'USB' | ForEach-Object {
+    # Only USB sticks under 150 GB (Get-UsbDiskProblem): internal disks and big external drives are never listed, so
+    # they can't be picked and erased. Ours: a stick this tool built (WINPE and DEPLOY partitions), updated in place.
+    Get-Disk | Where-Object { -not (Get-UsbDiskProblem -Disk $_) } | ForEach-Object {
         $n = $_.Number
         $labels = @(try { Get-Partition -DiskNumber $n -ErrorAction Stop | Get-Volume -ErrorAction SilentlyContinue | ForEach-Object FileSystemLabel } catch { })
         [pscustomobject]@{
@@ -736,7 +738,7 @@ function Update-WinPEPasswordAgain {
 function Update-UsbMode {
     # Says what Build media will do with the selected stick: update one this tool built, or erase any other.
     $d = $ui.CmbUsb.SelectedItem
-    $ui.TxtUsbMode.Text = if (-not $d) { '' }
+    $ui.TxtUsbMode.Text = if (-not $d) { 'No USB stick found. Only USB sticks under 150 GB are listed, never an internal disk or a big external drive.' }
         elseif ($d.Ours) { 'Built by this tool before: it is updated in place. WinPE is replaced and only the files that changed are copied. To start it fresh, format it in File Explorer and click Refresh.' }
         else { 'Not built by this tool: everything on it is erased.' }
 }
@@ -1998,7 +2000,7 @@ $ui.BtnBuild.Add_Click({ Invoke-Safely {
     $buildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (ConvertTo-Arg "$srcDir\New-DeploymentMedia.ps1"), '-SettingsPath', (ConvertTo-Arg $settingsPath))
 
     $disk = $ui.CmbUsb.SelectedItem
-    if (-not $disk) { Show-Error 'No USB disk selected. Plug one in and click Refresh.'; return }
+    if (-not $disk) { Show-Error 'No USB stick selected. Plug one in (under 150 GB) and click Refresh.'; return }
     # A stick always has a WinPE password: the answer files' passwords and the key that decrypts them are on it.
     $pePw = $ui.PwdWinPE.Password
     if (-not $pePw) { Show-Error 'Type the WinPE password. Every stick needs one: it locks the passwords on the stick.'; [void]$ui.PwdWinPE.Focus(); return }

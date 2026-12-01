@@ -11,6 +11,7 @@ Test PC used so far: Dell Latitude 5521 (Intel VMD on). Add a second maker (HP o
 | # | Test | Pass when |
 |---|------|-----------|
 | 1.1 | Build a stick on the Media tab with a WinPE password | Build ends with "USB media ready" and the boot key line; `config\secrets` is not on the DEPLOY partition |
+| 1.1b | Media tab with a USB stick, a USB hard drive or SSD of 150 GB or more and the internal disk | **USB disk** lists only the stick; `New-DeploymentMedia.ps1 -Target Usb -UsbDiskNumber <big drive>` stops at once with "Disk N is ... GB, too big for a USB stick (150 GB or more). Not erased." and the drive is untouched |
 | 1.2 | Boot the 5521 from it (F12) | WinPE asks for the password first; a wrong one says "tries left"; Shut down turns the PC off |
 | 1.3 | Ctrl+C at the password window | WinPE restarts; no command prompt |
 | 1.4 | Right password, deploy wizard | The SSD shows (Intel RST/VMD driver), the USB stick is not offered as the target disk |

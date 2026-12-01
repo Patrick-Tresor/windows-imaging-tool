@@ -107,8 +107,9 @@ menu (the buttons under a list add something new or run the page's main action).
   A USB stick gets the answer files you check in the list, the image each one
   names (its pinned version when it has one), drivers, applications and config.
   The build stops before erasing the stick when an answer file's image is missing.
-  Pick the **USB disk** (a stick this tool built before is updated in place, any other
-  is erased; the tab says which), check the **Driver packs on USB** you need (the packs for the
+  Pick the **USB disk** (only USB sticks under 150 GB are listed, never an internal disk or a big
+  external drive, and the build refuses those even from the command line; a stick this tool built
+  before is updated in place, any other is erased; the tab says which), check the **Driver packs on USB** you need (the packs for the
   models you have, from the Dashboard and the agents' check-ins, start checked), type the
   **WinPE password** (twice the first time; the console remembers it for your Windows
   account on this PC, encrypted) and click **Build media** (it stays at the bottom of the tab).
