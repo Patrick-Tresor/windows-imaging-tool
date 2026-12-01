@@ -243,7 +243,10 @@ function Add-RowMenuItem {
     # argument (no closures: they would not see the console's functions). Item.Items makes a submenu of those entries
     # (Computers tab: On the PC, Look up); -Parent is the menu item they go under.
     param([Parameter(Mandatory)]$Menu, [Parameter(Mandatory)]$Item, $Parent)
-    $into = if ($Parent) { $Parent.Items } else { $Menu.Items }
+    # Not "$into = if (...) { ...Items }": an if statement unrolls a collection, so an empty menu gave $null and the
+    # console stopped at start (2026-12-01, "Impossible d'appeler une methode dans une expression Null").
+    $into = $Menu.Items
+    if ($Parent) { $into = $Parent.Items }
     if ($Item.Separator) { [void]$into.Add((New-Object Windows.Controls.Separator)); return }
     $m = New-Object Windows.Controls.MenuItem -Property @{ Header = $Item.Header }
     if ($Item.ToolTip) { $m.ToolTip = $Item.ToolTip; [Windows.Controls.ToolTipService]::SetShowOnDisabled($m, $true) }

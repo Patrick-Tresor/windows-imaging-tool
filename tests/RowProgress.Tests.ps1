@@ -111,4 +111,22 @@ Assert-Equal ($xamlText -match 'BtnImageLog|BtnAdCancel') $false 'no Open log bu
 $rowSrc = Get-Content -Raw (Join-Path $repo 'src/Console/RowProgress.ps1')
 Assert-Equal ($rowSrc -match '& \$t\.FallbackLog \$row') $true 'the menu asks for the row''s own log when no job is on it'
 
+# A real WPF menu: entries, a separator and a submenu go in (an empty menu's Items unrolled to $null in #206 and the
+# console stopped at start).
+if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
+    Write-Host 'SKIP WPF right-click menu: the console runs on Windows' -ForegroundColor Yellow
+} else {
+    Add-Type -AssemblyName PresentationFramework
+    $grid = New-Object Windows.Controls.DataGrid
+    $menu = Add-RowMenu -DataGrid $grid -Items @(
+        @{ Header = 'First'; Click = { } }
+        @{ Separator = $true }
+        @{ Header = 'Group'; Items = @(@{ Header = 'Inner 1'; Click = { } }, @{ Header = 'Inner 2'; Click = { } }) }
+    )
+    Assert-Equal "$($menu.Items.Count)|$($menu.Items[2].Items.Count)|$($menu.Tag.Entries.Count)" '3|2|4' 'right-click menu: entries, separator and submenu are added'
+    $imagesGrid = New-Object Windows.Controls.DataGrid
+    Add-RowJobMenu -DataGrid $imagesGrid -Grid 'images' -Items @(@{ Header = 'Versions...'; Click = { } })
+    Assert-Equal $imagesGrid.ContextMenu.Items.Count 4 'Images tab menu as the console makes it: Versions, a line, Open the log, Clear the message'
+}
+
 Complete-Tests 'All row progress tests passed'
