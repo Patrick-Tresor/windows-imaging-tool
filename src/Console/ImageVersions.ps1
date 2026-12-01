@@ -1,6 +1,19 @@
 # Image versions window: list, roll back, delete, and the one keep count for every image.
 # Dot-sourced by ImagingConsole.ps1, which loads WPF, ConsoleData.psm1 and ImageVersions.psm1.
 
+function Show-FinishedImageCompares {
+    # A compare that ended: its changes in the Details window (selectable, Copy all). One that failed left no report;
+    # its row says why, and it is dropped after a day.
+    foreach ($c in @($script:imageCompares | Where-Object { $_ })) {
+        if ([IO.File]::Exists($c.Path)) {
+            $script:imageCompares = @($script:imageCompares | Where-Object { $_ -and $_.Path -ne $c.Path })
+            Show-DetailsWindow -Owner $script:window -Title 'Compare image versions' -Heading "$($c.Image): version $($c.Version) against the current image" `
+                -Lines @([IO.File]::ReadAllText($c.Path)) -Note "Saved in $($c.Path)"
+        }
+        elseif (((Get-Date) - $c.Started).TotalDays -gt 1) { $script:imageCompares = @($script:imageCompares | Where-Object { $_ -and $_.Path -ne $c.Path }) }
+    }
+}
+
 function Show-ImageVersionsDialog {
     # Returns $true when something changed, so the Images tab refreshes.
     param(
@@ -58,11 +71,13 @@ function Show-ImageVersionsDialog {
     $v.BtnCompare.Add_Click({ & $safely {
         $rows = @(& $selected)
         if ($rows.Count -ne 1 -or -not $rows[0].Version) { & $say 'Select one earlier version (not Current) to compare with the current image.' 'Warning'; return }
-        $args2 = Get-ImageCompareArguments -ScriptPath (Join-Path $SrcDir 'Compare-ImageVersions.ps1') -ContentRoot $ContentRoot -ImageName $Image.Name -Version $rows[0].Version
-        # Hidden, its steps in the image's Status on the Images tab; the changes open in Notepad when it ends.
+        $report = Join-ContentPath $ContentRoot ("Logs\COMPARE-{0}_{1:yyyyMMdd-HHmmss}.txt" -f [IO.Path]::GetFileNameWithoutExtension($Image.Name), (Get-Date))
+        $args2 = Get-ImageCompareArguments -ScriptPath (Join-Path $SrcDir 'Compare-ImageVersions.ps1') -ContentRoot $ContentRoot -ImageName $Image.Name -Version $rows[0].Version -ReportPath $report
+        # Hidden, its steps in the image's Status on the Images tab; the changes open in the Details window when it ends.
         $job = Start-ConsoleJob -Name 'image-compare' -ArgumentList $args2 -Hidden
+        $script:imageCompares = @(@($script:imageCompares | Where-Object { $_ }) + @{ Path = $report; Image = $Image.Name; Version = $rows[0].Version; Started = Get-Date })
         $null = Start-RowJob -Job $job -Title "Comparing $($Image.Name) with $($rows[0].Version)" -Grid 'images' -Keys @($Image.Name) -FailedWord 'Compare failed' `
-            -Noun 'compare' -Owner $Owner
+            -Noun 'compare' -Owner $Owner -OnFinished { try { Show-FinishedImageCompares } catch { } }
         $win.Close()
     } })
 

@@ -120,7 +120,7 @@ menu (the buttons under a list add something new or run the page's main action).
   there with the server's share (`\\SERVER\Share`, never a mapped letter) as the content root: either
   kind of stick then takes everything from the server. **Check the stick** (next to Refresh) compares a
   plugged-in stick this tool built with the content root, for the answer files and driver packs it holds,
-  and opens the list in Notepad: files missing on the stick, older or different there, and left over (a driver
+  and shows the list in a Details window (select or **Copy all**): files missing on the stick, older or different there, and left over (a driver
   pack on the stick as one `.wim` counts as there; its contents are not compared). **Build media** then
   updates it. When Windows refused the console's
   Defender folder exclusions, a tip lists the folders with **Open Windows Security**.
@@ -698,7 +698,7 @@ so a bad capture or update never leaves you without a working image:
 - **Compare with current** lists what changed between the selected version and the current image: the
   Windows build, the updates, the Store apps and the installed programs, each added (+) or removed (-). Each
   image is mounted read-only once (a few minutes, shown in its row on the Images tab); what it holds is kept as
-  `<image>.inventory.json` next to it, so comparing again is instant. The list opens in Notepad and stays in
+  `<image>.inventory.json` next to it, so comparing again is instant. The list opens in a Details window (select or **Copy all**) and stays in
   `Logs\COMPARE-<name>_<date>.txt`.
 
 Rollbacks run in their own window (`src\Invoke-ImageVersion.ps1`)
@@ -933,5 +933,6 @@ first boot) and tasks have worked there. Many newer features have not yet been
 tried on real hardware; [docs/HARDWARE-TESTS.md](docs/HARDWARE-TESTS.md) lists
 them in order. Every pull request runs the automated tests on Windows, in
 Windows PowerShell 5.1 and PowerShell 7 (`tests\Run-All.ps1`): they parse every
-script, load every window and run the data, matching, deploy and WinPE layout
-tests, but CI has no real WinPE, USB stick, network or laptop.
+script, load every window, start the whole console off screen (every tab, then
+closed: a startup error fails the check) and run the data, matching, deploy and
+WinPE layout tests, but CI has no real WinPE, USB stick, network or laptop.

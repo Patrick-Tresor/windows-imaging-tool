@@ -259,6 +259,7 @@ function Complete-ScanExclusions {
 
 $script:scanRun = $null
 $script:scanTriedKey = ''
+$script:imageCompares = @()   # Compare with current runs whose changes show when they end (ImageVersions.ps1)
 $script:scanFailReason = $null
 $script:scanTimer = [Windows.Threading.DispatcherTimer]::new()
 $script:scanTimer.Interval = [timespan]::FromSeconds(1)
@@ -2102,7 +2103,7 @@ $ui.BtnUsbRefresh.Add_Click({ Invoke-Safely { Update-UsbDisks } })
 
 function Show-StickCheck {
     # Check the stick: a plugged-in stick this tool built against the content root, for the answer files and driver
-    # packs it holds. The list opens in Notepad.
+    # packs it holds. The list opens in the Details window.
     if (-not (Test-RootReady)) { return }
     $roots = @(Get-DeployStickRoots)
     if (-not $roots) { Show-Error 'No stick built by this tool is plugged in. Its DEPLOY partition needs a drive letter: click Refresh after plugging it in.'; return }
@@ -2115,7 +2116,7 @@ function Show-StickCheck {
         }
     }
     if (Test-NetworkStick -StickRoot $stick) {
-        [Windows.MessageBox]::Show($window, "$stick is a WinPE-only stick: it loads the answer files, images, drivers and apps from the share at deploy, so there is nothing on it to compare.", 'Check the stick', 'OK', 'Information') | Out-Null
+        Set-Status "$stick is a WinPE-only stick: it loads the answer files, images, drivers and apps from the share at deploy, so there is nothing on it to compare."
         return
     }
     $on = Get-StickContentChoice -StickRoot $stick
@@ -2131,10 +2132,9 @@ function Show-StickCheck {
     $text = Format-StickCheck -Check $check -StickRoot $stick -ContentRoot $script:root
     $gone = @($on.AnswerFiles | Where-Object { $names -notcontains $_ })
     if ($gone) { $text += [Environment]::NewLine + [Environment]::NewLine + "Answer files on the stick that the content root no longer has: $($gone -join ', ')" }
-    $out = [IO.Path]::Combine($env:TEMP, 'ImagingConsole-stick-check.txt')
-    [IO.File]::WriteAllText($out, $text)
-    Start-Process -FilePath notepad.exe -ArgumentList (ConvertTo-Arg $out)
-    Set-Status $(if ($check.UpToDate) { "$stick matches the content root." } else { "$stick is not up to date: $(@($check.Missing).Count) missing, $(@($check.Changed).Count) changed. Build media updates it." })
+    $verdict = if ($check.UpToDate) { "$stick matches the content root." } else { "$stick is not up to date: $(@($check.Missing).Count) missing, $(@($check.Changed).Count) changed. Build media updates it." }
+    Set-Status $verdict
+    Show-DetailsWindow -Owner $window -Title 'Check the stick' -Heading $verdict -Lines @($text)
 }
 $ui.BtnStickCheck.Add_Click({ Invoke-Safely { Show-StickCheck } })
 $ui.CmbUsb.Add_SelectionChanged({ Invoke-Safely { Update-UsbMode } })
