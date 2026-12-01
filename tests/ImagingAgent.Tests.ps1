@@ -64,6 +64,23 @@ try {
     $older.PSObject.Properties.Remove('checkInSeconds'); $older.checkInMinutes = 5
     Save-AgentCheckIn -StatusFolder $status -Record $older
     Assert-Equal ((Get-AgentCheckIns -StatusFolder $status -Now $now.AddMinutes(15)) | Where-Object computerName -eq 'PC04').Online $true 'an agent from before (every 5 min): still online after 15 min'
+    # -Cache: a check-in file that did not change is not read again; a changed one is, a removed one is dropped.
+    $cache = @{}
+    $first = @(Get-AgentCheckIns -StatusFolder $status -Now $now.AddMinutes(1) -Cache $cache)
+    Assert-Equal $cache.Count $first.Count 'every check-in file is kept in the cache'
+    $pc4File = Join-Path $status 'Agents/SLOW1.json'
+    $cache[@($cache.Keys | Where-Object { $_ -like '*SLOW1.json' })[0]].Record | Add-Member -NotePropertyName marker -NotePropertyValue 'cached' -Force
+    $again = @(Get-AgentCheckIns -StatusFolder $status -Now $now.AddMinutes(1) -Cache $cache)
+    Assert-Equal "$(($again | Where-Object computerName -eq 'PC04').marker)" 'cached' 'an unchanged file is not read again'
+    Assert-Equal (($again | Where-Object computerName -eq 'PC04').LastSeenText) '1 min ago' 'its Online and Last seen are worked out again'
+    $older.agentVersion = 'v9.9'
+    Save-AgentCheckIn -StatusFolder $status -Record $older
+    (Get-Item -LiteralPath $pc4File).LastWriteTimeUtc = [datetime]::UtcNow.AddSeconds(5)
+    $changed = @(Get-AgentCheckIns -StatusFolder $status -Now $now.AddMinutes(1) -Cache $cache) | Where-Object computerName -eq 'PC04'
+    Assert-Equal "$($changed.agentVersion)|$($changed.marker)" 'v9.9|' 'a file that changed is read again'
+    Remove-Item -LiteralPath $pc4File
+    $gone = @(Get-AgentCheckIns -StatusFolder $status -Now $now.AddMinutes(1) -Cache $cache)
+    Assert-Equal "$(@($gone | Where-Object computerName -eq 'PC04').Count)|$($cache.Count)" "0|$($gone.Count)" 'a removed file leaves the list and the cache'
     Assert-Equal (Get-AgentCheckInSeconds ([pscustomobject]@{ agent = [pscustomobject]@{ checkInMinutes = 5 } })) 30 'the old checkInMinutes setting is not read: 30 s'
     Assert-Equal (Get-AgentCheckInSeconds ([pscustomobject]@{ agent = [pscustomobject]@{ checkInSeconds = 3 } })) 10 'checkInSeconds: at least 10'
     $agentScript = [IO.File]::ReadAllText((Join-Path $repo 'src/ImagingAgent.ps1'))

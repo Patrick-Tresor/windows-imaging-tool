@@ -706,11 +706,27 @@ function Get-AgentCheckIns {
         Console: every PC's last check-in, with LastSeen (local time), Online (checked in within 3 check-in intervals,
         plus 30 s for a slow share: about 2 minutes at the 30-second default)
         and LastSeenText. One per computer name: the newest when a PC got a new serial (board swap).
+        -Cache (a hashtable the caller keeps): a file whose size and time did not change since the last call is not
+        read again, so a console with hundreds of agents only reads the few that checked in (Patrick, 2026-12-01).
     #>
-    param([Parameter(Mandatory)][string]$StatusFolder, [datetime]$Now = (Get-Date))
+    param([Parameter(Mandatory)][string]$StatusFolder, [datetime]$Now = (Get-Date), [hashtable]$Cache)
     $dir = Get-AgentFolder $StatusFolder
-    $rows = @(foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter *.json -File -ErrorAction SilentlyContinue)) {
-        try { $r = [IO.File]::ReadAllText($f.FullName) | ConvertFrom-Json } catch { continue }
+    $di = New-Object IO.DirectoryInfo $dir
+    $files = @(if ($di.Exists) { $di.GetFiles('*.json') })
+    if ($null -ne $Cache) {
+        $here = @{}
+        foreach ($f in $files) { $here[$f.FullName] = $true }
+        foreach ($k in @($Cache.Keys)) { if (-not $here.ContainsKey($k)) { $Cache.Remove($k) } }
+    }
+    $rows = @(foreach ($f in $files) {
+        $stamp = "$($f.Length):$($f.LastWriteTimeUtc.Ticks)"
+        $r = $null
+        if ($null -ne $Cache -and $Cache.ContainsKey($f.FullName) -and $Cache[$f.FullName].Stamp -eq $stamp) { $r = $Cache[$f.FullName].Record }
+        else {
+            try { $r = [IO.File]::ReadAllText($f.FullName) | ConvertFrom-Json } catch { continue }
+            if ($null -ne $Cache -and $r) { $Cache[$f.FullName] = [pscustomobject]@{ Stamp = $stamp; Record = $r } }
+        }
+        if (-not $r) { continue }
         if (-not $r.serial -or -not $r.lastSeen) { continue }
         $seen = ConvertFrom-AgentTime $r.lastSeen
         if (-not $seen) { continue }
@@ -724,7 +740,13 @@ function Get-AgentCheckIns {
         $r | Add-Member -NotePropertyName LastSeenText -NotePropertyValue (Format-AgentLastSeen -LastSeen $seen -Now $Now) -Force
         $r
     })
-    @($rows | Sort-Object LastSeen -Descending | Group-Object { "$($_.computerName)".ToUpperInvariant() } | ForEach-Object { $_.Group[0] })
+    $names = @{}
+    @(foreach ($r in @($rows | Sort-Object LastSeen -Descending)) {
+        $n = "$($r.computerName)".ToUpperInvariant()
+        if ($names.ContainsKey($n)) { continue }
+        $names[$n] = $true
+        $r
+    })
 }
 
 function Find-AgentCheckIn {
