@@ -1330,7 +1330,9 @@ function Get-AdCredential {
 }
 
 function Get-ReimageShare {
-    # Reimage jobs go on the deployment share, where WinPE looks for them.
+    # Reimage jobs go on the deployment share, where WinPE looks for them. None before a content root is chosen (first
+    # start on a new PC), which stopped the console at start (found by tests/ConsoleStartup.Tests.ps1).
+    if (-not (Test-ContentRoot $script:root)) { return '' }
     "$((Get-DeploySettings -ContentRoot $script:root).share.path)".Trim()
 }
 
