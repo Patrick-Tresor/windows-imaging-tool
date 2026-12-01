@@ -40,11 +40,11 @@ Assert-Equal "$($u.Text)|$($u.Warn)" '2026-11-12 (19 days)|False' 'updates: days
 $late = Format-PatchLevel ([pscustomobject]@{ build = '26100.1'; lastUpdate = '2026-09-01'; lastKb = 'KB1' }) -Now $now
 Assert-Equal "$($late.Text)|$($late.Warn)" '2026-09-01 (91 days), behind|True' 'updates: behind after 45 days'
 
-# Software inventory: the agent's program list, and Find software across PCs.
+# Software inventory: the agent's program list, and the Computers tab's Installed apps window.
 $rows = @(
     [pscustomobject]@{ DisplayName = 'Zoom Workplace '; DisplayVersion = '6.2.1'; SystemComponent = $null; ParentKeyName = $null },
-    [pscustomobject]@{ DisplayName = 'Google Chrome'; DisplayVersion = '131.0'; SystemComponent = $null; ParentKeyName = $null },
-    [pscustomobject]@{ DisplayName = 'Google Chrome'; DisplayVersion = '131.0'; SystemComponent = $null; ParentKeyName = $null },
+    [pscustomobject]@{ DisplayName = 'Google Chrome'; DisplayVersion = '131.0'; Publisher = 'Google LLC'; SystemComponent = $null; ParentKeyName = $null },
+    [pscustomobject]@{ DisplayName = 'Google Chrome'; DisplayVersion = '131.0'; Publisher = 'Google LLC'; SystemComponent = $null; ParentKeyName = $null },
     [pscustomobject]@{ DisplayName = 'Hidden part'; DisplayVersion = '1'; SystemComponent = 1; ParentKeyName = $null },
     [pscustomobject]@{ DisplayName = 'Update for Office'; DisplayVersion = '1'; SystemComponent = $null; ParentKeyName = 'Office16' },
     [pscustomobject]@{ DisplayName = ''; DisplayVersion = '1'; SystemComponent = $null; ParentKeyName = $null })
@@ -56,11 +56,19 @@ try {
     Save-AgentPrograms -StatusFolder $st -Serial 'abc/1' -ComputerName 'pc01' -Programs $list -Now ([datetime]'2026-12-01T10:00:00Z')
     Save-AgentPrograms -StatusFolder $st -Serial 'XYZ9' -ComputerName 'PC02' -Programs @([pscustomobject]@{ n = 'Google Chrome'; v = '130.0' })
     Assert-Equal (Test-Path (Join-Path $st 'Agents/Programs/ABC_1.json')) $true 'programs: one file per serial, safe name'
-    $hits = @(Find-ProgramOnPcs -StatusFolder $st -Text 'chrome')
-    Assert-Equal (($hits | ForEach-Object { "$($_.Computer) $($_.Version)" }) -join '|') 'PC01 131.0|PC02 130.0' 'find software: every PC with it, by computer'
-    Assert-Equal @(Find-ProgramOnPcs -StatusFolder $st -Text 'zoom*place').Count 1 'find software: * is a wildcard'
-    Assert-Equal @(Find-ProgramOnPcs -StatusFolder $st -Text 'Firefox').Count 0 'find software: nothing found'
-    Assert-Equal @(Find-ProgramOnPcs -StatusFolder (Join-Path $st 'none') -Text 'x').Count 0 'find software: no lists yet'
+    $one = Get-PcProgramList -StatusFolder $st -Serial 'ABC/1'
+    Assert-Equal "$($one.Computer)|$(@($one.Programs).Count)|$($one.CheckedAt.ToUniversalTime().ToString('yyyy-MM-dd HH:mm'))" 'PC01|2|2026-12-01 10:00' 'installed apps: the list by serial, with its time'
+    Assert-Equal "$((Get-PcProgramList -StatusFolder $st -ComputerName 'pc02').Programs[0].v)" '130.0' 'installed apps: by name when the serial is not known'
+    Assert-Equal "$((Get-PcProgramList -StatusFolder $st -Serial 'NOPE' -ComputerName 'PC02').Computer)" 'PC02' 'installed apps: an unknown serial falls back to the name'
+    Assert-Equal (Get-PcProgramList -StatusFolder $st -ComputerName 'PC09') $null 'installed apps: no list for that PC'
+    Assert-Equal (Get-PcProgramList -StatusFolder (Join-Path $st 'none') -ComputerName 'PC01') $null 'installed apps: no lists yet'
+    $rows = @(Select-Programs -Programs $one.Programs)
+    Assert-Equal (($rows | ForEach-Object { "$($_.Name)/$($_.Version)/$($_.Publisher)" }) -join '|') 'Google Chrome/131.0/Google LLC|Zoom Workplace/6.2.1/' 'installed apps: every app with version and publisher'
+    Assert-Equal (@(Select-Programs -Programs $one.Programs -Text 'zoom').Name -join ',') 'Zoom Workplace' 'installed apps: search by name, any case'
+    Assert-Equal (@(Select-Programs -Programs $one.Programs -Text 'google llc').Name -join ',') 'Google Chrome' 'installed apps: search by publisher'
+    Assert-Equal @(Select-Programs -Programs $one.Programs -Text '131.').Count 1 'installed apps: search by version'
+    Assert-Equal @(Select-Programs -Programs $one.Programs -Text 'Firefox').Count 0 'installed apps: nothing found'
+    Assert-Equal @(Select-Programs -Programs @([pscustomobject]@{ n = 'Old'; v = '1' })).Count 1 'installed apps: lists from older agents (no publisher) still show'
 } finally { Remove-Item -LiteralPath $st -Recurse -Force -ErrorAction SilentlyContinue }
 
 Complete-Tests 'All PC health tests passed'

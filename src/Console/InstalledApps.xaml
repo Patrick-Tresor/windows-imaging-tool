@@ -1,0 +1,41 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Installed apps" Width="820" Height="600" MinWidth="560" MinHeight="380"
+        WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" FontSize="13" Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextBrush}">
+  <Window.Resources>
+    <Style TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
+      <Setter Property="SelectionMode" Value="Extended"/>
+      <Setter Property="IsReadOnly" Value="True"/>
+    </Style>
+  </Window.Resources>
+
+  <DockPanel Margin="20">
+    <StackPanel DockPanel.Dock="Top">
+      <TextBlock x:Name="TxtTitle" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,4"/>
+      <TextBlock x:Name="TxtSource" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,12"/>
+      <DockPanel Margin="0,0,0,10">
+        <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,0,8,0"/>
+        <TextBlock x:Name="TxtCount" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" Margin="12,0,0,0"/>
+        <TextBox x:Name="TxtFilter" VerticalContentAlignment="Center" ToolTip="Part of a name, version or publisher. The list narrows as you type."/>
+      </DockPanel>
+    </StackPanel>
+
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+        <Button x:Name="BtnRefresh" Content="Read from the PC now" Margin="0,0,10,0"
+                ToolTip="Reads the list from the PC now over the network (PowerShell remoting, file sharing or WMI, with the Deploy Settings account). The PC must be on."/>
+        <Button x:Name="BtnCopy" Content="Copy list" Margin="0,0,10,0" ToolTip="Copies the apps shown (name, version, publisher; tab separated, pastes into Excel)."/>
+        <Button x:Name="BtnClose" Content="Close" Style="{StaticResource Primary}" Margin="0" IsCancel="True"/>
+      </StackPanel>
+      <TextBlock x:Name="TxtStatus" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+    </DockPanel>
+
+    <DataGrid x:Name="GridApps">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="3*"/>
+        <DataGridTextColumn Header="Version" Binding="{Binding Version}" Width="*"/>
+        <DataGridTextColumn Header="Publisher" Binding="{Binding Publisher}" Width="2*"/>
+      </DataGrid.Columns>
+    </DataGrid>
+  </DockPanel>
+</Window>
