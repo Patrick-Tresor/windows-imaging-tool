@@ -107,10 +107,7 @@ function Stop-BuildProgress {
 function Read-BuildProgress {
     # The progress file, or $null while it is missing or being swapped.
     param([Parameter(Mandatory)][string]$Path)
-    try {
-        if (-not [IO.File]::Exists($Path)) { return $null }
-        [IO.File]::ReadAllText($Path) | ConvertFrom-Json
-    } catch { $null }
+    Read-JsonFile $Path
 }
 
 function ConvertFrom-BuildTime($Value) {

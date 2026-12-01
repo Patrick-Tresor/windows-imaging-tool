@@ -70,6 +70,12 @@ function Read-TaskPack {
     ConvertTo-TaskDefinition -Name $Name -Json (Read-PackJson -Root $TaskRoot -Name $Name -File 'task.json' -Noun 'Task')
 }
 
+function Get-TaskPackNames {
+    # The tasks in -TaskRoot (folders with a task.json), by name.
+    param([Parameter(Mandatory)][string]$TaskRoot)
+    Get-PackNames -Root $TaskRoot -File 'task.json'
+}
+
 function Test-TaskPack {
     # Problems that stop the task from running; empty when it is fine. With -Folder, also checks the script is there.
     param([Parameter(Mandatory)]$Definition, [string]$Folder)
@@ -278,7 +284,7 @@ function New-TaskFromTemplate {
 
 #endregion
 
-Export-ModuleMember -Function Get-TaskTypeFromFile, ConvertTo-TaskDefinition, ConvertTo-TaskJson, Read-TaskPack, Test-TaskPack, New-CommandTaskDefinition, Get-TaskLogName,
+Export-ModuleMember -Function Get-TaskTypeFromFile, ConvertTo-TaskDefinition, ConvertTo-TaskJson, Read-TaskPack, Get-TaskPackNames, Test-TaskPack, New-CommandTaskDefinition, Get-TaskLogName,
     Write-TaskScriptText, Save-TaskPack, Get-TaskScriptText, Get-TaskLaunch, Get-TaskCommandLine,
     Resolve-DeployTasks, Get-LogonTaskFolder, Get-LogonTaskCommand, New-LogonTaskPlan, Invoke-TaskPack,
     Get-TaskTemplates, New-TaskFromTemplate

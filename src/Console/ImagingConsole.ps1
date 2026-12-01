@@ -1838,7 +1838,7 @@ function Send-AdAgentJob {
     switch ($Action) {
         'installapps' {
             $appRoot = Join-Path $script:root 'Applications'
-            $apps = @(Get-ChildItem -LiteralPath $appRoot -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'app.json') } | ForEach-Object Name | Sort-Object)
+            $apps = @(Get-AppPackNames -AppRoot $appRoot)
             if (-not $apps) { Show-Error "There is no application pack in $appRoot."; return }
             $app = Show-PickList -Title "Install an app on $($row.Name)" -Prompt 'Pick the application to install. The agent installs it in the background, as first boot does.' -Items $apps
             if (-not $app) { return }
@@ -1847,7 +1847,7 @@ function Send-AdAgentJob {
         }
         'runtask' {
             $taskRoot = Join-Path $script:root 'Tasks'
-            $tasks = @(Get-ChildItem -LiteralPath $taskRoot -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'task.json') } | ForEach-Object Name | Sort-Object)
+            $tasks = @(Get-TaskPackNames -TaskRoot $taskRoot)
             if (-not $tasks) { Show-Error "There is no task in $taskRoot. Add one on the Applications and Tasks tab."; return }
             $task = Show-PickList -Title "Run a task on $($row.Name)" -Prompt 'Pick the task to run. The agent runs it now as SYSTEM, with its timeout and success codes, as first boot does (a FIRSTLOGON task too, so not as the user).' -Items $tasks
             if (-not $task) { return }

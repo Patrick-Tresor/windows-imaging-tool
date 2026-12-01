@@ -191,6 +191,19 @@ function Set-JobState($Job, [string]$JobState, [string]$Message) {
     Send-CheckIn
 }
 
+function Set-JobFailed($Job, $ErrorRecord) {
+    Write-Log "Job $($Job.id) FAILED: $($ErrorRecord.Exception.Message)"
+    Set-JobState $Job 'Failed' $ErrorRecord.Exception.Message
+}
+
+function Copy-JobPayload($Job, [string]$JobDir, [string]$Part, [string]$Destination, [string]$What) {
+    # The files the console put next to the job (<job folder>\<Part>), copied to -Destination and checked against
+    # the SHA-256 it signed. -What names them in the error ("the task's").
+    Copy-AgentFolder -Source ([IO.Path]::Combine($JobDir, $Part)) -Destination $Destination
+    $hash = Get-AgentPayloadHash $Destination
+    if ($hash -ne "$($Job.payloadSha256)".ToUpperInvariant()) { throw "$What SHA-256 ($hash) is not the one the console signed" }
+}
+
 function Invoke-RestartJob($Job) {
     # Computers tab: Restart... and Rename... (Patrick, 2026-12-01). Rename takes the new name now (Windows uses it
     # after the restart); in a domain the computer account renames itself, which the domain may refuse: the job then
@@ -208,8 +221,7 @@ function Invoke-RestartJob($Job) {
         if ($LASTEXITCODE -ne 0) { throw "shutdown.exe exit code $LASTEXITCODE" }
         Set-JobState $Job 'Restarting' "Restarting in $delay s$(if ($Job.action -eq 'rename') { " as $($Job.newName)" })"
     } catch {
-        Write-Log "Job $($Job.id) FAILED: $($_.Exception.Message)"
-        Set-JobState $Job 'Failed' $_.Exception.Message
+        Set-JobFailed $Job $_
     }
 }
 
@@ -223,9 +235,7 @@ function Invoke-AppsJob($Job, [string]$JobDir) {
     $lock = $null
     try {
         if ([IO.Directory]::Exists($work)) { [IO.Directory]::Delete($work, $true) }
-        Copy-AgentFolder -Source ([IO.Path]::Combine($JobDir, 'Apps')) -Destination $work
-        $hash = Get-AgentPayloadHash $work
-        if ($hash -ne "$($Job.payloadSha256)".ToUpperInvariant()) { throw "the application packs' SHA-256 ($hash) is not the one the console signed" }
+        Copy-JobPayload $Job $JobDir 'Apps' $work "the application packs'"
         # Not while the logon retry installs (two installers at once fail with 1618).
         Set-JobState $Job 'Running' 'Waiting for another install to end'
         $lock = Enter-AppInstallLock -Minutes 30
@@ -243,8 +253,7 @@ function Invoke-AppsJob($Job, [string]$JobDir) {
         $text = if ($bad) { (($bad | ForEach-Object { "$($_.name) failed ($($_.status))" }) -join '; ') } else { "Installed $($names -join ', ')" }
         Set-JobState $Job $(if ($bad) { 'Failed' } else { 'Done' }) $text
     } catch {
-        Write-Log "Job $($Job.id) FAILED: $($_.Exception.Message)"
-        Set-JobState $Job 'Failed' $_.Exception.Message
+        Set-JobFailed $Job $_
     } finally {
         Exit-AppInstallLock $lock
         try { [IO.Directory]::Delete($JobDir, $true) } catch { }
@@ -262,9 +271,7 @@ function Invoke-TaskJob($Job, [string]$JobDir) {
         Set-JobState $Job 'Running' "Copying task $name"
         $parent = [IO.Path]::GetDirectoryName($work)
         if ([IO.Directory]::Exists($parent)) { [IO.Directory]::Delete($parent, $true) }
-        Copy-AgentFolder -Source ([IO.Path]::Combine($JobDir, 'Task')) -Destination $work
-        $hash = Get-AgentPayloadHash $work
-        if ($hash -ne "$($Job.payloadSha256)".ToUpperInvariant()) { throw "the task's SHA-256 ($hash) is not the one the console signed" }
+        Copy-JobPayload $Job $JobDir 'Task' $work "the task's"
         $def = Read-TaskPack -TaskRoot $parent -Name $name
         $problems = @(Test-TaskPack -Definition $def -Folder $work)
         if ($problems) { throw $problems[0] }
@@ -276,8 +283,7 @@ function Invoke-TaskJob($Job, [string]$JobDir) {
         Write-Log "Task ${name}: $($r.Status), $($r.Message)"
         Set-JobState $Job $(if ($r.Status -eq 'Succeeded') { 'Done' } else { 'Failed' }) "Task ${name}: $($r.Message)"
     } catch {
-        Write-Log "Job $($Job.id) FAILED: $($_.Exception.Message)"
-        Set-JobState $Job 'Failed' $_.Exception.Message
+        Set-JobFailed $Job $_
     } finally {
         try { [IO.Directory]::Delete($JobDir, $true) } catch { }
         try { $p = [IO.Path]::Combine($dir, 'Work\Task'); if ([IO.Directory]::Exists($p)) { [IO.Directory]::Delete($p, $true) } } catch { }
@@ -291,9 +297,7 @@ function Invoke-UpdateJob($Job, [string]$JobDir) {
     try {
         Set-JobState $Job 'Running' 'Copying the new agent'
         if ([IO.Directory]::Exists($work)) { [IO.Directory]::Delete($work, $true) }
-        Copy-AgentFolder -Source ([IO.Path]::Combine($JobDir, 'Agent')) -Destination $work
-        $hash = Get-AgentPayloadHash $work
-        if ($hash -ne "$($Job.payloadSha256)".ToUpperInvariant()) { throw "the agent files' SHA-256 ($hash) is not the one the console signed" }
+        Copy-JobPayload $Job $JobDir 'Agent' $work "the agent files'"
         $code = Get-AgentCodeHash -Folder $work
         if (-not $code) { throw 'the new agent is missing some of its files' }
         foreach ($f in Get-AgentFileNames) { [IO.File]::Copy([IO.Path]::Combine($work, $f), [IO.Path]::Combine($dir, $f), $true) }
@@ -302,8 +306,7 @@ function Invoke-UpdateJob($Job, [string]$JobDir) {
         Start-Process -FilePath cmd.exe -ArgumentList "/c timeout /t 10 >nul & schtasks /Run /TN `"ImagingTool\Agent`"" -WindowStyle Hidden
         $script:restart = $true
     } catch {
-        Write-Log "Job $($Job.id) FAILED: $($_.Exception.Message)"
-        Set-JobState $Job 'Failed' $_.Exception.Message
+        Set-JobFailed $Job $_
     } finally {
         try { [IO.Directory]::Delete($JobDir, $true) } catch { }
         try { if ([IO.Directory]::Exists($work)) { [IO.Directory]::Delete($work, $true) } } catch { }
@@ -401,8 +404,7 @@ function Invoke-AgentJob {
         # The share's copy is not needed any more (this PC's account may delete it).
         try { [IO.File]::Delete([IO.Path]::Combine($jobDir, 'boot.wim')) } catch { }
     } catch {
-        Write-Log "Job $($job.id) FAILED: $($_.Exception.Message)"
-        Set-JobState $job 'Failed' $_.Exception.Message
+        Set-JobFailed $job $_
     } finally {
         try { [IO.File]::Delete($wim) } catch { }
     }

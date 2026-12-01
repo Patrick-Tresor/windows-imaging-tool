@@ -578,7 +578,7 @@ function Get-TaskList {
     param([Parameter(Mandatory)][string]$ContentRoot)
     $root = Join-Path $ContentRoot 'Tasks'
     $usage = Get-TaskUsage -ContentRoot $ContentRoot
-    Get-ChildItem -Path $root -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName 'task.json') } | Sort-Object Name | ForEach-Object {
+    Get-TaskPackNames -TaskRoot $root | ForEach-Object { [pscustomobject]@{ Name = $_; FullName = Join-Path $root $_ } } | ForEach-Object {
         $row = [ordered]@{ Name = $_.Name; Description = ''; Script = ''; Type = ''; Phase = ''; For = 'All PCs'; CommandLine = ''
                            UsedBy = if ($usage.ContainsKey($_.Name)) { $usage[$_.Name] -join ', ' } else { '' }
                            Status = 'Ready'; Issues = @(); Definition = $null; FullName = $_.FullName }
@@ -793,6 +793,17 @@ function Add-ImageServicingRecord {
     Save-JsonFile -Path (Get-ImageServicingHistoryPath -ImagePath $ImagePath) -InputObject ([pscustomobject]@{ history = $history }) -Depth 5
 }
 
+function ConvertTo-PsLiteral([string]$Value) {
+    # A value as a single-quoted PowerShell string, for the command lines below.
+    "'" + ($Value -replace "'", "''") + "'"
+}
+
+function ConvertTo-EncodedArguments([string]$Command) {
+    # powershell.exe arguments that run -Command. -File cannot pass an array to a [string[]] parameter, and
+    # command-line quoting strips the quotes in -Command, so the command goes in encoded.
+    @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Command)))
+}
+
 function Get-ImageUpdateArguments {
     # Command line for Update-OfflineImage.ps1, run by the console hidden, with a card in the Progress window.
     param(
@@ -808,19 +819,16 @@ function Get-ImageUpdateArguments {
     )
     if (-not $Packages -and -not $LatestUpdate) { throw 'Tick "Download the latest cumulative update" or add an update package (.msu or .cab).' }
     if ($ResetBase -and -not $Cleanup) { throw 'Reset base needs component cleanup turned on.' }
-    $quote = { param($v) "'" + ($v -replace "'", "''") + "'" }
-    $cmd = "& $(& $quote $ScriptPath) -ImagePath $(& $quote $ImagePath)"
-    if ($Packages) { $cmd += ' -PackagePath ' + (($Packages | ForEach-Object { & $quote $_ }) -join ',') }
+    $cmd = "& $(ConvertTo-PsLiteral $ScriptPath) -ImagePath $(ConvertTo-PsLiteral $ImagePath)"
+    if ($Packages) { $cmd += ' -PackagePath ' + (($Packages | ForEach-Object { ConvertTo-PsLiteral $_ }) -join ',') }
     if ($LatestUpdate) { $cmd += ' -LatestUpdate' }
     if ($Index) { $cmd += " -Index $($Index -join ',')" }
     if ($Cleanup) { $cmd += ' -Cleanup' }
     if ($ResetBase) { $cmd += ' -ResetBase' }
-    if ($ProgressFile) { $cmd += " -ProgressFile $(& $quote $ProgressFile)" }
-    if ($LogPath) { $cmd += " -LogPath $(& $quote $LogPath)" }
+    if ($ProgressFile) { $cmd += " -ProgressFile $(ConvertTo-PsLiteral $ProgressFile)" }
+    if ($LogPath) { $cmd += " -LogPath $(ConvertTo-PsLiteral $LogPath)" }
     $cmd += ' -NoPrompt'   # the console already asked
-    # -File cannot pass an array to a [string[]] parameter, and command-line quoting strips the quotes in -Command,
-    # so the command goes in encoded.
-    @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd)))
+    ConvertTo-EncodedArguments $cmd
 }
 
 function Get-CaptureSaveFolderProblem {
@@ -855,16 +863,15 @@ function Get-VMCaptureArguments {
         [string]$ImagesDir   # where the image is saved; empty = the content root's Images folder
     )
     if (-not (Test-ImageName $Name)) { throw "Image name '$Name' may only contain letters, digits, dot, dash and underscore." }
-    $quote = { param($v) "'" + ($v -replace "'", "''") + "'" }
-    $cmd = "& $(& $quote $ScriptPath) -DiskPath $(& $quote $DiskPath) -Name $(& $quote $Name) -ContentRoot $(& $quote $ContentRoot) -Compression $Compression"
-    if ($Description) { $cmd += " -Description $(& $quote $Description)" }
-    if ($ImagesDir) { $cmd += " -ImagesDir $(& $quote $ImagesDir)" }
+    $cmd = "& $(ConvertTo-PsLiteral $ScriptPath) -DiskPath $(ConvertTo-PsLiteral $DiskPath) -Name $(ConvertTo-PsLiteral $Name) -ContentRoot $(ConvertTo-PsLiteral $ContentRoot) -Compression $Compression"
+    if ($Description) { $cmd += " -Description $(ConvertTo-PsLiteral $Description)" }
+    if ($ImagesDir) { $cmd += " -ImagesDir $(ConvertTo-PsLiteral $ImagesDir)" }
     if ($SysprepAtDeploy) { $cmd += ' -SysprepAtDeploy' }
-    if ($ReuseConvertedDisk) { $cmd += " -ReuseConvertedDisk $(& $quote $ReuseConvertedDisk)" }
-    if ($ProgressFile) { $cmd += " -ProgressFile $(& $quote $ProgressFile)" }
-    if ($LogPath) { $cmd += " -LogPath $(& $quote $LogPath)" }
+    if ($ReuseConvertedDisk) { $cmd += " -ReuseConvertedDisk $(ConvertTo-PsLiteral $ReuseConvertedDisk)" }
+    if ($ProgressFile) { $cmd += " -ProgressFile $(ConvertTo-PsLiteral $ProgressFile)" }
+    if ($LogPath) { $cmd += " -LogPath $(ConvertTo-PsLiteral $LogPath)" }
     $cmd += ' -NoPrompt'   # the console already asked
-    @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd)))
+    ConvertTo-EncodedArguments $cmd
 }
 
 #endregion

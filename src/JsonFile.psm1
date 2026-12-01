@@ -32,4 +32,14 @@ function Save-JsonFile {
     }
 }
 
-Export-ModuleMember -Function Save-JsonFile
+function Read-JsonFile {
+    # A JSON file as an object, or $null while it is missing, half written or being swapped by Save-JsonFile.
+    param([string]$Path)
+    if (-not $Path) { return $null }
+    try {
+        if (-not [IO.File]::Exists($Path)) { return $null }
+        [IO.File]::ReadAllText($Path) | ConvertFrom-Json
+    } catch { $null }
+}
+
+Export-ModuleMember -Function Save-JsonFile, Read-JsonFile

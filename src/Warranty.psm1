@@ -73,7 +73,7 @@ function Get-WarrantyRequests {
     <#
     .SYNOPSIS
         The web requests that ask -Maker about -Serials: @({ Method, Uri, Headers, Body, ContentType, Serials }).
-        -Token is the OAuth2 token (Dell, HP; Get-WarrantyToken). Dell and HP take up to 100 / 50 serials at once,
+        -Token is the OAuth2 token (Dell, HP; Get-WarrantyTokenRequest). Dell and HP take up to 100 / 50 serials at once,
         Lenovo one.
     #>
     param([Parameter(Mandatory)][string]$Maker, [Parameter(Mandatory)][string[]]$Serials, $Keys, [string]$Token)

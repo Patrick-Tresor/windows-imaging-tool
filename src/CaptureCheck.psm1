@@ -185,11 +185,7 @@ function Write-CaptureCheckResult {
 function Read-CaptureCheckResult {
     # The check's result file, or $null while it is missing or being swapped.
     param([string]$Path)
-    if (-not $Path) { return $null }
-    try {
-        if (-not [IO.File]::Exists($Path)) { return $null }
-        [IO.File]::ReadAllText($Path) | ConvertFrom-Json
-    } catch { $null }
+    Read-JsonFile $Path
 }
 
 function Get-CaptureCheckView {

@@ -88,6 +88,12 @@ function Read-AppPack {
     $def
 }
 
+function Get-AppPackNames {
+    # The application packs in -AppRoot (folders with an app.json), by name.
+    param([Parameter(Mandatory)][string]$AppRoot)
+    Get-PackNames -Root $AppRoot -File 'app.json'
+}
+
 function ConvertTo-AppJson {
     # What goes in app.json: the definition without its name (the folder is the name).
     param([Parameter(Mandatory)]$Definition)
@@ -1111,10 +1117,7 @@ function Update-OfficeSources {
         [scriptblock]$Runner,
         [scriptblock]$Downloader
     )
-    if (-not [IO.Directory]::Exists($AppRoot)) { return @() }
-    $folders = @([IO.Directory]::GetDirectories($AppRoot) | Where-Object {
-        (-not $Names -or $Names -contains [IO.Path]::GetFileName($_)) -and [IO.File]::Exists([IO.Path]::Combine($_, 'app.json'))
-    })
+    $folders = @(Get-AppPackNames -AppRoot $AppRoot | Where-Object { -not $Names -or $Names -contains $_ } | ForEach-Object { [IO.Path]::Combine($AppRoot, $_) })
     $office = @(foreach ($f in $folders) {
         $name = [IO.Path]::GetFileName($f)
         $def = try { Read-AppPack -AppRoot $AppRoot -Name $name } catch { $null }
@@ -1361,7 +1364,7 @@ function Remove-AppRetry {
 
 #endregion
 
-Export-ModuleMember -Function ConvertTo-AppDefinition, ConvertTo-DetectionRule, Read-AppPack, ConvertTo-AppJson, Test-AppPack,
+Export-ModuleMember -Function ConvertTo-AppDefinition, ConvertTo-DetectionRule, Read-AppPack, Get-AppPackNames, ConvertTo-AppJson, Test-AppPack,
     Find-InstallerFramework, Get-SilentInstallCommand, Get-InstallerTypeNote, Get-InstallerInfo, Get-MsiProperties, Get-MsixIdentity,
     Get-AppTemplates, Copy-AppTemplateFiles,
     ConvertFrom-WingetSearch, Remove-ConsoleControl, Get-WingetSearchFailure, Find-WingetPackage, Get-WingetManifestUrl, ConvertFrom-WingetInstallerYaml, Select-WingetInstaller,
