@@ -92,17 +92,15 @@ try {
 Assert-Equal ($code -match 'Show-DriverImportDialog -Owner \$window') $true 'Import... opens the import window'
 
 # Second round (Patrick, 2026-12-01): grouped Computers menu, a column chooser, one Details window for lookups, a Has
-# program box, folding Deploy Settings sections, hints on the status line, Erase this PC set apart in red.
+# folding Deploy Settings sections, hints on the status line, Erase this PC set apart in red.
 Assert-Equal ($rowSrc -match 'if \(\$Item\.Items\)' -and $rowSrc -match 'Add-RowMenuItem -Menu \$Menu -Item \$c -Parent \$m') $true 'right-click menus can have submenus'
 Assert-Equal ($code -match "Header = 'On the PC'; When = \`$adHasAgent" -and $code -match "Header = 'Look up'; Items = @\(") $true 'computers: agent jobs under On the PC, lookups under Look up'
 Assert-Equal ($rowSrc -match 'function Add-ColumnChooser' -and $rowSrc -match 'hiddenColumns') $true 'a column chooser keeps hidden columns in console.json'
 Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridAd -Key 'ad'") $true 'computers: right-click a column header to hide or show columns'
-foreach ($f in 'Show-DeployPreview', 'Show-AdBitLockerKey', 'Show-AdLapsPassword', 'Find-AdSoftware', 'Show-AdDeployHistory') {
+foreach ($f in 'Show-DeployPreview', 'Show-AdBitLockerKey', 'Show-AdLapsPassword', 'Show-AdDeployHistory') {
     $body = [regex]::Match($code, "(?s)function $f \{.*?\n\}").Value
     Assert-Equal ($body -match 'Show-DetailsWindow' -and $body -notmatch 'MessageBox') $true "${f}: its result opens in the Details window (selectable, Copy all)"
 }
-Assert-Equal ([regex]::Match($code, "(?s)function Find-AdSoftware \{.*?\n\}").Value -match 'InputBox') $false 'no VB InputBox: Find software reads the Has program box'
-Assert-Equal ($byName.ContainsKey('TxtAdProgram') -and $code -match 'TxtAdProgram\.Add_KeyDown') $true 'Has program box beside Name or IP; Enter searches'
 $detailsXaml = Get-Content -Raw -LiteralPath (Join-Path $console 'DetailsWindow.xaml')
 Assert-Equal ($detailsXaml -match 'x:Name="TxtDetails"[^>]*IsReadOnly="True"' -and $detailsXaml -match 'x:Name="BtnCopy"') $true 'Details window: read-only selectable text and Copy all'
 foreach ($e in 'ExpSettingsShare', 'ExpSettingsAccount', 'ExpSettingsAd', 'ExpSettingsChecks', 'ExpSettingsNotify', 'ExpSettingsWarranty') {

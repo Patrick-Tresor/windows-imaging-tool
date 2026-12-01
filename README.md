@@ -132,10 +132,11 @@ menu (the buttons under a list add something new or run the page's main action).
   time; **BitLocker recovery key** and **LAPS password**, read from the PC's computer account, the newest key or
   the password copied to the clipboard; your account needs the right to read them), **Delete old AD account...**,
   **Open the log** and **Clear the message**. Lookups open in a Details window whose text you can select, with
-  **Copy all**. Right-click a column header to hide or show columns (remembered). **Has program** (under Name or
-  IP; type, then Enter or **Find**) finds the PCs that have a program (part of its name, `*` for any text, such as
-  `Chrome 13*`) from the program lists the agents send every 6 hours, lists them and selects their rows. Hints
-  such as "Select one or more PCs first" show in the status bar, not in a pop-up. From the PC's agent, three more columns (point at
+  **Copy all**. Right-click a column header to hide or show columns (remembered).
+  **Installed apps** (next to Search, under **Look up**, or double-click a PC) lists every app installed on that
+  PC with its version and publisher, a search box and **Copy list**: from the list its agent sends every 6 hours,
+  or read from the PC over the network (**Read from the PC now**, and at once when it has no agent list yet).
+  Hints such as "Select one or more PCs first" show in the status bar, not in a pop-up. From the PC's agent, three more columns (point at
   one for the details; orange when it needs a look): **Health** (disk health and wear, battery capacity: orange
   for a disk Windows calls unhealthy or 80% worn, a battery under 60%, or less than 10 GB free on C:), **Updates** (the date of the last
   Windows update installed: orange after 45 days) and **Warranty** (the end date from the maker: orange when it
@@ -325,7 +326,7 @@ the share, written as the computer account, like first boot's status.
   serial, IP addresses, model, image and answer file, deploy result, who is
   signed in, free space on C:, and about every 6 hours the disk and battery health and the last Windows
   update (the **Health** and **Updates** columns), plus its installed programs in
-  `Status\Agents\Programs\<serial>.json` (for **Find software...**). The Computers tab's **Agent** column says its
+  `Status\Agents\Programs\<serial>.json` (for **Installed apps**). The Computers tab's **Agent** column says its
   version and when it last checked in (point at it for the details), and the IP column uses the agent's address when the network check
   found none. The Dashboard's **Last seen** column shows the same for each
   deployment, and a line above its list names the agents that have not checked

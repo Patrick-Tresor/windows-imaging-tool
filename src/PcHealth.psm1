@@ -136,23 +136,31 @@ function Format-PatchLevel {
 }
 
 function ConvertTo-ProgramList {
-    # { n = name, v = version } per program, sorted, each once: from Uninstall-key rows (DisplayName, DisplayVersion,
-    # SystemComponent, ParentKeyName). Windows parts and updates are left out.
+    # { n = name, v = version, p = publisher } per program, sorted, each once: from Uninstall-key rows (DisplayName,
+    # DisplayVersion, Publisher, SystemComponent, ParentKeyName). Windows parts and updates are left out.
     param([object[]]$Rows)
     $seen = @{}
     @($Rows | Where-Object { $_ -and "$($_.DisplayName)".Trim() -and "$($_.SystemComponent)" -ne '1' -and -not "$($_.ParentKeyName)" } |
         Sort-Object { "$($_.DisplayName)".Trim() } | ForEach-Object {
             $n = "$($_.DisplayName)".Trim(); $v = "$($_.DisplayVersion)".Trim()
-            if (-not $seen.ContainsKey("$n|$v")) { $seen["$n|$v"] = $true; [pscustomobject][ordered]@{ n = $n; v = $v } }
+            $pub = if ($_.PSObject.Properties['Publisher']) { "$($_.Publisher)".Trim() } else { '' }
+            if (-not $seen.ContainsKey("$n|$v")) { $seen["$n|$v"] = $true; [pscustomobject][ordered]@{ n = $n; v = $v; p = $pub } }
         })
 }
 
-function Get-InstalledPrograms {
-    # PC: ConvertTo-ProgramList from this PC's Uninstall keys (64-bit and 32-bit).
-    $rows = foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*') {
-        Get-ItemProperty -Path $k -ErrorAction SilentlyContinue | Select-Object DisplayName, DisplayVersion, SystemComponent, ParentKeyName
+function Get-ProgramRows {
+    # PC: the Uninstall-key rows of this PC: 64-bit, 32-bit, and the per-user installs (Zoom, Teams...) of everyone
+    # signed in now. It uses nothing else in this module, so the console also runs it on a PC over the network.
+    $keys = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+        'Registry::HKEY_USERS\*\Software\Microsoft\Windows\CurrentVersion\Uninstall\*')
+    foreach ($k in $keys) {
+        Get-ItemProperty -Path $k -ErrorAction SilentlyContinue | Select-Object DisplayName, DisplayVersion, Publisher, SystemComponent, ParentKeyName
     }
-    ConvertTo-ProgramList -Rows @($rows)
+}
+
+function Get-InstalledPrograms {
+    # PC: ConvertTo-ProgramList of this PC's Uninstall keys (Get-ProgramRows).
+    ConvertTo-ProgramList -Rows @(Get-ProgramRows)
 }
 
 function Save-AgentPrograms {
@@ -165,24 +173,69 @@ function Save-AgentPrograms {
     [IO.File]::WriteAllText([IO.Path]::Combine($dir, "$key.json"), ($o | ConvertTo-Json -Depth 4 -Compress), (New-Object Text.UTF8Encoding $false))
 }
 
-function Find-ProgramOnPcs {
+function Get-PcProgramList {
     <#
     .SYNOPSIS
-        Console, Computers tab Find software: the PCs whose program list has a program whose name (or name and version) contains
-        -Text (a * works as a wildcard), as @({ Computer, Program, Version, CheckedAt }), sorted by computer.
+        Console, Computers tab Installed apps: the program list a PC's agent sent last, as { Computer, CheckedAt
+        (local [datetime] or $null), Programs }, or $null when there is none. Found by -Serial, else by -ComputerName
+        (the newest list with that name).
     #>
-    param([Parameter(Mandatory)][string]$StatusFolder, [Parameter(Mandatory)][string]$Text)
-    $pattern = "*$($Text.Trim().Trim('*'))*"
+    param([Parameter(Mandatory)][string]$StatusFolder, [string]$Serial, [string]$ComputerName)
     $dir = [IO.Path]::Combine($StatusFolder, 'Agents', 'Programs')
-    $files = @(if ([IO.Directory]::Exists($dir)) { [IO.Directory]::GetFiles($dir, '*.json') })
-    @(foreach ($f in $files) {
-        try { $o = [IO.File]::ReadAllText($f) | ConvertFrom-Json } catch { continue }
-        foreach ($p in @($o.programs)) {
-            if ("$($p.n)" -like $pattern -or "$($p.n) $($p.v)" -like $pattern) {
-                [pscustomobject]@{ Computer = "$($o.computerName)"; Program = "$($p.n)"; Version = "$($p.v)"; CheckedAt = "$($o.checkedAt)" }
-            }
-        }
-    }) | Sort-Object Computer, Program
+    if (-not [IO.Directory]::Exists($dir)) { return $null }
+    $read = { param($f) try { [IO.File]::ReadAllText($f) | ConvertFrom-Json } catch { $null } }
+    $o = $null
+    if ("$Serial".Trim()) {
+        $f = [IO.Path]::Combine($dir, (("$Serial".Trim().ToUpperInvariant() -replace '[^A-Z0-9_-]', '_') + '.json'))
+        if ([IO.File]::Exists($f)) { $o = & $read $f }
+    }
+    if (-not $o -and "$ComputerName".Trim()) {
+        $name = "$ComputerName".Trim().ToUpperInvariant()
+        $o = @(foreach ($f in [IO.Directory]::GetFiles($dir, '*.json')) { $x = & $read $f; if ($x -and "$($x.computerName)".ToUpperInvariant() -eq $name) { $x } }) |
+            Sort-Object { if ($_.checkedAt -is [datetime]) { $_.checkedAt.ToUniversalTime().ToString('o') } else { "$($_.checkedAt)" } } -Descending | Select-Object -First 1
+    }
+    if (-not $o) { return $null }
+    $at = $null
+    # PowerShell 7's ConvertFrom-Json already makes the time a [datetime]; 5.1 leaves the text.
+    try {
+        if ($o.checkedAt -is [datetime]) { $at = $o.checkedAt.ToLocalTime() }
+        elseif ($o.checkedAt) { $at = ([datetime]::Parse("$($o.checkedAt)", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)).ToLocalTime() }
+    } catch { }
+    [pscustomobject]@{ Computer = "$($o.computerName)"; CheckedAt = $at; Programs = @($o.programs | Where-Object { $_ }) }
 }
 
-Export-ModuleMember -Function ConvertTo-ProgramList, Get-InstalledPrograms, Save-AgentPrograms, Find-ProgramOnPcs, ConvertTo-DiskHealth, ConvertTo-BatteryHealth, Get-PcHealth, Format-PcHealth, ConvertTo-PatchLevel, Get-PatchLevel, Format-PatchLevel
+function Select-Programs {
+    # Console: the programs (from a program list) whose name, version or publisher contains -Text, as rows for a grid
+    # ({ Name, Version, Publisher }). An empty -Text keeps them all.
+    param([object[]]$Programs, [string]$Text)
+    $t = "$Text".Trim()
+    @($Programs | Where-Object { $_ } | ForEach-Object {
+        [pscustomobject]@{ Name = "$($_.n)"; Version = "$($_.v)"; Publisher = $(if ($_.PSObject.Properties['p']) { "$($_.p)" } else { '' }) }
+    } | Where-Object { -not $t -or $_.Name.IndexOf($t, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $_.Version.IndexOf($t, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $_.Publisher.IndexOf($t, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+}
+
+function Read-RemotePrograms {
+    <#
+    .SYNOPSIS
+        Console: the program list of a PC read now over the network (PowerShell remoting, else its admin share, else
+        WMI: Open-RemoteChannel in RemoteReimage.psm1, which the caller imports). -ComputerName: its name, then other
+        addresses (the IP the Computers tab reached; DNS can be old). Throws one line saying why on failure.
+    #>
+    param([Parameter(Mandatory)][string[]]$ComputerName, [pscredential]$Credential)
+    $why = @()
+    foreach ($pc in @($ComputerName | Where-Object { "$_".Trim() } | Select-Object -Unique)) {
+        foreach ($method in 'WinRM', 'Smb', 'Wmi') {
+            $ch = $null
+            try {
+                $ch = Open-RemoteChannel -ComputerName $pc -Credential $Credential -Method $method
+                $rows = @(Invoke-RemoteChannel -Channel $ch -ScriptBlock ${function:Get-ProgramRows} -TimeoutSeconds 90)
+                return , @(ConvertTo-ProgramList -Rows $rows)
+            } catch {
+                $why += "$pc ${method}: $(@("$($_.Exception.Message)" -split "`r?`n" | Where-Object { $_.Trim() })[0])"
+            } finally { if ($ch) { Close-RemoteChannel $ch } }
+        }
+    }
+    throw "Could not read the apps on $($ComputerName[0]) ($($why -join '; '))"
+}
+
+Export-ModuleMember -Function ConvertTo-ProgramList, Get-ProgramRows, Get-InstalledPrograms, Save-AgentPrograms, Get-PcProgramList, Select-Programs, Read-RemotePrograms, ConvertTo-DiskHealth, ConvertTo-BatteryHealth, Get-PcHealth, Format-PcHealth, ConvertTo-PatchLevel, Get-PatchLevel, Format-PatchLevel

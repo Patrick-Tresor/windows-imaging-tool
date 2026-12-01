@@ -337,25 +337,19 @@
             <StackPanel DockPanel.Dock="Top">
               <TextBlock Style="{StaticResource SectionTitle}" Text="Computers in Active Directory"/>
               <TextBlock Style="{StaticResource HelpHint}" Text="The computers in your domain. Select PCs that are on and click Reimage; right-click for more. &#x24D8;"
-                         ToolTip="Reimage: each PC restarts into WinPE from the network boot image and deploys the answer file unattended, named by the answer file and kept in its OU; progress shows in its row and on the Dashboard. Reimage goes through each PC's agent (put there by deploys that report to the network share, or by Install agent in the right-click menu, which needs PowerShell remoting or file sharing on the PC with your account as administrator); a PC without an agent checking in gets it first, then is reimaged once it checks in. Right-click also has Cancel reimage and the log. The network share and the Active Directory account are set on the Deploy Settings tab."/>
+                         ToolTip="Double-click a PC for its installed apps. Reimage: each PC restarts into WinPE from the network boot image and deploys the answer file unattended, named by the answer file and kept in its OU; progress shows in its row and on the Dashboard. Reimage goes through each PC's agent (put there by deploys that report to the network share, or by Install agent in the right-click menu, which needs PowerShell remoting or file sharing on the PC with your account as administrator); a PC without an agent checking in gets it first, then is reimaged once it checks in. Right-click also has Cancel reimage and the log. The network share and the Active Directory account are set on the Deploy Settings tab."/>
             </StackPanel>
             <GroupBox DockPanel.Dock="Top" Header="1. Find computers" Padding="12,10" Margin="0,4,0,12">
               <Grid>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="120"/><ColumnDefinition Width="240"/><ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
                 <Label Content="Name or IP" VerticalAlignment="Center"/>
                 <TextBox x:Name="TxtAdName" Grid.Column="1" ToolTip="Part of a name (LAB), a pattern (LAB-*), an IP address (10.1.2.34), or a name and its IP (GWHZLG3 10.1.2.34) when DNS has an old address. Empty = all."/>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="16,0,0,0">
                   <Button x:Name="BtnAdSearch" MinWidth="120" Content="Search" Margin="0,0,10,0"/>
-                </StackPanel>
-                <!-- Has program: selects the PCs in the list whose agent reports it (Find-AdSoftware). -->
-                <Label Grid.Row="2" Content="Has program" VerticalAlignment="Center"/>
-                <TextBox x:Name="TxtAdProgram" Grid.Row="2" Grid.Column="1"
-                         ToolTip="Part of a program's name, * for any text (Zoom, Chrome 13*), then Enter: selects the PCs that have it, from the list each PC's agent sends every 6 hours."/>
-                <StackPanel Grid.Row="2" Grid.Column="2" Orientation="Horizontal" Margin="16,0,0,0">
-                  <Button x:Name="BtnAdFindSoftware" MinWidth="120" Content="Find" Margin="0,0,10,0"/>
+                  <Button x:Name="BtnAdInstalledApps" MinWidth="120" Content="Installed apps" Margin="0,0,10,0"
+                          ToolTip="Every app installed on the selected PC, with a search box (double-click a PC does the same): from the list its agent sends every 6 hours, or read from the PC now."/>
                 </StackPanel>
               </Grid>
             </GroupBox>

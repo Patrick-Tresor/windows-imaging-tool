@@ -34,7 +34,7 @@ Row actions live in right-click menus built by `Add-RowMenu` (`RowProgress.ps1`)
 script block (no closures: they would not see the console's functions), an optional When test that greys it out,
 and Items for a submenu. `Add-ColumnChooser` gives a grid's column headers a menu of columns to show, saved as
 `hiddenColumns.<grid>` in `console.json`. Results to read or copy (BitLocker key, LAPS, deploy history, a deploy
-preview, Has program) open in `DetailsWindow.xaml` (`Show-DetailsWindow`), not a message box; a hint such as
+preview) open in `DetailsWindow.xaml` (`Show-DetailsWindow`), not a message box; a hint such as
 "select a PC first" goes to the status bar.
 
 ## Deploy wizard

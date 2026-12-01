@@ -335,7 +335,7 @@ function Invoke-SlowRound {
         $script:lastHealth = Get-Date
         try { $script:health = Get-PcHealth } catch { $script:health = $null }
         try { $script:patch = Get-PatchLevel } catch { $script:patch = $null }
-        # The installed programs, for the Computers tab's Find software (their own file: they don't change often).
+        # The installed programs, for the Computers tab's Installed apps window (their own file: they don't change often).
         try { Save-AgentPrograms -StatusFolder $statusFolder -Serial $identity.serial -ComputerName $env:COMPUTERNAME -Programs @(Get-InstalledPrograms) }
         catch { Write-Log "Could not save the list of programs: $($_.Exception.Message)" }
     }

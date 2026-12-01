@@ -146,7 +146,12 @@ function Update-AdRowJobs {
     # (<Column>Base) comes back when the job lets go, unless the tab refreshed the column meanwhile
     # (<Column>Shown is what was written, so a refreshed value is seen as the new base).
     $g = $script:ui.GridAd
+    # No Install agent or Reimage running and none shown: nothing to write (saves a look per row and column on every
+    # refresh, Patrick 2026-12-01: the Computers tab was slow with many PCs).
+    $anyJob = @($script:WindowlessJobs | Where-Object { $_.RowTarget -and $_.RowTarget.Grid -eq 'ad' }).Count -gt 0
+    if (-not $anyJob -and -not $script:adRowJobsShown) { return }
     $changed = $false
+    $script:adRowJobsShown = $anyJob
     foreach ($r in @($g.ItemsSource | Where-Object { $_ })) {
         foreach ($col in 'Agent', 'Reimage') {
             $base = $r.PSObject.Properties["${col}Base"]

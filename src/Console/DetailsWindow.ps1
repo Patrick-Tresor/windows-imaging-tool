@@ -1,4 +1,4 @@
-# One window for what a lookup found (Computers tab: BitLocker key, LAPS password, Deploy history, Find software;
+# One window for what a lookup found (Computers tab: BitLocker key, LAPS password, Deploy history;
 # Answer Files: Preview a deploy). The text can be selected and copied, and a long list scrolls instead of being cut
 # off as in a message box.
 
