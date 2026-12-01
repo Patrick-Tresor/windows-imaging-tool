@@ -408,16 +408,22 @@ foreach ($f in 'src/RemoteReimage.psm1', 'src/Start-RemoteReimage.ps1') {
 $mainXaml = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../src/Console/MainWindow.xaml')
 Assert-Equal ($mainXaml -match 'Header="IP address" Binding="\{Binding IpAddress\}"') $true 'the Computers grid has an IP address column'
 $consoleText = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../src/Console/ImagingConsole.ps1')
-Assert-Equal ($consoleText -match 'NotePropertyName IpAddress') $true 'each Computers row gets its IP address'
+Assert-Equal ($consoleText -match '\$row\.IpAddress = \$ip') $true 'each Computers row gets its IP address'
 Assert-Equal ($consoleText -match 'Get-RemoteOnlineState -ComputerName \$Names -KnownAddress \$Known') $true 'the online check tries the addresses the agents reported'
 # The list shows before the online check is done: the check runs in its own runspace (Patrick, 2026-11-25).
 $search = $consoleText.Substring($consoleText.IndexOf('function Search-AdComputers'))
 $search = $search.Substring(0, $search.IndexOf("`nfunction "))
 Assert-Equal ($search -match 'Get-RemoteOnlineState') $false 'Search does not wait for the online check'
-Assert-Equal ($search -match 'Start-AdOnlineCheck') $true 'Search starts the online check in the background'
+Assert-Equal ($search -match '\$ps\.BeginInvoke\(\)' -and $search -match 'Get-AdComputers') $true 'Active Directory is asked in the background: the tab shows at once (Patrick, 2026-12-01)'
+$completeSearch = $consoleText.Substring($consoleText.IndexOf('function Complete-AdSearch'))
+$completeSearch = $completeSearch.Substring(0, $completeSearch.IndexOf("`nfunction "))
+Assert-Equal ($completeSearch -match 'Start-AdOnlineCheck') $true 'the list shows, then the online check starts in the background'
+$rowValues = $consoleText.Substring($consoleText.IndexOf('function Set-AdRowValues'))
+$rowValues = $rowValues.Substring(0, $rowValues.IndexOf("`nfunction "))
+Assert-Equal ($rowValues -match 'Add-Member' -or $rowValues -match 'Find-AgentCheckIn') $false 'the rows are filled from one check-in table, without Add-Member for each value'
 Assert-Equal ($consoleText -match '\$ps\.BeginInvoke\(\)') $true 'the online check runs asynchronously'
 Assert-Equal ($consoleText -match 'Get-AgentRowView[^\r\n]*-Checking:') $true 'the Agent column says None, checking... until the check is done'
-Assert-Equal ($consoleText -match 'Stop-AdOnlineCheck \}\)') $true 'closing the console stops a check still running'
+Assert-Equal ($consoleText -match 'Stop-AdOnlineCheck; Stop-AdSearch \}\)') $true 'closing the console stops a check or search still running'
 Assert-Equal ($consoleText -match '\$check\.Ip -and \(\$check\.Online -or -not \$agentIp\)') $true 'a PC the network check could not get into shows the address its agent reported'
 
 # When: the next time the clock shows that time.
