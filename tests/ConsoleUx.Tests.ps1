@@ -111,4 +111,11 @@ Assert-Equal ($code -match "Show-Error '(Select |Choose the )") $false 'no pop-u
 $wizSrc = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/DeployWizard.psm1')
 Assert-Equal ($wizSrc -match "\`$eraseBtn\.ForeColor = Get-ThemeColor 'Bad'" -and $wizSrc -match 'Set-ButtonRow -Buttons @\(\$w\.EraseButton\)') $true 'WinPE: Erase this PC in red, apart from Command prompt and Copy logs'
 
+# Rename asks in a console-style box that checks the name as it is typed, not the plain Visual Basic input box.
+Assert-Equal ($code -match 'Microsoft\.VisualBasic|InputBox\(') $false 'no Visual Basic input box in the console'
+$rename = [regex]::Match($code, "(?s)'rename' \{.*?\n        \}").Value
+Assert-Equal ($rename -match 'Show-NamePrompt') $true 'Rename asks in the name box'
+$prompt = [regex]::Match($code, "(?s)function Show-NamePrompt \{.*?\n\}").Value
+Assert-Equal ($prompt -match 'Add_TextChanged' -and $prompt -match 'Test-UnattendComputerName' -and $prompt -match 'MaxLength = 15') $true 'the name box checks the name as it is typed (15 at most, answer file rules)'
+
 Complete-Tests 'All console page tests passed.'

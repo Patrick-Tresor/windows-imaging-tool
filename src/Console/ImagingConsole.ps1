@@ -1834,6 +1834,42 @@ function Show-PickList {
     $pick.Value
 }
 
+function Show-NamePrompt {
+    # A small box to type a new computer name (Rename...), checked as it is typed with the answer file's rules
+    # (Test-UnattendComputerName): OK only for a valid name that differs from the current one; $null when cancelled.
+    param([string]$Title, [string]$Prompt, [string]$Current, [string]$Suggested)
+    $w = New-Object Windows.Window
+    $w.Title = $Title; $w.Owner = $window; $w.Width = 440; $w.SizeToContent = 'Height'; $w.ResizeMode = 'NoResize'; $w.WindowStartupLocation = 'CenterOwner'
+    try { $w.Resources.MergedDictionaries.Add($window.Resources) } catch { }
+    $panel = New-Object Windows.Controls.StackPanel; $panel.Margin = '16'
+    $label = New-Object Windows.Controls.TextBlock; $label.Text = $Prompt; $label.TextWrapping = 'Wrap'; $label.Margin = '0,0,0,10'
+    [void]$panel.Children.Add($label)
+    $box = New-Object Windows.Controls.TextBox; $box.MaxLength = 15; $box.CharacterCasing = 'Upper'; $box.Text = "$Suggested".ToUpperInvariant()
+    [void]$panel.Children.Add($box)
+    $why = New-Object Windows.Controls.TextBlock; $why.TextWrapping = 'Wrap'; $why.Margin = '0,6,0,0'; $why.MinHeight = 18
+    try { $why.Foreground = $window.FindResource('WarningBrush') } catch { }
+    [void]$panel.Children.Add($why)
+    $buttons = New-Object Windows.Controls.StackPanel; $buttons.Orientation = 'Horizontal'; $buttons.HorizontalAlignment = 'Right'; $buttons.Margin = '0,10,0,0'
+    $ok = New-Object Windows.Controls.Button; $ok.Content = 'Rename'; $ok.MinWidth = 90; $ok.IsDefault = $true; $ok.Margin = '0,0,8,0'
+    $cancel = New-Object Windows.Controls.Button; $cancel.Content = 'Cancel'; $cancel.MinWidth = 90; $cancel.IsCancel = $true
+    [void]$buttons.Children.Add($ok); [void]$buttons.Children.Add($cancel)
+    [void]$panel.Children.Add($buttons)
+    $w.Content = $panel
+    $check = {
+        $name = $box.Text.Trim()
+        $problem = if (-not $name) { '' } elseif ($name -eq "$Current".ToUpperInvariant()) { 'That is its name now.' } else { "$(Test-UnattendComputerName $name)" }
+        $why.Text = $problem
+        $ok.IsEnabled = [bool]($name -and -not $problem)
+    }
+    $box.Add_TextChanged($check)
+    & $check
+    $pick = @{ Value = $null }
+    $ok.Add_Click({ $pick.Value = $box.Text.Trim(); $w.DialogResult = $true })
+    $w.Add_ContentRendered({ $box.Focus(); $box.SelectAll() })
+    [void]$w.ShowDialog()
+    $pick.Value
+}
+
 function Send-AdAgentJob {
     # Computers tab right-click: Install an app..., Run a task..., Restart..., Rename... through the PC's agent (Patrick, 2026-12-01).
     param([ValidateSet('installapps', 'runtask', 'restart', 'rename')][string]$Action)
@@ -1874,12 +1910,9 @@ function Send-AdAgentJob {
             Set-Status "Sent $($row.Name) a restart (job $($job.id.Substring(0, 8)))."
         }
         'rename' {
-            Add-Type -AssemblyName Microsoft.VisualBasic
-            $new = [Microsoft.VisualBasic.Interaction]::InputBox("New name for $($row.Name) (letters, digits and dashes, 15 at most). The PC restarts 2 minutes later to take it.$who", 'Rename', $(if ($agent.serial) { "$($agent.serial)" } else { $row.Name }))
-            $new = "$new".Trim().ToUpperInvariant()
-            if (-not $new -or $new -eq $row.Name) { return }
-            $why = Test-UnattendComputerName $new
-            if ($why) { Show-Error $why; return }
+            $new = Show-NamePrompt -Title "Rename $($row.Name)" -Current $row.Name -Suggested $(if ($agent.serial) { "$($agent.serial)" } else { $row.Name }) `
+                -Prompt "New name for $($row.Name): letters, digits and dashes, 15 at most. The PC restarts 2 minutes later to take it.$who"
+            if (-not $new) { return }
             $job = New-AgentJob -StatusFolder $statusFolder -PrivateKey $key -CheckIn $agent -Action rename -NewName $new -DelaySeconds 120 -Message "IT is renaming this PC $new. It restarts in 2 minutes: save your work."
             Set-Status "Sent $($row.Name) a rename to $new (job $($job.id.Substring(0, 8))). The new name shows after its restart; the old AD account, if any is left, gets Delete old AD account."
         }
