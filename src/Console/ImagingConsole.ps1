@@ -111,6 +111,7 @@ Import-Module (Join-Path $srcDir 'ToolVersion.psm1') -Force
 . (Join-Path $PSScriptRoot 'CaptureWizard.ps1')
 . (Join-Path $PSScriptRoot 'AnswerEditor.ps1')
 . (Join-Path $PSScriptRoot 'ImageVersions.ps1')
+. (Join-Path $PSScriptRoot 'InstalledApps.ps1')
 . (Join-Path $PSScriptRoot 'UpdateImage.ps1')
 . (Join-Path $PSScriptRoot 'DriverDownloader.ps1')
 . (Join-Path $PSScriptRoot 'DriverImport.ps1')
@@ -1769,6 +1770,7 @@ Add-RowJobMenu -DataGrid $ui.GridAd -Grid 'ad' -Items @(
     @{ Header = 'Install agent'; Click = { Install-AgentOnSelected }; ToolTip = 'Puts the agent on the selected PCs over PowerShell remoting or file sharing, for PCs imaged before the agent existed. From then on they check in by themselves and take reimage jobs through it. Newly deployed PCs get it at deploy.' }
     @{ Header = 'Cancel reimage'; Click = { Stop-AdReimage } }
     @{ Header = 'Deploy history'; Click = { Show-AdDeployHistory }; ToolTip = 'Every deployment of this PC: date, result, answer file, image and time.' }
+    @{ Header = 'Installed apps'; Click = { Show-AdInstalledApps }; ToolTip = 'Every app installed on this PC, with a search box. Double-clicking the PC opens it too.' }
     @{ Separator = $true }
     @{ Header = 'Install an app...'; Click = { Send-AdAgentJob -Action installapps }; When = { param($r) [bool]($r -and $r.HasAgent) }
        ToolTip = 'Installs an application pack on this PC through its agent, without reimaging. Whoever is signed in can keep working.' }
@@ -1884,23 +1886,28 @@ function Show-AdLapsPassword {
     [Windows.MessageBox]::Show($window, "$($row.Name), $($p.Kind)`n`nAccount: $($p.Account)`nPassword: $($p.Password)$(if ($p.Expires) { "`nChanges on: $($p.Expires.ToString('yyyy-MM-dd HH:mm'))" })`n`nThe password is copied to the clipboard.", 'LAPS password', 'OK', 'Information') | Out-Null
 }
 
-function Find-AdSoftware {
-    if (-not (Test-RootReady)) { return }
-    $folder = Get-DashboardFolder
-    if (-not $folder) { Show-Error 'Set the network share on the Deploy Settings tab first: the agents send their program lists there.'; return }
-    Add-Type -AssemblyName Microsoft.VisualBasic
-    $text = [Microsoft.VisualBasic.Interaction]::InputBox('Program to look for (part of its name, * for any text), for example Zoom or Chrome 13*:', 'Find software', '')
-    if (-not "$text".Trim()) { return }
-    $found = @(Find-ProgramOnPcs -StatusFolder $folder -Text $text)
-    if (-not $found) { [Windows.MessageBox]::Show($window, "No PC has a program matching '$text' (PCs report their programs every 6 hours, once their agent is up to date).", 'Find software', 'OK', 'Information') | Out-Null; return }
-    $pcs = @($found | ForEach-Object Computer | Select-Object -Unique)
-    $lines = @($found | Select-Object -First 60 | ForEach-Object { "$($_.Computer)  $($_.Program) $($_.Version)" })
-    # The PCs found are selected in the list, so Install an app or Reimage can follow.
-    $ui.GridAd.SelectedItems.Clear()
-    foreach ($r in @($ui.GridAd.ItemsSource | Where-Object { $pcs -contains $_.Name })) { [void]$ui.GridAd.SelectedItems.Add($r) }
-    [Windows.MessageBox]::Show($window, "$($pcs.Count) PC(s) with '$text':`n`n$($lines -join "`n")$(if ($found.Count -gt 60) { "`n... and $($found.Count - 60) more" })`n`nThose listed here are selected.", 'Find software', 'OK', 'Information') | Out-Null
+function Show-AdInstalledApps {
+    # Every app installed on the selected PC (InstalledApps.ps1): its agent's list, else read from the PC now.
+    $row = $ui.GridAd.SelectedItem
+    if (-not $row -or -not $row.Name) { Set-Status 'Select a PC first.'; return }
+    $folder = $(if (Test-ContentRoot $script:root) { Get-DashboardFolder })
+    $cred = $null; $credProblem = ''
+    try { if (Test-ContentRoot $script:root) { $cred = Get-AdCredential } } catch { $credProblem = $_.Exception.Message }
+    # Its name first, then the address the tab reached (DNS can be old).
+    $addresses = [string[]]@(@("$($row.Address)", "$($row.IpAddress)") | Where-Object { $_ })
+    Show-InstalledAppsDialog -Owner $window -ComputerName "$($row.Name)" -Address $addresses -Serial "$($row.Serial)" -StatusFolder "$folder" `
+        -Credential $cred -CredentialProblem $credProblem -SrcDir $srcDir
 }
-$ui.BtnAdFindSoftware.Add_Click({ Invoke-Safely { Find-AdSoftware } })
+$ui.BtnAdInstalledApps.Add_Click({ Invoke-Safely { Show-AdInstalledApps } })
+# Double-click a PC: its installed apps (Patrick, 2026-12-01).
+$ui.GridAd.Add_MouseDoubleClick({
+    param($s, $e)
+    Invoke-Safely {
+        $hit = $e.OriginalSource -as [Windows.DependencyObject]
+        while ($hit -and -not ($hit -is [Windows.Controls.DataGridRow])) { $hit = [Windows.Media.VisualTreeHelper]::GetParent($hit) }
+        if ($hit) { Show-AdInstalledApps }
+    }
+})
 
 function Show-AdDeployHistory {
     $row = $ui.GridAd.SelectedItem
