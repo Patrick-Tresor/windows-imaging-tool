@@ -1958,8 +1958,7 @@ function Show-AdInstalledApps {
         -Credential $cred -CredentialProblem $credProblem -HasAgent:([bool]$row.HasAgent) -SrcDir $srcDir
     if ($next -eq 'installapps') { Send-AdAgentJob -Action installapps }
 }
-$ui.BtnAdInstalledApps.Add_Click({ Invoke-Safely { Show-AdInstalledApps } })
-# Double-click a PC: its installed apps (Patrick, 2026-12-01).
+# Double-click a PC (or right-click > Look up > Installed apps): its installed apps (Patrick, 2026-12-01).
 $ui.GridAd.Add_MouseDoubleClick({
     param($s, $e)
     Invoke-Safely {

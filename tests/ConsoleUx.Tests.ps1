@@ -118,4 +118,8 @@ Assert-Equal ($rename -match 'Show-NamePrompt') $true 'Rename asks in the name b
 $prompt = [regex]::Match($code, "(?s)function Show-NamePrompt \{.*?\n\}").Value
 Assert-Equal ($prompt -match 'Add_TextChanged' -and $prompt -match 'Test-UnattendComputerName' -and $prompt -match 'MaxLength = 15') $true 'the name box checks the name as it is typed (15 at most, answer file rules)'
 
+# Installed apps: double-click a PC or right-click > Look up; no button of its own beside Search.
+Assert-Equal $byName.ContainsKey('BtnAdInstalledApps') $false 'Computers tab: no Installed apps button (double-click or Look up)'
+Assert-Equal ($code -match "Header = 'Installed apps'; Click = \{ Show-AdInstalledApps \}" -and $code -match 'GridAd\.Add_MouseDoubleClick') $true 'Installed apps opens from Look up and by double-click'
+
 Complete-Tests 'All console page tests passed.'

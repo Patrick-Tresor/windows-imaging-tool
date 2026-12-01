@@ -348,8 +348,6 @@
                 <TextBox x:Name="TxtAdName" Grid.Column="1" ToolTip="Part of a name (LAB), a pattern (LAB-*), an IP address (10.1.2.34), or a name and its IP (GWHZLG3 10.1.2.34) when DNS has an old address. Empty = all."/>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="16,0,0,0">
                   <Button x:Name="BtnAdSearch" MinWidth="120" Content="Search" Margin="0,0,10,0"/>
-                  <Button x:Name="BtnAdInstalledApps" MinWidth="120" Content="Installed apps" Margin="0,0,10,0"
-                          ToolTip="Every app installed on the selected PC, with a search box (double-click a PC does the same): from the list its agent sends every 6 hours, or read from the PC now."/>
                 </StackPanel>
               </Grid>
             </GroupBox>
