@@ -109,3 +109,6 @@ Test PC used so far: Dell Latitude 5521 (Intel VMD on). Add a second maker (HP o
 | 5.16 | Answer Files: right-click **Preview a deploy...**, pick a model in the catalog, then "Another HP model" | The model's pack, then the HP fallback; apps and tasks as in the answer file; a missing app is marked Problem |
 | 5.17 | Media tab: plug in a stick built before, change an image, click **Check the stick** | Notepad lists the image as older on the stick; after **Build media**, Check says it matches |
 | 5.18 | Deploy an answer file to a PC whose disk is smaller than the image (or a VM with a 30 GB disk and a 28 GB image) | The wizard stops with "The disk is ... but this image needs at least ...", nothing erased; on a 4 GB PC the summary shows the memory warning only when it reports under 3.5 GB |
+| 5.19 | Right-click a PC: **Run a task...**, pick a FIRSTBOOT task (for example one that writes a file) | The Agent column says the task succeeded; the file is there; `C:\ProgramData\ImagingTool\Agent\Logs\Task-<name>.log` has its output |
+| 5.20 | Fill a test PC's C: to under 10 GB free, wait 5 minutes | Its **Health** says "C: N GB free" in orange; the tooltip says how much is free |
+| 5.21 | Images tab with an image captured or updated more than 45 days ago | **Last updated** says "N days old: update it" in orange; after Update image... it is back to normal |

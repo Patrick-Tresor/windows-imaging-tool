@@ -56,7 +56,9 @@ menu (the buttons under a list add something new or run the page's main action).
   [Updating an image](#updating-an-image)), **Versions...** (or double-click the image), which lists its
   earlier versions (see [Image versions and rollback](#image-versions-and-rollback)) and compares one with the
   current image, and **Open the log**
-  for its capture or update log (or the log of what runs on it now).
+  for its capture or update log (or the log of what runs on it now). **Last updated** turns orange when the image's
+  last update (or its capture, if it was never updated) is more than 45 days old: Update image... adds the
+  latest cumulative update, so new PCs don't start a month or more behind.
 - **Driver Library**: **Find a model online** searches the Dell, HP and Lenovo
   driver pack catalogs for a model, SKU or machine type; pick the pack and it
   downloads, checks, extracts and registers it. **Import...** adds a pack you already have
@@ -124,7 +126,7 @@ menu (the buttons under a list add something new or run the page's main action).
 - **Computers**: the computers in your Active Directory, to reimage them over
   the network (see [Reimage computers from Active Directory](#reimage-computers-from-active-directory)).
   **Reimage...** is under the list; right-click PCs for **Reimage...**, **Install agent**, **Cancel reimage**,
-  **Install an app...**, **Restart...**, **Rename...** (through the PC's agent, see below), **BitLocker
+  **Install an app...**, **Run a task...**, **Restart...**, **Rename...** (through the PC's agent, see below), **BitLocker
   recovery key** and **LAPS password** (read from the PC's computer account; the newest key or the password is
   copied to the clipboard; your account needs the right to read them), **Deploy history** (every deployment of
   that PC: date, result, answer file, image, time), **Delete old AD account...**, **Open the log** and
@@ -132,7 +134,7 @@ menu (the buttons under a list add something new or run the page's main action).
   name, `*` for any text, such as `Chrome 13*`) from the program lists the agents send every 6 hours, lists
   them and selects their rows. From the PC's agent, three more columns (point at
   one for the details; orange when it needs a look): **Health** (disk health and wear, battery capacity: orange
-  for a disk Windows calls unhealthy or 80% worn, or a battery under 60%), **Updates** (the date of the last
+  for a disk Windows calls unhealthy or 80% worn, a battery under 60%, or less than 10 GB free on C:), **Updates** (the date of the last
   Windows update installed: orange after 45 days) and **Warranty** (the end date from the maker: orange when it
   ended or ends within 60 days; needs your API key, Deploy Settings section 6). A reimage names the PC by the
   answer file, so a PC that had another name leaves its old computer account behind: its row says
@@ -332,8 +334,11 @@ the share, written as the computer account, like first boot's status.
   starts again. An agent from before updates (old) needs **Install agent** once.
 - **Failed apps**: an hour after first boot, then hourly (up to 3 tries), the
   agent installs again the applications that failed at first boot.
-- **Install an app, restart, rename**: right-click a PC whose agent is checking in. **Install an app...**
-  sends the pack you pick as a signed job, installed as first boot does. **Restart...** restarts it after
+- **Install an app, run a task, restart, rename**: right-click a PC whose agent is checking in. **Install an app...**
+  sends the pack you pick as a signed job, installed as first boot does. **Run a task...** sends a task from the
+  task library the same way; the agent runs it now as SYSTEM with its timeout and success codes (a FIRSTLOGON
+  task too, so not as the user; a POSTIMAGE task asks first, as it was made for WinPE). Its output goes to
+  `C:\ProgramData\ImagingTool\Agent\Logs\Task-<name>.log` and the result to the Agent column. **Restart...** restarts it after
   2 minutes, with a notice to whoever is signed in. **Rename...** (the serial number is suggested) renames it
   and restarts it. A domain may refuse a rename made by the PC itself: the row then says why, and renaming the
   account in Active Directory is the way.

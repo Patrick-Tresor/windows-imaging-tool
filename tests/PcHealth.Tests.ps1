@@ -22,6 +22,14 @@ Assert-Equal "$($worn.Text)|$($worn.Warn)" 'Disk worn 91%, Battery 45%|True' 'he
 $bad = Format-PcHealth ([pscustomobject]@{ disks = @([pscustomobject]@{ model = 'HDD'; health = 'Warning'; wear = $null; tempC = $null }); battery = $null })
 Assert-Equal "$($bad.Text)|$($bad.Warn)" 'Disk Warning|True' 'health: Windows says the disk is not healthy'
 Assert-Equal (Format-PcHealth $null).Text '' 'health: nothing reported yet'
+$low = Format-PcHealth ([pscustomobject]@{ disks = $rows; battery = 82 }) -FreeC ([int64]6.5GB)
+Assert-Equal "$($low.Text)|$($low.Warn)" 'C: 6 GB free|True' 'health: less than 10 GB free on C: is orange'
+Assert-Equal ($low.Detail -match 'C: drive: 6\.5 GB free \(less than 10 GB') $true 'health: the tooltip says why'
+$roomy = Format-PcHealth ([pscustomobject]@{ disks = $rows; battery = 82 }) -FreeC ([int64]120GB)
+Assert-Equal "$($roomy.Text)|$($roomy.Warn)|$($roomy.Detail -match 'C: drive: 120\.0 GB free')" 'OK, battery 82%|False|True' 'health: enough room, free space in the tooltip'
+$onlyFree = Format-PcHealth $null -FreeC 4GB
+Assert-Equal "$($onlyFree.Text)|$($onlyFree.Warn)" 'C: 4 GB free|True' 'health: low space shows before the first health report'
+Assert-Equal "$((Format-PcHealth $null -FreeC '').Text)|$((Format-PcHealth $null -FreeC '').Warn)" '|False' 'health: free space not reported'
 
 $hf = @([pscustomobject]@{ HotFixID = 'KB5001'; InstalledOn = [datetime]'2026-10-01' }, [pscustomobject]@{ HotFixID = 'KB5002'; InstalledOn = [datetime]'2026-11-12' }, [pscustomobject]@{ HotFixID = 'KB1'; InstalledOn = $null })
 $p = ConvertTo-PatchLevel -HotFixes $hf -Build '26100' -Ubr 2314

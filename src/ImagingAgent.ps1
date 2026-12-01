@@ -64,8 +64,9 @@ Write-Log "Agent starting: PowerShell $($PSVersionTable.PSVersion) as $([Securit
 # DeployStatus.psm1 the same way, before ImagingAgent.psm1 (which then reuses it): Update-LocalDeployResult.
 # AppPack.psm1: install apps jobs run the same app pack code first boot runs (Invoke-AppReinstall).
 # PcHealth.psm1: the Health and Updates columns (Get-PcHealth, Get-PatchLevel).
+# TaskPack.psm1: run task jobs run a task library script as first boot does (Invoke-TaskPack).
 # Each one stops the agent with its reason in the log (an antivirus blocking a module says so here).
-foreach ($m in 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1', 'PcHealth.psm1') {
+foreach ($m in 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1', 'PcHealth.psm1', 'TaskPack.psm1') {
     try { Import-Module ([IO.Path]::Combine($dir, $m)) -Force -ErrorAction Stop }
     catch { Write-Log "Could not load ${m}: $($_.Exception.Message). The agent stops."; exit 1 }
 }
@@ -251,6 +252,38 @@ function Invoke-AppsJob($Job, [string]$JobDir) {
     }
 }
 
+function Invoke-TaskJob($Job, [string]$JobDir) {
+    # Computers tab, Run a task...: copy the task's folder the console put next to the job, check it against the signed
+    # hash, and run it as SYSTEM with its timeout and success codes, as first boot does. Its output goes to
+    # C:\ProgramData\ImagingTool\Agent\Logs\Task-<name>.log; the last line shows in the Computers tab.
+    $name = "$($Job.task)"
+    $work = [IO.Path]::Combine($dir, 'Work\Task', $name)
+    try {
+        Set-JobState $Job 'Running' "Copying task $name"
+        $parent = [IO.Path]::GetDirectoryName($work)
+        if ([IO.Directory]::Exists($parent)) { [IO.Directory]::Delete($parent, $true) }
+        Copy-AgentFolder -Source ([IO.Path]::Combine($JobDir, 'Task')) -Destination $work
+        $hash = Get-AgentPayloadHash $work
+        if ($hash -ne "$($Job.payloadSha256)".ToUpperInvariant()) { throw "the task's SHA-256 ($hash) is not the one the console signed" }
+        $def = Read-TaskPack -TaskRoot $parent -Name $name
+        $problems = @(Test-TaskPack -Definition $def -Folder $work)
+        if ($problems) { throw $problems[0] }
+        $logs = [IO.Path]::Combine($dir, 'Logs')
+        [void][IO.Directory]::CreateDirectory($logs)
+        $log = [IO.Path]::Combine($logs, "Task-$name.log")
+        Set-JobState $Job 'Running' "Running task $name"
+        $r = Invoke-TaskPack -Definition $def -Folder $work -LogPath $log -Log { param($m) Write-Log $m }
+        Write-Log "Task ${name}: $($r.Status), $($r.Message)"
+        Set-JobState $Job $(if ($r.Status -eq 'Succeeded') { 'Done' } else { 'Failed' }) "Task ${name}: $($r.Message)"
+    } catch {
+        Write-Log "Job $($Job.id) FAILED: $($_.Exception.Message)"
+        Set-JobState $Job 'Failed' $_.Exception.Message
+    } finally {
+        try { [IO.Directory]::Delete($JobDir, $true) } catch { }
+        try { $p = [IO.Path]::Combine($dir, 'Work\Task'); if ([IO.Directory]::Exists($p)) { [IO.Directory]::Delete($p, $true) } } catch { }
+    }
+}
+
 function Invoke-UpdateJob($Job, [string]$JobDir) {
     # The console's new agent: copy its files next to the job, check them against the signed hash, put them in place
     # of this agent's own, and start again (a new run of the task, a few seconds after this one ends).
@@ -352,6 +385,7 @@ function Invoke-AgentJob {
     if ($job.action -eq 'installapps') { Invoke-AppsJob $job $jobDir; return }
     if ($job.action -eq 'update') { Invoke-UpdateJob $job $jobDir; return }
     if ($job.action -in 'restart', 'rename') { Invoke-RestartJob $job; return }
+    if ($job.action -eq 'runtask') { Invoke-TaskJob $job $jobDir; return }
     Set-JobState $job 'Running' 'Copying the boot image'
     $work = [IO.Path]::Combine($dir, 'Work')
     $wim = [IO.Path]::Combine($work, 'boot.wim')

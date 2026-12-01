@@ -73,7 +73,13 @@
               <DataGridTextColumn Header="Size (GB)" Binding="{Binding SizeGB}" Width="90"/>
               <DataGridTextColumn Header="Earlier versions" Binding="{Binding Versions}" Width="110"/>
               <DataGridTextColumn Header="Modified" Binding="{Binding Modified, StringFormat=yyyy-MM-dd HH:mm}" Width="130"/>
-              <DataGridTextColumn Header="Last updated" Binding="{Binding Updated}" Width="2*"/>
+              <DataGridTextColumn Header="Last updated" Binding="{Binding Updated}" Width="2*">
+                <DataGridTextColumn.ElementStyle>
+                  <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding UpdatedDetail}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                    <Style.Triggers><DataTrigger Binding="{Binding UpdatedWarn}" Value="True"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger></Style.Triggers>
+                  </Style>
+                </DataGridTextColumn.ElementStyle>
+              </DataGridTextColumn>
               <DataGridTextColumn Header="Editions (index: name)" Binding="{Binding Indexes}" Width="3*"/>
               <!-- A capture, update or rollback of the image: "Capturing the image 35%, about 20 min left" with a bar; a
                    failure stays until Clear the message (right-click). RowProgress.ps1. -->

@@ -1419,7 +1419,7 @@ function Set-AdRowValues($States, $CheckIns) {
         $_ | Add-Member -NotePropertyName HasAgent -NotePropertyValue ([bool]($agent -and $agent.Online)) -Force
         # An agent that trusts another console key refuses this console's jobs: Reimage installs it again first.
         # Health, Updates and Warranty columns: from the agent's check-in and the warranty cache (Patrick, 2026-12-01).
-        $h = Format-PcHealth $(if ($agent -and $agent.PSObject.Properties['health']) { $agent.health })
+        $h = Format-PcHealth $(if ($agent -and $agent.PSObject.Properties['health']) { $agent.health }) -FreeC $(if ($agent -and $agent.PSObject.Properties['freeC']) { $agent.freeC })
         $u = Format-PatchLevel $(if ($agent -and $agent.PSObject.Properties['patch']) { $agent.patch })
         $w = Format-Warranty -Entry $(if ($agent) { Get-CachedWarranty -Cache $script:warrantyCache -Serial "$($agent.serial)" }) -Maker $(if ($agent) { "$($agent.maker)" }) -Configured:(@($script:warrantyReady) -contains (Get-WarrantyMaker $(if ($agent) { "$($agent.maker)" })))
         foreach ($pair in @(@('Health', $h.Text), @('HealthDetail', $h.Detail), @('HealthWarn', $h.Warn), @('Updates', $u.Text), @('UpdatesDetail', $u.Detail), @('UpdatesWarn', $u.Warn),
@@ -1686,6 +1686,8 @@ Add-RowJobMenu -DataGrid $ui.GridAd -Grid 'ad' -Items @(
     @{ Separator = $true }
     @{ Header = 'Install an app...'; Click = { Send-AdAgentJob -Action installapps }; When = { param($r) [bool]($r -and $r.HasAgent) }
        ToolTip = 'Installs an application pack on this PC through its agent, without reimaging. Whoever is signed in can keep working.' }
+    @{ Header = 'Run a task...'; Click = { Send-AdAgentJob -Action runtask }; When = { param($r) [bool]($r -and $r.HasAgent) }
+       ToolTip = 'Runs a script from the task library on this PC now, through its agent, as SYSTEM.' }
     @{ Header = 'Restart...'; Click = { Send-AdAgentJob -Action restart }; When = { param($r) [bool]($r -and $r.HasAgent) }
        ToolTip = 'Restarts this PC through its agent, after a 2-minute notice to whoever is signed in.' }
     @{ Header = 'Rename...'; Click = { Send-AdAgentJob -Action rename }; When = { param($r) [bool]($r -and $r.HasAgent) }
@@ -1722,8 +1724,8 @@ function Show-PickList {
 }
 
 function Send-AdAgentJob {
-    # Computers tab right-click: Install an app..., Restart..., Rename... through the PC's agent (Patrick, 2026-12-01).
-    param([ValidateSet('installapps', 'restart', 'rename')][string]$Action)
+    # Computers tab right-click: Install an app..., Run a task..., Restart..., Rename... through the PC's agent (Patrick, 2026-12-01).
+    param([ValidateSet('installapps', 'runtask', 'restart', 'rename')][string]$Action)
     if (-not (Test-RootReady)) { return }
     $row = $ui.GridAd.SelectedItem
     if (-not $row) { return }
@@ -1743,6 +1745,17 @@ function Send-AdAgentJob {
             if (-not $app) { return }
             $job = New-AgentJob -StatusFolder $statusFolder -PrivateKey $key -CheckIn $agent -Action installapps -Apps @($app) -AppRoot $appRoot -Message "IT is installing $app on this PC."
             Set-Status "Sent $($row.Name) a job to install $app (job $($job.id.Substring(0, 8))). Its Agent column shows how it goes."
+        }
+        'runtask' {
+            $taskRoot = Join-Path $script:root 'Tasks'
+            $tasks = @(Get-ChildItem -LiteralPath $taskRoot -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'task.json') } | ForEach-Object Name | Sort-Object)
+            if (-not $tasks) { Show-Error "There is no task in $taskRoot. Add one on the Applications and Tasks tab."; return }
+            $task = Show-PickList -Title "Run a task on $($row.Name)" -Prompt 'Pick the task to run. The agent runs it now as SYSTEM, with its timeout and success codes, as first boot does (a FIRSTLOGON task too, so not as the user).' -Items $tasks
+            if (-not $task) { return }
+            $def = Read-TaskPack -TaskRoot $taskRoot -Name $task
+            if ($def.phase -eq 'POSTIMAGE' -and -not (Confirm-Action "$task is a POSTIMAGE task: it was made to run in WinPE on the new Windows partition (W:). Run it on $($row.Name)'s Windows anyway?")) { return }
+            $job = New-AgentJob -StatusFolder $statusFolder -PrivateKey $key -CheckIn $agent -Action runtask -Task $task -TaskRoot $taskRoot -Message "IT is running $task on this PC."
+            Set-Status "Sent $($row.Name) a job to run $task (job $($job.id.Substring(0, 8))). Its Agent column shows the result."
         }
         'restart' {
             if (-not (Confirm-Action "Restart $($row.Name) in 2 minutes?$who They get a notice to save their work.")) { return }

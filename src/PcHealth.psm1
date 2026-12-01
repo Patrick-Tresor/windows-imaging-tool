@@ -9,6 +9,8 @@ $script:DiskWornPercent = 80
 $script:BatteryWornPercent = 60
 # Windows is behind when its last update is older than this.
 $script:PatchLateDays = 45
+# C: is low on space below this (Windows updates need about 10 GB; Patrick, 2026-12-01).
+$script:LowFreeBytes = [int64]10GB
 
 function ConvertTo-DiskHealth {
     <#
@@ -58,10 +60,18 @@ function Format-PcHealth {
     <#
     .SYNOPSIS
         Console, Computers tab: the Health column for a check-in's health ("OK", "Disk worn 85%", "Battery 52%",
-        "Disk Unhealthy"), the tooltip with every disk and the battery, and Warn when something needs replacing.
+        "Disk Unhealthy", "C: 6 GB free"), the tooltip with every disk and the battery, and Warn when something needs
+        replacing or C: has less than 10 GB free. -FreeC: the free bytes on C: from the agent's check-in (every 5 minutes).
     #>
-    param($Health)
-    if (-not $Health) { return [pscustomobject]@{ Text = ''; Detail = 'The agent has not reported health yet (an older agent, or it checks every 6 hours).'; Warn = $false } }
+    param($Health, $FreeC)
+    $free = [int64]-1
+    if ($null -ne $FreeC -and "$FreeC" -ne '') { try { $free = [int64]$FreeC } catch { $free = -1 } }
+    $low = if ($free -ge 0 -and $free -lt $script:LowFreeBytes) { "C: $([Math]::Floor($free / 1GB)) GB free" } else { $null }
+    $freeLine = if ($free -ge 0) { "C: drive: $('{0:N1}' -f ($free / 1GB)) GB free$(if ($low) { ' (less than 10 GB: Windows updates may fail; empty the Recycle Bin, Downloads or run Disk Cleanup)' })" } else { $null }
+    if (-not $Health) {
+        if ($low) { return [pscustomobject]@{ Text = $low; Detail = $freeLine; Warn = $true } }
+        return [pscustomobject]@{ Text = ''; Detail = (@('The agent has not reported health yet (an older agent, or it checks every 6 hours).', $freeLine) | Where-Object { $_ }) -join "`n"; Warn = $false }
+    }
     $problems = @(); $detail = @()
     foreach ($d in @($Health.disks)) {
         if (-not $d) { continue }
@@ -76,6 +86,8 @@ function Format-PcHealth {
         $detail += "Battery: holds $($Health.battery)% of its design capacity"
         if ([int]$Health.battery -lt $script:BatteryWornPercent) { $problems += "Battery $($Health.battery)%" }
     }
+    if ($freeLine) { $detail += $freeLine }
+    if ($low) { $problems += $low }
     $text = if ($problems) { $problems -join ', ' } elseif ($null -ne $Health.battery -and "$($Health.battery)" -ne '') { "OK, battery $($Health.battery)%" } else { 'OK' }
     [pscustomobject]@{ Text = $text; Detail = ($detail -join "`n"); Warn = [bool]$problems }
 }

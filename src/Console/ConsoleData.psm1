@@ -59,8 +59,34 @@ function Test-ContentRoot {
 
 #region Images
 
+# An image is old when its last update (or its capture, when it was never updated) is more than this many days ago:
+# Microsoft ships a cumulative update every month (Patrick, 2026-12-01).
+$script:ImageOldDays = 45
+
+function Get-ImageFreshness {
+    <#
+    .SYNOPSIS
+        Images tab, Last updated column: { Text, Detail, Warn }. -LastUpdated is the newest update record's date
+        ('yyyy-MM-dd HH:mm', or empty), -Captured the image file's date. Warn (orange) after 45 days: PCs deployed from
+        it then start without a month or more of security updates, and spend their first hours downloading them.
+    #>
+    param([string]$LastUpdated, [datetime]$Captured, [datetime]$Now = (Get-Date))
+    $at = $null; $what = 'updated'
+    $d = [datetime]::MinValue
+    if ("$LastUpdated".Trim() -and [datetime]::TryParse("$LastUpdated", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$d)) { $at = $d }
+    if (-not $at) { $at = $Captured; $what = 'captured' }
+    if (-not $at -or $at -eq [datetime]::MinValue) { return [pscustomobject]@{ Text = ''; Detail = ''; Warn = $false } }
+    $days = [int][Math]::Floor(($Now.Date - $at.Date).TotalDays)
+    $old = $days -gt $script:ImageOldDays
+    [pscustomobject]@{
+        Text   = $(if ($old) { "$days days old: update it" } else { '' })
+        Detail = "Last $what $($at.ToString('yyyy-MM-dd')), $days day$(if ($days -ne 1) { 's' }) ago.$(if ($old) { " More than $script:ImageOldDays days: right-click the image, Update image... adds the latest cumulative update." })"
+        Warn   = $old
+    }
+}
+
 function Get-ImageList {
-    param([Parameter(Mandatory)][string]$ContentRoot)
+    param([Parameter(Mandatory)][string]$ContentRoot, [datetime]$Now = (Get-Date))
     $dir = Join-Path $ContentRoot 'Images'
     $files = Get-ChildItem -Path $dir -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Extension -in '.wim', '.esd' }
@@ -74,13 +100,16 @@ function Get-ImageList {
             } catch { $indexes = '(could not read image)' }
         }
         $last = @(Get-ImageServicingHistory -ImagePath $f.FullName) | Select-Object -Last 1
+        $fresh = Get-ImageFreshness -LastUpdated $(if ($last) { "$($last.date)" }) -Captured $f.LastWriteTime -Now $Now
         [pscustomobject]@{
             Name     = $f.Name
             SizeGB   = [Math]::Round((($parts | Measure-Object Length -Sum).Sum) / 1GB, 2)
             Modified = $f.LastWriteTime
             Indexes  = $indexes
             Versions = @(Get-ImageVersions -ImagePath $f.FullName).Count
-            Updated  = if ($last) { '{0} ({1})' -f $last.date, ((@($last.packages | Where-Object result -eq 'Installed').package | Select-Object -Unique | ForEach-Object { Get-UpdateKB $_ }) -join ', ') } else { '' }
+            Updated  = (@($(if ($last) { '{0} ({1})' -f $last.date, ((@($last.packages | Where-Object result -eq 'Installed').package | Select-Object -Unique | ForEach-Object { Get-UpdateKB $_ }) -join ', ') }), $fresh.Text) | Where-Object { $_ }) -join ', '
+            UpdatedDetail = $fresh.Detail
+            UpdatedWarn   = $fresh.Warn
             FullName = $f.FullName
         }
     }
@@ -1289,7 +1318,7 @@ function ConvertTo-NotifySettings {
 
 #endregion
 
-Export-ModuleMember -Function Get-WeeklySummaryAction, Test-WeeklySummaryTask, Set-WeeklySummaryTask, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot, Remove-SampleDriverEntries, Merge-LenovoSkuEntries,
+Export-ModuleMember -Function Get-ImageFreshness, Get-WeeklySummaryAction, Test-WeeklySummaryTask, Set-WeeklySummaryTask, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot, Remove-SampleDriverEntries, Merge-LenovoSkuEntries,
     Get-ImageList, Get-DriverCatalog, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
     Get-DeploySettings, Save-DeploySettings, Get-WinPEPasswordPath, Save-WinPEPassword, Read-WinPEPassword,
     Get-ScanExclusionFolders, Get-ScanExclusionTodo, Add-ScanExclusionsDone, Read-ScanExclusionResult, Get-ScanExclusionTip,
