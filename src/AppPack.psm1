@@ -232,8 +232,10 @@ function Get-InstallerInfo {
     } elseif ($info.PackageName) {
         $info.Detection = ConvertTo-DetectionRule ([pscustomobject]@{ type = 'appx'; target = $info.PackageName })
     } elseif ($info.Type -ne 'script' -and $info.DisplayName) {
-        # Most installers register under their product name in Programs and Features.
-        $info.Detection = ConvertTo-DetectionRule ([pscustomobject]@{ type = 'uninstall'; target = "$($info.DisplayName)*" })
+        # Most installers register under their product name in Programs and Features, often with a version,
+        # language or architecture that changes ('Mozilla Firefox (x64 en-US)'): the name without those.
+        $stem = Get-UninstallNameStem $info.DisplayName
+        $info.Detection = ConvertTo-DetectionRule ([pscustomobject]@{ type = 'uninstall'; target = "$(if ($stem.Length -ge 3) { $stem } else { $info.DisplayName })*" })
     }
     [pscustomobject]$info
 }
