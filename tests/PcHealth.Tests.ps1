@@ -50,7 +50,7 @@ try {
     Assert-Equal (Test-Path (Join-Path $st 'Agents/Programs/ABC_1.json')) $true 'programs: one file per serial, safe name'
     $hits = @(Find-ProgramOnPcs -StatusFolder $st -Text 'chrome')
     Assert-Equal (($hits | ForEach-Object { "$($_.Computer) $($_.Version)" }) -join '|') 'PC01 131.0|PC02 130.0' 'find software: every PC with it, by computer'
-    Assert-Equal @(Find-ProgramOnPcs -StatusFolder $st -Text 'zoom*6.2').Count 1 'find software: * is a wildcard'
+    Assert-Equal @(Find-ProgramOnPcs -StatusFolder $st -Text 'zoom*place').Count 1 'find software: * is a wildcard'
     Assert-Equal @(Find-ProgramOnPcs -StatusFolder $st -Text 'Firefox').Count 0 'find software: nothing found'
     Assert-Equal @(Find-ProgramOnPcs -StatusFolder (Join-Path $st 'none') -Text 'x').Count 0 'find software: no lists yet'
 } finally { Remove-Item -LiteralPath $st -Recurse -Force -ErrorAction SilentlyContinue }

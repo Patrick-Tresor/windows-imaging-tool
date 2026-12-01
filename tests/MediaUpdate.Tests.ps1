@@ -118,6 +118,7 @@ try {
     New-File (Join-Path $csrc 'Images/Win11.wim') 'image-v2-longer'
     New-File (Join-Path $cst 'Images/Old.wim') 'old'
     Remove-Item -LiteralPath (Join-Path $cst 'AnswerFiles/Staff.xml') -Force
+    $cplan = Get-MediaCopyPlan -ContentRoot $csrc -Folders 'Drivers', 'config', 'Applications' -Files 'AnswerFiles\Staff.xml', 'Images\Win11.wim'
     $c = Compare-StickContent -Plan $cplan -StickRoot $cst
     Assert-Equal "$($c.Missing -join ',')|$($c.Changed -join ',')|$($c.Extra -join ',')|$($c.UpToDate)" 'AnswerFiles\Staff.xml|Images\Win11.wim|Images\Old.wim|False' 'check: missing, changed and extra files'
     $text = Format-StickCheck -Check $c

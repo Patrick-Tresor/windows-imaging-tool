@@ -156,8 +156,8 @@ function Save-AgentPrograms {
 function Find-ProgramOnPcs {
     <#
     .SYNOPSIS
-        Console, Computers tab Find software: the PCs whose program list has a program whose name contains -Text (a
-        * works as a wildcard), as @({ Computer, Program, Version, CheckedAt }), sorted by computer.
+        Console, Computers tab Find software: the PCs whose program list has a program whose name (or name and version) contains
+        -Text (a * works as a wildcard), as @({ Computer, Program, Version, CheckedAt }), sorted by computer.
     #>
     param([Parameter(Mandatory)][string]$StatusFolder, [Parameter(Mandatory)][string]$Text)
     $pattern = "*$($Text.Trim().Trim('*'))*"
@@ -166,7 +166,7 @@ function Find-ProgramOnPcs {
     @(foreach ($f in $files) {
         try { $o = [IO.File]::ReadAllText($f) | ConvertFrom-Json } catch { continue }
         foreach ($p in @($o.programs)) {
-            if ("$($p.n)" -like $pattern) {
+            if ("$($p.n)" -like $pattern -or "$($p.n) $($p.v)" -like $pattern) {
                 [pscustomobject]@{ Computer = "$($o.computerName)"; Program = "$($p.n)"; Version = "$($p.v)"; CheckedAt = "$($o.checkedAt)" }
             }
         }

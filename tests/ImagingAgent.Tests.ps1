@@ -270,7 +270,7 @@ try {
     $j = $readRn | ConvertTo-Json -Depth 4 | ConvertFrom-Json; $j.newName = 'EVIL01'
     Assert-Equal ((Test-AgentJob -Job $j -PublicKeys @($public) -Identity $mine -Now $now.AddMinutes(1)) -like '*not signed*') $true 'a new name changed after signing is refused'
     Remove-AgentJob -StatusFolder $status -Serial 'ABC123'
-    Assert-Throws { New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -Action rename -NewName 'NAME WITH SPACES' -SetFolderAccess { param($f, $a) } } '*letters, digits and dashes*' 'a name Windows refuses, no job'
+    Assert-Throws { New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -Action rename -NewName 'BAD NAME' -SetFolderAccess { param($f, $a) } } '*letters, digits and dashes*' 'a name Windows refuses, no job'
     Assert-Throws { New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -Action rename -NewName '' -SetFolderAccess { param($f, $a) } } '*empty*' 'no name, no rename job'
     $agentText = Get-Content -Raw (Join-Path $repo 'src/ImagingAgent.ps1')
     Assert-Equal ($agentText -match "(?s)function Invoke-RestartJob.*?Rename-Computer.*?shutdown\.exe") $true 'the agent renames, then restarts'
