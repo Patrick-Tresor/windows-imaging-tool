@@ -191,6 +191,9 @@ ManifestVersion: 1.9.0
     $wd = New-AppDefinitionFromWinget -Installer $pick -Id 'VideoLAN.VLC' -Version '3.0.21'
     Assert-Equal "$($wd.name)|$($wd.installer)|$($wd.installerType)|$($wd.command)|$($wd.detection.rules[0].type)|$($wd.detection.rules[0].target)" 'VideoLAN-VLC|vlc-3.0.21-win64.exe|nsis|"vlc-3.0.21-win64.exe" /S|uninstall|VLC media player*' 'winget app: name, file, silent command and detection'
     Assert-Equal @(Test-AppPack -Definition $wd | Where-Object { $_ -notlike 'Warning:*' }).Count 0 'winget app: the pack is valid'
+    $ffInst = [pscustomobject]@{ InstallerUrl = 'https://download-installer.cdn.mozilla.net/pub/firefox/releases/160.0.1/win64/en-US/Firefox%20Setup%20160.0.1.exe'; InstallerType = 'nullsoft'; Silent = '/S'; DisplayName = 'Mozilla Firefox (en-US)'; ProductCode = ''; InstallerSha256 = 'AB' }
+    $ffw = New-AppDefinitionFromWinget -Installer $ffInst -Id 'Mozilla.Firefox' -Version '160.0.1'
+    Assert-Equal $ffw.detection.rules[0].target 'Mozilla Firefox*' 'winget app: detection leaves out the language in brackets'
 
     $msiYaml = @"
 PackageIdentifier: Contoso.Tool
@@ -395,6 +398,14 @@ Installers:
     Assert-Equal (Test-AppDetection -Definition $z -UninstallEntries $entries).Detected $false 'all rules must match: version too old'
     $z.detection.match = 'any'
     Assert-Equal (Test-AppDetection -Definition $z -UninstallEntries $entries).Detected $true 'any rule is enough with match any'
+    # Firefox 160 registers 'Mozilla Firefox (x64 en-US)'; a winget pack looked for 'Mozilla Firefox (en-US)*'.
+    $ffEntries = @([pscustomobject]@{ KeyName = 'Mozilla Firefox 160.0.1 (x64 en-US)'; DisplayName = 'Mozilla Firefox (x64 en-US)'; DisplayVersion = '160.0.1' })
+    $ff = ConvertTo-AppDefinition -Name 'Mozilla-Firefox' -Json ([pscustomobject]@{ command = 'x'; detection = @(@{ type = 'uninstall'; target = 'Mozilla Firefox (en-US)*' }) })
+    $ffr = Test-AppDetection -Definition $ff -UninstallEntries $ffEntries
+    Assert-Equal "$($ffr.Detected)|$($ffr.Details[0].Detail -like '*matched Mozilla Firefox`**')" 'True|True' 'uninstall name: a different bracketed part still matches, and says so'
+    $ff.detection.rules[0].target = 'Mozilla Thunderbird (en-US)*'
+    Assert-Equal (Test-AppDetection -Definition $ff -UninstallEntries $ffEntries).Detected $false 'uninstall name: another program is not matched'
+    Assert-Equal "$(Get-UninstallNameStem 'Mozilla Firefox (x64 en-US)')|$(Get-UninstallNameStem '7-Zip 24.08 (x64)')|$(Get-UninstallNameStem 'VLC media player*')" 'Mozilla Firefox|7-Zip|VLC media player' 'uninstall name without language, architecture and version'
     $marker = Join-Path $tmp 'installed.txt'; Set-Content $marker 'x'
     $f = ConvertTo-AppDefinition -Name 'F' -Json ([pscustomobject]@{ command = 'x'; detection = @(@{ type = 'file'; target = $marker }) })
     Assert-Equal (Test-AppDetection -Definition $f -UninstallEntries @()).Detected $true 'file rule finds an existing file'
