@@ -163,14 +163,18 @@ function Get-InstalledPrograms {
     ConvertTo-ProgramList -Rows @(Get-ProgramRows)
 }
 
+function Get-ProgramListPath([string]$StatusFolder, [string]$Serial) {
+    # <status folder>\Agents\Programs\<serial>.json, the serial made a file name.
+    [IO.Path]::Combine($StatusFolder, 'Agents', 'Programs', (("$Serial".Trim().ToUpperInvariant() -replace '[^A-Z0-9_-]', '_') + '.json'))
+}
+
 function Save-AgentPrograms {
     # PC: <status folder>\Agents\Programs\<serial>.json = { computerName, serial, checkedAt, programs }.
     param([Parameter(Mandatory)][string]$StatusFolder, [Parameter(Mandatory)][string]$Serial, [string]$ComputerName, [object[]]$Programs, [datetime]$Now = (Get-Date))
-    $dir = [IO.Path]::Combine($StatusFolder, 'Agents', 'Programs')
-    [void][IO.Directory]::CreateDirectory($dir)
-    $key = ($Serial.Trim().ToUpperInvariant() -replace '[^A-Z0-9_-]', '_')
+    $path = Get-ProgramListPath $StatusFolder $Serial
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
     $o = [pscustomobject][ordered]@{ computerName = "$ComputerName".ToUpperInvariant(); serial = $Serial.Trim(); checkedAt = $Now.ToUniversalTime().ToString('o'); programs = @($Programs) }
-    [IO.File]::WriteAllText([IO.Path]::Combine($dir, "$key.json"), ($o | ConvertTo-Json -Depth 4 -Compress), (New-Object Text.UTF8Encoding $false))
+    [IO.File]::WriteAllText($path, ($o | ConvertTo-Json -Depth 4 -Compress), (New-Object Text.UTF8Encoding $false))
 }
 
 function Get-PcProgramList {
@@ -186,7 +190,7 @@ function Get-PcProgramList {
     $read = { param($f) try { [IO.File]::ReadAllText($f) | ConvertFrom-Json } catch { $null } }
     $o = $null
     if ("$Serial".Trim()) {
-        $f = [IO.Path]::Combine($dir, (("$Serial".Trim().ToUpperInvariant() -replace '[^A-Z0-9_-]', '_') + '.json'))
+        $f = Get-ProgramListPath $StatusFolder $Serial
         if ([IO.File]::Exists($f)) { $o = & $read $f }
     }
     if (-not $o -and "$ComputerName".Trim()) {

@@ -191,8 +191,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware) {
 
     # The wizard offers every application in the library, not only the answer file's.
     $appRoot = Resolve-ContentPath $Root $Answer.AppLocation
-    $available = @(Get-ChildItem -Path $appRoot -Directory -ErrorAction SilentlyContinue |
-        Where-Object { Test-Path (Join-Path $_.FullName 'app.json') } | ForEach-Object Name)
+    $available = @(Get-AppPackNames -AppRoot $appRoot)
 
     $wmiValue = try { Get-WmiNamingValue -Query $Answer.WmiQuery } catch { Write-DeployLog "WMI naming query failed: $($_.Exception.Message)" -Level WARN; $Hardware.Serial }
     if (-not $wmiValue) { $wmiValue = $Hardware.Serial }

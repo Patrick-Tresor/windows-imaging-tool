@@ -58,6 +58,15 @@ function Save-PackFolder {
     $dest
 }
 
+function Get-PackNames {
+    # The <Root>\<name> folders that hold <File> (app.json, task.json), by name. .NET calls: the root may be a share
+    # or a WinPE volume with no PowerShell drive.
+    param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$File)
+    if (-not [IO.Directory]::Exists($Root)) { return @() }
+    @([IO.Directory]::GetDirectories($Root) | Where-Object { [IO.File]::Exists([IO.Path]::Combine($_, $File)) } |
+        ForEach-Object { [IO.Path]::GetFileName($_) } | Sort-Object)
+}
+
 function Get-PackTemplates {
     # config\<File> (app-templates.json, task-templates.json): its templates list, or nothing when the file is missing.
     param([Parameter(Mandatory)][string]$File, [string]$Path)
@@ -186,4 +195,4 @@ function Invoke-PackProcess {
     }
 }
 
-Export-ModuleMember -Function Read-PackJson, Save-PackFolder, Get-PackTemplates, Test-PackRequirement, Invoke-PackProcess, Get-ProcessTreeActivity, Set-SystemAwake
+Export-ModuleMember -Function Get-PackNames, Read-PackJson, Save-PackFolder, Get-PackTemplates, Test-PackRequirement, Invoke-PackProcess, Get-ProcessTreeActivity, Set-SystemAwake

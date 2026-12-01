@@ -308,7 +308,7 @@ try {
     $agentText = Get-Content -Raw (Join-Path $repo 'src/ImagingAgent.ps1')
     Assert-Equal ($agentText -match "(?s)function Invoke-RestartJob.*?Rename-Computer.*?shutdown\.exe") $true 'the agent renames, then restarts'
     Assert-Equal ($agentText -match "Save-AgentPrograms") $true 'the agent sends its program list'
-    Assert-Equal ($agentText -match "(?s)function Invoke-TaskJob.*?Get-AgentPayloadHash.*?payloadSha256.*?Invoke-TaskPack") $true 'the agent checks the task against the signed hash before it runs it'
+    Assert-Equal ($agentText -match "(?s)function Invoke-TaskJob.*?Copy-JobPayload.*?Invoke-TaskPack") $true 'the agent checks the task against the signed hash before it runs it'
 
     $mk = { param($c, $online = $true) [pscustomobject]@{ serial = "S-$c"; computerName = "PC-$c"; agentId = 'a'; Online = $online; agentCode = $c } }
     $preUpdate = [pscustomobject]@{ serial = 'S-OLD'; computerName = 'PC-OLD'; agentId = 'a'; Online = $true }
@@ -318,7 +318,7 @@ try {
     Assert-Equal "$((Get-AgentVersionText -Agent (& $mk $code) -CurrentCode $code).Text)|$((Get-AgentVersionText -Agent (& $mk '222222222222') -CurrentCode $code).Text)|$((Get-AgentVersionText -Agent $preUpdate -CurrentCode $code).Text)" 'Up to date|Updating|Old' 'the Agent version column'
     Assert-Equal ((Get-AgentVersionText -Agent $preUpdate -CurrentCode $code).Detail -match 'Install agent') $true 'an agent from before updates needs Install agent once'
     $agentPs1Text = Get-Content -Raw (Join-Path $repo 'src/ImagingAgent.ps1')
-    Assert-Equal ($agentPs1Text -match "(?s)function Invoke-UpdateJob.*?Get-AgentPayloadHash.*?payloadSha256.*?Get-AgentFileNames.*?schtasks /Run") $true 'the agent checks the new files, puts them in place and starts again'
+    Assert-Equal ($agentPs1Text -match "(?s)function Invoke-UpdateJob.*?Copy-JobPayload.*?Get-AgentFileNames.*?schtasks /Run") $true 'the agent checks the new files, puts them in place and starts again'
     # Agents gone quiet for over a day (up to two weeks) show on the Dashboard.
     $seen = { param($n, $h) [pscustomobject]@{ computerName = $n; LastSeen = $now.AddHours(-$h) } }
     Assert-Equal ((Get-SilentAgents -CheckIns @((& $seen 'A' 2), (& $seen 'B' 30), (& $seen 'C' 400), (& $seen 'D' 50)) -Now $now | ForEach-Object computerName) -join ',') 'D,B' 'silent for over a day, oldest first; gone over two weeks is left out'
@@ -443,7 +443,8 @@ Assert-Equal ($agentPs1 -match '(?s)while \(\$true\) \{\s*#[^\n]*\n\s*try \{') $
 Assert-Equal ($agentPs1 -match 'Test-AgentJob') $true 'the agent checks every job before running it'
 Assert-Equal ($agentPs1 -match "Invoke-LocalDiskBoot[^\r\n]+-Method Local") $true 'a reimage job restarts the PC into WinPE through the local channel'
 Assert-Equal ($agentPs1 -match 'bootWimSha256') $true 'the boot image is checked against the signed checksum'
-Assert-Equal ($agentPs1 -match '(?s)function Invoke-AppsJob.*?Get-AgentPayloadHash.*?payloadSha256.*?Enter-AppInstallLock.*?Invoke-AppReinstall.*?Update-AgentDeployStatus.*?Update-LocalDeployResult.*?Remove-AppRetry') $true 'an install apps job checks the packs, waits for the logon retry, installs, updates the Dashboard and DeployResult.txt, and takes them out of the logon retry'
+Assert-Equal ($agentPs1 -match '(?s)function Invoke-AppsJob.*?Copy-JobPayload.*?Enter-AppInstallLock.*?Invoke-AppReinstall.*?Update-AgentDeployStatus.*?Update-LocalDeployResult.*?Remove-AppRetry') $true 'an install apps job checks the packs, waits for the logon retry, installs, updates the Dashboard and DeployResult.txt, and takes them out of the logon retry'
+Assert-Equal ($agentPs1 -match '(?s)function Copy-JobPayload.*?Get-AgentPayloadHash.*?payloadSha256.*?throw') $true 'the files of an apps, task or update job are checked against the signed hash'
 Assert-Equal ($agentPs1 -match 'Global\\ImagingToolAgent') $true 'one agent at a time'
 $deploy = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Deploy-Image.ps1')
 Assert-Equal ($deploy -match '(?s)Get-AgentStatusFolder -StatusTarget \$statusTarget.{0,80}Copy-AgentToImage -StatusFolder \$agentStatus') $true 'deploy puts the agent on every PC when a share is set, USB deploys too'
