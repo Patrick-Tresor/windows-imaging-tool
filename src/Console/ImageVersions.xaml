@@ -29,6 +29,7 @@
         <StackPanel Orientation="Horizontal">
           <Button x:Name="BtnRollback" Content="Roll back to selected" Style="{StaticResource Primary}"/>
           <Button x:Name="BtnDelete" Content="Delete selected"/>
+          <Button x:Name="BtnCompare" Content="Compare with current" ToolTip="Lists the Windows build, updates, Store apps and programs added or removed between the selected version and the current image. Each image is read once (a few minutes); the result opens in Notepad."/>
         </StackPanel>
       </DockPanel>
     </StackPanel>

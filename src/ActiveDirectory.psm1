@@ -233,6 +233,24 @@ function Get-AdComputers {
         ForEach-Object { ConvertFrom-AdComputerProperties $_ } | Sort-Object OUPath, Name)
 }
 
+function Remove-AdComputerAccount {
+    <#
+    .SYNOPSIS
+        Deletes one computer account (and what is under it, such as BitLocker recovery keys) from Active Directory, with
+        the Deploy Settings account or this user's sign-in. The account needs the right to delete computer objects in
+        that OU. Only CN=...,OU=... paths of computer accounts are taken.
+    #>
+    param([Parameter(Mandatory)][string]$DistinguishedName, [string]$Server, [pscredential]$Credential)
+    if ($DistinguishedName -notmatch '^CN=[^,]+,.+DC=') { throw "Not a computer account path: $DistinguishedName" }
+    $entry = New-AdDirectoryEntry -Path (Get-AdLdapPath -Server $Server -DN $DistinguishedName) -Credential $Credential
+    try {
+        if (@($entry.Properties['objectClass']) -notcontains 'computer') { throw "$DistinguishedName is not a computer account." }
+        $entry.DeleteTree()
+    } catch [Runtime.InteropServices.COMException] {
+        throw "Active Directory refused to delete $DistinguishedName`: $($_.Exception.Message.Trim())"
+    } finally { $entry.Dispose() }
+}
+
 function ConvertFrom-AdSearchText {
     <#
     .SYNOPSIS
@@ -274,4 +292,4 @@ function Resolve-AdComputerNameFromIp {
 Export-ModuleMember -Function ConvertTo-DomainDN, Split-AdDN, Get-AdParentDN, ConvertTo-AdFriendlyPath, Get-AdJoinOU,
     ConvertTo-LdapFilterValue, Get-AdComputerFilter, Get-AdLdapPath, ConvertFrom-AdFileTime, ConvertFrom-AdComputerProperties,
     Get-AdDomainFromAccount, Resolve-AdDomain, Get-AdDefaultDomain, Get-AdComputers,
-    ConvertFrom-AdSearchText, ConvertFrom-NbtstatOutput, Resolve-AdComputerNameFromIp, New-LocalComputerRow
+    ConvertFrom-AdSearchText, Remove-AdComputerAccount, ConvertFrom-NbtstatOutput, Resolve-AdComputerNameFromIp, New-LocalComputerRow

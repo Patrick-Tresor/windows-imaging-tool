@@ -223,6 +223,29 @@ function Format-ReimageStartTime {
     if ($At.Date -eq $Now.Date) { $hm } elseif ($At.Date -eq $Now.Date.AddDays(1)) { "tomorrow $hm" } else { "$($At.ToString('ddd', [Globalization.CultureInfo]::InvariantCulture)) $hm" }
 }
 
+function Get-ReimageRenames {
+    <#
+    .SYNOPSIS
+        Console, Computers tab: the PCs a reimage renamed (the answer file names them, Patrick 2026-11-30), as
+        @{ OLDNAME = 'NEWNAME' }: a job WinPE took in the last -Days days under one name, whose PC (same serial) now
+        checks in under another. The old computer account is left in Active Directory; the console offers to delete it.
+    #>
+    param([Parameter(Mandatory)][string]$ContentRoot, [object[]]$CheckIns, [int]$Days = 60, [datetime]$Now = (Get-Date))
+    $renames = @{}
+    $bySerial = @{}
+    foreach ($c in @($CheckIns)) { if ($c -and "$($c.serial)".Trim()) { $bySerial["$($c.serial)".Trim().ToUpperInvariant()] = "$($c.computerName)".ToUpperInvariant() } }
+    if (-not $bySerial.Count) { return $renames }
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-ContentPath (Get-JobFolder $ContentRoot) 'Started') -Filter *.json -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
+        try { $j = Get-Content -Raw -LiteralPath $f.FullName | ConvertFrom-Json } catch { continue }
+        $old = "$($j.computerName)".Trim().ToUpperInvariant()
+        if (-not $old -or -not $j.startedAt) { continue }
+        try { if ((ConvertFrom-JobTime $j.startedAt) -lt $Now.AddDays(-$Days)) { continue } } catch { continue }
+        $current = $bySerial["$($j.serial)".Trim().ToUpperInvariant()]
+        if ($current -and $current -ne $old) { $renames[$old] = $current } elseif ($current -eq $old) { $renames.Remove($old) }
+    }
+    $renames
+}
+
 function Find-ReimageJobByName {
     # The pending job for a computer name (to cancel it from the console), or $null.
     param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ComputerName)
@@ -1294,6 +1317,6 @@ function Get-ReimageTargetList {
 }
 
 Export-ModuleMember -Function Get-ReimageTargetList, New-TaskXml, Get-ReimageNoticeScript, Get-ReimageNoticeTaskXml, Get-ReimageRestartTaskXml, Get-ReimageRestartCommand, Get-ReimageNoticeFolderAclArgs, Get-RemotingProblemText, Test-WinRMSignInError, Read-ReimageTargets, Test-UsableSerial, ConvertTo-SerialKey, New-ReimageJob, Get-ReimageKeptName, Test-JobExpired, Get-ReimageJob, Remove-ReimageJob, Get-ReimageStartTime, Format-ReimageStartTime,
-    Receive-ReimageJob, Get-StartedJob, Get-ReimageStates, Find-ReimageJobByName, Get-RemoteOnlineState, Wait-PortProbes, Get-OnlineSummaryText, New-NbstatRequest, ConvertFrom-NbstatResponse, Get-NetBiosComputerNames,
+    Receive-ReimageJob, Get-StartedJob, Get-ReimageRenames, Get-ReimageStates, Find-ReimageJobByName, Get-RemoteOnlineState, Wait-PortProbes, Get-OnlineSummaryText, New-NbstatRequest, ConvertFrom-NbstatResponse, Get-NetBiosComputerNames,
     Select-ComputerAddress, Find-ComputerOnLocalNetwork, ConvertTo-AdminSharePath, Get-RemoteRunnerScript, Get-RemoteServiceArgs, Open-RemoteChannel, Close-RemoteChannel, Invoke-RemoteChannel, Copy-ToRemoteChannel, Invoke-WmiChannel, Split-WmiText, Get-WmiBootstrapScript, Get-WmiProblemText,
     Test-RemoteTarget, Get-BcdGuid, Get-LocalBootCommands, Get-LocalBootFolderAclArgs, Get-LocalBootCleanupCommand, Invoke-LocalDiskBoot, Get-NetworkBootImage, Get-RemoteReimageProblems, Get-NetworkBootRebuildReason

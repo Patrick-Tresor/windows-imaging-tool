@@ -103,6 +103,8 @@ Import-Module (Join-Path $srcDir 'BuildSteps.psm1') -Force
 Import-Module (Join-Path $srcDir 'ActiveDirectory.psm1') -Force
 Import-Module (Join-Path $srcDir 'RemoteReimage.psm1') -Force
 Import-Module (Join-Path $srcDir 'ImagingAgent.psm1') -Force
+Import-Module (Join-Path $srcDir 'PcHealth.psm1') -Force
+Import-Module (Join-Path $srcDir 'Warranty.psm1') -Force
 Import-Module (Join-Path $srcDir 'ToolVersion.psm1') -Force
 . (Join-Path $PSScriptRoot 'CaptureWizard.ps1')
 . (Join-Path $PSScriptRoot 'AnswerEditor.ps1')
@@ -356,7 +358,32 @@ function Update-Settings {
     $ui.TxtNotifySmtp.Text = (& $nget 'smtpServer') + $(if ((& $nget 'smtpServer') -and $port -and $port -ne '25') { ":$port" } else { '' })
     $ui.TxtNotifyFrom.Text = & $nget 'from'
     $ui.TxtNotifyTest.Text = ''
+    $ui.ChkNotifyWeekly.IsChecked = Test-WeeklySummaryTask
+    # 6. Warranty: the keys of this PC's Windows account (Warranty.psm1); secrets are never shown again.
+    $k = $script:warrantyKeys
+    $ui.TxtWarrantyDellId.Text = "$($k.dellId)"; $ui.TxtWarrantyHpKey.Text = "$($k.hpKey)"; $ui.TxtWarrantyLenovoId.Text = "$($k.lenovoId)"
+    $ui.PwdWarrantyDellSecret.Password = ''; $ui.PwdWarrantyHpSecret.Password = ''
+    $ui.TxtWarrantyState.Text = if ($script:warrantyReady) { "Looked up for: $($script:warrantyReady -join ', ')." } else { 'No warranty key saved: the Warranty column stays empty.' }
     Update-SettingsState
+}
+
+function Save-WarrantyPage {
+    # The Warranty section's boxes, saved for this Windows account; an empty secret box keeps the saved secret, an empty
+    # id or key drops that maker. The Computers tab asks the makers again.
+    $old = $script:warrantyKeys
+    $dellId = $ui.TxtWarrantyDellId.Text.Trim(); $hpKey = $ui.TxtWarrantyHpKey.Text.Trim()
+    $keys = [pscustomobject][ordered]@{
+        dellId     = $dellId
+        dellSecret = $(if (-not $dellId) { '' } elseif ($ui.PwdWarrantyDellSecret.Password) { $ui.PwdWarrantyDellSecret.Password } else { "$($old.dellSecret)" })
+        lenovoId   = $ui.TxtWarrantyLenovoId.Text.Trim()
+        hpKey      = $hpKey
+        hpSecret   = $(if (-not $hpKey) { '' } elseif ($ui.PwdWarrantyHpSecret.Password) { $ui.PwdWarrantyHpSecret.Password } else { "$($old.hpSecret)" })
+    }
+    if (($keys | ConvertTo-Json -Compress) -eq ($old | ConvertTo-Json -Compress)) { return }
+    Save-WarrantyKeys -Keys $keys
+    $script:warrantyKeys = Read-WarrantyKeys
+    $script:warrantyReady = @(Get-WarrantyMakersReady $script:warrantyKeys)
+    $script:warrantyCheckedAt = [datetime]::MinValue
 }
 
 function Get-NotifyPage {
@@ -1279,6 +1306,50 @@ function Get-NetworkBootRebuild {
     Get-NetworkBootRebuildReason -Settings (Get-DeploySettings -ContentRoot $script:root) -Boot $boot -Stale "$stale" -SettingsNewer:$newer
 }
 
+#region Warranty column (Warranty.psm1; Patrick, 2026-12-01)
+
+$script:warrantyKeys = Read-WarrantyKeys
+$script:warrantyReady = @(Get-WarrantyMakersReady $script:warrantyKeys)
+$script:warrantyCache = Read-WarrantyCache
+$script:warrantyCheck = $null
+$script:warrantyCheckedAt = [datetime]::MinValue
+$script:warrantyTimer = [Windows.Threading.DispatcherTimer]::new()
+$script:warrantyTimer.Interval = [timespan]::FromMilliseconds(700)
+$script:warrantyTimer.Add_Tick({ try { Complete-WarrantyCheck } catch { $script:warrantyTimer.Stop(); $script:warrantyCheck = $null } })
+
+function Start-WarrantyCheck {
+    # In the background, at most every 6 hours: asks the makers about the PCs whose agent checks in and whose cached
+    # warranty is missing or a week old.
+    param([object[]]$CheckIns, [switch]$Now)
+    if ($script:warrantyCheck -or -not $script:warrantyReady) { return }
+    if (-not $Now -and ((Get-Date) - $script:warrantyCheckedAt).TotalHours -lt 6) { return }
+    $pcs = @($CheckIns | Where-Object { $_.serial } | ForEach-Object { [pscustomobject]@{ serial = "$($_.serial)"; maker = "$($_.maker)" } })
+    if (-not $pcs) { return }
+    $script:warrantyCheckedAt = Get-Date
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript({
+        param($Module, $Pcs, $Keys)
+        Import-Module $Module -Force
+        Update-WarrantyCache -Pcs $Pcs -Keys $Keys
+    }).AddArgument((Join-Path $srcDir 'Warranty.psm1')).AddArgument($pcs).AddArgument($script:warrantyKeys)
+    $script:warrantyCheck = [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke() }
+    $script:warrantyTimer.Start()
+}
+
+function Complete-WarrantyCheck {
+    $c = $script:warrantyCheck
+    if (-not $c) { $script:warrantyTimer.Stop(); return }
+    if (-not $c.Handle.IsCompleted) { return }
+    $script:warrantyTimer.Stop()
+    $script:warrantyCheck = $null
+    $r = try { @($c.PS.EndInvoke($c.Handle))[0] } catch { $null } finally { try { $c.PS.Dispose() } catch { } }
+    $script:warrantyCache = Read-WarrantyCache
+    if ($r -and @($r.Errors)) { Set-Status "Warranty lookup: $(@($r.Errors)[0])" }
+    if ($r -and $r.Checked) { Update-AdRowsLive }
+}
+
+#endregion
+
 function Show-AdRows {
     $states = @{}
     if ($script:adRows -and (Test-ContentRoot $script:root)) {
@@ -1287,6 +1358,7 @@ function Show-AdRows {
     }
     $checkIns = @(if ($script:adRows) { Get-ConsoleAgentCheckIns })
     Send-AgentUpdates $checkIns
+    Start-WarrantyCheck -CheckIns $checkIns
     # Keep the selected PCs selected when the Agent column fills in.
     $picked = @($ui.GridAd.SelectedItems | ForEach-Object Name)
     $ui.GridAd.ItemsSource = @(Set-AdRowValues -States $states -CheckIns $checkIns)
@@ -1314,6 +1386,10 @@ function Set-AdRowValues($States, $CheckIns) {
     $checkIns = @($CheckIns)
     $states = if ($States) { $States } else { @{} }
     $keyId = Get-ConsoleKeyId
+    # PCs a reimage renamed (the answer file names them): their old computer account is still in Active Directory.
+    $share = Get-ReimageShare
+    $renames = @{}
+    if ($share) { try { $renames = Get-ReimageRenames -ContentRoot $share -CheckIns $checkIns } catch { } }
     @($script:adRows | ForEach-Object {
         $check = if ($script:adOnline.ContainsKey($_.Address)) { $script:adOnline[$_.Address] }
         $agent = Find-AgentCheckIn -CheckIns $checkIns -ComputerName $_.Name
@@ -1327,8 +1403,18 @@ function Set-AdRowValues($States, $CheckIns) {
         $_ | Add-Member -NotePropertyName AgentDetail -NotePropertyValue $view.AgentDetail -Force
         $_ | Add-Member -NotePropertyName HasAgent -NotePropertyValue ([bool]($agent -and $agent.Online)) -Force
         # An agent that trusts another console key refuses this console's jobs: Reimage installs it again first.
+        # Health, Updates and Warranty columns: from the agent's check-in and the warranty cache (Patrick, 2026-12-01).
+        $h = Format-PcHealth $(if ($agent -and $agent.PSObject.Properties['health']) { $agent.health })
+        $u = Format-PatchLevel $(if ($agent -and $agent.PSObject.Properties['patch']) { $agent.patch })
+        $w = Format-Warranty -Entry $(if ($agent) { Get-CachedWarranty -Cache $script:warrantyCache -Serial "$($agent.serial)" }) -Maker $(if ($agent) { "$($agent.maker)" }) -Configured:(@($script:warrantyReady) -contains (Get-WarrantyMaker $(if ($agent) { "$($agent.maker)" })))
+        foreach ($pair in @(@('Health', $h.Text), @('HealthDetail', $h.Detail), @('HealthWarn', $h.Warn), @('Updates', $u.Text), @('UpdatesDetail', $u.Detail), @('UpdatesWarn', $u.Warn),
+                @('Warranty', $w.Text), @('WarrantyDetail', $w.Detail), @('WarrantyWarn', $w.Warn), @('Serial', $(if ($agent) { "$($agent.serial)" } else { '' })))) {
+            $_ | Add-Member -NotePropertyName $pair[0] -NotePropertyValue $pair[1] -Force
+        }
         $_ | Add-Member -NotePropertyName AgentOtherKey -NotePropertyValue ([bool]($agent -and $agent.Online -and (Test-AgentKeyMismatch -Agent $agent -KeyId $keyId))) -Force
-        $_ | Add-Member -NotePropertyName Reimage -NotePropertyValue $(if ($states.ContainsKey($_.Name)) { $states[$_.Name] } else { '' }) -Force -PassThru
+        $renamedTo = if ($renames.ContainsKey($_.Name) -and -not $agent) { $renames[$_.Name] } else { '' }
+        $_ | Add-Member -NotePropertyName RenamedTo -NotePropertyValue $renamedTo -Force
+        $_ | Add-Member -NotePropertyName Reimage -NotePropertyValue $(if ($states.ContainsKey($_.Name)) { $states[$_.Name] } elseif ($renamedTo) { "Renamed to ${renamedTo}: old account" } else { '' }) -Force -PassThru
     })
 }
 
@@ -1581,7 +1667,30 @@ Add-RowJobMenu -DataGrid $ui.GridAd -Grid 'ad' -Items @(
     @{ Header = 'Reimage...'; Click = { Start-AdReimage } }
     @{ Header = 'Install agent'; Click = { Install-AgentOnSelected }; ToolTip = 'Puts the agent on the selected PCs over PowerShell remoting or file sharing, for PCs imaged before the agent existed. From then on they check in by themselves and take reimage jobs through it. Newly deployed PCs get it at deploy.' }
     @{ Header = 'Cancel reimage'; Click = { Stop-AdReimage } }
+    @{ Header = 'Deploy history'; Click = { Show-AdDeployHistory }; ToolTip = 'Every deployment of this PC: date, result, answer file, image and time.' }
+    @{ Header = 'Delete old AD account...'; Click = { Remove-AdRenamedAccount }; When = { param($r) [bool]($r -and $r.RenamedTo -and $r.DistinguishedName) }
+       ToolTip = 'A reimage renamed this PC (the answer file names it), so this computer account is no longer used. Deletes it from Active Directory, with the Deploy Settings account.' }
 )
+function Show-AdDeployHistory {
+    $row = $ui.GridAd.SelectedItem
+    if (-not $row -or -not (Test-ContentRoot $script:root)) { return }
+    $folder = Get-DashboardFolder
+    $live = @(if ($folder) { Get-DeploymentStatus -Folder $folder })
+    $history = @(Get-DeploymentHistoryRows -ContentRoot $script:root -DashboardLogFiles @($live | ForEach-Object LogFile))
+    $lines = @(Get-PcDeployHistory -Rows (@($live) + @($history)) -Serial "$($row.Serial)" -ComputerName "$($row.Name)")
+    $text = if ($lines) { "$($row.Name): $($lines.Count) deployment(s)`n`n" + ($lines -join "`n") } else { "No deployment of $($row.Name) on the Dashboard or in History.$(if (-not $row.Serial) { ' Its serial is not known (no agent), so only its name was looked for.' })" }
+    [Windows.MessageBox]::Show($window, $text, 'Deploy history', 'OK', 'Information') | Out-Null
+}
+function Remove-AdRenamedAccount {
+    $row = $ui.GridAd.SelectedItem
+    if (-not $row -or -not $row.RenamedTo -or -not $row.DistinguishedName) { return }
+    if (-not (Confirm-Action "Delete the computer account $($row.Name) from Active Directory?`n`nA reimage renamed this PC $($row.RenamedTo), which has its own account now. Its BitLocker recovery keys saved under $($row.Name) go too (the new account has the new ones).`n`n$($row.DistinguishedName)")) { return }
+    $conn = Get-AdConnection
+    Remove-AdComputerAccount -DistinguishedName $row.DistinguishedName -Server $conn.Server -Credential (Get-AdCredential)
+    $script:adRows = @($script:adRows | Where-Object { $_ -ne $row })
+    Show-AdRows
+    Set-Status "Deleted $($row.Name) from Active Directory (the PC is $($row.RenamedTo) now)."
+}
 function Start-AdReimage {
     if (-not (Test-RootReady)) { return }
     $rows = @($ui.GridAd.SelectedItems)
@@ -1850,6 +1959,13 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     $notifyChanged = $notifyBefore -ne $(if ($notifyPage.Settings) { $notifyPage.Settings | ConvertTo-Json -Compress } else { '' })
     if ($notifyChanged) { $r.MediaOutOfDate = $true }
     Save-DeploySettings -ContentRoot $script:root -Settings $s
+    Save-WarrantyPage
+    # The weekly summary: a scheduled task on this PC (Send-WeeklySummary.ps1), only when a message is set up.
+    $weekly = [bool]$ui.ChkNotifyWeekly.IsChecked -and [bool]$notifyPage.Settings
+    if ($weekly -ne (Test-WeeklySummaryTask)) {
+        try { Set-WeeklySummaryTask -Enable:$weekly -ScriptPath (Join-Path $PSScriptRoot 'Send-WeeklySummary.ps1') -ContentRoot $script:root }
+        catch { Show-Error "The weekly summary task could not be $(if ($weekly) { 'created' } else { 'removed' }): $($_.Exception.Message)" }
+    }
     Update-MediaKind   # the Media tab names the share a WinPE-only stick loads from
     # The domain controller is this console's own (console.json). The Computers tab's next Search uses this account
     # and domain controller.
@@ -1899,6 +2015,22 @@ $ui.BtnDashExport.Add_Click({ Invoke-Safely {
     if (-not $dlg.ShowDialog($window)) { return }
     $report | Export-Csv -LiteralPath $dlg.FileName -NoTypeInformation -UseCulture -Encoding UTF8
     Set-Status "Exported $($report.Count) deployment(s) to $($dlg.FileName)"
+} })
+
+$ui.BtnNotifyWeeklyNow.Add_Click({ Invoke-Safely {
+    # The weekly summary right now, with the boxes as they are (saved or not).
+    if (-not (Test-RootReady)) { return }
+    $page = Get-NotifyPage
+    if ($page.Problems) { $ui.TxtNotifyTest.Text = $page.Problems[0]; return }
+    $n = if ($page.Settings) { Get-DeployNotifySettings ([pscustomobject]@{ notify = $page.Settings }) }
+    if (-not $n) { $ui.TxtNotifyTest.Text = 'Type a Teams webhook, or a mail server and who gets the mail, first.'; return }
+    $folder = Get-DashboardFolder
+    $live = @(if ($folder) { Get-DeploymentStatus -Folder $folder })
+    $history = @(Get-DeploymentHistoryRows -ContentRoot $script:root -DashboardLogFiles @($live | ForEach-Object LogFile))
+    $summary = New-WeeklySummary -Rows (@($live) + @($history))
+    $window.Cursor = [Windows.Input.Cursors]::Wait
+    try { $failed = @(Send-DeployNotice -Notify $n -Subject $summary.Subject -Body $summary.Body) } finally { $window.Cursor = $null }
+    $ui.TxtNotifyTest.Text = if ($failed) { $failed -join ' ' } else { "Sent: $($summary.Subject)" }
 } })
 
 function Open-DashLog {

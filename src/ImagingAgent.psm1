@@ -25,12 +25,13 @@ Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'RemoteReimage.psm1')   # ConvertTo-SerialKey, Invoke-LocalDiskBoot
 Import-Module (Join-Path $PSScriptRoot 'DeployStatus.psm1')     # Update-DeployAppResults, Update-DeployCheckResults, Update-LocalDeployResult
 Import-Module (Join-Path $PSScriptRoot 'PostDeployChecks.psm1') # Get-BitLockerCheck (BitLocker checked again)
+Import-Module (Join-Path $PSScriptRoot 'PcHealth.psm1')         # Get-PcHealth, Get-PatchLevel (Health and Updates columns)
 
 $script:AgentDir = 'C:\ProgramData\ImagingTool\Agent'
 $script:AgentTaskName = 'ImagingTool\Agent'
 # The files the agent runs from (copied into C:\ProgramData\ImagingTool\Agent, administrators and SYSTEM only).
 $script:AgentFiles = @('ImagingAgent.ps1', 'ImagingAgent.psm1', 'RemoteReimage.psm1', 'JsonFile.psm1', 'AnswerFile.psm1', 'AppPack.psm1',
-    'LibraryPack.psm1', 'ScriptLog.psm1', 'DeployStatus.psm1', 'PostDeployChecks.psm1')
+    'LibraryPack.psm1', 'ScriptLog.psm1', 'DeployStatus.psm1', 'PostDeployChecks.psm1', 'PcHealth.psm1')
 # What a PC needs to install the agent by itself (Publish-AgentInstaller puts them in <share>\Agent).
 $script:AgentInstallerFiles = @('Install-AgentHere.ps1', 'Install-Agent.cmd')
 $script:KeyFile = 'config\secrets\agent-key.xml'
@@ -609,6 +610,8 @@ function New-AgentCheckIn {
         [string]$Result,
         $Job,
         $UserFiles,
+        $Health,
+        $Patch,
         [datetime]$Now = (Get-Date)
     )
     $get = { param($o, $n) if ($o -and $o.PSObject.Properties[$n]) { $o.$n } else { $null } }
@@ -651,6 +654,9 @@ function New-AgentCheckIn {
         features       = @($script:AgentFeatures)
         # Files kept only on this PC (Get-UserFilesSummary): the console warns before a reimage erases them.
         userFiles      = $UserFiles
+        # Disk wear, battery and the last Windows update (PcHealth.psm1): the Health and Updates columns.
+        health         = $Health
+        patch          = $Patch
     }
 }
 

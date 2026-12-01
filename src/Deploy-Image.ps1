@@ -736,6 +736,29 @@ try {
         }
     }
 
+    # 3b. Language packs the answer file asks for (Regional page), from LanguagePacks\<tag> next to the images.
+    $langs = @($(if ($answer.PSObject.Properties['LanguagePacks']) { $answer.LanguagePacks }) | Where-Object { $_ })
+    if ($langs) {
+        Set-DeployStatus -Step "Adding languages: $($langs -join ', ')" -Percent 79
+        $lpPlan = Get-LanguagePackPlan -ContentRoot $root -Languages $langs
+        foreach ($m in $lpPlan.Missing) {
+            Write-DeployLog "No language pack for $m in $root\LanguagePacks\$m (.cab files): Windows stays without it" -Level WARN
+            Set-DeployStatus -Warning "Language $m not added: no files in LanguagePacks\$m"
+        }
+        foreach ($lpPack in $lpPlan.Packs) {
+            $added = 0
+            foreach ($cab in $lpPack.Cabs) {
+                Write-DeployLog "Adding $($lpPack.Language): $([IO.Path]::GetFileName($cab))"
+                & dism.exe /Image:W:\ /Add-Package "/PackagePath:$cab" /English /Quiet /NoRestart | Out-Null
+                # 3010: added, needs a restart (Windows setup does it).
+                if ($LASTEXITCODE -in 0, 3010) { $added++ }
+                else { Write-DeployLog "DISM exit code $LASTEXITCODE adding $([IO.Path]::GetFileName($cab)) (is it for this Windows build?). DISM's log: X:\Windows\Logs\DISM\dism.log" -Level WARN }
+            }
+            if ($added -lt $lpPack.Cabs.Count) { Set-DeployStatus -Warning "Language $($lpPack.Language): $($lpPack.Cabs.Count - $added) of $($lpPack.Cabs.Count) file(s) not added" }
+            Write-DeployLog "Language $($lpPack.Language): $added of $($lpPack.Cabs.Count) file(s) added"
+        }
+    }
+
     # An image captured from a VM that was only shut down (the capture wizard's "sysprep on each PC" choice) is
     # generalized by this PC at its first start; everything below is the same as for a sysprepped image.
     $imageState = Get-OfflineImageState -Root 'W:\'

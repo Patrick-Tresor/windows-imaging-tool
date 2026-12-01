@@ -96,3 +96,10 @@ Test PC used so far: Dell Latitude 5521 (Intel VMD on). Add a second maker (HP o
 | 5.3 | Driver Library: **Import...** with a folder, then with a .cab | The window checks the model and source in one red line; the pack appears in the library |
 | 5.4 | Make the console window small on Media and Deploy Settings | **Build media** and **Save** stay visible at the bottom; the rest scrolls |
 | 5.5 | Point at each page's intro (the line ending in ⓘ) | The details show in a wrapped tooltip |
+| 5.6 | Computers tab with agents that checked in for 6 hours | **Health** shows the disk (and battery on a laptop), **Updates** the last update date; point at each for the details |
+| 5.7 | Deploy Settings 6: type the Dell (and Lenovo, HP) warranty keys, Save, open the Computers tab | **Warranty** fills in for those makers' PCs within a minute; a wrong key shows "Warranty lookup: Dell: ..." in the status bar |
+| 5.8 | Reimage a PC whose old name was not its serial | Its new row has the serial name; the old row says **Renamed to ...: old account**; right-click **Delete old AD account...** removes it from AD |
+| 5.9 | Right-click a PC on the Computers tab: **Deploy history** | Every deployment of that PC, newest first |
+| 5.10 | Images > Versions > select a version > **Compare with current** | The image's row shows the steps; Notepad opens with the build, updates, apps and programs added or removed; comparing again is instant |
+| 5.11 | Deploy Settings 5: tick the weekly summary, Save, click **Send the summary now** | The Teams channel or mailbox gets "Imaging, last 7 days: ..."; Task Scheduler has `ImagingTool\WeeklySummary` |
+| 5.12 | Answer file Regional page: **Add language packs** `en-US` with `LanguagePacks\en-US\*.cab` for the image's build; deploy | The deploy log lists each .cab added; Windows offers English in Settings > Language |

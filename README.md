@@ -54,7 +54,8 @@ menu (the buttons under a list add something new or run the page's main action).
   files use them. **Capture new image...** opens the capture wizard (below).
   Right-click an image for **Update image...**, which adds Windows updates to it (see
   [Updating an image](#updating-an-image)), **Versions...** (or double-click the image), which lists its
-  earlier versions (see [Image versions and rollback](#image-versions-and-rollback)), and **Open the log**
+  earlier versions (see [Image versions and rollback](#image-versions-and-rollback)) and compares one with the
+  current image, and **Open the log**
   for its capture or update log (or the log of what runs on it now).
 - **Driver Library**: **Find a model online** searches the Dell, HP and Lenovo
   driver pack catalogs for a model, SKU or machine type; pick the pack and it
@@ -115,7 +116,15 @@ menu (the buttons under a list add something new or run the page's main action).
 - **Computers**: the computers in your Active Directory, to reimage them over
   the network (see [Reimage computers from Active Directory](#reimage-computers-from-active-directory)).
   **Reimage...** is under the list; right-click PCs for **Reimage...**, **Install agent**, **Cancel reimage**,
-  **Open the log** and **Clear the message**.
+  **Deploy history** (every deployment of that PC: date, result, answer file, image, time), **Delete old AD
+  account...**, **Open the log** and **Clear the message**. From the PC's agent, three more columns (point at
+  one for the details; orange when it needs a look): **Health** (disk health and wear, battery capacity: orange
+  for a disk Windows calls unhealthy or 80% worn, or a battery under 60%), **Updates** (the date of the last
+  Windows update installed: orange after 45 days) and **Warranty** (the end date from the maker: orange when it
+  ended or ends within 60 days; needs your API key, Deploy Settings section 6). A reimage names the PC by the
+  answer file, so a PC that had another name leaves its old computer account behind: its row says
+  **Renamed to ...: old account**, and right-click **Delete old AD account...** deletes it (with the Deploy
+  Settings account, which needs the right to delete computer objects).
 - **Dashboard**: every PC being deployed, live: computer name, model, IP,
   when it was last heard from, a progress bar with the current step, the result,
   start time and duration. The selected PC's details (one line per application,
@@ -131,7 +140,7 @@ menu (the buttons under a list add something new or run the page's main action).
   **Export...** saves every deployment, on the Dashboard and in History, to a CSV file that opens in
   Excel (computer, serial, model, state, result, answer file, image, driver pack, date, duration,
   addresses, tool version, log), for an inventory or an audit.
-- **Deploy Settings**: five short sections. 1) The network share, left empty
+- **Deploy Settings**: six short sections. 1) The network share, left empty
   for USB sticks only (needed for ISO boot and the Computers tab; with a share,
   every PC, USB ones too, reports to its `Status` folder for the Dashboard), and **PCs at once**: how
   many PCs may copy the image from the share at the same time (empty = no limit). The others wait
@@ -149,7 +158,14 @@ menu (the buttons under a list add something new or run the page's main action).
   warnings) or **Every deploy**. The message is the first lines of `DeployResult.txt`: the PC, the verdict
   and one line per part. First boot sends it; a deploy that fails in WinPE sends its error from there.
   **Send a test** sends one from the console PC. A message that can't be sent is a line in the log, never
-  a failed deploy. Save refuses the example values
+  a failed deploy. **Also send a weekly summary** creates a scheduled task on the console PC
+  (`ImagingTool\WeeklySummary`, Mondays at 8:00, as you, or at your next sign-in): one message with the last 7
+  days' deployments counted (ready, warnings, not ready, failed) and the PCs that need a look named;
+  **Send the summary now** sends it right away. Its log: `%LOCALAPPDATA%\ImagingConsole\weekly-summary.log`.
+  6) **Warranty**: the makers' warranty API keys for the Computers tab's Warranty column: Dell (TechDirect,
+  client id and secret), HP (HP Developer Portal, key and secret), Lenovo (client id from your Lenovo rep).
+  They stay on the console PC, encrypted for your Windows account, never on a stick or the share. Each PC is
+  asked about at most once a week (`%LOCALAPPDATA%\ImagingConsole\warranty-cache.json`). Save refuses the example values
   (`\\deploy-server`, `DOMAIN\...`), a share not written `\\server\share` and an
   account not written `DOMAIN\user` or `user@domain`. **Save** stays at the bottom of the tab. A change WinPE reads (share,
   account, password) gets the top **Update the stick** banner for sticks built before it.
@@ -160,6 +176,7 @@ Content root (USB `DEPLOY` partition or `\\server\Deploy`):
 Images\        Win11-24H2-Enterprise.wim or .esd (+ .updates.json history)
                Previous\Win11-24H2-Enterprise_20261015-1430\  (earlier versions)
 Updates\       .msu / .cab packages from the Microsoft Update Catalog
+LanguagePacks\ fr-CA\*.cab, ...: language packs an answer file adds at deploy (Regional page)
 Drivers\       Dell\Latitude 5440\...  HP\EliteBook 840 G9\...  Lenovo\ThinkPad T14 Gen 4\...
 AnswerFiles\   Default.xml, W11-Office-FR.xml, ...
 Applications\  Zoom\app.json + installer, Teams\app.json + installer, ...
@@ -288,7 +305,8 @@ the share, written as the computer account, like first boot's status.
 
 - **Check-in**: every 5 minutes it writes `Status\Agents\<serial>.json`: name,
   serial, IP addresses, model, image and answer file, deploy result, who is
-  signed in, free space on C:. The Computers tab's **Agent** column says its
+  signed in, free space on C:, and about every 6 hours the disk and battery health and the last Windows
+  update (the **Health** and **Updates** columns). The Computers tab's **Agent** column says its
   version and when it last checked in (point at it for the details), and the IP column uses the agent's address when the network check
   found none. The Dashboard's **Last seen** column shows the same for each
   deployment, and a line above its list names the agents that have not checked
@@ -362,7 +380,10 @@ the console; the format is documented in the commented
 - **image** and index (the first internal disk is always erased and partitioned again; drivers come from `Drivers`).
 - **applications** installed in order at first boot (see below).
 - **product key**, **user information**, **regional** settings (time zone and
-  locales such as `fr-CA`).
+  locales such as `fr-CA`), and **Add language packs** (`fr-CA; en-US`): WinPE adds each language's `.cab`
+  files from `LanguagePacks\<tag>\` (the language pack and its Features on Demand, for the image's Windows
+  build, from Microsoft's Languages and Optional Features ISO) to Windows before first boot; the stick gets
+  those folders. A language with no files there is a warning, not a failed deploy.
 - **computer naming**: a WMI query (for example the serial from
   `Win32_SystemEnclosure`) with a prefix, a custom scheme like `A########`
   (`#` = random digit, `{SERIAL}` = BIOS serial), or ask the technician (the
@@ -642,6 +663,12 @@ so a bad capture or update never leaves you without a working image:
   known-good build while the current image moves on, or the other way round.
 - **Delete selected** frees space. It refuses a version an answer file is
   pinned to.
+
+- **Compare with current** lists what changed between the selected version and the current image: the
+  Windows build, the updates, the Store apps and the installed programs, each added (+) or removed (-). Each
+  image is mounted read-only once (a few minutes, shown in its row on the Images tab); what it holds is kept as
+  `<image>.inventory.json` next to it, so comparing again is instant. The list opens in Notepad and stays in
+  `Logs\COMPARE-<name>_<date>.txt`.
 
 Rollbacks run in their own window (`src\Invoke-ImageVersion.ps1`)
 and write a `VERSION-<name>` log. Each version takes as much space as the image.

@@ -115,6 +115,12 @@ function Get-MediaContent {
             }
         }
         $rows += [pscustomobject]@{ Name = $name; Image = $image; Version = $a.ImageVersion; Size = $size }
+        # Language packs the answer file adds at deploy (LanguagePacks\<tag>).
+        foreach ($lang in @($(if ($a.PSObject.Properties['LanguagePacks']) { $a.LanguagePacks }) | Where-Object { $_ })) {
+            $lpDir = "LanguagePacks\$lang"
+            if (Test-Path (Join-ContentPath $ContentRoot $lpDir)) { $folders += $lpDir }
+            else { $notes += "Answer file $name adds language $lang, but $ContentRoot\$lpDir is not there: put that language's .cab files in it." }
+        }
 
         # The deploy wizard offers every application in the library, so copy the whole folder, not only this file's.
         # The task library is small (scripts), so it goes whole too.

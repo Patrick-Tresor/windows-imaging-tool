@@ -163,7 +163,7 @@ function Send-CheckIn {
     # A problem building the record is logged (once) and tried again at the next check-in: the agent keeps running.
     $record = try { New-AgentCheckIn -Identity $identity -Network $net -Deploy $deploy -AgentId $state.agentId -AgentVersion $script:agentVersion -AgentCode $script:agentCode -KeyIds $script:keyIds -CheckInSeconds $every `
         -Account $script:account -AccountSid $script:accountSid -Os $(if ($os) { "$($os.Caption) $($os.Version)".Trim() }) -UserSignedIn "$($cs.UserName)" `
-        -BootTime $(if ($os) { $os.LastBootUpTime }) -FreeC $free -Result (Get-DeployResultLine) -Job $state.lastJob -UserFiles $script:userFiles -ErrorAction Stop
+        -BootTime $(if ($os) { $os.LastBootUpTime }) -FreeC $free -Result (Get-DeployResultLine) -Job $state.lastJob -UserFiles $script:userFiles -Health $script:health -Patch $script:patch -ErrorAction Stop
     } catch {
         $m = "Could not make the check-in: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
         if ($script:lastError -ne $m) { Write-Log $m }
@@ -274,9 +274,18 @@ function Invoke-SlowRound {
         $script:lastUserFiles = Get-Date
         try { $script:userFiles = Get-UserFilesSummary } catch { $script:userFiles = $null }
     }
+    # Disk wear, battery and the last Windows update, every 6 hours (they change slowly).
+    if (((Get-Date) - $script:lastHealth).TotalHours -ge 6) {
+        $script:lastHealth = Get-Date
+        try { $script:health = Get-PcHealth } catch { $script:health = $null }
+        try { $script:patch = Get-PatchLevel } catch { $script:patch = $null }
+    }
 }
 $script:lastUserFiles = [datetime]::MinValue
 $script:userFiles = $null
+$script:lastHealth = [datetime]::MinValue
+$script:health = $null
+$script:patch = $null
 
 function Invoke-FailedAppsRetry {
     # The applications that failed at first boot (C:\ProgramData\ImagingTool\RetryApps): installed again an hour

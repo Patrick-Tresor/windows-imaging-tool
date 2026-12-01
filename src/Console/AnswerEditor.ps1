@@ -110,6 +110,7 @@ function Show-AnswerEditor {
     # Two languages only; keyboards, formats and locales follow from them (Get-RegionalSettings).
     $e.CmbLanguage.Text = if ($a.UILanguage) { $a.UILanguage } else { $a.SystemLocale }
     $e.CmbFallback.Text = $a.UILanguageFallback
+    $e.TxtLanguagePacks.Text = @($(if ($a.PSObject.Properties['LanguagePacks']) { $a.LanguagePacks })) -join '; '
     $e.ChkAdmin.IsChecked = $a.EnableAdministrator
     $pwState = { param($file, $enc) if ((Test-SavedPassword -ContentRoot $ContentRoot -RelativePath $file -Encrypted $enc)) { 'A password is saved (encrypted in the answer file). Leave empty to keep it.' } else { 'No password saved yet.' } }
     $e.TxtAdminPwState.Text = & $pwState $a.AdminPasswordFile $a.AdminPasswordEncrypted
@@ -227,6 +228,7 @@ function Show-AnswerEditor {
         $a.TimeZone      = $e.CmbTimeZone.Text.Trim()
         $regional = Get-RegionalSettings $e.CmbLanguage.Text $e.CmbFallback.Text
         foreach ($n in 'InputLocale', 'SystemLocale', 'UILanguage', 'UILanguageFallback', 'UserLocale') { $a.$n = $regional.$n }
+        $a | Add-Member -NotePropertyName LanguagePacks -NotePropertyValue @(ConvertTo-LanguageList $e.TxtLanguagePacks.Text) -Force
         $a.EnableAdministrator  = [bool]$e.ChkAdmin.IsChecked
         $a.NamingMode    = if ($e.RbNameCustom.IsChecked) { 'Custom' } elseif ($e.RbNamePrompt.IsChecked) { 'Prompt' } else { 'WMI' }
         $a.Prefix        = $e.TxtPrefix.Text.Trim()

@@ -55,6 +55,17 @@ function Show-ImageVersionsDialog {
         & $load
     } })
 
+    $v.BtnCompare.Add_Click({ & $safely {
+        $rows = @(& $selected)
+        if ($rows.Count -ne 1 -or -not $rows[0].Version) { & $say 'Select one earlier version (not Current) to compare with the current image.' 'Warning'; return }
+        $args2 = Get-ImageCompareArguments -ScriptPath (Join-Path $SrcDir 'Compare-ImageVersions.ps1') -ContentRoot $ContentRoot -ImageName $Image.Name -Version $rows[0].Version
+        # Hidden, its steps in the image's Status on the Images tab; the changes open in Notepad when it ends.
+        $job = Start-ConsoleJob -Name 'image-compare' -ArgumentList $args2 -Hidden
+        $null = Start-RowJob -Job $job -Title "Comparing $($Image.Name) with $($rows[0].Version)" -Grid 'images' -Keys @($Image.Name) -FailedWord 'Compare failed' `
+            -Noun 'compare' -Owner $Owner
+        $win.Close()
+    } })
+
     $v.BtnLimitSave.Add_Click({ & $safely {
         $keep = 0
         if (-not [int]::TryParse($v.TxtLimit.Text.Trim(), [ref]$keep) -or $keep -lt 0) { & $say 'Type how many earlier versions to keep (0 keeps them all).' 'Warning'; return }

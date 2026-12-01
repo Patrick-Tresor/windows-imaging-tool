@@ -34,6 +34,39 @@ function Read-BitLockerNode($d) {
     }
 }
 
+function ConvertTo-LanguageList {
+    # 'fr-CA; en-us' -> @('fr-CA', 'en-US'): language tags separated by ; or , or spaces, each once.
+    param([string]$Text)
+    $seen = @{}
+    @(foreach ($t in @("$Text" -split '[;,\s]+' | Where-Object { $_ })) {
+        $parts = $t.Split('-')
+        $tag = (@($parts[0].ToLowerInvariant()) + @($parts | Select-Object -Skip 1 | ForEach-Object { if ($_.Length -eq 2) { $_.ToUpperInvariant() } else { $_ } })) -join '-'
+        if (-not $seen.ContainsKey($tag.ToLowerInvariant())) { $seen[$tag.ToLowerInvariant()] = $true; $tag }
+    })
+}
+
+function Get-LanguagePackPlan {
+    <#
+    .SYNOPSIS
+        WinPE: the .cab files to add to the applied Windows for each language the answer file asks for, from
+        <content root>\LanguagePacks\<tag>\ (the language pack first, then its Features on Demand: basic, fonts,
+        handwriting, OCR, speech, text-to-speech), as { Packs = @({ Language, Cabs = @(paths) }), Missing }: Missing
+        are the languages with no folder or no .cab in it. Language packs and their features must match the image's
+        Windows build.
+    #>
+    param([Parameter(Mandatory)][string]$ContentRoot, [string[]]$Languages)
+    $plan = @(); $missing = @()
+    foreach ($lang in @($Languages | Where-Object { $_ })) {
+        $dir = [IO.Path]::Combine($ContentRoot, 'LanguagePacks', $lang)
+        $cabs = @(if ([IO.Directory]::Exists($dir)) { [IO.Directory]::GetFiles($dir, '*.cab', [IO.SearchOption]::AllDirectories) })
+        if (-not $cabs) { $missing += $lang; continue }
+        # The language pack itself before its features: they need it.
+        $order = { param($p) $n = [IO.Path]::GetFileName($p); if ($n -match '(?i)Client-Language-Pack|LanguagePack|_lp\.cab$|^lp\.cab$') { 0 } elseif ($n -match '(?i)LanguageFeatures-Basic') { 1 } else { 2 } }
+        $plan += [pscustomobject]@{ Language = $lang; Cabs = @($cabs | Sort-Object { & $order $_ }, { [IO.Path]::GetFileName($_) }) }
+    }
+    [pscustomobject]@{ Packs = @($plan); Missing = @($missing) }
+}
+
 function Read-AnswerFile {
     <#
     .SYNOPSIS
@@ -67,6 +100,8 @@ function Read-AnswerFile {
         UILanguage           = Get-XmlText $d 'regional/uiLanguage'
         UILanguageFallback   = Get-XmlText $d 'regional/uiLanguageFallback'
         UserLocale           = Get-XmlText $d 'regional/userLocale'
+        # Languages added to Windows at deploy from LanguagePacks\<tag> (Get-LanguagePackPlan; Patrick, 2026-12-01).
+        LanguagePacks        = @(ConvertTo-LanguageList (Get-XmlText $d 'regional/languagePacks'))
         NamingMode           = $(switch (Get-XmlText $d 'identification/naming/@mode' 'WMI') { 'Custom' { 'Custom' } 'Prompt' { 'Prompt' } default { 'WMI' } })
         WmiQuery             = Get-XmlText $d 'identification/naming/wmiQuery' 'SELECT SerialNumber FROM Win32_BIOS'
         CustomScheme         = Get-XmlText $d 'identification/naming/customScheme'
@@ -130,6 +165,9 @@ function Test-AnswerFile {
         $taskScript = if ($t.PSObject.Properties['Script']) { "$($t.Script)" } else { '' }
         if ($taskScript -and $taskScript -notmatch '^[A-Za-z0-9._-]+$') { "Task '$taskScript' isn't a task library name (letters, digits, dot, dash and underscore)." }
         elseif (-not $taskScript -and -not $t.Command) { "A $($t.Phase) task has no command." }
+    }
+    foreach ($lp in @($(if ($a.PSObject.Properties['LanguagePacks']) { $a.LanguagePacks }))) {
+        if ("$lp" -notmatch '^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8}){0,2}$') { "Language pack '$lp' must be a language tag such as fr-CA or en-US." }
     }
     if ($a.Prefix -and $a.Prefix.Length -gt 14) { 'identification/naming/prefix is longer than a computer name allows.' }
     # Windows Setup reads these in the specialize pass; a bad one stops it at "Getting ready" with
@@ -611,6 +649,7 @@ $($apps -join "`n")
     <uiLanguage>$(& $x $a.UILanguage)</uiLanguage>
     <uiLanguageFallback>$(& $x $a.UILanguageFallback)</uiLanguageFallback>
     <userLocale>$(& $x $a.UserLocale)</userLocale>
+    <languagePacks>$(& $x (@($(if ($a.PSObject.Properties['LanguagePacks']) { $a.LanguagePacks }) | Where-Object { $_ }) -join '; '))</languagePacks>
   </regional>
   <identification>
     <naming mode="$(& $x $a.NamingMode)">
@@ -762,7 +801,7 @@ function Get-DeployShareProblems {
     }
 }
 
-Export-ModuleMember -Function Get-DeployShareProblems, Read-AnswerFile, Get-ComputerNameExample, Get-AnswerFileNames, Get-AnswerFileUsage, Join-ContentPath, Test-AnswerFile, Resolve-ComputerName, Get-WmiNamingValue,
+Export-ModuleMember -Function ConvertTo-LanguageList, Get-LanguagePackPlan, Get-DeployShareProblems, Read-AnswerFile, Get-ComputerNameExample, Get-AnswerFileNames, Get-AnswerFileUsage, Join-ContentPath, Test-AnswerFile, Resolve-ComputerName, Get-WmiNamingValue,
     ConvertFrom-SecretBytes, Resolve-JoinAccount, New-UnattendXml, Test-UnattendXml, Test-UnattendComputerName,
     Test-ProductKeyValue, Test-TimeZoneId, Get-FirstBootTaskName, Get-FirstBootTaskCommand, New-FirstBootPlan, Get-AppDefinition, Export-AnswerFile,
     Join-InputLocale, Get-DefaultKeyboardId, Get-RegionalSettings
