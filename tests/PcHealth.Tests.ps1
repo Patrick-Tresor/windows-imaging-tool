@@ -32,4 +32,27 @@ Assert-Equal "$($u.Text)|$($u.Warn)" '2026-11-12 (19 days)|False' 'updates: days
 $late = Format-PatchLevel ([pscustomobject]@{ build = '26100.1'; lastUpdate = '2026-09-01'; lastKb = 'KB1' }) -Now $now
 Assert-Equal "$($late.Text)|$($late.Warn)" '2026-09-01 (91 days), behind|True' 'updates: behind after 45 days'
 
+# Software inventory: the agent's program list, and Find software across PCs.
+$rows = @(
+    [pscustomobject]@{ DisplayName = 'Zoom Workplace '; DisplayVersion = '6.2.1'; SystemComponent = $null; ParentKeyName = $null },
+    [pscustomobject]@{ DisplayName = 'Google Chrome'; DisplayVersion = '131.0'; SystemComponent = $null; ParentKeyName = $null },
+    [pscustomobject]@{ DisplayName = 'Google Chrome'; DisplayVersion = '131.0'; SystemComponent = $null; ParentKeyName = $null },
+    [pscustomobject]@{ DisplayName = 'Hidden part'; DisplayVersion = '1'; SystemComponent = 1; ParentKeyName = $null },
+    [pscustomobject]@{ DisplayName = 'Update for Office'; DisplayVersion = '1'; SystemComponent = $null; ParentKeyName = 'Office16' },
+    [pscustomobject]@{ DisplayName = ''; DisplayVersion = '1'; SystemComponent = $null; ParentKeyName = $null })
+$list = @(ConvertTo-ProgramList -Rows $rows)
+Assert-Equal (($list | ForEach-Object { "$($_.n) $($_.v)" }) -join '|') 'Google Chrome 131.0|Zoom Workplace 6.2.1' 'programs: sorted, once each, no system parts, updates or blank names'
+
+$st = Join-Path ([IO.Path]::GetTempPath()) ('programs-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+try {
+    Save-AgentPrograms -StatusFolder $st -Serial 'abc/1' -ComputerName 'pc01' -Programs $list -Now ([datetime]'2026-12-01T10:00:00Z')
+    Save-AgentPrograms -StatusFolder $st -Serial 'XYZ9' -ComputerName 'PC02' -Programs @([pscustomobject]@{ n = 'Google Chrome'; v = '130.0' })
+    Assert-Equal (Test-Path (Join-Path $st 'Agents/Programs/ABC_1.json')) $true 'programs: one file per serial, safe name'
+    $hits = @(Find-ProgramOnPcs -StatusFolder $st -Text 'chrome')
+    Assert-Equal (($hits | ForEach-Object { "$($_.Computer) $($_.Version)" }) -join '|') 'PC01 131.0|PC02 130.0' 'find software: every PC with it, by computer'
+    Assert-Equal @(Find-ProgramOnPcs -StatusFolder $st -Text 'zoom*6.2').Count 1 'find software: * is a wildcard'
+    Assert-Equal @(Find-ProgramOnPcs -StatusFolder $st -Text 'Firefox').Count 0 'find software: nothing found'
+    Assert-Equal @(Find-ProgramOnPcs -StatusFolder (Join-Path $st 'none') -Text 'x').Count 0 'find software: no lists yet'
+} finally { Remove-Item -LiteralPath $st -Recurse -Force -ErrorAction SilentlyContinue }
+
 Complete-Tests 'All PC health tests passed'

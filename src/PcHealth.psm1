@@ -123,4 +123,54 @@ function Format-PatchLevel {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-DiskHealth, ConvertTo-BatteryHealth, Get-PcHealth, Format-PcHealth, ConvertTo-PatchLevel, Get-PatchLevel, Format-PatchLevel
+function ConvertTo-ProgramList {
+    # { n = name, v = version } per program, sorted, each once: from Uninstall-key rows (DisplayName, DisplayVersion,
+    # SystemComponent, ParentKeyName). Windows parts and updates are left out.
+    param([object[]]$Rows)
+    $seen = @{}
+    @($Rows | Where-Object { $_ -and "$($_.DisplayName)".Trim() -and "$($_.SystemComponent)" -ne '1' -and -not "$($_.ParentKeyName)" } |
+        Sort-Object { "$($_.DisplayName)".Trim() } | ForEach-Object {
+            $n = "$($_.DisplayName)".Trim(); $v = "$($_.DisplayVersion)".Trim()
+            if (-not $seen.ContainsKey("$n|$v")) { $seen["$n|$v"] = $true; [pscustomobject][ordered]@{ n = $n; v = $v } }
+        })
+}
+
+function Get-InstalledPrograms {
+    # PC: ConvertTo-ProgramList from this PC's Uninstall keys (64-bit and 32-bit).
+    $rows = foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*') {
+        Get-ItemProperty -Path $k -ErrorAction SilentlyContinue | Select-Object DisplayName, DisplayVersion, SystemComponent, ParentKeyName
+    }
+    ConvertTo-ProgramList -Rows @($rows)
+}
+
+function Save-AgentPrograms {
+    # PC: <status folder>\Agents\Programs\<serial>.json = { computerName, serial, checkedAt, programs }.
+    param([Parameter(Mandatory)][string]$StatusFolder, [Parameter(Mandatory)][string]$Serial, [string]$ComputerName, [object[]]$Programs, [datetime]$Now = (Get-Date))
+    $dir = [IO.Path]::Combine($StatusFolder, 'Agents', 'Programs')
+    [void][IO.Directory]::CreateDirectory($dir)
+    $key = ($Serial.Trim().ToUpperInvariant() -replace '[^A-Z0-9_-]', '_')
+    $o = [pscustomobject][ordered]@{ computerName = "$ComputerName".ToUpperInvariant(); serial = $Serial.Trim(); checkedAt = $Now.ToUniversalTime().ToString('o'); programs = @($Programs) }
+    [IO.File]::WriteAllText([IO.Path]::Combine($dir, "$key.json"), ($o | ConvertTo-Json -Depth 4 -Compress), (New-Object Text.UTF8Encoding $false))
+}
+
+function Find-ProgramOnPcs {
+    <#
+    .SYNOPSIS
+        Console, Computers tab Find software: the PCs whose program list has a program whose name contains -Text (a
+        * works as a wildcard), as @({ Computer, Program, Version, CheckedAt }), sorted by computer.
+    #>
+    param([Parameter(Mandatory)][string]$StatusFolder, [Parameter(Mandatory)][string]$Text)
+    $pattern = "*$($Text.Trim().Trim('*'))*"
+    $dir = [IO.Path]::Combine($StatusFolder, 'Agents', 'Programs')
+    $files = @(if ([IO.Directory]::Exists($dir)) { [IO.Directory]::GetFiles($dir, '*.json') })
+    @(foreach ($f in $files) {
+        try { $o = [IO.File]::ReadAllText($f) | ConvertFrom-Json } catch { continue }
+        foreach ($p in @($o.programs)) {
+            if ("$($p.n)" -like $pattern) {
+                [pscustomobject]@{ Computer = "$($o.computerName)"; Program = "$($p.n)"; Version = "$($p.v)"; CheckedAt = "$($o.checkedAt)" }
+            }
+        }
+    }) | Sort-Object Computer, Program
+}
+
+Export-ModuleMember -Function ConvertTo-ProgramList, Get-InstalledPrograms, Save-AgentPrograms, Find-ProgramOnPcs, ConvertTo-DiskHealth, ConvertTo-BatteryHealth, Get-PcHealth, Format-PcHealth, ConvertTo-PatchLevel, Get-PatchLevel, Format-PatchLevel

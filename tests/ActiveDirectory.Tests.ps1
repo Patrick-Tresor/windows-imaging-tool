@@ -109,4 +109,26 @@ Assert-Equal $row.NotInDomain $true 'local row: not in the domain'
 Assert-Equal $row.JoinOU '' 'local row: no OU'
 Assert-Equal (New-LocalComputerRow -Ip '10.1.2.40').Name '10.1.2.40' 'local row: no name answered shows the IP'
 
+# BitLocker recovery keys and LAPS passwords (Computers tab right-click)
+$bk = ConvertFrom-BitLockerKeyProperties @{ name = '2026-11-30T14:02:11-05:00{8f1c2d3e-0000-1111-2222-333344445555}'; 'msfve-recoverypassword' = '111111-222222-333333-444444-555555-666666-777777-888888' }
+Assert-Equal $bk.KeyId '8F1C2D3E-0000-1111-2222-333344445555' 'BitLocker: key id from the object name, upper case'
+Assert-Equal $bk.Password '111111-222222-333333-444444-555555-666666-777777-888888' 'BitLocker: the recovery password'
+Assert-Equal ($bk.Date -is [datetime]) $true 'BitLocker: the date the key was saved'
+$bk2 = ConvertFrom-BitLockerKeyProperties @{ cn = 'not a key name'; 'msfve-recoverypassword' = 'x' }
+Assert-Equal $bk2.KeyId '' 'BitLocker: an odd name gives no key id'
+Assert-Equal $bk2.Date $null 'BitLocker: and no date'
+
+$ft = [datetime]::new(2026, 12, 31, 12, 0, 0, [DateTimeKind]::Utc).ToFileTimeUtc()
+$lp = ConvertFrom-LapsProperties @{ 'mslaps-password' = '{"n":"Administrator","t":"1d9","p":"S3cret!x"}'; 'mslaps-passwordexpirationtime' = "$ft" }
+Assert-Equal $lp.Account 'Administrator' 'LAPS: Windows LAPS account'
+Assert-Equal $lp.Password 'S3cret!x' 'LAPS: Windows LAPS password'
+Assert-Equal $lp.Expires.ToUniversalTime().Date ([datetime]'2026-12-31') 'LAPS: expiry from the FILETIME'
+Assert-Equal $lp.Encrypted $false 'LAPS: plain text is not encrypted'
+$le = ConvertFrom-LapsProperties @{ 'mslaps-encryptedpassword' = [byte[]](1, 2, 3) }
+Assert-Equal $le.Encrypted $true 'LAPS: an encrypted password is reported, not read'
+$ll = ConvertFrom-LapsProperties @{ 'ms-mcs-admpwd' = 'OldLaps1' }
+Assert-Equal $ll.Password 'OldLaps1' 'LAPS: legacy LAPS password'
+Assert-Equal $ll.Kind 'Legacy LAPS' 'LAPS: legacy kind'
+Assert-Equal (ConvertFrom-LapsProperties @{ cn = 'PC01' }) $null 'LAPS: none saved'
+
 Complete-Tests 'All Active Directory tests passed.'

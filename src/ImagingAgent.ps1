@@ -190,6 +190,28 @@ function Set-JobState($Job, [string]$JobState, [string]$Message) {
     Send-CheckIn
 }
 
+function Invoke-RestartJob($Job) {
+    # Computers tab: Restart... and Rename... (Patrick, 2026-12-01). Rename takes the new name now (Windows uses it
+    # after the restart); in a domain the computer account renames itself, which the domain may refuse: the job then
+    # fails with Windows' reason and nothing changes.
+    $delay = [Math]::Max(0, [int]$Job.delaySeconds)
+    try {
+        if ($Job.action -eq 'rename') {
+            $new = "$($Job.newName)"
+            Set-JobState $Job 'Running' "Renaming to $new"
+            Rename-Computer -NewName $new -Force -ErrorAction Stop -WarningAction SilentlyContinue
+            Write-Log "Renamed to $new; restarting in $delay s"
+        }
+        $msg = "$($Job.message)"
+        & shutdown.exe /r /t $delay /c $(if ($msg) { $msg } else { 'IT is restarting this PC.' }) /d p:4:1 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "shutdown.exe exit code $LASTEXITCODE" }
+        Set-JobState $Job 'Restarting' "Restarting in $delay s$(if ($Job.action -eq 'rename') { " as $($Job.newName)" })"
+    } catch {
+        Write-Log "Job $($Job.id) FAILED: $($_.Exception.Message)"
+        Set-JobState $Job 'Failed' $_.Exception.Message
+    }
+}
+
 function Invoke-AppsJob($Job, [string]$JobDir) {
     # The Dashboard's Retry failed apps: copy the packs the console put next to the job, check them against the
     # signed hash, install each one as first boot does, and put the results on the Dashboard row, in
@@ -280,6 +302,9 @@ function Invoke-SlowRound {
         $script:lastHealth = Get-Date
         try { $script:health = Get-PcHealth } catch { $script:health = $null }
         try { $script:patch = Get-PatchLevel } catch { $script:patch = $null }
+        # The installed programs, for the Computers tab's Find software (their own file: they don't change often).
+        try { Save-AgentPrograms -StatusFolder $statusFolder -Serial $identity.serial -ComputerName $env:COMPUTERNAME -Programs @(Get-InstalledPrograms) }
+        catch { Write-Log "Could not save the list of programs: $($_.Exception.Message)" }
     }
 }
 $script:lastUserFiles = [datetime]::MinValue
@@ -326,6 +351,7 @@ function Invoke-AgentJob {
     Write-Log "Job $($job.id): $($job.action) asked by $($job.requestedBy) at $($job.createdAt)"
     if ($job.action -eq 'installapps') { Invoke-AppsJob $job $jobDir; return }
     if ($job.action -eq 'update') { Invoke-UpdateJob $job $jobDir; return }
+    if ($job.action -in 'restart', 'rename') { Invoke-RestartJob $job; return }
     Set-JobState $job 'Running' 'Copying the boot image'
     $work = [IO.Path]::Combine($dir, 'Work')
     $wim = [IO.Path]::Combine($work, 'boot.wim')

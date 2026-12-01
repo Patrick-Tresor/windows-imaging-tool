@@ -261,7 +261,11 @@
 
             <Label Content="USB disk"/>
             <ComboBox x:Name="CmbUsb" Grid.Column="1" DisplayMemberPath="Label"/>
-            <Button x:Name="BtnUsbRefresh" Grid.Column="2" Content="Refresh" Margin="8,0,0,0"/>
+            <StackPanel Grid.Column="2" Orientation="Horizontal">
+              <Button x:Name="BtnUsbRefresh" Content="Refresh" Margin="8,0,0,0"/>
+              <Button x:Name="BtnStickCheck" Content="Check the stick" Margin="8,0,0,0"
+                      ToolTip="Compares a plugged-in stick built by this tool with the content root: lists the files missing, older or no longer needed on it."/>
+            </StackPanel>
 
             <Label Grid.Row="2" Content="What goes on the stick" VerticalAlignment="Top"/>
             <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2">
@@ -338,6 +342,8 @@
                 <TextBox x:Name="TxtAdName" Grid.Column="1" ToolTip="Part of a name (LAB), a pattern (LAB-*), an IP address (10.1.2.34), or a name and its IP (GWHZLG3 10.1.2.34) when DNS has an old address. Empty = all."/>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="16,0,0,0">
                   <Button x:Name="BtnAdSearch" MinWidth="120" Content="Search" Margin="0,0,10,0"/>
+                  <Button x:Name="BtnAdFindSoftware" MinWidth="120" Content="Find software..." Margin="0,0,10,0"
+                          ToolTip="Which PCs have a program (for example Zoom, or Chrome 13*): from the list each PC's agent sends every 6 hours."/>
                 </StackPanel>
               </Grid>
             </GroupBox>

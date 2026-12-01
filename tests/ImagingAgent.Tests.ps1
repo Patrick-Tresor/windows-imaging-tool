@@ -256,6 +256,26 @@ try {
     $j = $readUpd | ConvertTo-Json -Depth 4 | ConvertFrom-Json; $j.payloadSha256 = 'A' * 64
     Assert-Equal ((Test-AgentJob -Job $j -PublicKeys @($public) -Identity $mine -Now $now.AddMinutes(1)) -like '*not signed*') $true 'other agent files than the console signed are refused'
     Remove-AgentJob -StatusFolder $status -Serial 'ABC123'
+    # Restart and rename (Computers tab right-click): signed jobs with no payload; the new name is signed too.
+    $rs = New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -Action restart -DelaySeconds 120 -Message 'IT restarts this PC.' -Now $now -SetFolderAccess { param($f, $a) }
+    Assert-Equal "$($rs.action)|$($rs.delaySeconds)" 'restart|120' 'a restart job'
+    $readRs = Get-AgentJob -StatusFolder $status -Serial 'ABC123'
+    Assert-Equal ($null -eq (Test-AgentJob -Job $readRs -PublicKeys @($public) -Identity $mine -Now $now.AddMinutes(1))) $true 'the PC takes a restart job the console signed'
+    Remove-AgentJob -StatusFolder $status -Serial 'ABC123'
+    $rn = New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -Action rename -NewName 'lab-pc07' -Now $now -SetFolderAccess { param($f, $a) }
+    Assert-Equal $rn.newName 'LAB-PC07' 'a rename job carries the new name in capitals'
+    $readRn = Get-AgentJob -StatusFolder $status -Serial 'ABC123'
+    Assert-Equal ($null -eq (Test-AgentJob -Job $readRn -PublicKeys @($public) -Identity $mine -Now $now.AddMinutes(1))) $true 'the PC takes a rename job the console signed'
+    Assert-Equal ((Get-AgentJobText $readRn) -match '(?m)^newName=LAB-PC07$') $true 'the signature covers the new name'
+    $j = $readRn | ConvertTo-Json -Depth 4 | ConvertFrom-Json; $j.newName = 'EVIL01'
+    Assert-Equal ((Test-AgentJob -Job $j -PublicKeys @($public) -Identity $mine -Now $now.AddMinutes(1)) -like '*not signed*') $true 'a new name changed after signing is refused'
+    Remove-AgentJob -StatusFolder $status -Serial 'ABC123'
+    Assert-Throws { New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -Action rename -NewName 'NAME WITH SPACES' -SetFolderAccess { param($f, $a) } } '*letters, digits and dashes*' 'a name Windows refuses, no job'
+    Assert-Throws { New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -Action rename -NewName '' -SetFolderAccess { param($f, $a) } } '*empty*' 'no name, no rename job'
+    $agentText = Get-Content -Raw (Join-Path $repo 'src/ImagingAgent.ps1')
+    Assert-Equal ($agentText -match "(?s)function Invoke-RestartJob.*?Rename-Computer.*?shutdown\.exe") $true 'the agent renames, then restarts'
+    Assert-Equal ($agentText -match "Save-AgentPrograms") $true 'the agent sends its program list'
+
     $mk = { param($c, $online = $true) [pscustomobject]@{ serial = "S-$c"; computerName = "PC-$c"; agentId = 'a'; Online = $online; agentCode = $c } }
     $preUpdate = [pscustomobject]@{ serial = 'S-OLD'; computerName = 'PC-OLD'; agentId = 'a'; Online = $true }
     $sent = @{ 'S-111111111111' = $code }

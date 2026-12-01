@@ -26,6 +26,7 @@ Import-Module (Join-Path $PSScriptRoot 'RemoteReimage.psm1')   # ConvertTo-Seria
 Import-Module (Join-Path $PSScriptRoot 'DeployStatus.psm1')     # Update-DeployAppResults, Update-DeployCheckResults, Update-LocalDeployResult
 Import-Module (Join-Path $PSScriptRoot 'PostDeployChecks.psm1') # Get-BitLockerCheck (BitLocker checked again)
 Import-Module (Join-Path $PSScriptRoot 'PcHealth.psm1')         # Get-PcHealth, Get-PatchLevel (Health and Updates columns)
+Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')       # Test-UnattendComputerName (rename jobs)
 
 $script:AgentDir = 'C:\ProgramData\ImagingTool\Agent'
 $script:AgentTaskName = 'ImagingTool\Agent'
@@ -180,9 +181,10 @@ $script:JobFields = @('version', 'id', 'action', 'serial', 'uuid', 'agentId', 'c
 # as before and agents installed before them still take it.
 # startAt: a reimage scheduled for later (Patrick, 2026-11-30); an agent from before it can't check the signature
 # of such a job and refuses it, so the console only schedules on agents that report the 'startAt' feature.
-$script:OptionalJobFields = @('apps', 'payloadSha256', 'startAt')
+# newName: a rename job (Patrick, 2026-12-01).
+$script:OptionalJobFields = @('apps', 'payloadSha256', 'startAt', 'newName')
 # What this agent knows beyond the first version, in its check-in, so the console only asks for what it can do.
-$script:AgentFeatures = @('startAt', 'userFiles')
+$script:AgentFeatures = @('startAt', 'userFiles', 'restart', 'rename', 'programs')
 
 function Get-AgentJobText {
     param([Parameter(Mandatory)]$Job)
@@ -276,7 +278,8 @@ function New-AgentJob {
         [Parameter(Mandatory)][string]$StatusFolder,
         [Parameter(Mandatory)][string]$PrivateKey,
         [Parameter(Mandatory)]$CheckIn,                  # the PC's check-in (Get-AgentCheckIns row or the raw record)
-        [ValidateSet('reimage', 'installapps', 'update')][string]$Action = 'reimage',
+        [ValidateSet('reimage', 'installapps', 'update', 'restart', 'rename')][string]$Action = 'reimage',
+        [string]$NewName,                                # rename: the PC's new name (it restarts to take it)
         [string]$SourceDir,                              # update: the console's src folder (the agent's new files)
         [string]$BootWim,
         [string[]]$Apps,                                 # installapps: the app names; their packs are in -AppRoot
@@ -314,6 +317,11 @@ function New-AgentJob {
             [void][IO.Directory]::CreateDirectory($agentDir)
             foreach ($f in $script:AgentFiles) { [IO.File]::Copy((Join-AgentPath $SourceDir $f), (Join-AgentPath $agentDir $f), $true) }
             $payload = Get-AgentPayloadHash $agentDir
+        } elseif ($Action -in 'restart', 'rename') {
+            if ($Action -eq 'rename') {
+                $why = Test-UnattendComputerName $NewName
+                if ($why) { throw $why }
+            }
         } else {
             # The app packs go next to the job (that PC's account only), and one hash of them all into the signed job.
             $Apps = @($Apps | Where-Object { $_ } | Select-Object -Unique)
@@ -343,6 +351,7 @@ function New-AgentJob {
         }
         if ($Action -eq 'installapps') { $job | Add-Member -NotePropertyName apps -NotePropertyValue ($Apps -join ', ') }
         if ($Action -in 'installapps', 'update') { $job | Add-Member -NotePropertyName payloadSha256 -NotePropertyValue $payload }
+        if ($Action -eq 'rename') { $job | Add-Member -NotePropertyName newName -NotePropertyValue $NewName.Trim().ToUpperInvariant() }
         if ($StartAt -and $Action -eq 'reimage' -and ([datetime]$StartAt) -gt $Now) {
             $at = ([datetime]$StartAt).ToUniversalTime()
             $job | Add-Member -NotePropertyName startAt -NotePropertyValue $at.ToString('o')
@@ -434,7 +443,7 @@ function Test-AgentJob {
         return "it is not signed by the console (this PC trusts key $($mine -join ', ')$(if ($problem) { "; check failed: $problem" }))"
     }
     if ("$($Job.version)" -ne '1') { return "job version $($Job.version) is not known to this agent" }
-    if ($Job.action -notin 'reimage', 'installapps', 'update') { return "action '$($Job.action)' is not known to this agent" }
+    if ($Job.action -notin 'reimage', 'installapps', 'update', 'restart', 'rename') { return "action '$($Job.action)' is not known to this agent" }
     if ("$($Job.serial)".Trim().ToUpperInvariant() -ne "$($Identity.serial)".Trim().ToUpperInvariant()) { return "it is for serial $($Job.serial)" }
     if ($Job.uuid -and $Identity.uuid -and "$($Job.uuid)".Trim() -ne "$($Identity.uuid)".Trim()) { return "it is for UUID $($Job.uuid)" }
     # The agent id is new after each deploy, so a job signed for this PC before it was reimaged never runs again.
@@ -449,6 +458,11 @@ function Test-AgentJob {
     if ($Job.action -eq 'reimage' -and "$($Job.bootWimSha256)" -notmatch '^[0-9A-Fa-f]{64}$') { return 'it has no boot image checksum' }
     if ($Job.PSObject.Properties['startAt'] -and "$($Job.startAt)" -and -not (ConvertFrom-AgentTime $Job.startAt)) { return 'its start time can''t be read' }
     if ($Job.action -eq 'update' -and "$(if ($Job.PSObject.Properties['payloadSha256']) { $Job.payloadSha256 })" -notmatch '^[0-9A-Fa-f]{64}$') { return 'it has no checksum for the agent files' }
+    if ($Job.action -eq 'rename') {
+        $n = if ($Job.PSObject.Properties['newName']) { "$($Job.newName)" } else { '' }
+        $bad = Test-UnattendComputerName $n
+        if ($bad) { return $bad }
+    }
     if ($Job.action -eq 'installapps') {
         if (-not (Get-AgentJobApps $Job)) { return 'it names no application' }
         if ("$(if ($Job.PSObject.Properties['payloadSha256']) { $Job.payloadSha256 })" -notmatch '^[0-9A-Fa-f]{64}$') { return 'it has no checksum for the application packs' }

@@ -597,6 +597,39 @@ function Find-UnstartedDeployment {
     $null
 }
 
+function Get-DeployHardwareCheck {
+    <#
+    .SYNOPSIS
+        Before anything is erased (Patrick, 2026-12-01): Stop when the target disk can't hold the image (its applied
+        size, the boot and recovery partitions and room for Windows to start), Warnings when the disk leaves little
+        room or the PC has less than 4 GB of memory. A size that is 0 or unknown is not checked. No TPM or other
+        Windows 11 check: Windows goes on any PC (Patrick, 2026-11-22).
+    #>
+    param([int64]$DiskBytes, [int64]$ImageBytes, [int64]$RamBytes)
+    $gb = { param([int64]$b) '{0:N0} GB' -f [Math]::Ceiling($b / 1GB) }
+    $partitions = [int64]1.5GB   # EFI 260 MB, MSR 16 MB, Recovery 1 GB, rounded up
+    $stop = $null; $warnings = @()
+    if ($DiskBytes -gt 0 -and $ImageBytes -gt 0) {
+        $needed = $ImageBytes + $partitions + [int64]4GB
+        if ($DiskBytes -lt $needed) {
+            $stop = "The disk is $(& $gb $DiskBytes) but this image needs at least $(& $gb $needed). Nothing was erased: use a bigger disk or a smaller image."
+        } elseif ($DiskBytes -lt $ImageBytes + $partitions + [int64]20GB) {
+            $warnings += "The disk ($(& $gb $DiskBytes)) leaves less than 20 GB free after the image ($(& $gb $ImageBytes)): updates and apps may fill it."
+        }
+    }
+    if ($RamBytes -gt 0 -and $RamBytes -lt [int64]3.5GB) {
+        # 3.5: a "4 GB" PC reports a little less (memory the firmware and graphics keep).
+        $warnings += "This PC has $('{0:N1}' -f ($RamBytes / 1GB)) GB of memory: Windows is slow with less than 4 GB."
+    }
+    [pscustomobject]@{ Stop = $stop; Warnings = @($warnings) }
+}
+
+function Get-ImageAppliedSize {
+    # The bytes an image index takes once applied (DISM's ImageSize), or 0 when it can't be read.
+    param([Parameter(Mandatory)][string]$ImagePath, [int]$Index = 1)
+    try { [int64](Get-WindowsImage -ImagePath $ImagePath -Index $Index -ErrorAction Stop).ImageSize } catch { [int64]0 }
+}
+
 function New-DiskpartScript {
     # Wipes the disk and creates Microsoft's recommended UEFI layout: GPT with EFI (S:), MSR, Windows (W:), Recovery.
     param([Parameter(Mandatory)][int]$DiskNumber)
@@ -1166,4 +1199,4 @@ function New-EraseReport {
 Export-ModuleMember -Function Test-GenericComputerName, Get-WinPEDriverPlan, New-WinPEDriverStaging, Get-WinPEDriverResults, Get-WinPEBuildKey, Get-WinPEBuildCacheDir, Find-WinPEBuildCache, Save-WinPEBuildCache, Get-WinPEPackCopyPlan, Format-ConsoleText, Set-DeployConsole, Test-WinPE, Set-DeployConsoleWindow, Get-NativeProgress, Get-NativeLogLines, Read-SharedText, Get-AddDriverArgs, Get-WinPEDriverInfs, Import-WinPEDrivers, Format-WinPEDriverReport, Write-WinPEDriverReport, Get-DevicesWithoutDriver, Set-DeployLogPath, Write-DeployLog, Invoke-Native, Invoke-NativeWithProgress, Get-HardwareIdentity, Test-UefiBoot, New-DiskpartScript, ConvertTo-CatalogIdentity, Find-DriverCatalogMatch, Find-WinPEFallbackPack, Resolve-DriverPack,
     Find-ContentRoot, Mount-NetworkShare, Get-DeployNetworkState, Format-DeployNetwork, Wait-DeployNetwork, Get-NoNetworkMessage, Get-ShareCandidates, Connect-DeployShare, Get-ShareHosts, Get-NetUseErrorCode, Get-JoinCheckResult, Test-JoinAccount, Get-ShareCredential, Get-DiskConversionCommand, Get-OfflineImageState,
     Select-WindowsBootEntry, Get-WindowsBootNextArgs, Set-WindowsBootNext, New-DeployedMarker, Find-UnstartedDeployment,
-    Get-EraseScript, Invoke-DiskErase, New-EraseReport, Get-MaxDeploysAtOnce, Enter-ImageCopySlot, Exit-ImageCopySlot
+    Get-EraseScript, Invoke-DiskErase, New-EraseReport, Get-MaxDeploysAtOnce, Enter-ImageCopySlot, Exit-ImageCopySlot, Get-DeployHardwareCheck, Get-ImageAppliedSize

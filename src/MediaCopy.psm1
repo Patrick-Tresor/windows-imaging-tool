@@ -379,6 +379,71 @@ function Get-MediaUpdatePlan {
     }
 }
 
+function Compare-StickContent {
+    <#
+    .SYNOPSIS
+        Media tab, Check the stick: what a stick this tool built lacks compared with the content root. Plan is
+        Get-MediaCopyPlan for the stick's answer files and driver packs. Missing: files not on the stick; Changed:
+        a different size or date (an older copy); Extra: files the content no longer has (Applications is left out:
+        a build downloads installers there). A driver pack the stick holds as one <folder>.wim (DriverPackFile.psm1)
+        counts as present: its files are inside it (Packed).
+    #>
+    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][string]$StickRoot)
+    $packedDirs = @{}
+    $isPacked = {
+        param([string]$Rel)
+        $dir = [IO.Path]::GetDirectoryName($Rel.Replace('\', [IO.Path]::DirectorySeparatorChar))
+        while ($dir) {
+            $key = $dir.Replace([IO.Path]::DirectorySeparatorChar, '\')
+            if (-not $packedDirs.ContainsKey($key)) { $packedDirs[$key] = [IO.File]::Exists([IO.Path]::Combine($StickRoot, "$dir.wim")) }
+            if ($packedDirs[$key]) { return $key }
+            $dir = [IO.Path]::GetDirectoryName($dir)
+        }
+        $null
+    }
+    $packed = @{}
+    $items = @(foreach ($i in @($Plan.Items)) {
+        $folder = & $isPacked $i.Relative
+        if ($folder) { $packed[$folder] = $true } else { $i }
+    })
+    $sub = [pscustomobject]@{ Items = $items; Directories = @($Plan.Directories); TotalBytes = [int64]0; FileCount = $items.Count; Missing = @($Plan.Missing) }
+    $u = Get-MediaUpdatePlan -Plan $sub -Destination $StickRoot
+    $missing = @(); $changed = @()
+    foreach ($c in @($u.Copy.Items)) {
+        if ([IO.File]::Exists((Join-ContentPath $StickRoot $c.Relative))) { $changed += $c.Relative } else { $missing += $c.Relative }
+    }
+    $wims = @($packed.Keys | ForEach-Object { "$_.wim".ToLowerInvariant() })
+    $extra = @($u.Stale | Where-Object { $wims -notcontains $_.Relative.ToLowerInvariant() -and -not $_.Relative.StartsWith('Applications\', [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object Relative)
+    [pscustomobject]@{
+        Missing   = $missing
+        Changed   = $changed
+        Extra     = $extra
+        Packed    = @($packed.Keys | Sort-Object)
+        Unchanged = $u.Unchanged
+        # Files the content root itself lacks (an answer file's image deleted): the stick can't be made complete.
+        NotInRoot = @($Plan.Missing)
+        UpToDate  = -not $missing -and -not $changed -and -not @($Plan.Missing).Count
+    }
+}
+
+function Format-StickCheck {
+    # Compare-StickContent as text for Notepad: a verdict first, then up to 50 paths per list.
+    param([Parameter(Mandatory)]$Check, [string]$StickRoot = 'the stick', [string]$ContentRoot = 'the content root')
+    $lines = @()
+    $lines += if ($Check.UpToDate) { "$StickRoot matches $ContentRoot." }
+              else { "$StickRoot is not up to date with $ContentRoot. Media tab > Build media updates it (only what changed is copied)." }
+    $lines += "Files that match: $($Check.Unchanged)$(if (@($Check.Packed).Count) { "; driver packs as one file: $(@($Check.Packed).Count) (their contents are not compared)" })"
+    foreach ($k in @(@('Missing', 'Missing on the stick'), @('Changed', 'Older or different on the stick'), @('Extra', 'On the stick but no longer in the content (deleted at the next update)'), @('NotInRoot', 'Missing in the content root too'))) {
+        $list = @($Check.($k[0]))
+        if (-not $list.Count) { continue }
+        $lines += ''
+        $lines += "$($k[1]) ($($list.Count)):"
+        foreach ($p in @($list | Select-Object -First 50)) { $lines += "  $p" }
+        if ($list.Count -gt 50) { $lines += "  ...and $($list.Count - 50) more" }
+    }
+    $lines -join [Environment]::NewLine
+}
+
 function Remove-StaleMediaFiles {
     # Deletes Get-MediaUpdatePlan's Stale files, then the folders they leave empty.
     param([Parameter(Mandatory)]$UpdatePlan, [Parameter(Mandatory)][string]$Destination)
@@ -410,4 +475,4 @@ function Clear-StickContent {
     $freed
 }
 
-Export-ModuleMember -Function Get-MediaCopyPlan, Copy-MediaContent, Test-NativeCopy, Get-MediaUpdatePlan, Remove-StaleMediaFiles, Clear-StickContent
+Export-ModuleMember -Function Get-MediaCopyPlan, Copy-MediaContent, Test-NativeCopy, Get-MediaUpdatePlan, Compare-StickContent, Format-StickCheck, Remove-StaleMediaFiles, Clear-StickContent

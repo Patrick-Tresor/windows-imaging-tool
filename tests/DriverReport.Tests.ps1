@@ -223,4 +223,40 @@ $injectPart = $deployText.Substring($injectAt, $deployText.IndexOf('# An image c
 Assert-Equal ($injectPart.Contains('$driverMatch.WinPEFallback') -and $injectPart.Contains('try { & $injectDrivers }')) $true 'deploy: the WinPE fallback injection is in a try'
 Assert-Equal ($injectPart.Contains('} else { & $injectDrivers }')) $true 'deploy: a real driver pack injection still stops on an error'
 
+# Preview a deploy (Answer Files tab): the models to pick, and what a deploy of an answer file gives one of them.
+$pv = Join-Path ([IO.Path]::GetTempPath()) ("preview-test-" + [guid]::NewGuid())
+try {
+    foreach ($d in 'Images', 'Drivers/Dell/Latitude 5521', 'Applications/Zoom', 'Tasks/SetWallpaper') { New-Item -ItemType Directory -Path (Join-Path $pv $d) -Force | Out-Null }
+    Set-Content (Join-Path $pv 'Images/Win11.wim') 'img'
+    $pcat = [pscustomobject]@{
+        entries   = @(
+            [pscustomobject]@{ maker = 'Dell'; model = 'Latitude 5521'; sku = '0A67, 0B1F'; machineType = ''; modelPattern = ''; path = 'Dell\Latitude 5521' },
+            [pscustomobject]@{ maker = 'Lenovo'; model = ''; sku = ''; machineType = '20FR'; modelPattern = ''; path = 'Lenovo\X1 Yoga' })
+        fallbacks = [pscustomobject]@{ HP = 'HP\_Generic' }
+    }
+    $models = @(Get-DeployPreviewModels -Catalog $pcat)
+    Assert-Equal (($models | ForEach-Object Label) -join '|') 'Dell Latitude 5521 (0A67, 0B1F)|Lenovo (20FR)|Another Dell model (not in the catalog)|Another HP model (not in the catalog)|Another Lenovo model (not in the catalog)' 'preview: catalog models, then one other model per maker'
+    Assert-Equal "$($models[0].Identity.Sku)|$($models[1].Identity.MachineType)" '0A67|20FR' 'preview: a model is matched by its first ID'
+    $ans = [pscustomobject]@{
+        Name = 'Staff'; ImageFile = 'Images\Win11.wim'; ImageIndex = 1; ImageVersion = ''; DriverRoot = 'Drivers'; AppLocation = 'Applications'
+        Applications = @('Zoom', 'Gone App'); TaskLocation = 'Tasks'; LanguagePacks = @('fr-CA')
+        Tasks = @([pscustomobject]@{ Phase = 'FIRSTBOOT'; Script = 'SetWallpaper'; Command = '' }, [pscustomobject]@{ Phase = 'POSTIMAGE'; Script = ''; Command = 'cmd /c echo hi' })
+        NamingMode = 'WMI'; Prefix = 'D'; CustomScheme = ''; WmiQuery = ''; Membership = 'Domain'; Domain = 'corp.local'; OrganizationalUnit = 'OU=Laptops,DC=corp,DC=local'; Workgroup = ''
+        BitLocker = [pscustomobject]@{ Enabled = $true }
+    }
+    $text = (Get-DeployPreview -Answer $ans -Identity $models[0].Identity -Catalog $pcat -ContentRoot $pv -Serial 'GWHZLG3') -join "`n"
+    Assert-Equal ($text -match 'Driver pack: Drivers\\Dell\\Latitude 5521 \(matched by sku\)') $true 'preview: the driver pack the deploy would pick'
+    Assert-Equal ($text -match '(?m)^  Zoom$' -and $text -match 'Gone App  Problem: not in the application library') $true 'preview: applications, a missing one flagged'
+    Assert-Equal ($text -match 'POSTIMAGE  cmd /c echo hi' -and $text -match 'FIRSTBOOT  SetWallpaper') $true 'preview: tasks by phase'
+    Assert-Equal ($text -match 'LanguagePacks\\fr-CA is not there') $true 'preview: a missing language pack folder'
+    Assert-Equal ($text -match 'Computer name: DGWHZLG3') $true 'preview: the name from the prefix and serial'
+    Assert-Equal ($text -match 'Joins corp\.local in OU=Laptops' -and $text -match 'BitLocker: turned on') $true 'preview: join and BitLocker'
+    $lenovo = (Get-DeployPreview -Answer $ans -Identity $models[1].Identity -Catalog $pcat -ContentRoot $pv) -join "`n"
+    Assert-Equal ($lenovo -match 'Problem: Drivers\\Lenovo\\X1 Yoga is not in the content root') $true 'preview: a catalog pack whose folder is missing'
+    $hp = (Get-DeployPreview -Answer $ans -Identity $models[3].Identity -Catalog $pcat -ContentRoot $pv) -join "`n"
+    Assert-Equal ($hp -match 'no exact pack, so the HP fallback') $true 'preview: another model gets its maker fallback'
+    $dellOther = (Get-DeployPreview -Answer $ans -Identity $models[2].Identity -Catalog $pcat -ContentRoot $pv) -join "`n"
+    Assert-Equal ($dellOther -match 'Driver pack: none for this model') $true 'preview: no fallback, inbox drivers'
+} finally { Remove-Item -LiteralPath $pv -Recurse -Force -ErrorAction SilentlyContinue }
+
 Complete-Tests 'All tests passed'

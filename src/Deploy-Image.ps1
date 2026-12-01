@@ -96,6 +96,9 @@ function Read-DeployAnswer([string]$Root, [string]$Name, [string]$JobOU) {
 }
 
 $script:DiskNotes = @{}
+$script:ImageSizes = @{}   # applied image sizes, read once (Get-ImageAppliedSize)
+$script:RamBytes = $null
+$script:HardwareNoted = $null
 $script:PeDriversLoaded = $false
 $script:NoDiskLogged = $false
 
@@ -167,6 +170,18 @@ function Get-DeployPlan($Root, $Answer, $Hardware) {
     }
     $script:DiskNotes[$Answer.Name] = $target.Reason
 
+    # Hardware check before anything is erased: the disk must hold the image; little memory or room only warns.
+    # No TPM or other Windows 11 check (Patrick, 2026-11-22).
+    if ($null -eq $script:RamBytes) { $script:RamBytes = try { [int64](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory } catch { [int64]0 } }
+    $sizeKey = "$imagePath|$($Answer.ImageIndex)"
+    if (-not $script:ImageSizes.ContainsKey($sizeKey)) { $script:ImageSizes[$sizeKey] = Get-ImageAppliedSize -ImagePath $imagePath -Index $Answer.ImageIndex }
+    $hwCheck = Get-DeployHardwareCheck -DiskBytes ([int64]$target.Disk.Size) -ImageBytes $script:ImageSizes[$sizeKey] -RamBytes $script:RamBytes
+    if ($hwCheck.Stop) { Write-DeployLog $hwCheck.Stop -Level ERROR; throw $hwCheck.Stop }
+    if ($script:HardwareNoted -ne $sizeKey) {
+        $script:HardwareNoted = $sizeKey
+        foreach ($w in $hwCheck.Warnings) { Write-DeployLog $w -Level WARN }
+    }
+
     # The domain join account is checked now, before the disk is wiped: a wrong password would otherwise only show
     # after the restart.
     Assert-JoinAccount -Root $Root -Answer $Answer
@@ -186,7 +201,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware) {
     $bl = $Answer.BitLocker
     $details = @(
         "BitLocker:    $(if ($bl.Enabled) { "TPM, XtsAes256, at first boot" } else { 'off' })"
-    )
+    ) + @($hwCheck.Warnings | ForEach-Object { "Warning:      $_" })
 
     [pscustomobject]@{
         ImagePath     = $imagePath

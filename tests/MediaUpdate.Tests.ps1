@@ -91,4 +91,37 @@ Assert-Equal ($build -match '(?s)if \(-not \$UpdateOnly\) \{.*Reset-UsbDisk') $t
 Assert-Equal ($build.Contains('if (-not $ContentFromShare) { New-Item -ItemType Directory -Path "${dataLetter}:\Images"')) $true 'Images folder only on a full stick'
 Assert-Equal ($build -match 'network-stick\.json' -and $build -match 'Clear-StickContent') $true 'WinPE-only stick: marker written, old content cleared'
 
+# Check the stick (Media tab): what a stick lacks compared with the content root. A driver pack the stick holds as
+# one <folder>.wim counts as there; downloaded installers in Applications are not "extra".
+$cb = Join-Path ([IO.Path]::GetTempPath()) ("imaging-check-" + [guid]::NewGuid())
+$csrc = Join-Path $cb 'src'; $cst = Join-Path $cb 'stick'
+try {
+    New-File (Join-Path $csrc 'Images/Win11.wim') 'image-v1'
+    New-File (Join-Path $csrc 'AnswerFiles/Staff.xml') '<a/>'
+    New-File (Join-Path $csrc 'Drivers/Dell/5521/a.inf') 'drv'
+    New-File (Join-Path $csrc 'config/deploy-settings.json') '{}'
+    New-File (Join-Path $csrc 'Applications/Zoom/app.json') '{}'
+    $cplan = Get-MediaCopyPlan -ContentRoot $csrc -Folders 'Drivers', 'config', 'Applications' -Files 'AnswerFiles\Staff.xml', 'Images\Win11.wim'
+    New-Item -ItemType Directory -Path $cst -Force | Out-Null
+    $c = Compare-StickContent -Plan $cplan -StickRoot $cst
+    Assert-Equal "$(@($c.Missing).Count)|$(@($c.Changed).Count)|$($c.UpToDate)" '5|0|False' 'check: an empty stick misses every file'
+    [void](Copy-MediaContent -Plan $cplan -Destination $cst -Quiet)
+    # As the build leaves it: the Dell pack as one file, a downloaded installer next to an app.
+    Remove-Item -LiteralPath (Join-Path $cst 'Drivers/Dell/5521') -Recurse -Force
+    New-File (Join-Path $cst 'Drivers/Dell/5521.wim') 'packed'
+    New-File (Join-Path $cst 'Applications/Zoom/ZoomInstaller.msi') 'msi'
+    $c = Compare-StickContent -Plan $cplan -StickRoot $cst
+    Assert-Equal "$(@($c.Missing).Count)|$(@($c.Changed).Count)|$(@($c.Extra).Count)|$($c.UpToDate)" '0|0|0|True' 'check: a built stick is up to date (packed driver pack, downloaded installer)'
+    Assert-Equal (@($c.Packed) -join '|') 'Drivers\Dell\5521' 'check: the packed driver pack is named'
+    Assert-Equal ((Format-StickCheck -Check $c -StickRoot 'E:\' -ContentRoot 'D:\Content') -match '^E:\\ matches D:\\Content') $true 'check: the text says it matches'
+    # A new image, an old file left on the stick, a missing answer file.
+    New-File (Join-Path $csrc 'Images/Win11.wim') 'image-v2-longer'
+    New-File (Join-Path $cst 'Images/Old.wim') 'old'
+    Remove-Item -LiteralPath (Join-Path $cst 'AnswerFiles/Staff.xml') -Force
+    $c = Compare-StickContent -Plan $cplan -StickRoot $cst
+    Assert-Equal "$($c.Missing -join ',')|$($c.Changed -join ',')|$($c.Extra -join ',')|$($c.UpToDate)" 'AnswerFiles\Staff.xml|Images\Win11.wim|Images\Old.wim|False' 'check: missing, changed and extra files'
+    $text = Format-StickCheck -Check $c
+    Assert-Equal ($text -match 'not up to date' -and $text -match 'Missing on the stick \(1\)' -and $text -match 'Older or different on the stick \(1\)') $true 'check: the text lists each kind'
+} finally { Remove-Item -LiteralPath $cb -Recurse -Force -ErrorAction SilentlyContinue }
+
 Complete-Tests 'All media update checks passed'

@@ -90,7 +90,11 @@ menu (the buttons under a list add something new or run the page's main action).
   setting is a form field: General, Image and disk, Applications (pick and order
   them, or add a new installer), Windows settings, Computer name (with a live example),
   Domain or workgroup, Tasks and BitLocker. Passwords are typed into password
-  boxes and saved in the answer file, encrypted (see Passwords below). Right-click **Delete**
+  boxes and saved in the answer file, encrypted (see Passwords below). Right-click **Preview a
+  deploy...** and pick a model (from the driver catalog, or "another Dell/HP/Lenovo model") to see what a
+  deploy would give that PC before you deploy: the image, the driver pack the deploy would pick (same
+  matching), language packs, applications, tasks by phase, an example computer name, the join and BitLocker;
+  anything missing from the content root is marked **Problem**. Right-click **Delete**
   (or the Delete key) deletes one after asking. A red box under the list shows only while the selected
   answer file has a problem.
 - **Media**: build a USB stick in one click (the ISO is made with the network
@@ -111,13 +115,22 @@ menu (the buttons under a list add something new or run the page's main action).
   WinPE maps the share from Deploy Settings and shows every answer file there, like the network boot
   image, so the PC needs a network cable. To build sticks on another PC from your server, run the console
   there with the server's share (`\\SERVER\Share`, never a mapped letter) as the content root: either
-  kind of stick then takes everything from the server. When Windows refused the console's
+  kind of stick then takes everything from the server. **Check the stick** (next to Refresh) compares a
+  plugged-in stick this tool built with the content root, for the answer files and driver packs it holds,
+  and opens the list in Notepad: files missing on the stick, older or different there, and left over (a driver
+  pack on the stick as one `.wim` counts as there; its contents are not compared). **Build media** then
+  updates it. When Windows refused the console's
   Defender folder exclusions, a tip lists the folders with **Open Windows Security**.
 - **Computers**: the computers in your Active Directory, to reimage them over
   the network (see [Reimage computers from Active Directory](#reimage-computers-from-active-directory)).
   **Reimage...** is under the list; right-click PCs for **Reimage...**, **Install agent**, **Cancel reimage**,
-  **Deploy history** (every deployment of that PC: date, result, answer file, image, time), **Delete old AD
-  account...**, **Open the log** and **Clear the message**. From the PC's agent, three more columns (point at
+  **Install an app...**, **Restart...**, **Rename...** (through the PC's agent, see below), **BitLocker
+  recovery key** and **LAPS password** (read from the PC's computer account; the newest key or the password is
+  copied to the clipboard; your account needs the right to read them), **Deploy history** (every deployment of
+  that PC: date, result, answer file, image, time), **Delete old AD account...**, **Open the log** and
+  **Clear the message**. **Find software...** (next to Search) finds the PCs that have a program (part of its
+  name, `*` for any text, such as `Chrome 13*`) from the program lists the agents send every 6 hours, lists
+  them and selects their rows. From the PC's agent, three more columns (point at
   one for the details; orange when it needs a look): **Health** (disk health and wear, battery capacity: orange
   for a disk Windows calls unhealthy or 80% worn, or a battery under 60%), **Updates** (the date of the last
   Windows update installed: orange after 45 days) and **Warranty** (the end date from the maker: orange when it
@@ -306,7 +319,8 @@ the share, written as the computer account, like first boot's status.
 - **Check-in**: every 5 minutes it writes `Status\Agents\<serial>.json`: name,
   serial, IP addresses, model, image and answer file, deploy result, who is
   signed in, free space on C:, and about every 6 hours the disk and battery health and the last Windows
-  update (the **Health** and **Updates** columns). The Computers tab's **Agent** column says its
+  update (the **Health** and **Updates** columns), plus its installed programs in
+  `Status\Agents\Programs\<serial>.json` (for **Find software...**). The Computers tab's **Agent** column says its
   version and when it last checked in (point at it for the details), and the IP column uses the agent's address when the network check
   found none. The Dashboard's **Last seen** column shows the same for each
   deployment, and a line above its list names the agents that have not checked
@@ -318,6 +332,11 @@ the share, written as the computer account, like first boot's status.
   starts again. An agent from before updates (old) needs **Install agent** once.
 - **Failed apps**: an hour after first boot, then hourly (up to 3 tries), the
   agent installs again the applications that failed at first boot.
+- **Install an app, restart, rename**: right-click a PC whose agent is checking in. **Install an app...**
+  sends the pack you pick as a signed job, installed as first boot does. **Restart...** restarts it after
+  2 minutes, with a notice to whoever is signed in. **Rename...** (the serial number is suggested) renames it
+  and restarts it. A domain may refuse a rename made by the PC itself: the row then says why, and renaming the
+  account in Active Directory is the way.
 - **Reimage through the agent**: **Reimage...** needs an agent that checked in
   within the last 15 minutes (it installs one first on a PC that has none), and
   no WinRM or file sharing. The console writes
@@ -414,7 +433,10 @@ There is no startup PIN: the TPM unlocks the drive.
 
 There is no Windows 11 hardware check: Windows is installed on any PC, whatever
 its processor, TPM or Secure Boot state (DISM does not enforce the
-requirements). Microsoft does not support Windows 11 on older PCs (Intel 7th
+requirements). Before anything is erased, the deploy checks only that the target disk can hold the
+image (its size once applied, the boot and recovery partitions and 4 GB for Windows to start): a disk too
+small stops the deploy with nothing erased. A disk that leaves less than 20 GB free, or less than 4 GB of
+memory, is a warning in the summary and the log. Microsoft does not support Windows 11 on older PCs (Intel 7th
 gen and earlier, such as a ThinkPad X1 Yoga 1st gen) and may not offer them
 feature updates through Windows Update.
 

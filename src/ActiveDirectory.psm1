@@ -233,6 +233,78 @@ function Get-AdComputers {
         ForEach-Object { ConvertFrom-AdComputerProperties $_ } | Sort-Object OUPath, Name)
 }
 
+function ConvertFrom-BitLockerKeyProperties {
+    <#
+    .SYNOPSIS
+        One BitLocker recovery key from an msFVE-RecoveryInformation object's properties: { Date, KeyId, Password }.
+        Its name is "2026-11-30T14:02:11-05:00{8F1C...}": the date it was saved and the key protector id (the id
+        Windows shows on the recovery screen, first 8 characters).
+    #>
+    param([Parameter(Mandatory)]$Properties)
+    $name = "$(Get-AdValue $Properties 'name')"
+    if (-not $name) { $name = "$(Get-AdValue $Properties 'cn')" }
+    $date = $null; $id = ''
+    if ($name -match '^(?<d>[^{]+)\{(?<id>[0-9A-Fa-f-]+)\}') {
+        $id = $Matches.id.ToUpperInvariant()
+        $d = [datetimeoffset]::MinValue
+        if ([datetimeoffset]::TryParse($Matches.d, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$d)) { $date = $d.LocalDateTime }
+    }
+    [pscustomobject]@{ Date = $date; KeyId = $id; Password = "$(Get-AdValue $Properties 'msFVE-RecoveryPassword')" }
+}
+
+function Get-AdBitLockerKeys {
+    # The BitLocker recovery keys saved under a computer account, newest first. Reading them needs the right to read
+    # msFVE-RecoveryPassword (Domain Admins by default, or delegated to the IT team).
+    param([Parameter(Mandatory)][string]$DistinguishedName, [string]$Server, [pscredential]$Credential)
+    @(Invoke-AdSearch -Path (Get-AdLdapPath -Server $Server -DN $DistinguishedName) -Filter '(objectClass=msFVE-RecoveryInformation)' `
+        -Properties @('name', 'cn', 'msFVE-RecoveryPassword') -Credential $Credential |
+        ForEach-Object { ConvertFrom-BitLockerKeyProperties $_ } | Sort-Object { if ($_.Date) { $_.Date } else { [datetime]::MinValue } } -Descending)
+}
+
+function ConvertFrom-LapsProperties {
+    <#
+    .SYNOPSIS
+        The local administrator password Windows LAPS (msLAPS-Password: {"n":"Administrator","t":"...","p":"..."}) or
+        legacy LAPS (ms-Mcs-AdmPwd) saved on a computer account: { Account, Password, Expires, Encrypted, Kind }.
+        Encrypted: Windows LAPS keeps it in msLAPS-EncryptedPassword, which only Get-LapsADPassword can read.
+    #>
+    param([Parameter(Mandatory)]$Properties)
+    $fromFileTime = { param($v) $n = [int64]0; if ([int64]::TryParse("$v", [ref]$n) -and $n -gt 0) { [datetime]::FromFileTimeUtc($n).ToLocalTime() } else { $null } }
+    $json = "$(Get-AdValue $Properties 'msLAPS-Password')"
+    if ($json) {
+        try { $o = $json | ConvertFrom-Json } catch { $o = $null }
+        if ($o) { return [pscustomobject]@{ Account = "$($o.n)"; Password = "$($o.p)"; Expires = (& $fromFileTime (Get-AdValue $Properties 'msLAPS-PasswordExpirationTime')); Encrypted = $false; Kind = 'Windows LAPS' } }
+    }
+    $enc = Get-AdValue $Properties 'msLAPS-EncryptedPassword'
+    if ($enc) { return [pscustomobject]@{ Account = ''; Password = ''; Expires = (& $fromFileTime (Get-AdValue $Properties 'msLAPS-PasswordExpirationTime')); Encrypted = $true; Kind = 'Windows LAPS (encrypted)' } }
+    $legacy = "$(Get-AdValue $Properties 'ms-Mcs-AdmPwd')"
+    if ($legacy) { return [pscustomobject]@{ Account = 'Administrator'; Password = $legacy; Expires = (& $fromFileTime (Get-AdValue $Properties 'ms-Mcs-AdmPwdExpirationTime')); Encrypted = $false; Kind = 'Legacy LAPS' } }
+    $null
+}
+
+function Get-AdLapsPassword {
+    <#
+    .SYNOPSIS
+        A computer's LAPS password: Get-LapsADPassword (the LAPS module, which also decrypts) when this PC has it, else
+        the attributes (ConvertFrom-LapsProperties). $null when none is saved or the account can't read it.
+    #>
+    param([Parameter(Mandatory)][string]$DistinguishedName, [Parameter(Mandatory)][string]$Name, [string]$Server, [pscredential]$Credential)
+    if (Get-Command Get-LapsADPassword -ErrorAction SilentlyContinue) {
+        try {
+            $a = @{ Identity = $Name; AsPlainText = $true; ErrorAction = 'Stop' }
+            if ($Server) { $a.DomainController = $Server }
+            if ($Credential) { $a.Credential = $Credential }
+            $r = Get-LapsADPassword @a
+            if ($r -and $r.Password) {
+                return [pscustomobject]@{ Account = "$($r.Account)"; Password = "$($r.Password)"; Expires = $(if ($r.ExpirationTimestamp) { [datetime]$r.ExpirationTimestamp } else { $null }); Encrypted = $false; Kind = "Windows LAPS ($($r.Source))" }
+            }
+        } catch { }
+    }
+    $props = @(Invoke-AdSearch -Path (Get-AdLdapPath -Server $Server -DN $DistinguishedName) -Filter '(objectClass=computer)' `
+        -Properties @('msLAPS-Password', 'msLAPS-EncryptedPassword', 'msLAPS-PasswordExpirationTime', 'ms-Mcs-AdmPwd', 'ms-Mcs-AdmPwdExpirationTime') -Credential $Credential)
+    if ($props) { ConvertFrom-LapsProperties $props[0] } else { $null }
+}
+
 function Remove-AdComputerAccount {
     <#
     .SYNOPSIS
@@ -292,4 +364,4 @@ function Resolve-AdComputerNameFromIp {
 Export-ModuleMember -Function ConvertTo-DomainDN, Split-AdDN, Get-AdParentDN, ConvertTo-AdFriendlyPath, Get-AdJoinOU,
     ConvertTo-LdapFilterValue, Get-AdComputerFilter, Get-AdLdapPath, ConvertFrom-AdFileTime, ConvertFrom-AdComputerProperties,
     Get-AdDomainFromAccount, Resolve-AdDomain, Get-AdDefaultDomain, Get-AdComputers,
-    ConvertFrom-AdSearchText, Remove-AdComputerAccount, ConvertFrom-NbtstatOutput, Resolve-AdComputerNameFromIp, New-LocalComputerRow
+    ConvertFrom-AdSearchText, Remove-AdComputerAccount, ConvertFrom-BitLockerKeyProperties, Get-AdBitLockerKeys, ConvertFrom-LapsProperties, Get-AdLapsPassword, ConvertFrom-NbtstatOutput, Resolve-AdComputerNameFromIp, New-LocalComputerRow
