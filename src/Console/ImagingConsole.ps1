@@ -144,6 +144,9 @@ $script:root = $config.contentRoot
 # Driver library rows (ImagingTool.DriverRow, DriverDownloader.ps1): a real .NET type so the editable grid can add rows,
 # bind two-way and redraw a row's download progress.
 $script:drivers = New-Object 'Collections.ObjectModel.ObservableCollection[ImagingTool.DriverRow]'
+# The full, unfiltered rows of each list grid; the "Filter rows" boxes only narrow what the grid shows.
+$script:rowsImages = @(); $script:rowsAnswers = @(); $script:rowsLibrary = @()
+$script:rowsDrivers = $null; $script:rowsAd = @(); $script:rowsDash = @()
 
 #region Helpers
 
@@ -186,12 +189,19 @@ function Test-RootReady {
 
 #region Loaders
 
+function Set-ListFilter {
+    # Shows the rows of one grid that contain its filter box's text; the full list stays in the $script:rows* variable.
+    param([Parameter(Mandatory)]$Grid, [Parameter(Mandatory)]$Rows, [Parameter(Mandatory)]$Box)
+    $Grid.ItemsSource = @(Filter-ConsoleRows -Rows $Rows -Text $Box.Text)
+}
+
 function Update-Images {
-    if (-not (Test-ContentRoot $script:root)) { $ui.GridImages.ItemsSource = $null; return }
+    if (-not (Test-ContentRoot $script:root)) { $script:rowsImages = @(); $ui.GridImages.ItemsSource = $null; return }
     $usage = Get-ImageUsage -ContentRoot $script:root
-    $ui.GridImages.ItemsSource = @(Get-ImageList -ContentRoot $script:root | ForEach-Object {
+    $script:rowsImages = @(Get-ImageList -ContentRoot $script:root | ForEach-Object {
         $_ | Add-Member -NotePropertyName UsedBy -NotePropertyValue ($(if ($usage.ContainsKey($_.Name)) { $usage[$_.Name] -join ', ' } else { '' })) -PassThru
     })
+    Set-ListFilter -Grid $ui.GridImages -Rows $script:rowsImages -Box $ui.TxtFilterImages
     # A capture, update or rollback running now shows in its image's Status (a captured image not here yet: a row on top).
     Update-ImageRowJobs
 }
@@ -199,7 +209,8 @@ function Update-Images {
 function Update-Answers {
     # @() outside the if: an if statement unrolls its output, so one answer file would come back as a lone object.
     $rows = @(if (Test-ContentRoot $script:root) { Get-AnswerFileRows -ContentRoot $script:root })
-    $ui.GridAnswers.ItemsSource = $rows
+    $script:rowsAnswers = $rows
+    Set-ListFilter -Grid $ui.GridAnswers -Rows $script:rowsAnswers -Box $ui.TxtFilterAnswers
     $ui.TxtAnswerIssues.Text = ''; $ui.TxtAnswerIssues.Visibility = 'Collapsed'
     Update-MediaAnswers
     Update-ScanTip
@@ -337,7 +348,8 @@ function Update-Drivers {
     }
     # Packs downloading now show in their rows again (a new row on top for a model not in the library yet).
     Update-DriverDownloadRows
-    $ui.GridDrivers.ItemsSource = $script:drivers
+    $script:rowsDrivers = $script:drivers
+    Set-ListFilter -Grid $ui.GridDrivers -Rows $script:rowsDrivers -Box $ui.TxtFilterDrivers
     Update-MediaPacks
     # Models deployed (or checking in through the agent) without their driver pack, above the library; hidden when
     # every PC has its pack.
@@ -582,8 +594,9 @@ function Update-Dashboard {
 
     # Keep the selected PC selected across refreshes.
     $selectedId = if ($ui.GridDash.SelectedItem) { $ui.GridDash.SelectedItem.Id } else { $null }
-    $ui.GridDash.ItemsSource = $rows
-    if ($selectedId) { $ui.GridDash.SelectedItem = $rows | Where-Object Id -eq $selectedId | Select-Object -First 1 }
+    $script:rowsDash = $rows
+    Set-ListFilter -Grid $ui.GridDash -Rows $script:rowsDash -Box $ui.TxtFilterDash
+    if ($selectedId) { $ui.GridDash.SelectedItem = @($ui.GridDash.ItemsSource | Where-Object Id -eq $selectedId | Select-Object -First 1) }
     Update-DashboardDetail
 }
 
@@ -715,8 +728,10 @@ function Update-Library {
     # Applications and tasks in one list (Apps and Tasks tab); the selection stays when the row is still there.
     $keep = $ui.GridLibrary.SelectedItem
     $rows = @(if (Test-ContentRoot $script:root) { Get-LibraryRows -ContentRoot $script:root })
-    $ui.GridLibrary.ItemsSource = $rows
-    if ($keep) { $ui.GridLibrary.SelectedItem = @($rows | Where-Object { $_.Kind -eq $keep.Kind -and $_.Name -eq $keep.Name })[0] }
+    $script:rowsLibrary = $rows
+    Set-ListFilter -Grid $ui.GridLibrary -Rows $script:rowsLibrary -Box $ui.TxtFilterLibrary
+    $shown = @($ui.GridLibrary.ItemsSource | Where-Object { $_ })
+    if ($keep) { $ui.GridLibrary.SelectedItem = @($shown | Where-Object { $_.Kind -eq $keep.Kind -and $_.Name -eq $keep.Name })[0] }
     if (-not $ui.GridLibrary.SelectedItem) { $ui.TxtLibIssues.Text = ''; $ui.TxtLibIssues.Visibility = 'Collapsed' }
 }
 
@@ -1401,7 +1416,8 @@ function Show-AdRows {
     Start-WarrantyCheck -CheckIns $checkIns
     # Keep the selected PCs selected when the Agent column fills in.
     $picked = @($ui.GridAd.SelectedItems | ForEach-Object Name)
-    $ui.GridAd.ItemsSource = @(Set-AdRowValues -States $states -CheckIns $checkIns)
+    $script:rowsAd = @(Set-AdRowValues -States $states -CheckIns $checkIns)
+    Set-ListFilter -Grid $ui.GridAd -Rows $script:rowsAd -Box $ui.TxtFilterAd
     if ($picked) { foreach ($row in @($ui.GridAd.ItemsSource | Where-Object { $picked -contains $_.Name })) { [void]$ui.GridAd.SelectedItems.Add($row) } }
     # Install agent and Reimage running now: in each PC's Agent and Reimage columns.
     Update-AdRowJobs
@@ -1605,7 +1621,8 @@ function Complete-AdSearch {
 
 function Select-AdRow([string]$Name) {
     # Reimage... from the Dashboard: the PC selected on the Computers tab.
-    $row = @($ui.GridAd.ItemsSource | Where-Object { "$($_.Name)" -eq $Name })[0]
+    $ui.TxtFilterAd.Text = ''   # so the PC is visible even when the list was filtered
+    $row = @($script:rowsAd | Where-Object { "$($_.Name)" -eq $Name })[0]
     if ($row) {
         $ui.GridAd.SelectedItems.Clear(); $ui.GridAd.SelectedItem = $row; $ui.GridAd.ScrollIntoView($row)
         Set-Status "$Name is selected: choose the answer file and click Reimage."
@@ -2474,6 +2491,14 @@ $script:agentTimer.Add_Tick({
     } catch { Set-Status "Refresh failed: $($_.Exception.Message)" }
 })
 $script:agentTimer.Start()
+# The "Filter rows" boxes: narrow the grid as you type; the full list stays in the $script:rows* variable.
+$ui.TxtFilterImages.Add_TextChanged({ Set-ListFilter -Grid $ui.GridImages -Rows $script:rowsImages -Box $ui.TxtFilterImages })
+$ui.TxtFilterDrivers.Add_TextChanged({ Set-ListFilter -Grid $ui.GridDrivers -Rows $script:rowsDrivers -Box $ui.TxtFilterDrivers })
+$ui.TxtFilterLibrary.Add_TextChanged({ Set-ListFilter -Grid $ui.GridLibrary -Rows $script:rowsLibrary -Box $ui.TxtFilterLibrary })
+$ui.TxtFilterAnswers.Add_TextChanged({ Set-ListFilter -Grid $ui.GridAnswers -Rows $script:rowsAnswers -Box $ui.TxtFilterAnswers })
+$ui.TxtFilterAd.Add_TextChanged({ Set-ListFilter -Grid $ui.GridAd -Rows $script:rowsAd -Box $ui.TxtFilterAd })
+$ui.TxtFilterDash.Add_TextChanged({ Set-ListFilter -Grid $ui.GridDash -Rows $script:rowsDash -Box $ui.TxtFilterDash })
+
 $ui.Tabs.Add_SelectionChanged({
     param($sender, $e)
     # SelectionChanged bubbles up from the grids and combo boxes inside the tabs; only react to tab switches.

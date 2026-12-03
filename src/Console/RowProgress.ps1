@@ -125,7 +125,8 @@ function Set-RowStatusValues {
 function Update-ImageRowJobs {
     # Images tab: each image's Status; a capture's image not in the list yet gets a row on top until it is there.
     $g = $script:ui.GridImages
-    $rows = @($g.ItemsSource | Where-Object { $_ })
+    # The full row list, not the grid's (the "Filter rows" box may have narrowed what it shows).
+    $rows = @($script:rowsImages | Where-Object { $_ })
     $changed = $false
     # Captures (and anything else) whose image has no row yet.
     $extra = @()
@@ -136,7 +137,7 @@ function Update-ImageRowJobs {
         }
     }
     $keep = @($rows | Where-Object { -not ($_.PSObject.Properties['IsJobEntry'] -and $_.IsJobEntry) -or (Get-RowJobState -Grid 'images' -Key $_.Name) })
-    if ($extra -or $keep.Count -ne $rows.Count) { $rows = @($extra) + @($keep); $g.ItemsSource = $rows; $changed = $true }
+    if ($extra -or $keep.Count -ne $rows.Count) { $script:rowsImages = @($extra) + @($keep); Set-ListFilter -Grid $g -Rows $script:rowsImages -Box $script:ui.TxtFilterImages; $changed = $true }
     foreach ($r in $rows) { if (Set-RowStatusValues -Row $r -State (Get-RowJobState -Grid 'images' -Key $r.Name)) { $changed = $true } }
     if ($changed) { try { $g.Items.Refresh() } catch { } }
 }
