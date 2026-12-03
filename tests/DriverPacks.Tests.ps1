@@ -410,7 +410,7 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
     Assert-Equal @(Get-RowJobsOn -Grid 'drivers' -Row $vm).Count 0 'library: a plain row has no download (Remove row removes the entry as usual)'
     $consoleSrc = Get-Content -Raw (Join-Path $repo 'src/Console/ImagingConsole.ps1')
     Assert-Equal ($consoleSrc -match 'Save-DriverCatalog [^\n]*-not \$_\.IsDownloadEntry') $true 'library: Save leaves out rows that only show a download'
-    Assert-Equal ($consoleSrc -match 'Update-DriverDownloadRows\s+\$ui\.GridDrivers\.ItemsSource') $true 'library: a reload keeps showing the downloads'
+    Assert-Equal ($consoleSrc -match 'Update-DriverDownloadRows\s+\$script:rowsDrivers = \$script:drivers\s+Set-ListFilter -Grid \$ui\.GridDrivers') $true 'library: a reload keeps showing the downloads'
     Assert-Equal ($consoleSrc -match 'Add-RowJobMenu -DataGrid \$ui\.GridDrivers -Grid ''drivers''') $true 'library: the same right-click menu as the Images and Computers tabs'
 }
 $gdp = Get-Content -Raw (Join-Path $repo 'src/Get-DriverPacks.ps1')
