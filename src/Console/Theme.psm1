@@ -63,12 +63,15 @@ function Set-ConsoleTheme {
 }
 
 function Apply-ConsoleTheme {
-    # Sets every theme brush's Color on the window's resources, so all {DynamicResource ...} bindings follow at once.
+    # Replaces every theme brush in the window's resources with a new one in the look's colour. The brushes come from
+    # XAML, so they are frozen (their Color cannot be set); the windows reference brushes with {DynamicResource ...},
+    # so swapping the resource re-themes every binding at once.
     param([Parameter(Mandatory)][System.Windows.Window]$Window, [string]$Theme = (Get-ConsoleTheme))
     $colors = Get-ThemeBrushColors -Theme $Theme
     foreach ($key in @($colors.Keys)) {
-        $b = $Window.Resources[$key]
-        if ($b -is [System.Windows.Media.SolidColorBrush]) { $b.Color = [System.Windows.Media.ColorConverter]::ConvertFromString("$($colors[$key])") }
+        if ($Window.Resources.Contains($key)) {
+            $Window.Resources[$key] = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.ColorConverter]::ConvertFromString("$($colors[$key])"))
+        }
     }
 }
 
