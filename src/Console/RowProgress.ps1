@@ -127,7 +127,7 @@ function Update-ImageRowJobs {
     $g = $script:ui.GridImages
     # The full row list, not the grid's (the "Filter rows" box may have narrowed what it shows). $null outside the
     # console (the tests): then the grid's own list is the full one.
-    $rows = if ($null -ne $script:rowsImages) { @($script:rowsImages | Where-Object { $_ }) } else { @($g.ItemsSource | Where-Object { $_ }) }
+    $rows = @(if ($null -ne $script:rowsImages) { $script:rowsImages | Where-Object { $_ } } else { $g.ItemsSource | Where-Object { $_ } })
     $changed = $false
     # Captures (and anything else) whose image has no row yet.
     $extra = @()
