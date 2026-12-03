@@ -41,6 +41,36 @@ jobs:
           }
           if ($bad) { Write-Host "$bad problem(s)"; exit 1 }
 
+      - name: Check for unused functions
+        shell: powershell
+        run: |
+          # A function defined in src/ or tests/ whose name appears nowhere else (outside comments) is dead code.
+          $files = @(Get-ChildItem src, tests -Recurse -Include *.ps1, *.psm1)
+          $defCount = @{}
+          foreach ($f in $files) {
+              foreach ($line in [IO.File]::ReadAllLines($f.FullName)) {
+                  if ($line -match '^\s*function\s+([A-Za-z0-9_-]+)') { $defCount[$Matches[1]] = 1 + [int]$defCount[$Matches[1]] }
+              }
+          }
+          $refCount = @{}
+          foreach ($f in $files) {
+              foreach ($line in [IO.File]::ReadAllLines($f.FullName)) {
+                  if ($line -match '^\s*#') { continue }
+                  foreach ($m in [regex]::Matches($line, '\b[A-Za-z_][A-Za-z0-9_-]*\b')) {
+                      $t = $m.Value
+                      if ($defCount.ContainsKey($t)) { $refCount[$t] = 1 + [int]$refCount[$t] }
+                  }
+              }
+          }
+          $bad = 0
+          foreach ($name in @($defCount.Keys)) {
+              # The definition line itself matches, so only definitions means never called.
+              $refs = if ($refCount.ContainsKey($name)) { $refCount[$name] } else { 0 }
+              if ($refs -le $defCount[$name]) { $bad++; Write-Host "unused function: $name" }
+          }
+          if ($bad) { Write-Host "$bad unused function(s)"; exit 1 }
+          Write-Host 'No unused functions.'
+
       - name: Tests (Windows PowerShell 5.1)
         shell: powershell
         run: .\tests\Run-All.ps1

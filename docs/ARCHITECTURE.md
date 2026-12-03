@@ -213,9 +213,12 @@ no longer create `fwfiles`).
 5. `DISM /Image:W:\ /Add-Driver /Driver:<pack> /Recurse` for the matched pack.
 6. Write `W:\Windows\Panther\unattend.xml`, built from the answer file in step 2: computer name,
    time zone, owner, product key, domain or workgroup join, locales, OOBE pages,
-   Administrator password, FIRSTLOGON commands. Setup blanks the passwords in its
-   cached copy after use. OOBE reads it after SetupComplete.cmd, so the file is
-   left in place; FirstBoot.ps1 also keeps a copy with the passwords removed in
+   Administrator password, FIRSTLOGON commands. The passwords are written with
+   `<PlainText>true</PlainText>`, which is inherent to unattend.xml (the base64
+   alternative decodes trivially), so exposure is handled by scrubbing instead:
+   Setup blanks the passwords in its cached copy after use. OOBE reads it after
+   SetupComplete.cmd, so the file is left in place; FirstBoot.ps1 also keeps a
+   copy with the passwords removed in
    `C:\Windows\Temp\unattend-deployed.xml`.
 7. Stage the applications in `W:\Temp\Apps` (leaving out those whose maker or
    model requirements don't match this PC), plus `FirstBoot.ps1`, `AppPack.psm1`,
