@@ -48,7 +48,8 @@ function Get-ThemeBrushColors {
 
 function Get-ConsoleTheme {
     # The saved look from console.json; 'Light' when none is saved or it is not a known one.
-    $t = "$(Get-ConsoleConfig).theme"
+    $c = Get-ConsoleConfig
+    $t = "$($c.theme)"
     if ($t -in $script:ConsoleThemes) { $t } else { 'Light' }
 }
 

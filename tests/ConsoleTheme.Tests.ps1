@@ -32,7 +32,8 @@ try {
     Assert-Equal (Get-ConsoleTheme) 'Light' 'no saved theme defaults to Light'
     Assert-Equal (Set-ConsoleTheme -Theme 'Dark') 'Dark' 'saving returns the theme'
     Assert-Equal (Get-ConsoleTheme) 'Dark' 'the saved theme reads back'
-    Assert-Equal ((Get-Content -Raw (Get-ConsoleConfigPath)) -match '"theme"\s*:\s*"Dark"') $true 'console.json holds the theme'
+    $cfgPath = [IO.Path]::Combine($tmp, 'ImagingConsole', 'console.json')
+    Assert-Equal ((Get-Content -Raw $cfgPath) -match '"theme"\s*:\s*"Dark"') $true 'console.json holds the theme'
     Set-ConsoleTheme -Theme 'Light' | Out-Null
     Assert-Equal (Get-ConsoleTheme) 'Light' 'switching back saves Light'
 }
