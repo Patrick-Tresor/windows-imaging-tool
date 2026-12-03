@@ -70,8 +70,9 @@ function Apply-ConsoleTheme {
     $colors = Get-ThemeBrushColors -Theme $Theme
     foreach ($key in @($colors.Keys)) {
         if ($Window.Resources.Contains($key)) {
+            $hex = "$($colors[$key])".Trim().TrimStart('#')   # RRGGBB
             $b = New-Object System.Windows.Media.SolidColorBrush   # made in code, so not frozen: Color can be set
-            $b.Color = [System.Windows.Media.ColorConverter]::ConvertFromString("$($colors[$key])")
+            $b.Color = [System.Windows.Media.Color]::FromRgb([Convert]::ToByte($hex.Substring(0, 2), 16), [Convert]::ToByte($hex.Substring(2, 2), 16), [Convert]::ToByte($hex.Substring(4, 2), 16))
             $Window.Resources[$key] = $b
         }
     }
