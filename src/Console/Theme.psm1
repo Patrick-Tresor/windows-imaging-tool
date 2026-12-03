@@ -70,7 +70,9 @@ function Apply-ConsoleTheme {
     $colors = Get-ThemeBrushColors -Theme $Theme
     foreach ($key in @($colors.Keys)) {
         if ($Window.Resources.Contains($key)) {
-            $Window.Resources[$key] = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.ColorConverter]::ConvertFromString("$($colors[$key])"))
+            $b = New-Object System.Windows.Media.SolidColorBrush   # made in code, so not frozen: Color can be set
+            $b.Color = [System.Windows.Media.ColorConverter]::ConvertFromString("$($colors[$key])")
+            $Window.Resources[$key] = $b
         }
     }
 }
