@@ -70,8 +70,9 @@ function Apply-ConsoleTheme {
     $colors = Get-ThemeBrushColors -Theme $Theme
     foreach ($key in @($colors.Keys)) {
         if ($Window.Resources.Contains($key)) {
-            # BrushConverter makes the brush itself (not frozen), straight from the #RRGGBB text.
-            $Window.Resources[$key] = [System.Windows.Media.BrushConverter]::ConvertFromString("$($colors[$key])")
+            # A converter instance (ConvertFromString is not static); the brush it makes is not frozen.
+            $b = (New-Object System.Windows.Media.BrushConverter).ConvertFromString("$($colors[$key])")
+            $Window.Resources[$key] = $b
         }
     }
 }
