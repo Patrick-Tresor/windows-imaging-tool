@@ -126,7 +126,6 @@ function Get-AnswerSecrets {
         $account = try { (Resolve-JoinAccount -Answer $Answer).Account } catch { $null }
         & $add $Answer.JoinPasswordFile $(if ($account) { "Join account password ($account)" } else { 'Join account password' }) (& $enc $Answer 'JoinPasswordEncrypted')
     }
-    $bl = $Answer.BitLocker
     $list.ToArray()
 }
 
