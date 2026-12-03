@@ -92,10 +92,12 @@ trap {
     break
 }
 $srcDir = Split-Path $PSScriptRoot -Parent
-Import-Module (Join-Path $PSScriptRoot 'ConsoleData.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'WheelScroll.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'XamlWindow.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Theme.psm1') -Force
+# After Theme.psm1 (which imports ConsoleData.psm1 itself): the last import at this scope keeps its
+# functions visible to the rest of the script (a -Force re-import inside a module does not).
+Import-Module (Join-Path $PSScriptRoot 'ConsoleData.psm1') -Force
 Import-Module (Join-Path $srcDir 'AnswerFile.psm1') -Force
 Import-Module (Join-Path $srcDir 'JsonFile.psm1') -Force
 Import-Module (Join-Path $srcDir 'ImageVersions.psm1') -Force
