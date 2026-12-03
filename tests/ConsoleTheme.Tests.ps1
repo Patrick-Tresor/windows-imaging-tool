@@ -16,7 +16,7 @@ Assert-Equal ($brushKeys.Count -gt 20) $true "Styles.xaml has $($brushKeys.Count
 foreach ($theme in 'Light', 'Dark') {
     $colors = Get-ThemeBrushColors -Theme $theme
     Assert-Equal @($colors.Keys).Count $brushKeys.Count "$theme covers every Styles.xaml brush"
-    foreach ($k in $brushKeys) { Assert-Equal $colors.ContainsKey($k) $true "$theme has $k" }
+    foreach ($k in $brushKeys) { Assert-Equal $colors.Contains($k) $true "$theme has $k" }
     foreach ($v in $colors.Values) { Assert-Equal ($v -match '^#[0-9A-Fa-f]{6}$') $true "$theme colour $v is #RRGGBB" }
 }
 
