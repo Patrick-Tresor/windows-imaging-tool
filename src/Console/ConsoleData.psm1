@@ -1329,7 +1329,22 @@ function ConvertTo-NotifySettings {
 
 #endregion
 
-Export-ModuleMember -Function Get-ImageFreshness, Get-WeeklySummaryAction, Test-WeeklySummaryTask, Set-WeeklySummaryTask, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot, Remove-SampleDriverEntries, Merge-LenovoSkuEntries,
+function Filter-ConsoleRows {
+    # The rows whose text contains -Text, for the console's "Filter rows" boxes: every property of the row joined,
+    # case-insensitive. Empty or whitespace -Text keeps every row. Always returns an array (a lone match must not
+    # unroll when it goes to ItemsSource), and $null rows give an empty list.
+    param($Rows, [string]$Text)
+    $rows = @($Rows | Where-Object { $_ })
+    $t = "$Text".Trim()
+    if (-not $t) { return $rows }
+    $t = $t.ToLowerInvariant()
+    @($rows | Where-Object {
+        $text = @($_.PSObject.Properties | ForEach-Object { "$($_.Value)" }) -join ' '
+        $text.ToLowerInvariant().Contains($t)
+    })
+}
+
+Export-ModuleMember -Function Get-ImageFreshness, Filter-ConsoleRows, Get-WeeklySummaryAction, Test-WeeklySummaryTask, Set-WeeklySummaryTask, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot, Remove-SampleDriverEntries, Merge-LenovoSkuEntries,
     Get-ImageList, Get-DriverCatalog, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
     Get-DeploySettings, Save-DeploySettings, Get-WinPEPasswordPath, Save-WinPEPassword, Read-WinPEPassword,
     Get-ScanExclusionFolders, Get-ScanExclusionTodo, Add-ScanExclusionsDone, Read-ScanExclusionResult, Get-ScanExclusionTip,

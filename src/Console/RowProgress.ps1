@@ -125,7 +125,9 @@ function Set-RowStatusValues {
 function Update-ImageRowJobs {
     # Images tab: each image's Status; a capture's image not in the list yet gets a row on top until it is there.
     $g = $script:ui.GridImages
-    $rows = @($g.ItemsSource | Where-Object { $_ })
+    # The full row list, not the grid's (the "Filter rows" box may have narrowed what it shows). $null outside the
+    # console (the tests): then the grid's own list is the full one.
+    $rows = @(if ($null -ne $script:rowsImages) { $script:rowsImages | Where-Object { $_ } } else { $g.ItemsSource | Where-Object { $_ } })
     $changed = $false
     # Captures (and anything else) whose image has no row yet.
     $extra = @()
@@ -136,7 +138,14 @@ function Update-ImageRowJobs {
         }
     }
     $keep = @($rows | Where-Object { -not ($_.PSObject.Properties['IsJobEntry'] -and $_.IsJobEntry) -or (Get-RowJobState -Grid 'images' -Key $_.Name) })
-    if ($extra -or $keep.Count -ne $rows.Count) { $rows = @($extra) + @($keep); $g.ItemsSource = $rows; $changed = $true }
+    if ($extra -or $keep.Count -ne $rows.Count) {
+        $rows = @($extra) + @($keep)
+        if ($null -ne $script:rowsImages) { $script:rowsImages = $rows }
+        # Set-ListFilter is the console's (ImagingConsole.ps1); the tests have no filter box, so they get the plain list.
+        if (Get-Command Set-ListFilter -ErrorAction SilentlyContinue) { Set-ListFilter -Grid $g -Rows $rows -Box $script:ui.TxtFilterImages }
+        else { $g.ItemsSource = $rows }
+        $changed = $true
+    }
     foreach ($r in $rows) { if (Set-RowStatusValues -Row $r -State (Get-RowJobState -Grid 'images' -Key $r.Name)) { $changed = $true } }
     if ($changed) { try { $g.Items.Refresh() } catch { } }
 }

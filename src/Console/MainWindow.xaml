@@ -66,6 +66,12 @@
           <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
             <Button x:Name="BtnCapture" Content="Capture new image..." Style="{StaticResource Primary}"/>
           </StackPanel>
+          <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="240"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="Filter rows:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBox x:Name="TxtFilterImages" Grid.Column="1" VerticalContentAlignment="Center"
+                     ToolTip="Type to keep only the rows that contain the text (any column, case-insensitive); empty shows all rows"/>
+          </Grid>
           <DataGrid x:Name="GridImages" IsReadOnly="True">
             <DataGrid.Columns>
               <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*"/>
@@ -143,6 +149,12 @@
               </Border>
             </StackPanel>
 
+            <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="240"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <TextBlock Grid.Column="0" Text="Filter rows:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+              <TextBox x:Name="TxtFilterDrivers" Grid.Column="1" VerticalContentAlignment="Center"
+                       ToolTip="Type to keep only the rows that contain the text (any column, case-insensitive); empty shows all rows"/>
+            </Grid>
             <DataGrid x:Name="GridDrivers" CanUserAddRows="True" CanUserDeleteRows="False">
               <DataGrid.Columns>
                 <DataGridTextColumn Header="Maker" Binding="{Binding Maker}" Width="90"/>
@@ -195,6 +207,12 @@
           <!-- The selected row's details; shown only while a row is selected, in red when it has a problem. -->
           <TextBox x:Name="TxtLibIssues" DockPanel.Dock="Bottom" MaxHeight="90" Margin="0,10,0,0" IsReadOnly="True" Visibility="Collapsed"
                    TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"/>
+          <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="240"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="Filter rows:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBox x:Name="TxtFilterLibrary" Grid.Column="1" VerticalContentAlignment="Center"
+                     ToolTip="Type to keep only the rows that contain the text (any column, case-insensitive); empty shows all rows"/>
+          </Grid>
           <DataGrid x:Name="GridLibrary" IsReadOnly="True">
             <DataGrid.Columns>
               <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*"/>
@@ -223,6 +241,12 @@
           <!-- Shown only while the selected answer file has a problem. -->
           <TextBox x:Name="TxtAnswerIssues" DockPanel.Dock="Bottom" MaxHeight="90" Margin="0,10,0,0" IsReadOnly="True" Visibility="Collapsed"
                    TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" Foreground="{DynamicResource ErrorBrush}"/>
+          <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="240"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="Filter rows:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBox x:Name="TxtFilterAnswers" Grid.Column="1" VerticalContentAlignment="Center"
+                     ToolTip="Type to keep only the rows that contain the text (any column, case-insensitive); empty shows all rows"/>
+          </Grid>
           <DataGrid x:Name="GridAnswers" IsReadOnly="True">
             <DataGrid.Columns>
               <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*"/>
@@ -368,6 +392,12 @@
                 </WrapPanel>
               </Grid>
             </GroupBox>
+            <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="240"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <TextBlock Grid.Column="0" Text="Filter rows:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+              <TextBox x:Name="TxtFilterAd" Grid.Column="1" VerticalContentAlignment="Center"
+                       ToolTip="Type to keep only the rows that contain the text (any column, case-insensitive); empty shows all rows"/>
+            </Grid>
             <DataGrid x:Name="GridAd" IsReadOnly="True" SelectionMode="Extended" MinHeight="100">
               <DataGrid.Columns>
                 <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="120"/>
@@ -452,6 +482,8 @@
               <Button x:Name="BtnDashOpen" DockPanel.Dock="Right" Content="Open folder" Margin="8,0,0,0"/>
               <Button x:Name="BtnDashExport" DockPanel.Dock="Right" Content="Export..." Margin="8,0,0,0" ToolTip="Save every deployment (on the Dashboard and in History) to a CSV file that opens in Excel: computer, serial, model, result, answer file, image, date."/>
               <Button x:Name="BtnDashHistory" DockPanel.Dock="Right" Content="History" Margin="8,0,0,0" ToolTip="Deployments removed or cleared from the Dashboard, with their final log. Click a count box to go back."/>
+              <TextBox x:Name="TxtFilterDash" DockPanel.Dock="Right" Width="200" Margin="8,0,0,0" VerticalContentAlignment="Center"
+                       ToolTip="Type to keep only the PCs whose row contains the text (any column, case-insensitive); empty shows all rows"/>
               <TextBlock/>
             </DockPanel>
             <TextBlock x:Name="TxtDashAgents" DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource WarningBrush}"

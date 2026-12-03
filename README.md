@@ -47,6 +47,8 @@ and **Open folder**, and **Show progress** while a job runs), the tabs down the 
 status line at the bottom. Pick a **content root** (a local folder, the USB `DEPLOY` volume, or
 the share) with **Browse...**; a new folder gets the content folders right away. Each tab
 reloads when you open it, so there are no Refresh buttons.
+Each list (images, drivers, apps and tasks, answer files, computers, the dashboard) has a **Filter rows**
+box: type to keep only the rows that contain the text (any column, case-insensitive); empty shows all again.
 Each page has a one-line intro; point at it for the details. Row actions are in each list's right-click
 menu (the buttons under a list add something new or run the page's main action). The tabs follow the work, top to bottom:
 
