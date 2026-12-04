@@ -3,7 +3,6 @@
 
 Import-Module (Join-Path $PSScriptRoot 'WheelScroll.psm1')
 Import-Module (Join-Path $PSScriptRoot 'GridFit.psm1')
-Import-Module (Join-Path $PSScriptRoot 'Theme.psm1')
 
 $script:XamlNs = 'http://schemas.microsoft.com/winfx/2006/xaml'
 
@@ -71,7 +70,6 @@ function New-ConsoleWindow {
     Enable-GridFit $window
     $controls = Get-XamlControls -Xaml $xaml -Window $window
     Set-ConsoleLogo -Window $window -Controls $controls
-    Apply-ConsoleTheme -Window $window   # the saved look, so every window opens in it
     [pscustomobject]@{ Window = $window; Controls = $controls }
 }
 
