@@ -73,7 +73,7 @@ Assert-Equal ((Get-AdminOnlyAclArgs -Path 'W:\Temp\firstboot.json') -join ' ') '
 
 $deploy = [IO.File]::ReadAllText((Join-Path $repo 'src/Deploy-Image.ps1'))
 $lockApps = $deploy.IndexOf("Protect-StagedItem -Path `$f -Folder")
-Assert-Equal ($lockApps -gt 0 -and $lockApps -lt $deploy.IndexOf("Copy-Item -Path (Join-Path `$appRoot `$app.name)")) $true 'Apps and Tasks are locked before anything is copied in'
+Assert-Equal ($lockApps -gt 0 -and $lockApps -lt $deploy.IndexOf("Copy-Item -Path `$appSource -Destination 'W:\Temp\Apps\'")) $true 'Apps and Tasks are locked before anything is copied in'
 $staged = @(Get-FirstBootFileNames)
 foreach ($f in 'FirstBoot.ps1', 'FirstBootState.psm1', 'AppPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1', 'firstboot.json', 'firstboot-progress.json', 'firstboot.lock', 'deployed.json') {
     Assert-Equal ($staged -contains $f) $true "the first boot file list has $f"
