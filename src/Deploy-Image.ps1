@@ -193,8 +193,13 @@ function Get-DeployPlan($Root, $Answer, $Hardware) {
     $appRoot = Resolve-ContentPath $Root $Answer.AppLocation
     $available = @(Get-AppPackNames -AppRoot $appRoot)
 
-    $wmiValue = try { Get-WmiNamingValue -Query $Answer.WmiQuery } catch { Write-DeployLog "WMI naming query failed: $($_.Exception.Message)" -Level WARN; $Hardware.Serial }
-    if (-not $wmiValue) { $wmiValue = $Hardware.Serial }
+    # The name's serial is found by itself: when the answer file's query gives nothing or a maker's filler text
+    # ('Chassis Serial Number' on HP Pavilions), the first real serial from the BIOS, case, product or motherboard.
+    $namingSerial = Get-PcSerial
+    if (-not $namingSerial) { $namingSerial = $Hardware.Serial }
+    $wmiValue = try { Get-WmiNamingValue -Query $Answer.WmiQuery } catch { Write-DeployLog "WMI naming query failed: $($_.Exception.Message)" -Level WARN; $namingSerial }
+    if ($wmiValue -and -not (Test-UsableSerial $wmiValue)) { Write-DeployLog "WMI naming query gave '$wmiValue', filler text the maker left: naming from serial '$namingSerial' instead." }
+    if (-not $wmiValue) { $wmiValue = $namingSerial }
 
     # Extra summary lines, shown before ERASE in the wizard and on the console.
     $bl = $Answer.BitLocker
@@ -210,7 +215,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware) {
         AppRoot       = $appRoot
         AvailableApps = $available
         WmiValue      = $wmiValue
-        DefaultName   = Resolve-ComputerName -Answer $Answer -WmiValue $wmiValue -Serial $Hardware.Serial
+        DefaultName   = Resolve-ComputerName -Answer $Answer -WmiValue $wmiValue -Serial $namingSerial
         NameSource    = "answer file, $($Answer.NamingMode)"
         Details       = $details
     }

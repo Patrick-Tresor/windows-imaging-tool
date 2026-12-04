@@ -200,6 +200,26 @@ function Test-UsableSerial {
     -not ($s -in $script:GenericSerials -or $s -match '^(.)\1+$')
 }
 
+function Select-UsableSerial {
+    # The first value that is a real serial (not empty, not a maker's placeholder), or ''.
+    param([AllowEmptyCollection()][AllowNull()][string[]]$Candidates = @())
+    foreach ($c in $Candidates) { if ("$c".Trim() -and (Test-UsableSerial $c)) { return "$c".Trim() } }
+    ''
+}
+
+function Get-PcSerial {
+    # This PC's serial for naming, found by itself: the BIOS first, then the case (Win32_SystemEnclosure), the
+    # product (Win32_ComputerSystemProduct) and the motherboard. Makers leave filler text in some of these places
+    # (HP Pavilion: 'Chassis Serial Number' on the case), so the first real one wins. '' when none is real.
+    $places = @(
+        @('Win32_BIOS', 'SerialNumber'), @('Win32_SystemEnclosure', 'SerialNumber'),
+        @('Win32_ComputerSystemProduct', 'IdentifyingNumber'), @('Win32_BaseBoard', 'SerialNumber'))
+    $values = foreach ($pl in $places) {
+        try { foreach ($i in @(Get-CimInstance -ClassName $pl[0] -ErrorAction Stop)) { "$($i.($pl[1]))" } } catch { }
+    }
+    Select-UsableSerial -Candidates @($values)
+}
+
 function Get-NamingWmiBody {
     # The WMI value a name is made from, or the BIOS serial when the query gave nothing or a maker's placeholder
     # such as 'Chassis Serial Number' (it would name every PC CHASSISSERIALNU). Empty when neither is usable.
@@ -253,9 +273,9 @@ function Get-ComputerNameExample {
     $usesWmi = $Answer.NamingMode -in 'WMI', 'Prompt'
     if ($usesWmi) {
         $fallback = Get-NamingWmiBody -Serial $Serial
-        $then = if ($fallback) { "the BIOS serial ($fallback) is used instead" } else { 'a made-up PC-###### name would be used' }
+        $then = if ($fallback) { "the serial found in another place ($fallback) is used instead" } else { 'a made-up PC-###### name would be used' }
         if (-not "$WmiValue".Trim()) { $notes.Add("The WMI query returned nothing on this PC, so $then.") }
-        elseif (-not (Test-UsableSerial $WmiValue)) { $notes.Add("The WMI query gives '$("$WmiValue".Trim())' on this PC, a placeholder the maker left in the BIOS, so $then.") }
+        elseif (-not (Test-UsableSerial $WmiValue)) { $notes.Add("The WMI query gives '$("$WmiValue".Trim())' on this PC, a placeholder the maker left in the BIOS, so the serial found in another place ($(if ($fallback) { $fallback } else { 'none' })) is used.") }
     }
     if ($Answer.NamingMode -eq 'Custom' -and "$($Answer.CustomScheme)" -match '\{SERIAL\}' -and -not "$Serial".Trim()) { $notes.Add('This PC has no serial number.') }
     $body = switch ($Answer.NamingMode) {
@@ -829,7 +849,7 @@ function Get-DeployShareProblems {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-LanguageList, Get-LanguagePackPlan, Get-DeployShareProblems, Read-AnswerFile, Get-ComputerNameExample, Get-AnswerFileNames, Get-AnswerFileUsage, Join-ContentPath, Test-AnswerFile, Resolve-ComputerName, Get-WmiNamingValue, Test-UsableSerial,
+Export-ModuleMember -Function ConvertTo-LanguageList, Get-LanguagePackPlan, Get-DeployShareProblems, Read-AnswerFile, Get-ComputerNameExample, Get-AnswerFileNames, Get-AnswerFileUsage, Join-ContentPath, Test-AnswerFile, Resolve-ComputerName, Get-WmiNamingValue, Test-UsableSerial, Select-UsableSerial, Get-PcSerial,
     ConvertFrom-SecretBytes, Resolve-JoinAccount, New-UnattendXml, Test-UnattendXml, Test-UnattendComputerName,
     Test-ProductKeyValue, Test-TimeZoneId, Get-FirstBootTaskName, Get-FirstBootTaskCommand, New-FirstBootPlan, Get-AppDefinition, Export-AnswerFile,
     Join-InputLocale, Get-DefaultKeyboardId, Get-RegionalSettings

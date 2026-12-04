@@ -422,6 +422,9 @@ the console; the format is documented in the commented
   deploy wizard asks for the name; an unattended deploy uses the WMI value).
   The editor shows the name this PC would get as you type, with a note when it
   is cut to 15 characters, gets `PC-` added or the query returns nothing.
+  When the query gives nothing or a maker's filler text (HP Pavilion laptops answer
+  `Chassis Serial Number` for the case serial), the serial is found by itself: the first real one
+  from the BIOS, the case, the product or the motherboard.
 - **domain or workgroup**, with OU and join account.
 - **tasks** by phase: `POSTIMAGE` (in WinPE, `%OSDRIVE%` is the new Windows
   drive, `%DEPLOYROOT%` the content root), `FIRSTBOOT` (as SYSTEM after the

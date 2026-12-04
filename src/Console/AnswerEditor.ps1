@@ -254,8 +254,8 @@ function Show-AnswerEditor {
     # The example updates by itself as the choice, prefix, query or scheme change. This PC's serial is read once and
     # each WMI query's value is kept, so typing does not run WMI again for a query already read.
     $wmiMeaning = @{
-        'SELECT SerialNumber FROM Win32_BIOS'                       = 'The serial number (service tag) from the BIOS. Best for most PCs.'
-        'SELECT SerialNumber FROM Win32_SystemEnclosure'            = 'The serial number printed on the case.'
+        'SELECT SerialNumber FROM Win32_BIOS'                       = 'The serial number (service tag) from the BIOS. Best for most PCs. If a PC has none, its serial is found in another place by itself.'
+        'SELECT SerialNumber FROM Win32_SystemEnclosure'            = 'The serial number printed on the case. If a PC has none (HP Pavilion), its serial is found in another place by itself.'
         'SELECT IdentifyingNumber FROM Win32_ComputerSystemProduct' = 'The product serial number.'
         'SELECT SMBIOSAssetTag FROM Win32_SystemEnclosure'          = 'The asset tag set in the BIOS. Empty on PCs without one.'
     }
@@ -265,7 +265,7 @@ function Show-AnswerEditor {
         $known = $wmiMeaning.Keys | Where-Object { $_ -eq $query } | Select-Object -First 1
         $e.TxtWmiMeaning.Text = if ($known) { $wmiMeaning[$known] } else { 'Your own query: its first value names the PC.' }
         if ($null -eq $state.Serial) {
-            $state.Serial = try { "$((Get-CimInstance Win32_BIOS -ErrorAction Stop).SerialNumber)".Trim() } catch { '' }
+            $state.Serial = try { Get-PcSerial } catch { '' }
         }
         $mode = if ($e.RbNameCustom.IsChecked) { 'Custom' } elseif ($e.RbNamePrompt.IsChecked) { 'Prompt' } else { 'WMI' }
         $wmiValue = ''
