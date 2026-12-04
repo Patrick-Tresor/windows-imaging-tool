@@ -402,7 +402,8 @@ function Update-Settings {
 
 function Save-WarrantyPage {
     # The Warranty section's boxes, saved for this Windows account; an empty secret box keeps the saved secret, an empty
-    # id or key drops that maker. The Computers tab asks the makers again.
+    # id or key drops that maker. The Computers tab asks the makers again. Nothing while the feature is off.
+    if (-not $script:warrantyFeature) { return }
     $old = $script:warrantyKeys
     $dellId = $ui.TxtWarrantyDellId.Text.Trim(); $hpKey = $ui.TxtWarrantyHpKey.Text.Trim()
     $keys = [pscustomobject][ordered]@{
@@ -1364,6 +1365,16 @@ function Get-NetworkBootRebuild {
 
 #region Warranty column (Warranty.psm1; Patrick, 2026-12-01)
 
+# Off for now (Patrick, 2026-12-04): no Warranty column on the Computers tab, no Deploy Settings section 6 and no
+# lookups with the makers. The code stays: $true shows the section and the column again and turns the lookup back on.
+$script:warrantyFeature = $false
+if ($script:warrantyFeature) {
+    $ui.ExpSettingsWarranty.Visibility = 'Visible'
+    foreach ($c in @($ui.GridAd.Columns | Where-Object { "$($_.Header)" -eq 'Warranty' })) { $c.Visibility = 'Visible' }
+} else {
+    # Taken out of the grid, so the column chooser (right-click a header) does not offer it either.
+    foreach ($c in @($ui.GridAd.Columns | Where-Object { "$($_.Header)" -eq 'Warranty' })) { [void]$ui.GridAd.Columns.Remove($c) }
+}
 $script:warrantyKeys = Read-WarrantyKeys
 $script:warrantyReady = @(Get-WarrantyMakersReady $script:warrantyKeys)
 $script:warrantyCache = Read-WarrantyCache
@@ -1377,7 +1388,7 @@ function Start-WarrantyCheck {
     # In the background, at most every 6 hours: asks the makers about the PCs whose agent checks in and whose cached
     # warranty is missing or a week old.
     param([object[]]$CheckIns, [switch]$Now)
-    if ($script:warrantyCheck -or -not $script:warrantyReady) { return }
+    if (-not $script:warrantyFeature -or $script:warrantyCheck -or -not $script:warrantyReady) { return }
     if (-not $Now -and ((Get-Date) - $script:warrantyCheckedAt).TotalHours -lt 6) { return }
     $pcs = @($CheckIns | Where-Object { $_.serial } | ForEach-Object { [pscustomobject]@{ serial = "$($_.serial)"; maker = "$($_.maker)" } })
     if (-not $pcs) { return }
