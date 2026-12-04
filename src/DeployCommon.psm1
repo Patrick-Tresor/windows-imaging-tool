@@ -775,9 +775,12 @@ function Resolve-DriverPack {
 }
 
 function Find-ContentRoot {
-    # USB first: any volume labelled DEPLOY that holds an Images folder. Otherwise map the share from settings.
+    # USB first: any volume labelled DEPLOY that holds an Images folder. Otherwise the content service when the settings
+    # name one and it answers (HTTP, for networks that drop file sharing), else map the share from settings.
     # Decrypt: turns the share password the console encrypted in the settings into text (Get-ShareCredential).
-    param([string]$SettingsPath, [scriptblock]$Decrypt)
+    # ContentService: Deploy-Image's scriptblock that tries the content service at each address it gets and returns the
+    # content root it made (X:\HttpContent\), or $null to go on to the share.
+    param([string]$SettingsPath, [scriptblock]$Decrypt, [scriptblock]$ContentService)
     $networkStick = $null
     foreach ($vol in Get-Volume | Where-Object { $_.DriveLetter -and $_.FileSystemLabel -eq 'DEPLOY' }) {
         $root = "$($vol.DriveLetter):\"
@@ -786,18 +789,19 @@ function Find-ContentRoot {
         # A WinPE-only stick (built with "Content from the share"): everything comes from the share below.
         if ([IO.File]::Exists([IO.Path]::Combine($root, 'network-stick.json'))) { $networkStick = $root }
     }
-    if ($networkStick) { Write-DeployLog "The USB stick at $networkStick is WinPE only: loading the answer files, images, drivers and apps from the share" }
+    if ($networkStick) { Write-DeployLog "The USB stick at $networkStick is WinPE only: loading the answer files, images, drivers and apps from the network" }
 
     if (-not $SettingsPath -or -not (Test-Path $SettingsPath)) { throw 'No DEPLOY volume found and no settings file to locate a network share.' }
     $settings = Get-Content -Raw $SettingsPath | ConvertFrom-Json
-    if (-not $settings.share.path) { throw 'No DEPLOY volume found and no share configured.' }
+    $serviceUrl = Get-ContentServiceUrl $settings
+    if (-not $settings.share.path -and -not $serviceUrl) { throw 'No DEPLOY volume found and no share configured.' }
 
-    Write-DeployLog "Waiting for network to reach $($settings.share.path)"
+    Write-DeployLog "Waiting for network to reach $(@($serviceUrl, $settings.share.path | Where-Object { $_ }) -join ' or ')"
     Invoke-Native -FilePath 'wpeutil.exe' -ArgumentList @('WaitForNetwork')
     # WaitForNetwork returns at once even with no cable (GWHZLG3, on Wi-Fi in Windows: "System error 53" 20 s later).
     $net = Wait-DeployNetwork
     Write-DeployLog "Network: $($net.Text)"
-    if (-not $net.Ok) { throw ($(if ($networkStick) { 'This stick loads the images from the share. ' }) + (Get-NoNetworkMessage -Adapters $net.Adapters)) }
+    if (-not $net.Ok) { throw ($(if ($networkStick) { 'This stick loads the images from the network. ' }) + (Get-NoNetworkMessage -Adapters $net.Adapters)) }
 
     $cred = Get-ShareCredential -SettingsPath $SettingsPath -Decrypt $Decrypt
     # The server's full name and IP addresses, written when the boot image was built: WinPE may not resolve the short name.
@@ -805,10 +809,52 @@ function Find-ContentRoot {
     $hosts = @(try { if ([IO.File]::Exists($hostsPath)) { $h = [IO.File]::ReadAllText($hostsPath) | ConvertFrom-Json; @($h.fqdn) + @($h.ips) } } catch { })
     # The short name with the share account's domain (borealc.on.ca\image: imager.borealc.on.ca), for a boot image built
     # where the server's full name was not known.
-    $hosts += @(Get-ShareDomainHost -SharePath $settings.share.path -User $cred.User)
+    if ($settings.share.path) { $hosts += @(Get-ShareDomainHost -SharePath $settings.share.path -User $cred.User) }
+
+    if ($serviceUrl -and $ContentService) {
+        $shareServer = if ("$($settings.share.path)" -match '^\\\\([^\\]+)') { $Matches[1] } else { '' }
+        $urls = @(Get-ContentServiceCandidates -Url $serviceUrl -ShareServer $shareServer -OtherHosts $hosts -User $cred.User)
+        $root = & $ContentService $urls
+        if ($root) { return $root }
+        if (-not $settings.share.path) { throw "The content service did not answer at $($urls -join ', ') and no share is configured." }
+        Write-DeployLog "The content service did not answer: trying the share $($settings.share.path)" -Level WARN
+    }
+
     $used = Connect-DeployShare -LocalName 'Z:' -SharePath $settings.share.path -OtherHosts $hosts -User $cred.User -Password $cred.Password
     Write-DeployLog "Using network content at Z:\ ($used)"
     'Z:\'
+}
+
+function Get-ContentServiceUrl($Settings) {
+    # deploy-settings contentService.url (http://SERVER:8080), or '' when there is no content service.
+    if ($Settings -and $Settings.PSObject.Properties['contentService'] -and $Settings.contentService -and $Settings.contentService.PSObject.Properties['url']) {
+        return "$($Settings.contentService.url)".Trim().TrimEnd('/')
+    }
+    ''
+}
+
+function Get-ContentServiceCandidates {
+    # The content service's address, then the same port on the other names and addresses of its server when it is the
+    # share's server or a short name (full name, IPs from share-hosts.json, short name + the share account's domain).
+    param([Parameter(Mandatory)][string]$Url, [string]$ShareServer, [string[]]$OtherHosts, [string]$User)
+    $out = [Collections.Generic.List[string]]::new()
+    $out.Add($Url.TrimEnd('/'))
+    $u = $null
+    if (-not [Uri]::TryCreate($Url, [UriKind]::Absolute, [ref]$u)) { return @($out) }
+    $hostName = $u.Host
+    $short = $hostName -notmatch '\.'
+    $same = $ShareServer -and ($hostName -eq $ShareServer -or $hostName.Split('.')[0] -eq $ShareServer.Split('.')[0])
+    if (-not $same -and -not $short) { return @($out) }
+    $extra = @(if ($same) { $OtherHosts })
+    if ($short -and $hostName -notmatch '^\d+(\.\d+){3}$') {
+        $domain = if ("$User" -match '^([^\\]+)\\') { $Matches[1] } elseif ("$User" -match '@([^@]+)$') { $Matches[1] } else { '' }
+        if ($domain -match '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$') { $extra += "$hostName.$domain" }
+    }
+    foreach ($h in @($extra | Where-Object { "$_".Trim() })) {
+        $c = "http://$("$h".Trim()):$($u.Port)"
+        if (-not $out.Contains($c) -and "$h".Trim() -ne $hostName) { $out.Add($c) }
+    }
+    @($out)
 }
 
 function Get-ShareDomainHost {
@@ -1217,6 +1263,6 @@ function New-EraseReport {
 #endregion
 
 Export-ModuleMember -Function Test-GenericComputerName, Get-WinPEDriverPlan, New-WinPEDriverStaging, Get-WinPEDriverResults, Get-WinPEBuildKey, Get-WinPEBuildCacheDir, Find-WinPEBuildCache, Save-WinPEBuildCache, Get-WinPEPackCopyPlan, Format-ConsoleText, Set-DeployConsole, Test-WinPE, Set-DeployConsoleWindow, Get-NativeProgress, Get-NativeLogLines, Read-SharedText, Get-AddDriverArgs, Get-WinPEDriverInfs, Import-WinPEDrivers, Format-WinPEDriverReport, Write-WinPEDriverReport, Get-DevicesWithoutDriver, Set-DeployLogPath, Write-DeployLog, Invoke-Native, Invoke-NativeWithProgress, Get-HardwareIdentity, Test-UefiBoot, New-DiskpartScript, ConvertTo-CatalogIdentity, Find-DriverCatalogMatch, Find-WinPEFallbackPack, Resolve-DriverPack,
-    Find-ContentRoot, Mount-NetworkShare, Get-DeployNetworkState, Format-DeployNetwork, Wait-DeployNetwork, Get-NoNetworkMessage, Get-ShareCandidates, Connect-DeployShare, Get-ShareHosts, Get-ShareDomainHost, Get-NetUseErrorCode, Get-JoinCheckResult, Test-JoinAccount, Get-ShareCredential, Get-DiskConversionCommand, Get-OfflineImageState,
+    Find-ContentRoot, Mount-NetworkShare, Get-DeployNetworkState, Format-DeployNetwork, Wait-DeployNetwork, Get-NoNetworkMessage, Get-ShareCandidates, Connect-DeployShare, Get-ShareHosts, Get-ShareDomainHost, Get-ContentServiceUrl, Get-ContentServiceCandidates, Get-NetUseErrorCode, Get-JoinCheckResult, Test-JoinAccount, Get-ShareCredential, Get-DiskConversionCommand, Get-OfflineImageState,
     Select-WindowsBootEntry, Get-WindowsBootNextArgs, Set-WindowsBootNext, New-DeployedMarker, Find-UnstartedDeployment,
     Get-EraseScript, Invoke-DiskErase, New-EraseReport, Get-MaxDeploysAtOnce, Enter-ImageCopySlot, Exit-ImageCopySlot, Get-DeployHardwareCheck, Get-ImageAppliedSize

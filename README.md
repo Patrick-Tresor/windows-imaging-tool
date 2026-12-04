@@ -13,7 +13,8 @@ src/                 the scripts and modules that run in WinPE, at first boot an
                      Deploy-Image.ps1 (deploy), FirstBoot.ps1 (first start), New-DeploymentMedia.ps1 (USB stick
                      and network boot image), Capture-VMImage.ps1 + Prepare-Reference.ps1 (capture),
                      Update-OfflineImage.ps1, Start-RemoteReimage.ps1, ImagingAgent.ps1 (the agent on imaged
-                     PCs), Install-RemoteAgent.ps1, Invoke-SysprepAtDeploy.ps1,
+                     PCs), Install-RemoteAgent.ps1, Invoke-SysprepAtDeploy.ps1, ContentService.ps1 +
+                     Install-ContentService.cmd (HTTP content service on the server),
                      Get-DriverPacks.ps1, Test-Deployment.ps1, and their *.psm1 modules; Assets\ (logo)
 src/Console/         ImagingConsole.ps1 (WPF GUI, MainWindow.xaml), the capture wizard, answer file, application
                      and task editors, Update image, Versions and Progress windows, RowProgress.ps1 (work shown in
@@ -168,6 +169,9 @@ menu (the buttons under a list add something new or run the page's main action).
   many PCs may copy the image from the share at the same time (empty = no limit). The others wait
   their turn in WinPE (**Waiting for its turn** on the PC and the Dashboard), so a big batch does not
   overload the network; a turn held over 2 hours (a PC that lost power) is freed. USB deploys never wait.
+  **Content service** (optional): `http://SERVER:8080`, for networks that let PCs reach the server but drop
+  file sharing (WinPE says **System error 53** while `ping` works; a bench port or a guest VLAN). See
+  [Content service](#content-service-http) below.
   2) The Active Directory account WinPE signs in
   with: type its password in the console (saved encrypted in
   `deploy-settings.json`, like the answer files' passwords, no password file) and click **Test connection** to check the sign-in and
@@ -211,6 +215,38 @@ Status\        <serial>.json + <serial>.log per PC, for the Dashboard; Slots\ fo
 Boot\          boot.wim + boot.json + Deploy-WinPE.iso: the network boot image, and the same WinPE as an ISO
 Reimage\       <serial>.json per PC waiting to be reimaged, Started\ for the ones WinPE took
 ```
+
+### Content service (HTTP)
+
+Some networks let a PC reach the server but drop Windows file sharing (TCP 445) from PCs that are not in
+Windows yet: WinPE then stops with **System error 53** on every name and address of the server while `ping`
+works, and the server's firewall logs nothing (HP Pavilion and Dell on the bench, 2026-12-04). The content
+service lets WinPE load the deployment over HTTP instead, on a port you pick.
+
+1. On the **Deploy Settings** tab, section 1, type **Content service**, for example `http://IMAGER:8080`, and
+   click **Save**. The console puts the service and its installer in `<content root>\ContentService`.
+2. Once, on the server that holds the content root: right-click
+   `\\SERVER\Share\ContentService\Install-ContentService.cmd` and pick **Run as administrator**. It finds the
+   share's folder on that server, copies the service to `C:\ProgramData\ImagingTool\ContentService`, makes the
+   SYSTEM task `ImagingTool\ContentService` (starts with Windows), opens the port in Windows Firewall (rule
+   **Imaging content service**) and checks that it answers. Run it again after updating the tool or to change the port.
+3. Rebuild the **WinPE only** stick (Media tab) and the network boot image (the next Reimage does it).
+
+At deploy WinPE tries the content service first (its address, then the server's full name, IP addresses and
+the name with the share account's domain), and maps the share when it does not answer. From the service it
+copies the answer files and other small files to `X:\HttpContent`; once the disk is partitioned it downloads
+the image onto the new Windows partition (`W:\_ImagingContent`, the Progress window shows **Downloading the
+image** with MB), applies it from there and deletes the copy; the driver pack, applications, tasks and
+language packs come down the same way. Progress and logs go to the server's `Status` and `Logs` folders
+through the service, so the Dashboard shows the PC as usual, and reimage jobs are taken through it too.
+
+The service reads only `Images`, `Drivers`, `Applications`, `Tasks`, `AnswerFiles`, `LanguagePacks` and
+three files of `config` (never `config\secrets`), and writes only into `Status` and `Logs`. Every request is
+signed with the content root's answer file key, which every boot image built from it has: a PC booted from
+another tool's media gets nothing. Its log is `C:\ProgramData\ImagingTool\ContentService\ContentService.log`.
+Storage drivers in `Drivers\_WinPE` are not loaded into WinPE from the service: they must be in the boot image
+(they are, when the build has them). The deploy needs room on the disk for the image twice (the download, then
+Windows) while it applies.
 
 ## Reimage computers from Active Directory
 
