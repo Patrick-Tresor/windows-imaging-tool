@@ -27,6 +27,7 @@
   <SolidColorBrush x:Key="SidebarMutedBrush" Color="#64748B"/>
   <SolidColorBrush x:Key="SidebarHoverBrush" Color="#1E293B"/>
   <SolidColorBrush x:Key="SidebarSelectedBrush" Color="#1E3A8A"/>
+  <SolidColorBrush x:Key="SidebarLineBrush" Color="#334155"/>
   <SolidColorBrush x:Key="SuccessBrush" Color="#15803D"/>
   <SolidColorBrush x:Key="WarningBrush" Color="#B45309"/>
   <SolidColorBrush x:Key="ErrorBrush" Color="#B91C1C"/>
@@ -226,8 +227,9 @@
     </Setter>
   </Style>
 
-  <!-- Main window tabs: a list down the left, the page on a rounded white card. -->
-  <Style x:Key="NavTabs" TargetType="TabControl">
+  <!-- Main window pages: the TabControl only shows the selected page on a rounded white card; its tab headers are
+       hidden (MainWindow's TabItem style) because the side bar's SideNav list picks the page. -->
+  <Style x:Key="PageTabs" TargetType="TabControl">
     <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
     <Setter Property="BorderBrush" Value="{StaticResource LineBrush}"/>
     <Setter Property="BorderThickness" Value="1"/>
@@ -235,10 +237,10 @@
       <Setter.Value>
         <ControlTemplate TargetType="TabControl">
           <DockPanel KeyboardNavigation.TabNavigation="Local">
-            <StackPanel DockPanel.Dock="Left" IsItemsHost="True" Margin="0,0,12,0" KeyboardNavigation.TabIndex="1"/>
+            <StackPanel DockPanel.Dock="Top" IsItemsHost="True"/>
             <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="{TemplateBinding Padding}"
-                    SnapsToDevicePixels="True" KeyboardNavigation.TabIndex="2">
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="12" Padding="{TemplateBinding Padding}"
+                    SnapsToDevicePixels="True">
               <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
             </Border>
           </DockPanel>
@@ -246,38 +248,124 @@
       </Setter.Value>
     </Setter>
   </Style>
-  <Style TargetType="TabItem">
-    <Setter Property="Padding" Value="16,10"/>
-    <Setter Property="Margin" Value="0,0,0,2"/>
-    <Setter Property="Cursor" Value="Hand"/>
-    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+
+  <!-- The main window's dark side bar: the page list with an icon per page and a small heading over each group
+       (the item's Tag), the selected page lit with an accent bar. -->
+  <Style x:Key="SideNav" TargetType="ListBox">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Padding" Value="12,0"/>
+    <Setter Property="FontSize" Value="13.5"/>
+    <Setter Property="Foreground" Value="{StaticResource SidebarTextBrush}"/>
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+    <Setter Property="ItemContainerStyle">
+      <Setter.Value>
+        <Style TargetType="ListBoxItem">
+          <Setter Property="Padding" Value="12,8"/>
+          <Setter Property="Cursor" Value="Hand"/>
+          <Setter Property="Foreground" Value="{StaticResource SidebarTextBrush}"/>
+          <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ListBoxItem">
+                <StackPanel>
+                  <TextBlock x:Name="Group" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Margin="12,16,0,6"
+                             FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource SidebarMutedBrush}" IsHitTestVisible="False"/>
+                  <Border x:Name="Bd" Background="Transparent" CornerRadius="7" Padding="{TemplateBinding Padding}" Margin="0,1" SnapsToDevicePixels="True">
+                    <Grid>
+                      <Border x:Name="Bar" Width="3" Margin="-12,2,0,2" HorizontalAlignment="Left" CornerRadius="2"
+                              Background="#60A5FA" Visibility="Hidden"/>
+                      <ContentPresenter VerticalAlignment="Center"/>
+                    </Grid>
+                  </Border>
+                </StackPanel>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="Tag" Value="{x:Null}">
+                    <Setter TargetName="Group" Property="Visibility" Value="Collapsed"/>
+                  </Trigger>
+                  <Trigger SourceName="Bd" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource SidebarHoverBrush}"/>
+                  </Trigger>
+                  <Trigger Property="IsSelected" Value="True">
+                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource SidebarSelectedBrush}"/>
+                    <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
+                    <Setter Property="Foreground" Value="White"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                  </Trigger>
+                  <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter TargetName="Bd" Property="BorderBrush" Value="#60A5FA"/>
+                    <Setter TargetName="Bd" Property="BorderThickness" Value="1"/>
+                  </Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Style>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <!-- A page's icon in the side bar (Segoe MDL2 Assets, part of Windows 10 and 11). -->
+  <Style x:Key="NavIcon" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+    <Setter Property="FontSize" Value="15"/>
+    <Setter Property="FontWeight" Value="Normal"/>
+    <Setter Property="Width" Value="22"/>
+    <Setter Property="Margin" Value="0,0,10,0"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <!-- Buttons on the dark side bar: outlined, light text. -->
+  <Style x:Key="SideButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="MinWidth" Value="0"/>
+    <Setter Property="MinHeight" Value="30"/>
+    <Setter Property="Padding" Value="8,5"/>
+    <Setter Property="Margin" Value="0"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Foreground" Value="{StaticResource SidebarTextBrush}"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="{StaticResource SidebarLineBrush}"/>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{StaticResource SidebarLineBrush}"/>
+        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="BorderBrush" Value="{StaticResource SidebarLineBrush}"/>
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter Property="Background" Value="{StaticResource SidebarSelectedBrush}"/>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- A list's Filter rows box: a rounded search field with a magnifier and "Filter rows" while it is empty. -->
+  <Style x:Key="FilterBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+    <Setter Property="Width" Value="240"/>
+    <Setter Property="MinHeight" Value="32"/>
+    <Setter Property="Padding" Value="30,4,10,4"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Background" Value="{StaticResource SubtleBrush}"/>
     <Setter Property="Template">
       <Setter.Value>
-        <ControlTemplate TargetType="TabItem">
-          <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+        <ControlTemplate TargetType="TextBox">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="16" SnapsToDevicePixels="True">
             <Grid>
-              <Border x:Name="Bar" Width="3" Margin="-16,1,0,1" HorizontalAlignment="Left" CornerRadius="2"
-                      Background="{StaticResource AccentBrush}" Visibility="Hidden"/>
-              <ContentPresenter x:Name="Hdr" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"
-                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                TextElement.Foreground="{StaticResource BodyBrush}"/>
+              <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{StaticResource FaintBrush}"
+                         Margin="11,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False"/>
+              <TextBlock x:Name="Placeholder" Text="Filter rows" Foreground="{StaticResource FaintBrush}" Margin="32,0,0,0"
+                         VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed"/>
+              <ScrollViewer x:Name="PART_ContentHost" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
             </Grid>
           </Border>
           <ControlTemplate.Triggers>
+            <Trigger Property="Text" Value="">
+              <Setter TargetName="Placeholder" Property="Visibility" Value="Visible"/>
+            </Trigger>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Bd" Property="Background" Value="{StaticResource ControlPressedBrush}"/>
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource ControlBorderHoverBrush}"/>
             </Trigger>
-            <Trigger Property="IsSelected" Value="True">
+            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+              <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
               <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceBrush}"/>
-              <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
-              <Setter TargetName="Hdr" Property="TextElement.Foreground" Value="{StaticResource AccentBrush}"/>
-              <Setter TargetName="Hdr" Property="TextElement.FontWeight" Value="SemiBold"/>
-            </Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Hdr" Property="TextElement.Foreground" Value="{StaticResource AccentBrush}"/>
-            </Trigger>
-            <Trigger Property="IsEnabled" Value="False">
-              <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -440,6 +528,20 @@
     <Setter Property="BorderBrush" Value="{StaticResource LineBrush}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+    <!-- An empty list says so in its middle instead of showing a blank box. -->
+    <Style.Triggers>
+      <Trigger Property="HasItems" Value="False">
+        <Setter Property="Background">
+          <Setter.Value>
+            <VisualBrush Stretch="None" AlignmentX="Center" AlignmentY="Center">
+              <VisualBrush.Visual>
+                <TextBlock Text="Nothing to show" FontFamily="Segoe UI" FontSize="13" Foreground="{StaticResource FaintBrush}"/>
+              </VisualBrush.Visual>
+            </VisualBrush>
+          </Setter.Value>
+        </Setter>
+      </Trigger>
+    </Style.Triggers>
   </Style>
 
   <!-- Text -->

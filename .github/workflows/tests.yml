@@ -41,6 +41,21 @@ jobs:
           }
           if ($bad) { Write-Host "$bad problem(s)"; exit 1 }
 
+      # Pictures of every console page with made-up rows, to look at a layout change before merging it.
+      - name: Console screenshots
+        continue-on-error: true
+        shell: powershell
+        run: powershell -NoProfile -STA -File .\tests\Save-ConsoleScreenshots.ps1 -OutDir "$env:RUNNER_TEMP\console-screenshots"
+
+      - name: Keep the screenshots
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: console-screenshots
+          path: ${{ runner.temp }}/console-screenshots
+          if-no-files-found: ignore
+
       - name: Check for unused functions
         shell: powershell
         run: |
