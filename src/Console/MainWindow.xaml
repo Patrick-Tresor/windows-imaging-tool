@@ -16,9 +16,9 @@
 
   <DockPanel>
     <!-- Side bar: the tool, its pages and the content root (Patrick, 2026-12-04: a nicer layout). -->
-    <Border DockPanel.Dock="Left" Width="224" Background="{DynamicResource SidebarBrush}">
+    <Border DockPanel.Dock="Left" Width="206" Background="{DynamicResource SidebarBrush}">
       <DockPanel>
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="22,22,16,8">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="18,20,12,8">
           <Image x:Name="ImgLogo" Width="36" Height="36" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
           <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
             <TextBlock Text="Imaging Console" Foreground="White" FontSize="16" FontWeight="SemiBold"/>
@@ -28,7 +28,7 @@
         </StackPanel>
 
         <!-- The content root: where images, drivers, apps and answer files live. -->
-        <Border DockPanel.Dock="Bottom" Margin="14,8,14,16" Padding="12,10,12,12" CornerRadius="10" Background="{DynamicResource SidebarHoverBrush}">
+        <Border DockPanel.Dock="Bottom" Margin="12,8,12,14" Padding="12,10,12,12" CornerRadius="10" Background="{DynamicResource SidebarHoverBrush}">
           <StackPanel>
             <DockPanel Margin="0,0,0,4">
               <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource SidebarMutedBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
@@ -44,7 +44,7 @@
           </StackPanel>
         </Border>
         <!-- Shown while a progress window exists (build, capture, reimage), also one that was closed: shows them again. -->
-        <Button x:Name="BtnShowProgress" DockPanel.Dock="Bottom" Content="Show progress" Style="{StaticResource SideButton}" Margin="14,0" Visibility="Collapsed"
+        <Button x:Name="BtnShowProgress" DockPanel.Dock="Bottom" Content="Show progress" Style="{StaticResource SideButton}" Margin="12,0" Visibility="Collapsed"
                 ToolTip="Opens the progress windows again, also the ones you closed while the work goes on."/>
 
         <!-- The pages, in the order of the work; picking one shows that page of Tabs. Same order as the TabItems. -->
@@ -73,11 +73,11 @@
     </Border>
 
     <!-- Status bar: one quiet line under the page. -->
-    <Border DockPanel.Dock="Bottom" Padding="24,0,24,10">
+    <Border DockPanel.Dock="Bottom" Padding="20,0,20,8">
       <TextBlock x:Name="TxtStatus" Text="Ready" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis"/>
     </Border>
 
-    <TabControl x:Name="Tabs" Margin="18,18,18,10" Padding="26,22" Style="{StaticResource PageTabs}">
+    <TabControl x:Name="Tabs" Margin="14,14,14,8" Padding="22,20" Style="{StaticResource PageTabs}">
       <TabControl.Resources>
         <!-- The side bar picks the page, so the tab headers stay hidden (Ctrl+Tab still switches pages). -->
         <Style TargetType="TabItem">
