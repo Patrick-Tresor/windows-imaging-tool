@@ -11,11 +11,13 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$StatePath = (Join-Path $PSScriptRoot 'deploy-result.json'),
+    [string]$StatePath,         # default: deploy-result.json next to this script
     [switch]$NoReport           # check and print only; the dashboard keeps the previous result
 )
 
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell 5.1 leaves $PSScriptRoot empty in param defaults, so the default is set here.
+if (-not $StatePath) { $StatePath = Join-Path $PSScriptRoot 'deploy-result.json' }
 Import-Module (Join-Path $PSScriptRoot 'PostDeployChecks.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'DeployStatus.psm1') -Force
 

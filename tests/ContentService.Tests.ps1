@@ -181,4 +181,12 @@ Assert-Equal (Get-ContentServiceUrl ([pscustomobject]@{ contentService = [pscust
 Assert-Equal (Get-ContentServiceUrl ([pscustomobject]@{ share = $null })) '' 'no content service in the settings'
 Assert-Equal ($deploy -match 'Get-ContentServiceItem' -and $deploy -match 'Receive-ContentServiceReimageJob' -and $deploy -match 'Get-ContentServiceImageSize') $true 'the deploy downloads what it uses and takes jobs through it'
 
+# Windows PowerShell 5.1 leaves $PSScriptRoot empty in a script's param defaults (the service's first start on the
+# server failed on it), so no script in src may use it there.
+foreach ($f in Get-ChildItem (Join-Path $repo 'src') -Recurse -Filter *.ps1) {
+    $ast = [Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$null)
+    $inParam = @(if ($ast.ParamBlock) { $ast.ParamBlock.Parameters | Where-Object { $_.DefaultValue -and $_.DefaultValue.Extent.Text -match 'PSScriptRoot' } })
+    Assert-Equal $inParam.Count 0 "$($f.Name): no `$PSScriptRoot in param defaults"
+}
+
 Complete-Tests 'All content service tests passed.'
