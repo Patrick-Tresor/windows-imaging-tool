@@ -26,11 +26,11 @@ $c['GridDrivers'].ItemsSource = @(
     [pscustomobject]@{ Maker = 'Lenovo'; Model = 'ThinkPad T14 Gen 6'; Sku = ''; MachineType = '21QC'; ModelPattern = ''; Path = 'Lenovo\ThinkPad T14 Gen 6'; Status = '' }
     [pscustomobject]@{ Maker = 'HP'; Model = 'EliteBook 840 G9'; Sku = '896D'; MachineType = ''; ModelPattern = 'HP EliteBook 840 G9*'; Path = 'HP\EliteBook 840 G9'; Status = '' })
 $c['GridLibrary'].ItemsSource = @(
-    [pscustomobject]@{ Name = '7-Zip'; Kind = 'Application'; Runs = 'First boot'; Detail = 'Downloads from 7-zip.org'; For = 'All PCs'; UsedBy = 'Windows 11 Finance'; Status = 'OK' }
-    [pscustomobject]@{ Name = 'Set power plan'; Kind = 'Task'; Runs = 'FIRSTBOOT'; Detail = 'set_power_config.ps1'; For = 'Laptops'; UsedBy = 'Windows 11 Lab'; Status = 'OK' })
+    [pscustomobject]@{ Name = '7-Zip'; Kind = 'Application'; Runs = 'First boot'; Detail = 'Downloads from 7-zip.org'; For = 'All PCs'; UsedBy = 'Windows 11 Finance'; Status = 'Ready' }
+    [pscustomobject]@{ Name = 'Set power plan'; Kind = 'Task'; Runs = 'FIRSTBOOT'; Detail = 'set_power_config.ps1'; For = 'Laptops'; UsedBy = 'Windows 11 Lab'; Status = 'Ready (no detection)' })
 $c['GridAnswers'].ItemsSource = @(
-    [pscustomobject]@{ Name = 'Windows 11 Finance'; Mode = 'Domain'; Image = 'Win11-24H2-Base.wim'; Apps = 4; Joins = 'corp.local/Finance'; Status = 'OK' }
-    [pscustomobject]@{ Name = 'Windows 11 Lab'; Mode = 'Workgroup'; Image = 'Win11-24H2-Base.wim'; Apps = 2; Joins = 'LAB'; Status = 'OK' })
+    [pscustomobject]@{ Name = 'Windows 11 Finance'; Mode = 'Domain'; Image = 'Win11-24H2-Base.wim'; Apps = 4; Joins = 'corp.local/Finance'; Status = 'Ready' }
+    [pscustomobject]@{ Name = 'Windows 11 Lab'; Mode = 'Workgroup'; Image = 'Win11-24H2-Base.wim'; Apps = 2; Joins = 'LAB'; Status = 'Ready' })
 $c['GridAd'].ItemsSource = @(
     [pscustomobject]@{ Name = 'GWHZLG3'; IpAddress = '10.10.64.51'; OUPath = 'corp.local/Workstations/Finance'; OperatingSystem = 'Windows 11 Enterprise'; LastLogonText = '2026-12-03'
         Agent = 'v1.71, seen 2 min ago'; AgentDetail = ''; Health = 'OK'; HealthWarn = $false; Updates = 'Up to date'; UpdatesWarn = $false; Warranty = '2028-05-01'; WarrantyWarn = $false; Reimage = ''; Description = 'Finance laptop' }

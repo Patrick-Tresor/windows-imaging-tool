@@ -141,9 +141,7 @@ function Update-ImageRowJobs {
     if ($extra -or $keep.Count -ne $rows.Count) {
         $rows = @($extra) + @($keep)
         if ($null -ne $script:rowsImages) { $script:rowsImages = $rows }
-        # Set-ListFilter is the console's (ImagingConsole.ps1); the tests have no filter box, so they get the plain list.
-        if (Get-Command Set-ListFilter -ErrorAction SilentlyContinue) { Set-ListFilter -Grid $g -Rows $rows -Box $script:ui.TxtFilterImages }
-        else { $g.ItemsSource = $rows }
+        $g.ItemsSource = $rows
         $changed = $true
     }
     foreach ($r in $rows) { if (Set-RowStatusValues -Row $r -State (Get-RowJobState -Grid 'images' -Key $r.Name)) { $changed = $true } }
