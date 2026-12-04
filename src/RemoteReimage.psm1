@@ -21,17 +21,7 @@ Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')   # Join-ContentPath
 
 #region Serial numbers
 
-# Serials some makers leave in the BIOS of boards they did not fill in: many PCs share them, so a job keyed by one
-# could be taken by the wrong PC.
-$script:GenericSerials = @('', '0', '00000000', '0123456789', '1234567890', 'NONE', 'N/A', 'NA', 'DEFAULT STRING', 'DEFAULT',
-    'TO BE FILLED BY O.E.M.', 'TO BE FILLED BY OEM', 'SYSTEM SERIAL NUMBER', 'SERIAL NUMBER', 'INVALID', 'NOT APPLICABLE',
-    'NOT SPECIFIED', 'CHASSIS SERIAL NUMBER', 'XXXXXXXX')
-
-function Test-UsableSerial {
-    param([AllowEmptyString()][AllowNull()][string]$Serial)
-    $s = "$Serial".Trim().ToUpperInvariant()
-    -not ($s -in $script:GenericSerials -or $s -match '^(.)\1+$')
-}
+# Test-UsableSerial (serials many PCs share) lives in AnswerFile.psm1: computer names use it too.
 
 function ConvertTo-SerialKey {
     # A file name for a serial: upper case, anything but letters, digits and dashes becomes _ (VMware serials have
