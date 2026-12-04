@@ -202,7 +202,7 @@ function Update-Images {
     $script:rowsImages = @(Get-ImageList -ContentRoot $script:root | ForEach-Object {
         $_ | Add-Member -NotePropertyName UsedBy -NotePropertyValue ($(if ($usage.ContainsKey($_.Name)) { $usage[$_.Name] -join ', ' } else { '' })) -PassThru
     })
-    Set-ListFilter -Grid $ui.GridImages -Rows $script:rowsImages -Box $ui.TxtFilterImages
+    $ui.GridImages.ItemsSource = $script:rowsImages
     # A capture, update or rollback running now shows in its image's Status (a captured image not here yet: a row on top).
     Update-ImageRowJobs
 }
@@ -211,7 +211,7 @@ function Update-Answers {
     # @() outside the if: an if statement unrolls its output, so one answer file would come back as a lone object.
     $rows = @(if (Test-ContentRoot $script:root) { Get-AnswerFileRows -ContentRoot $script:root })
     $script:rowsAnswers = $rows
-    Set-ListFilter -Grid $ui.GridAnswers -Rows $script:rowsAnswers -Box $ui.TxtFilterAnswers
+    $ui.GridAnswers.ItemsSource = $script:rowsAnswers
     $ui.TxtAnswerIssues.Text = ''; $ui.TxtAnswerIssues.Visibility = 'Collapsed'
     Update-MediaAnswers
     Update-ScanTip
@@ -2493,10 +2493,8 @@ $script:agentTimer.Add_Tick({
 })
 $script:agentTimer.Start()
 # The "Filter rows" boxes: narrow the grid as you type; the full list stays in the $script:rows* variable.
-$ui.TxtFilterImages.Add_TextChanged({ Set-ListFilter -Grid $ui.GridImages -Rows $script:rowsImages -Box $ui.TxtFilterImages })
 $ui.TxtFilterDrivers.Add_TextChanged({ Set-ListFilter -Grid $ui.GridDrivers -Rows $script:rowsDrivers -Box $ui.TxtFilterDrivers })
 $ui.TxtFilterLibrary.Add_TextChanged({ Set-ListFilter -Grid $ui.GridLibrary -Rows $script:rowsLibrary -Box $ui.TxtFilterLibrary })
-$ui.TxtFilterAnswers.Add_TextChanged({ Set-ListFilter -Grid $ui.GridAnswers -Rows $script:rowsAnswers -Box $ui.TxtFilterAnswers })
 $ui.TxtFilterAd.Add_TextChanged({ Set-ListFilter -Grid $ui.GridAd -Rows $script:rowsAd -Box $ui.TxtFilterAd })
 $ui.TxtFilterDash.Add_TextChanged({ Set-ListFilter -Grid $ui.GridDash -Rows $script:rowsDash -Box $ui.TxtFilterDash })
 

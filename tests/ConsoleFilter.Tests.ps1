@@ -35,7 +35,11 @@ Assert-Equal @(Filter-ConsoleRows -Rows @() -Text '').Count 0 'no rows give an e
 # other way round, fails here).
 $xaml = Get-Content -Raw (Join-Path $repo 'src/Console/MainWindow.xaml')
 $code = Get-Content -Raw (Join-Path $repo 'src/Console/ImagingConsole.ps1')
-foreach ($box in @('TxtFilterImages', 'TxtFilterDrivers', 'TxtFilterLibrary', 'TxtFilterAnswers', 'TxtFilterAd', 'TxtFilterDash')) {
+# Only the long lists have one (Patrick, 2026-12-04): Images and Answer Files hold a few rows each.
+foreach ($box in @('TxtFilterDrivers', 'TxtFilterLibrary', 'TxtFilterAd', 'TxtFilterDash')) {
     Assert-Equal ($xaml -match [regex]::Escape("x:Name=`"$box`"")) $true "$box is in MainWindow.xaml"
     Assert-Equal ($code -match [regex]::Escape("$box.Add_TextChanged")) $true "$box is wired in ImagingConsole.ps1"
+}
+foreach ($box in @('TxtFilterImages', 'TxtFilterAnswers')) {
+    Assert-Equal ($xaml -match [regex]::Escape("x:Name=`"$box`"")) $false "no $box: a short list needs no filter"
 }

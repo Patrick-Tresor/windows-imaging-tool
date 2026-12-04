@@ -90,11 +90,7 @@
       <TabItem x:Name="TabImages" Header="Images">
         <DockPanel>
           <StackPanel DockPanel.Dock="Top">
-            <DockPanel>
-              <TextBox x:Name="TxtFilterImages" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4"
-                       ToolTip="Type to keep only the rows that contain the text (any column, case-insensitive); empty shows all rows"/>
-              <TextBlock Style="{StaticResource SectionTitle}" Text="Golden images"/>
-            </DockPanel>
+            <TextBlock Style="{StaticResource SectionTitle}" Text="Golden images"/>
             <TextBlock Style="{StaticResource HelpHint}" Text="The Windows images PCs are deployed with. Right-click an image to update it or see its versions. &#x24D8;"
                        ToolTip="Images in the content root's Images folder. Capture new image prepares a reference machine (ideally a VM) and captures it. Right-click an image: Update image adds the latest Windows updates without capturing it again, Versions keeps a copy, rolls back or deletes old ones (double-click opens it too), Open the log shows its last capture or update. Answer files choose which image a PC gets."/>
           </StackPanel>
@@ -256,11 +252,7 @@
       <TabItem x:Name="TabAnswers" Header="Answer Files">
         <DockPanel>
           <StackPanel DockPanel.Dock="Top">
-            <DockPanel>
-              <TextBox x:Name="TxtFilterAnswers" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4"
-                       ToolTip="Type to keep only the rows that contain the text (any column, case-insensitive); empty shows all rows"/>
-              <TextBlock Style="{StaticResource SectionTitle}" Text="Answer files"/>
-            </DockPanel>
+            <TextBlock Style="{StaticResource SectionTitle}" Text="Answer files"/>
             <TextBlock Style="{StaticResource HelpHint}" Text="One deployment profile each. Double-click to edit; right-click to edit or delete. &#x24D8;"
                        ToolTip="An answer file is one deployment profile: image, applications, regional settings, computer naming, domain join, tasks and BitLocker. The PC picks one at boot, and the Computers tab picks one for each reimage. Passwords are saved in the answer file, encrypted; the key stays in config\secrets. Delete (right-click or the Delete key) asks first; its image and applications stay."/>
           </StackPanel>
