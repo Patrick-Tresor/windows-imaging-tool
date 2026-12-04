@@ -42,13 +42,14 @@ PC's row on the Computers tab (right-click a row for **Open the log** and **Clea
 by itself once nothing is left; a failed job, or one with a failed row (such as Office not downloaded), stays, with its log. **Show progress** in the header opens
 it again after you close it.
 
-The window has a header bar at the top (logo, version, the **content root** with **Browse...**
-and **Open folder**, and **Show progress** while a job runs), the tabs down the left side, and a
-status line at the bottom. Pick a **content root** (a local folder, the USB `DEPLOY` volume, or
+The window has a dark side bar on the left: the logo and version at the top, the pages with an
+icon each in three groups (Prepare, Deploy, Settings), and at the bottom the **content root** with
+**Browse...** and **Open** (plus **Show progress** while a job runs). The page shows on a white card
+on the right, with a status line under it. Pick a **content root** (a local folder, the USB `DEPLOY` volume, or
 the share) with **Browse...**; a new folder gets the content folders right away. Each tab
 reloads when you open it, so there are no Refresh buttons.
 Each list (images, drivers, apps and tasks, answer files, computers, the dashboard) has a **Filter rows**
-box: type to keep only the rows that contain the text (any column, case-insensitive); empty shows all again.
+search box beside the page title: type to keep only the rows that contain the text (any column, case-insensitive); empty shows all again.
 Each page has a one-line intro; point at it for the details. Row actions are in each list's right-click
 menu (the buttons under a list add something new or run the page's main action). The tabs follow the work, top to bottom:
 

@@ -41,6 +41,33 @@ jobs:
           }
           if ($bad) { Write-Host "$bad problem(s)"; exit 1 }
 
+      # Pictures of every console page with made-up rows, to look at a layout change before merging it.
+      - name: Console screenshots
+        continue-on-error: true
+        shell: powershell
+        run: powershell -NoProfile -STA -File .\tests\Save-ConsoleScreenshots.ps1 -OutDir "$env:RUNNER_TEMP\console-screenshots"
+
+      - name: Keep the screenshots
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: console-screenshots
+          path: ${{ runner.temp }}/console-screenshots
+          if-no-files-found: ignore
+
+      # On a manual run, the pictures also go into the log as base64 (SHOT <file> <part>), for readers that can
+      # reach the run's log but not its artifacts.
+      - name: Screenshots in the log
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        shell: powershell
+        run: |
+          foreach ($f in Get-ChildItem "$env:RUNNER_TEMP\console-screenshots" -Filter *.png) {
+              $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))
+              for ($i = 0; $i -lt $b.Length; $i += 3000) { Write-Host "SHOT $($f.Name) $($b.Substring($i, [Math]::Min(3000, $b.Length - $i)))" }
+          }
+
       - name: Check for unused functions
         shell: powershell
         run: |
