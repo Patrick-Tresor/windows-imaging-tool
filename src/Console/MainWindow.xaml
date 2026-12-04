@@ -22,6 +22,8 @@
         <TextBlock x:Name="TxtToolVersion" Foreground="{DynamicResource SidebarTextBrush}" FontSize="11" VerticalAlignment="Center" Margin="10,3,28,0"/>
         <Label Content="Content root" Foreground="{DynamicResource SidebarTextBrush}"/>
         <!-- Shown while a progress window exists (build, capture, reimage), also one that was closed: shows them again. -->
+        <Button x:Name="BtnTheme" DockPanel.Dock="Right" Content="Dark" Margin="8,0,0,0"
+                ToolTip="Switches the console between the light and dark look; the choice is saved for the next start"/>
         <Button x:Name="BtnShowProgress" DockPanel.Dock="Right" Content="Show progress" Margin="20,0,0,0" Visibility="Collapsed"
                 ToolTip="Opens the progress windows again, also the ones you closed while the work goes on."/>
         <Button x:Name="BtnOpenRoot" DockPanel.Dock="Right" Content="Open folder" Margin="8,0,0,0" ToolTip="Opens the content root in File Explorer"/>
@@ -82,7 +84,7 @@
               <DataGridTextColumn Header="Last updated" Binding="{Binding Updated}" Width="2*">
                 <DataGridTextColumn.ElementStyle>
                   <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding UpdatedDetail}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-                    <Style.Triggers><DataTrigger Binding="{Binding UpdatedWarn}" Value="True"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger></Style.Triggers>
+                    <Style.Triggers><DataTrigger Binding="{Binding UpdatedWarn}" Value="True"><Setter Property="Foreground" Value="{DynamicResource WarningBrush}"/></DataTrigger></Style.Triggers>
                   </Style>
                 </DataGridTextColumn.ElementStyle>
               </DataGridTextColumn>
@@ -413,21 +415,21 @@
                 <DataGridTextColumn Header="Health" Binding="{Binding Health}" Width="110">
                   <DataGridTextColumn.ElementStyle>
                     <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding HealthDetail}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-                      <Style.Triggers><DataTrigger Binding="{Binding HealthWarn}" Value="True"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger></Style.Triggers>
+                      <Style.Triggers><DataTrigger Binding="{Binding HealthWarn}" Value="True"><Setter Property="Foreground" Value="{DynamicResource WarningBrush}"/></DataTrigger></Style.Triggers>
                     </Style>
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
                 <DataGridTextColumn Header="Updates" Binding="{Binding Updates}" Width="130">
                   <DataGridTextColumn.ElementStyle>
                     <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding UpdatesDetail}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-                      <Style.Triggers><DataTrigger Binding="{Binding UpdatesWarn}" Value="True"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger></Style.Triggers>
+                      <Style.Triggers><DataTrigger Binding="{Binding UpdatesWarn}" Value="True"><Setter Property="Foreground" Value="{DynamicResource WarningBrush}"/></DataTrigger></Style.Triggers>
                     </Style>
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
                 <DataGridTextColumn Header="Warranty" Binding="{Binding Warranty}" Width="110">
                   <DataGridTextColumn.ElementStyle>
                     <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding WarrantyDetail}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-                      <Style.Triggers><DataTrigger Binding="{Binding WarrantyWarn}" Value="True"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger></Style.Triggers>
+                      <Style.Triggers><DataTrigger Binding="{Binding WarrantyWarn}" Value="True"><Setter Property="Foreground" Value="{DynamicResource WarningBrush}"/></DataTrigger></Style.Triggers>
                     </Style>
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>

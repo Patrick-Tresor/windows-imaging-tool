@@ -92,9 +92,12 @@ trap {
     break
 }
 $srcDir = Split-Path $PSScriptRoot -Parent
-Import-Module (Join-Path $PSScriptRoot 'ConsoleData.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'WheelScroll.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'XamlWindow.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Theme.psm1') -Force
+# After Theme.psm1 (which imports ConsoleData.psm1 itself): the last import at this scope keeps its
+# functions visible to the rest of the script (a -Force re-import inside a module does not).
+Import-Module (Join-Path $PSScriptRoot 'ConsoleData.psm1') -Force
 Import-Module (Join-Path $srcDir 'AnswerFile.psm1') -Force
 Import-Module (Join-Path $srcDir 'JsonFile.psm1') -Force
 Import-Module (Join-Path $srcDir 'ImageVersions.psm1') -Force
@@ -133,6 +136,16 @@ Import-Module (Join-Path $srcDir 'ToolVersion.psm1') -Force
 $form = New-ConsoleWindow 'MainWindow.xaml'
 $window = $form.Window
 $ui = $form.Controls
+
+# The look toggle in the header: the button offers the other look; New-ConsoleWindow already applied the saved one.
+$ui.BtnTheme.Content = if ((Get-ConsoleTheme) -eq 'Light') { 'Dark' } else { 'Light' }
+$ui.BtnTheme.Add_Click({
+    $t = if ((Get-ConsoleTheme) -eq 'Light') { 'Dark' } else { 'Light' }
+    Set-ConsoleTheme -Theme $t | Out-Null
+    Apply-ConsoleTheme -Window $window -Theme $t
+    $ui.BtnTheme.Content = if ($t -eq 'Light') { 'Dark' } else { 'Light' }
+    Set-Status "Look: $t"
+})
 
 # This copy's version in the header; a stick built with an older one gets a banner (Update-StickVersionBanner).
 $script:toolVersion = Get-ToolVersion -SourceRoot $srcDir

@@ -43,7 +43,8 @@ by itself once nothing is left; a failed job, or one with a failed row (such as 
 it again after you close it.
 
 The window has a header bar at the top (logo, version, the **content root** with **Browse...**
-and **Open folder**, and **Show progress** while a job runs), the tabs down the left side, and a
+and **Open folder**, and **Show progress** while a job runs; the button at the far right switches between the
+**light and dark** look, saved for the next start), the tabs down the left side, and a
 status line at the bottom. Pick a **content root** (a local folder, the USB `DEPLOY` volume, or
 the share) with **Browse...**; a new folder gets the content folders right away. Each tab
 reloads when you open it, so there are no Refresh buttons.
