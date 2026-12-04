@@ -59,6 +59,18 @@ try {
     $n.NamingMode = 'WMI'; $n.Prefix = ''
     Assert-Equal (Resolve-ComputerName -Answer $n -WmiValue '1.25.0') 'PC-1250' 'an all-digit name gets a PC- prefix'
     Assert-Equal (Resolve-ComputerName -Answer $n -WmiValue '-AB12-') 'AB12' 'leading and trailing dashes are dropped'
+    # A maker's placeholder (HP Pavilion: Win32_SystemEnclosure gives 'Chassis Serial Number') is not a name: the BIOS serial is.
+    $w = [pscustomobject]@{ NamingMode = 'WMI'; Prefix = ''; CustomScheme = '' }
+    Assert-Equal (Resolve-ComputerName -Answer $w -WmiValue 'Chassis Serial Number' -Serial '5CD5486G4X') '5CD5486G4X' 'a placeholder WMI value falls back to the BIOS serial'
+    Assert-Equal ((Resolve-ComputerName -Answer $w -WmiValue 'To Be Filled By O.E.M.' -Serial ' ') -match '^PC-\d{6}$') $true 'placeholder value and no serial give a PC- name'
+    Assert-Equal (Resolve-ComputerName -Answer $w -WmiValue '' -Serial '5CD5486G4X') '5CD5486G4X' 'an empty WMI value falls back to the BIOS serial'
+    Assert-Equal ((Resolve-ComputerName -Answer $w -WmiValue 'Default string' -Serial 'Default string') -match '^PC-\d{6}$') $true 'a placeholder serial is not used either'
+    $p2 = [pscustomobject]@{ NamingMode = 'Prompt'; Prefix = ''; CustomScheme = '' }
+    Assert-Equal (Resolve-ComputerName -Answer $p2 -WmiValue 'Chassis Serial Number' -Serial 'ABC123') 'ABC123' 'prompt mode suggests the serial, not the placeholder'
+    $ex = Get-ComputerNameExample -Answer $w -WmiValue 'Chassis Serial Number' -Serial '5CD5486G4X'
+    Assert-Equal "$($ex.Name)|$(($ex.Notes -join ' ') -match 'placeholder')" '5CD5486G4X|True' 'example: a placeholder WMI value is explained and the serial shown'
+    $ex = Get-ComputerNameExample -Answer $w -WmiValue '' -Serial '5CD5486G4X'
+    Assert-Equal "$($ex.Name)|$(($ex.Notes -join ' ') -match 'BIOS serial')" '5CD5486G4X|True' 'example: an empty WMI value uses the serial and says so'
     $n.Prefix = 'ABCDEFGHIJKLMN'
     Assert-Equal (Resolve-ComputerName -Answer $n -WmiValue '-X') 'ABCDEFGHIJKLMN' 'a name cut at 15 characters does not end with a dash'
     foreach ($bad in '', '1234567', 'PC_01', 'ABCDEFGHIJKLMNOP', '-PC', 'PC-') {

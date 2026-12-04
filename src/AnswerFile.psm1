@@ -187,6 +187,28 @@ function Test-AnswerFile {
     }
 }
 
+# Serials some makers leave in the BIOS of boards they did not fill in: many PCs share them, so a reimage job keyed by
+# one could be taken by the wrong PC, and a computer name made from one would be the same on every PC (HP Pavilion
+# laptops answer 'Chassis Serial Number' for Win32_SystemEnclosure).
+$script:GenericSerials = @('', '0', '00000000', '0123456789', '1234567890', 'NONE', 'N/A', 'NA', 'DEFAULT STRING', 'DEFAULT',
+    'TO BE FILLED BY O.E.M.', 'TO BE FILLED BY OEM', 'SYSTEM SERIAL NUMBER', 'SERIAL NUMBER', 'INVALID', 'NOT APPLICABLE',
+    'NOT SPECIFIED', 'CHASSIS SERIAL NUMBER', 'XXXXXXXX')
+
+function Test-UsableSerial {
+    param([AllowEmptyString()][AllowNull()][string]$Serial)
+    $s = "$Serial".Trim().ToUpperInvariant()
+    -not ($s -in $script:GenericSerials -or $s -match '^(.)\1+$')
+}
+
+function Get-NamingWmiBody {
+    # The WMI value a name is made from, or the BIOS serial when the query gave nothing or a maker's placeholder
+    # such as 'Chassis Serial Number' (it would name every PC CHASSISSERIALNU). Empty when neither is usable.
+    param([string]$WmiValue, [string]$Serial)
+    if ("$WmiValue".Trim() -and (Test-UsableSerial $WmiValue)) { return "$WmiValue".Trim() }
+    if ("$Serial".Trim() -and (Test-UsableSerial $Serial)) { return "$Serial".Trim() }
+    ''
+}
+
 function Resolve-ComputerName {
     <#
     .SYNOPSIS
@@ -200,9 +222,10 @@ function Resolve-ComputerName {
         [string]$Typed,             # operator's answer when NamingMode is Prompt
         [Random]$Random = [Random]::new()
     )
+    $wmiBody = Get-NamingWmiBody -WmiValue $WmiValue -Serial $Serial
     $body = switch ($Answer.NamingMode) {
-        'WMI'    { $WmiValue }
-        'Prompt' { if ($Typed) { $Typed } else { $WmiValue } }
+        'WMI'    { $wmiBody }
+        'Prompt' { if ($Typed) { $Typed } else { $wmiBody } }
         'Custom' {
             $s = $Answer.CustomScheme -replace '\{SERIAL\}', $Serial
             -join ($s.ToCharArray() | ForEach-Object { if ($_ -eq '#') { $Random.Next(0, 10) } else { $_ } })
@@ -228,11 +251,16 @@ function Get-ComputerNameExample {
     )
     $notes = [Collections.Generic.List[string]]::new()
     $usesWmi = $Answer.NamingMode -in 'WMI', 'Prompt'
-    if ($usesWmi -and -not "$WmiValue".Trim()) { $notes.Add('The WMI query returned nothing on this PC, so a made-up PC-###### name would be used.') }
+    if ($usesWmi) {
+        $fallback = Get-NamingWmiBody -Serial $Serial
+        $then = if ($fallback) { "the BIOS serial ($fallback) is used instead" } else { 'a made-up PC-###### name would be used' }
+        if (-not "$WmiValue".Trim()) { $notes.Add("The WMI query returned nothing on this PC, so $then.") }
+        elseif (-not (Test-UsableSerial $WmiValue)) { $notes.Add("The WMI query gives '$("$WmiValue".Trim())' on this PC, a placeholder the maker left in the BIOS, so $then.") }
+    }
     if ($Answer.NamingMode -eq 'Custom' -and "$($Answer.CustomScheme)" -match '\{SERIAL\}' -and -not "$Serial".Trim()) { $notes.Add('This PC has no serial number.') }
     $body = switch ($Answer.NamingMode) {
         'Custom' { ("$($Answer.CustomScheme)" -replace '\{SERIAL\}', $Serial) -replace '#', '0' }
-        default  { $WmiValue }
+        default  { Get-NamingWmiBody -WmiValue $WmiValue -Serial $Serial }
     }
     $raw = "$($Answer.Prefix)$body"
     $clean = ($raw -replace '[^A-Za-z0-9-]', '').Trim('-')
@@ -801,7 +829,7 @@ function Get-DeployShareProblems {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-LanguageList, Get-LanguagePackPlan, Get-DeployShareProblems, Read-AnswerFile, Get-ComputerNameExample, Get-AnswerFileNames, Get-AnswerFileUsage, Join-ContentPath, Test-AnswerFile, Resolve-ComputerName, Get-WmiNamingValue,
+Export-ModuleMember -Function ConvertTo-LanguageList, Get-LanguagePackPlan, Get-DeployShareProblems, Read-AnswerFile, Get-ComputerNameExample, Get-AnswerFileNames, Get-AnswerFileUsage, Join-ContentPath, Test-AnswerFile, Resolve-ComputerName, Get-WmiNamingValue, Test-UsableSerial,
     ConvertFrom-SecretBytes, Resolve-JoinAccount, New-UnattendXml, Test-UnattendXml, Test-UnattendComputerName,
     Test-ProductKeyValue, Test-TimeZoneId, Get-FirstBootTaskName, Get-FirstBootTaskCommand, New-FirstBootPlan, Get-AppDefinition, Export-AnswerFile,
     Join-InputLocale, Get-DefaultKeyboardId, Get-RegionalSettings
