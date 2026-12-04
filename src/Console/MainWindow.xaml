@@ -246,7 +246,7 @@
               <DataGridTextColumn Header="Details" Binding="{Binding Detail}" Width="2*"/>
               <DataGridTextColumn Header="For" Binding="{Binding For}" Width="*"/>
               <DataGridTextColumn Header="Used by" Binding="{Binding UsedBy}" Width="*"/>
-              <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="130"/>
+              <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="130" ElementStyle="{StaticResource StatusText}"/>
             </DataGrid.Columns>
           </DataGrid>
         </DockPanel>
@@ -277,7 +277,7 @@
               <DataGridTextColumn Header="Image" Binding="{Binding Image}" Width="2*"/>
               <DataGridTextColumn Header="Apps" Binding="{Binding Apps}" Width="50"/>
               <DataGridTextColumn Header="Joins" Binding="{Binding Joins}" Width="*"/>
-              <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="100"/>
+              <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="100" ElementStyle="{StaticResource StatusText}"/>
             </DataGrid.Columns>
           </DataGrid>
         </DockPanel>
@@ -620,11 +620,11 @@
               <Style x:Key="SettingsHead" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="14"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
-                <Setter Property="Margin" Value="4,0,0,0"/>
+                <Setter Property="Margin" Value="0"/>
               </Style>
               <!-- Each section folds away with its title (Patrick, 2026-12-01); the ones not in use start folded. -->
-              <Style x:Key="SettingsSection" TargetType="Expander">
-                <Setter Property="Margin" Value="0,16,0,0"/>
+              <Style x:Key="SettingsSection" TargetType="Expander" BasedOn="{StaticResource CardExpander}">
+                <Setter Property="Margin" Value="0,12,0,0"/>
                 <Setter Property="IsExpanded" Value="True"/>
               </Style>
             </StackPanel.Resources>
@@ -634,7 +634,7 @@
             <!-- 1. Where the deployment comes from -->
             <Expander x:Name="ExpSettingsShare" Style="{StaticResource SettingsSection}">
               <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="1. Network share"/></Expander.Header>
-              <StackPanel Margin="22,4,0,0">
+              <StackPanel>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="The content root on your server. Network boot and the Computers tab load from it, and every PC reports its progress to its Status folder for the Dashboard (a USB stick still deploys from the stick). Leave it empty to use USB sticks only."/>
                 <Grid x:Name="PnlSharePath">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -656,7 +656,7 @@
             <!-- 2. The account -->
             <Expander x:Name="ExpSettingsAccount" Style="{StaticResource SettingsSection}">
               <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="2. Account WinPE signs in with"/></Expander.Header>
-              <StackPanel Margin="22,4,0,0">
+              <StackPanel>
                 <StackPanel x:Name="PnlShareAccount">
                   <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="An Active Directory account that can read the share (and write to its Status folder). Leave it empty if the share allows guests. The password is saved encrypted (AES-256) in deploy-settings.json, like the answer files' passwords: there is no password file."/>
                   <Grid>
@@ -681,7 +681,7 @@
             <!-- 3. Active Directory, for the Computers tab -->
             <Expander x:Name="ExpSettingsAd" Style="{StaticResource SettingsSection}">
               <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="3. Active Directory"/></Expander.Header>
-              <StackPanel Margin="22,4,0,0">
+              <StackPanel>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="The Computers tab reads Active Directory with the account above, or with your own sign-in when there is none. The domain comes from the domain controller's full name or the account (user@corp.local), else it is the domain this PC is joined to."/>
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -694,7 +694,7 @@
             <!-- 4. Checks -->
             <Expander x:Name="ExpSettingsChecks" Style="{StaticResource SettingsSection}">
               <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="4. Checks after deploy"/></Expander.Header>
-              <StackPanel Margin="22,4,0,0">
+              <StackPanel>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,8"
                            Text="At the end of first boot, every PC checks its name, domain join, applications, device drivers and BitLocker, and the result shows on the Dashboard (BitLocker and driver problems are warnings)."/>
                 <Grid>
@@ -709,7 +709,7 @@
             <!-- 5. A message when a deploy ends (Patrick, 2026-11-30) -->
             <Expander x:Name="ExpSettingsNotify" Style="{StaticResource SettingsSection}">
               <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="5. Message when a deploy ends"/></Expander.Header>
-              <StackPanel Margin="22,4,0,0">
+              <StackPanel>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
                            Text="Each PC sends one line to a Teams channel and/or by mail when its deployment ends, so nobody has to watch the Dashboard. Leave it empty to send nothing."/>
                 <Grid>
@@ -744,7 +744,7 @@
             <!-- 6. Warranty lookup (Patrick, 2026-12-01): keys stay on this PC, encrypted for your Windows account -->
             <Expander x:Name="ExpSettingsWarranty" Style="{StaticResource SettingsSection}">
               <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="6. Warranty"/></Expander.Header>
-              <StackPanel Margin="22,4,0,0">
+              <StackPanel>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
                            Text="The Computers tab shows each PC's warranty end date, asked from its maker once a week. Each maker needs your own API key: Dell from TechDirect (Warranty API), HP from the HP Developer Portal (Warranty API), Lenovo from your Lenovo rep. The keys stay on this PC, encrypted for your Windows account. Leave a maker empty to skip it."/>
                 <Grid>
