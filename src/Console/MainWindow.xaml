@@ -643,6 +643,13 @@
                   <TextBlock Grid.Column="2" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0" Text="copy the image from the share at the same time; the others wait their turn. Empty: no limit."/>
                 </Grid>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0" Text="After the restart, Windows reports as the computer account: give Domain Computers Modify on the share's Status folder, or the PC shows Stalled after first boot."/>
+                <!-- The content service: WinPE loads over HTTP when a network drops file sharing (ContentService.psm1). -->
+                <Grid Margin="0,10,0,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Label Content="Content service"/>
+                  <TextBox x:Name="TxtContentUrl" Grid.Column="1" ToolTip="For example http://SERVER01:8080. Empty: WinPE maps the share."/>
+                </Grid>
+                <TextBlock x:Name="TxtContentHint" Style="{StaticResource Hint}" Margin="0,6,0,0" Text="Optional, for networks that let PCs reach the server but drop file sharing (WinPE says System error 53 while ping works). WinPE-only sticks and network boot then load the answer files, images, drivers and apps over HTTP from this address first, and from the share when it does not answer. Set it up once on the server: run Install-ContentService.cmd from the ContentService folder of this content root as administrator."/>
               </StackPanel>
             </Expander>
 

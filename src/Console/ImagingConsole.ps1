@@ -117,6 +117,7 @@ Import-Module (Join-Path $srcDir 'ImagingAgent.psm1') -Force
 Import-Module (Join-Path $srcDir 'PcHealth.psm1') -Force
 Import-Module (Join-Path $srcDir 'Warranty.psm1') -Force
 Import-Module (Join-Path $srcDir 'ToolVersion.psm1') -Force
+Import-Module (Join-Path $srcDir 'ContentService.psm1') -Force
 . (Join-Path $PSScriptRoot 'CaptureWizard.ps1')
 . (Join-Path $PSScriptRoot 'AnswerEditor.ps1')
 . (Join-Path $PSScriptRoot 'ImageVersions.ps1')
@@ -327,7 +328,13 @@ function Update-MediaKind {
     foreach ($n in 'LblMediaAnswers', 'PnlMediaAnswers', 'LblMediaPacks', 'PnlMediaPacks') { $ui[$n].Visibility = $vis }
     $share = Get-MediaShare
     $ui.TxtMediaShare.Visibility = if ($fromShare) { 'Visible' } else { 'Collapsed' }
-    $ui.TxtMediaShare.Text = if (-not $share) { 'No network share yet: set it on the Deploy Settings tab first.' }
+    $service = ''
+    if (Test-ContentRoot $script:root) {
+        $ds = try { Get-DeploySettings -ContentRoot $script:root } catch { $null }
+        if ($ds -and $ds.PSObject.Properties['contentService'] -and $ds.contentService) { $service = "$($ds.contentService.url)".Trim() }
+    }
+    $ui.TxtMediaShare.Text = if (-not $share -and -not $service) { 'No network share yet: set it on the Deploy Settings tab first.' }
+        elseif ($service) { "At deploy, WinPE loads every answer file, with the images, drivers and apps, from the content service at $service$(if ($share) { " (or maps $share when it does not answer)" }). Build it on any PC; only the WinPE password and the Deploy Settings go on the stick." }
         else { "At deploy, WinPE maps $share and shows every answer file there, with the images, drivers and apps on that share. Build it on any PC; only the WinPE password and the Deploy Settings go on the stick." }
 }
 
@@ -378,6 +385,8 @@ function Update-Settings {
     $ui.TxtAdServer.Text = "$((Get-AdSettings).server)"
     $max = if ($s.PSObject.Properties['share'] -and $s.share -and $s.share.PSObject.Properties['maxDeploysAtOnce']) { [int]"$($s.share.maxDeploysAtOnce)" } else { 0 }
     $ui.TxtMaxAtOnce.Text = if ($max -gt 0) { "$max" } else { '' }
+    $ui.TxtContentUrl.Text = if ($s.PSObject.Properties['contentService'] -and $s.contentService -and $s.contentService.PSObject.Properties['url']) { "$($s.contentService.url)" } else { '' }
+    Update-ContentServiceHint
     # 5. Message when a deploy ends.
     $n = if ($s.PSObject.Properties['notify'] -and $s.notify) { $s.notify } else { [pscustomobject]@{} }
     $nget = { param($k) if ($n.PSObject.Properties[$k] -and $null -ne $n.$k) { "$($n.$k)" } else { '' } }
@@ -424,6 +433,16 @@ function Get-NotifyPage {
     # The page's message boxes as deploy-settings "notify" (ConvertTo-NotifySettings): Settings and Problems.
     ConvertTo-NotifySettings -Only "$($ui.CmbNotifyOnly.SelectedItem.Tag)" -TeamsUrl $ui.TxtNotifyTeams.Text -To $ui.TxtNotifyTo.Text `
         -SmtpServer $ui.TxtNotifySmtp.Text -From $ui.TxtNotifyFrom.Text
+}
+
+function Update-ContentServiceHint {
+    # Where the installer is, once a content service is saved.
+    $url = $ui.TxtContentUrl.Text.Trim()
+    $folder = if ($url -and (Test-ContentRoot $script:root)) { Join-Path $script:root 'ContentService' } else { $null }
+    $ui.TxtContentHint.Text = 'Optional, for networks that let PCs reach the server but drop file sharing (WinPE says System error 53 while ping works). ' +
+        'WinPE-only sticks and network boot then load the answer files, images, drivers and apps over HTTP from this address first, and from the share when it does not answer. ' +
+        $(if ($folder -and (Test-Path -LiteralPath (Join-Path $folder 'Install-ContentService.cmd'))) { "Set it up once on the server: right-click $folder\Install-ContentService.cmd there and pick Run as administrator, then rebuild the WinPE-only stick." }
+          else { 'Set it up once on the server: after Save, run Install-ContentService.cmd from the ContentService folder of this content root as administrator.' })
 }
 
 function Update-SettingsState {
@@ -2300,8 +2319,9 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     if ($maxText -and (-not [int]::TryParse($maxText, [ref]$maxAtOnce) -or $maxAtOnce -lt 1 -or $maxAtOnce -gt 500)) {
         $ui.TxtSettingsProblem.Text = 'PCs at once must be a number from 1 to 500, or empty for no limit.'; Set-Status "Not saved: $($ui.TxtSettingsProblem.Text)"; return
     }
+    $contentUrl = $ui.TxtContentUrl.Text.Trim().TrimEnd('/')
     $problems = @(@(Get-DeploySettingsProblems -SharePath $ui.TxtSharePath.Text -ShareUser $ui.TxtShareUser.Text `
-        -PasswordSaved $script:sharePwSaved -NewPassword $ui.PwdShare.Password) + @($notifyPage.Problems) | Where-Object { $_ })
+        -PasswordSaved $script:sharePwSaved -NewPassword $ui.PwdShare.Password) + @($notifyPage.Problems) + @(Get-ContentServiceUrlProblem $contentUrl) | Where-Object { $_ })
     if ($problems) { $ui.TxtSettingsProblem.Text = $problems[0]; Set-Status "Not saved: $($problems[0])"; return }
     $ui.TxtSettingsProblem.Text = ''
     $r = Save-DeploySettingsPage -ContentRoot $script:root -SharePath $ui.TxtSharePath.Text -ShareUser $ui.TxtShareUser.Text `
@@ -2319,6 +2339,15 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
         if ($maxAtOnce -gt 0) { $s.share | Add-Member -NotePropertyName maxDeploysAtOnce -NotePropertyValue $maxAtOnce }
         if ($oldMax -ne $maxAtOnce) { $r.MediaOutOfDate = $true }
     }
+    # Content service: contentService.url, read by WinPE (Find-ContentRoot); its installer goes in <content root>\ContentService.
+    $oldUrl = if ($s.PSObject.Properties['contentService'] -and $s.contentService -and $s.contentService.PSObject.Properties['url']) { "$($s.contentService.url)" } else { '' }
+    $s.PSObject.Properties.Remove('contentService')
+    if ($contentUrl) {
+        $s | Add-Member -NotePropertyName contentService -NotePropertyValue ([pscustomobject]@{ url = $contentUrl })
+        try { [void](Publish-ContentServiceInstaller -ContentRoot $script:root -SourceDir $srcDir -Port (Get-ContentServicePort $contentUrl)) }
+        catch { Show-Error "The content service installer could not be put in $(Join-Path $script:root 'ContentService'): $($_.Exception.Message)" }
+    }
+    if ($oldUrl -ne $contentUrl) { $r.MediaOutOfDate = $true }
     $notifyBefore = if ($s.PSObject.Properties['notify']) { $s.notify | ConvertTo-Json -Compress } else { '' }
     $s.PSObject.Properties.Remove('notify')
     if ($notifyPage.Settings) { $s | Add-Member -NotePropertyName notify -NotePropertyValue $notifyPage.Settings }

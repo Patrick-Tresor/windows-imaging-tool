@@ -72,7 +72,7 @@ Assert-Equal (Get-ShareDomainHost -SharePath '\\10.0.0.5\imager' -User 'Borealc.
 
 # Deploy-Image's Find-ContentRoot uses them.
 $text = [IO.File]::ReadAllText((Join-Path $repo 'src/DeployCommon.psm1'))
-$find = $text.Substring($text.IndexOf('function Find-ContentRoot'), 3500)
+$find = $text.Substring($text.IndexOf('function Find-ContentRoot'), 6000)
 Assert-Equal ($find -match 'Wait-DeployNetwork' -and $find -match 'Connect-DeployShare' -and $find -match 'share-hosts\.json' -and $find -match 'Get-ShareDomainHost') $true 'Find-ContentRoot waits for an address and tries every name'
 # A WinPE-only stick (network-stick.json, no Images) is not used as content: WinPE maps the share instead.
 Assert-Equal ($find -match "network-stick\.json" -and $find.IndexOf("'Images'") -lt $find.IndexOf('network-stick.json')) $true 'a WinPE-only stick falls through to the share'
