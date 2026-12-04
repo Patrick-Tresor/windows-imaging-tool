@@ -65,8 +65,9 @@ Write-Log "Agent starting: PowerShell $($PSVersionTable.PSVersion) as $([Securit
 # AppPack.psm1: install apps jobs run the same app pack code first boot runs (Invoke-AppReinstall).
 # PcHealth.psm1: the Health and Updates columns (Get-PcHealth, Get-PatchLevel).
 # TaskPack.psm1: run task jobs run a task library script as first boot does (Invoke-TaskPack).
+# AnswerFile.psm1: Test-UsableSerial (the check-in refuses a serial many PCs share).
 # Each one stops the agent with its reason in the log (an antivirus blocking a module says so here).
-foreach ($m in 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1', 'PcHealth.psm1', 'TaskPack.psm1') {
+foreach ($m in 'AnswerFile.psm1', 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1', 'PcHealth.psm1', 'TaskPack.psm1') {
     try { Import-Module ([IO.Path]::Combine($dir, $m)) -Force -ErrorAction Stop }
     catch { Write-Log "Could not load ${m}: $($_.Exception.Message). The agent stops."; exit 1 }
 }
