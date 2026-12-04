@@ -98,7 +98,7 @@ Test PC used so far: Dell Latitude 5521 (Intel VMD on). Add a second maker (HP o
 | 5.4 | Make the console window small on Media and Deploy Settings | **Build media** and **Save** stay visible at the bottom; the rest scrolls |
 | 5.5 | Point at each page's intro (the line ending in ⓘ) | The details show in a wrapped tooltip |
 | 5.6 | Computers tab with agents that checked in for 6 hours | **Health** shows the disk (and battery on a laptop), **Updates** the last update date; point at each for the details |
-| 5.7 | Deploy Settings 6: type the Dell (and Lenovo, HP) warranty keys, Save, open the Computers tab | **Warranty** fills in for those makers' PCs within a minute; a wrong key shows "Warranty lookup: Dell: ..." in the status bar |
+| 5.7 | (Skip while the warranty feature is off.) Deploy Settings 6: type the Dell (and Lenovo, HP) warranty keys, Save, open the Computers tab | **Warranty** fills in for those makers' PCs within a minute; a wrong key shows "Warranty lookup: Dell: ..." in the status bar |
 | 5.8 | Reimage a PC whose old name was not its serial | Its new row has the serial name; the old row says **Renamed to ...: old account**; right-click **Delete old AD account...** removes it from AD |
 | 5.9 | Right-click a PC on the Computers tab: **Look up** > **Deploy history** | A Details window lists every deployment of that PC, newest first; **Copy all** puts them on the clipboard |
 | 5.10 | Images > Versions > select a version > **Compare with current** | The image's row shows the steps; a Details window opens with the build, updates, apps and programs added or removed; comparing again is instant |
@@ -113,7 +113,7 @@ Test PC used so far: Dell Latitude 5521 (Intel VMD on). Add a second maker (HP o
 | 5.19 | Right-click a PC: **On the PC** > **Run a task...**, pick a FIRSTBOOT task (for example one that writes a file) | The Agent column says the task succeeded; the file is there; `C:\ProgramData\ImagingTool\Agent\Logs\Task-<name>.log` has its output |
 | 5.20 | Fill a test PC's C: to under 10 GB free, wait 5 minutes | Its **Health** says "C: N GB free" in orange; the tooltip says how much is free |
 | 5.21 | Images tab with an image captured or updated more than 45 days ago | **Last updated** says "N days old: update it" in orange; after Update image... it is back to normal |
-| 5.22 | Computers tab: right-click a column header, untick **Warranty** and **IP**; close and reopen the console | Those columns stay hidden; ticking them brings them back; Name cannot be hidden |
+| 5.22 | Computers tab: right-click a column header, untick **Health** and **IP**; close and reopen the console | Those columns stay hidden; ticking them brings them back; Name cannot be hidden |
 | 5.23 | Computers tab: right-click with no PC selected, **Reimage...** | The status bar says to select PCs first; no pop-up |
-| 5.24 | Deploy Settings with no message or warranty settings | Sections 5 and 6 are folded; a click on a title opens or folds that section; Save stays at the bottom |
+| 5.24 | Deploy Settings with no message settings | Section 5 is folded, section 6 (Warranty) is not shown; a click on a title opens or folds that section; Save stays at the bottom |
 | 5.25 | WinPE wizard, first page | **Erase this PC...** is in red, set apart to the right of Command prompt and Copy logs, not touching Back |

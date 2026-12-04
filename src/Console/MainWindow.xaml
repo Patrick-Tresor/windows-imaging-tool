@@ -437,7 +437,8 @@
                     </Style>
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
-                <DataGridTextColumn Header="Warranty" Binding="{Binding Warranty}" Width="110">
+                <!-- Warranty is off for now (Patrick, 2026-12-04): $script:warrantyFeature in ImagingConsole.ps1 turns it back on. -->
+                <DataGridTextColumn Header="Warranty" Binding="{Binding Warranty}" Width="110" Visibility="Collapsed">
                   <DataGridTextColumn.ElementStyle>
                     <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding WarrantyDetail}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
                       <Style.Triggers><DataTrigger Binding="{Binding WarrantyWarn}" Value="True"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger></Style.Triggers>
@@ -733,8 +734,9 @@
               </StackPanel>
             </Expander>
 
-            <!-- 6. Warranty lookup (Patrick, 2026-12-01): keys stay on this PC, encrypted for your Windows account -->
-            <Expander x:Name="ExpSettingsWarranty" Style="{StaticResource SettingsSection}">
+            <!-- 6. Warranty lookup (Patrick, 2026-12-01): keys stay on this PC, encrypted for your Windows account.
+                 Hidden for now (Patrick, 2026-12-04): $script:warrantyFeature in ImagingConsole.ps1 shows it again. -->
+            <Expander x:Name="ExpSettingsWarranty" Style="{StaticResource SettingsSection}" Visibility="Collapsed">
               <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="6. Warranty"/></Expander.Header>
               <StackPanel>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"

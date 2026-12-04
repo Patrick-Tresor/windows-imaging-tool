@@ -142,8 +142,8 @@ menu (the buttons under a list add something new or run the page's main action).
   Hints such as "Select one or more PCs first" show in the status bar, not in a pop-up. From the PC's agent, three more columns (point at
   one for the details; orange when it needs a look): **Health** (disk health and wear, battery capacity: orange
   for a disk Windows calls unhealthy or 80% worn, a battery under 60%, or less than 10 GB free on C:), **Updates** (the date of the last
-  Windows update installed: orange after 45 days) and **Warranty** (the end date from the maker: orange when it
-  ended or ends within 60 days; needs your API key, Deploy Settings section 6). A reimage names the PC by the
+  Windows update installed: orange after 45 days). A **Warranty** column (the end date from the maker) is
+  turned off for now (see Deploy Settings section 6 below). A reimage names the PC by the
   answer file, so a PC that had another name leaves its old computer account behind: its row says
   **Renamed to ...: old account**, and right-click **Delete old AD account...** deletes it (with the Deploy
   Settings account, which needs the right to delete computer objects).
@@ -184,7 +184,8 @@ menu (the buttons under a list add something new or run the page's main action).
   (`ImagingTool\WeeklySummary`, Mondays at 8:00, as you, or at your next sign-in): one message with the last 7
   days' deployments counted (ready, warnings, not ready, failed) and the PCs that need a look named;
   **Send the summary now** sends it right away. Its log: `%LOCALAPPDATA%\ImagingConsole\weekly-summary.log`.
-  6) **Warranty**: the makers' warranty API keys for the Computers tab's Warranty column: Dell (TechDirect,
+  6) **Warranty** (hidden for now, with the Computers tab's Warranty column and the weekly lookup; the code stays,
+  and `$script:warrantyFeature = $true` in `src/Console/ImagingConsole.ps1` turns all three back on): the makers' warranty API keys for the Computers tab's Warranty column: Dell (TechDirect,
   client id and secret), HP (HP Developer Portal, key and secret), Lenovo (client id from your Lenovo rep).
   They stay on the console PC, encrypted for your Windows account, never on a stick or the share. Each PC is
   asked about at most once a week (`%LOCALAPPDATA%\ImagingConsole\warranty-cache.json`). Save refuses the example values
