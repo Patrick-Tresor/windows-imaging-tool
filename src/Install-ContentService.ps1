@@ -88,7 +88,16 @@ try {
         try { $r = Invoke-ContentServiceRequest -Url "http://localhost:$Port" -Key $key -Op 'ping' -TimeoutSec 5 | ConvertFrom-Json; $ok = [bool]$r.ok }
         catch { $last = $_.Exception.Message }
     }
-    if (-not $ok) { throw "The service does not answer on port $Port ($last). See $dest\ContentService.log." }
+    if (-not $ok) {
+        # Show why: the end of the service's log, or the task's result when it wrote nothing.
+        $log = Join-Path $dest 'ContentService.log'
+        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 5 | ForEach-Object { Write-Step "  log: $_" Yellow } }
+        else {
+            $info = Get-ScheduledTaskInfo -TaskName $taskName -TaskPath $taskPath -ErrorAction SilentlyContinue
+            Write-Step "  The service wrote no log (task result $($info.LastTaskResult))." Yellow
+        }
+        throw "The service does not answer on port $Port ($last). See $log."
+    }
     Write-Step "Done: the content service answers on port $Port. Rebuild the WinPE-only stick (Media tab) so it uses it." Green
     exit 0
 } catch {
