@@ -15,10 +15,13 @@ param(
     [Parameter(Mandatory)][string]$Root,
     [int]$Port = 8080,
     [int]$Threads = 24,
-    [string]$LogPath = (Join-Path $PSScriptRoot 'ContentService.log')
+    [string]$LogPath    # default: ContentService.log next to this script
 )
 
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell 5.1 leaves $PSScriptRoot empty in param defaults, so paths next to the script are made here.
+$here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+if (-not $LogPath) { $LogPath = [IO.Path]::Combine($here, 'ContentService.log') }
 
 function Write-ServiceLog([string]$Text) {
     try {
@@ -34,7 +37,7 @@ if (-not [IO.Directory]::Exists($Root)) { Write-ServiceLog "Content root $Root n
 
 # Each request runs in a runspace of its own with the service's modules loaded, so a slow download never holds up
 # the next PC.
-$modules = @('ContentService.psm1', 'RemoteReimage.psm1') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+$modules = @('ContentService.psm1', 'RemoteReimage.psm1') | ForEach-Object { [IO.Path]::Combine($here, $_) }
 $iss = [Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
 $iss.ImportPSModule([string[]]$modules)
 $pool = [RunspaceFactory]::CreateRunspacePool(1, $Threads, $iss, $Host)
