@@ -32,6 +32,9 @@ function Write-ServiceLog([string]$Text) {
     } catch { }
 }
 
+# Any error before the service listens goes to the log too (it runs as a hidden SYSTEM task, so nobody sees a window).
+trap { Write-ServiceLog "Content service could not start: $($_.Exception.Message) (ContentService.ps1 line $($_.InvocationInfo.ScriptLineNumber))"; exit 1 }
+
 $Root = $Root.TrimEnd('\')
 if (-not [IO.Directory]::Exists($Root)) { Write-ServiceLog "Content root $Root not found: stopping"; exit 1 }
 
