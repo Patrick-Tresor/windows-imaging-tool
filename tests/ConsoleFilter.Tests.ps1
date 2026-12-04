@@ -41,5 +41,5 @@ foreach ($box in @('TxtFilterDrivers', 'TxtFilterLibrary', 'TxtFilterAd', 'TxtFi
     Assert-Equal ($code -match [regex]::Escape("$box.Add_TextChanged")) $true "$box is wired in ImagingConsole.ps1"
 }
 foreach ($box in @('TxtFilterImages', 'TxtFilterAnswers')) {
-    Assert-Equal ($xaml -match [regex]::Escape("x:Name=`"$box`"")) $false "no $box: a short list needs no filter"
+    Assert-Equal ($xaml -match [regex]::Escape("x:Name=`"$box`"")) $false "no ${box}: a short list needs no filter"
 }
