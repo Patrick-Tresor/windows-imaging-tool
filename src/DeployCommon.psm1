@@ -803,9 +803,24 @@ function Find-ContentRoot {
     # The server's full name and IP addresses, written when the boot image was built: WinPE may not resolve the short name.
     $hostsPath = [IO.Path]::Combine((Split-Path $SettingsPath -Parent), 'share-hosts.json')
     $hosts = @(try { if ([IO.File]::Exists($hostsPath)) { $h = [IO.File]::ReadAllText($hostsPath) | ConvertFrom-Json; @($h.fqdn) + @($h.ips) } } catch { })
+    # The short name with the share account's domain (borealc.on.ca\image: imager.borealc.on.ca), for a boot image built
+    # where the server's full name was not known.
+    $hosts += @(Get-ShareDomainHost -SharePath $settings.share.path -User $cred.User)
     $used = Connect-DeployShare -LocalName 'Z:' -SharePath $settings.share.path -OtherHosts $hosts -User $cred.User -Password $cred.Password
     Write-DeployLog "Using network content at Z:\ ($used)"
     'Z:\'
+}
+
+function Get-ShareDomainHost {
+    # The share's short server name plus the DNS domain of the share account (DOMAIN.TLD\user or user@domain.tld).
+    # $null when the server is already a full name or an IP, or the account has no dotted domain.
+    param([string]$SharePath, [string]$User)
+    if ("$SharePath" -notmatch '^\\\\([^\\.]+)(\\|$)') { return $null }
+    $server = $Matches[1]
+    if ($server -match '^\d+$') { return $null }
+    $domain = if ("$User" -match '^([^\\]+)\\') { $Matches[1] } elseif ("$User" -match '@([^@]+)$') { $Matches[1] } else { '' }
+    if ($domain -notmatch '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$') { return $null }
+    "$server.$domain"
 }
 
 function Get-ShareHosts {
@@ -892,7 +907,8 @@ function Connect-DeployShare {
             try { & $Mount $p | Out-Null; return $p }
             catch {
                 $last = $_.Exception
-                $code = if ($last.Data.Contains('NetUseCode')) { [int]$last.Data['NetUseCode'] } else { -1 }
+                $code = if ($last.Data.Contains('NetUseCode')) { [int]$last.Data['NetUseCode'] }
+                        elseif ("$($last.Message)" -match 'System error (\d+)') { [int]$Matches[1] } else { -1 }
                 Write-DeployLog "Could not map ${p}: $($last.Message)" -Level WARN
                 if ($code -notin 53, 64, 67, 121, 1231, 1232, 1222) { throw }
             }
@@ -916,6 +932,10 @@ function Mount-NetworkShare {
     # Log the command without the password.
     Write-DeployLog "Mapping $LocalName to $RemoteName$(if ($User) { " as $User" })"
     $out = @()
+    # Continue, not the caller's Stop: with Stop, Windows PowerShell 5.1 turns net use's first stderr line ("System error
+    # 53 has occurred.") into an exception of its own, without NetUseCode, so Connect-DeployShare gave up at once
+    # instead of retrying and trying the server's full name and IP (HP Pavilion 5CD5486G4X, 2026-12-04).
+    $ErrorActionPreference = 'Continue'
     if ($User -and -not $Password) { & net.exe @netArgs }   # leave the console attached so the prompt shows
     else { $out = @(& net.exe @netArgs 2>&1) }
     if ($LASTEXITCODE -ne 0) {
@@ -1197,6 +1217,6 @@ function New-EraseReport {
 #endregion
 
 Export-ModuleMember -Function Test-GenericComputerName, Get-WinPEDriverPlan, New-WinPEDriverStaging, Get-WinPEDriverResults, Get-WinPEBuildKey, Get-WinPEBuildCacheDir, Find-WinPEBuildCache, Save-WinPEBuildCache, Get-WinPEPackCopyPlan, Format-ConsoleText, Set-DeployConsole, Test-WinPE, Set-DeployConsoleWindow, Get-NativeProgress, Get-NativeLogLines, Read-SharedText, Get-AddDriverArgs, Get-WinPEDriverInfs, Import-WinPEDrivers, Format-WinPEDriverReport, Write-WinPEDriverReport, Get-DevicesWithoutDriver, Set-DeployLogPath, Write-DeployLog, Invoke-Native, Invoke-NativeWithProgress, Get-HardwareIdentity, Test-UefiBoot, New-DiskpartScript, ConvertTo-CatalogIdentity, Find-DriverCatalogMatch, Find-WinPEFallbackPack, Resolve-DriverPack,
-    Find-ContentRoot, Mount-NetworkShare, Get-DeployNetworkState, Format-DeployNetwork, Wait-DeployNetwork, Get-NoNetworkMessage, Get-ShareCandidates, Connect-DeployShare, Get-ShareHosts, Get-NetUseErrorCode, Get-JoinCheckResult, Test-JoinAccount, Get-ShareCredential, Get-DiskConversionCommand, Get-OfflineImageState,
+    Find-ContentRoot, Mount-NetworkShare, Get-DeployNetworkState, Format-DeployNetwork, Wait-DeployNetwork, Get-NoNetworkMessage, Get-ShareCandidates, Connect-DeployShare, Get-ShareHosts, Get-ShareDomainHost, Get-NetUseErrorCode, Get-JoinCheckResult, Test-JoinAccount, Get-ShareCredential, Get-DiskConversionCommand, Get-OfflineImageState,
     Select-WindowsBootEntry, Get-WindowsBootNextArgs, Set-WindowsBootNext, New-DeployedMarker, Find-UnstartedDeployment,
     Get-EraseScript, Invoke-DiskErase, New-EraseReport, Get-MaxDeploysAtOnce, Enter-ImageCopySlot, Exit-ImageCopySlot, Get-DeployHardwareCheck, Get-ImageAppliedSize

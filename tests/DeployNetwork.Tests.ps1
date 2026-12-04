@@ -48,10 +48,32 @@ Assert-Equal "$n|$($err -match '1326')" '1|True' 'a wrong password stops at once
 $err = try { Connect-DeployShare -LocalName 'Z:' -SharePath '\\IMAGER\imager' -RetrySeconds 0 -Sleep { } -Mount { param($Path) throw (New-NetError 53) } } catch { $_.Exception.Message }
 Assert-Equal ($err -match 'Could not reach \\\\IMAGER\\imager from WinPE') $true 'giving up says which share and what the network looks like'
 
+# HP Pavilion 5CD5486G4X, 2026-12-04: Deploy-Image runs with ErrorActionPreference Stop, so in Windows PowerShell 5.1
+# net use's stderr line became its own exception (no NetUseCode) and the share was given up after one try.
+$n = 0
+$used = Connect-DeployShare -LocalName 'Z:' -SharePath '\\IMAGER\imager' -OtherHosts @('10.10.64.10') -Sleep { } -Mount {
+    param($Path) $script:n++; if ($Path -ne '\\10.10.64.10\imager') { throw 'System error 53 has occurred.' } }
+Assert-Equal "$used|$n" '\\10.10.64.10\imager|2' 'an error 53 without NetUseCode is still a network error: the next name is tried'
+$text = [IO.File]::ReadAllText((Join-Path $repo 'src/DeployCommon.psm1'))
+$mount = $text.Substring($text.IndexOf('function Mount-NetworkShare'), 2500)
+Assert-Equal ($mount.IndexOf("`$ErrorActionPreference = 'Continue'") -gt 0 -and $mount.IndexOf("`$ErrorActionPreference = 'Continue'") -lt $mount.IndexOf('& net.exe')) $true 'net use runs with Continue, so its stderr is read, not thrown'
+if ($env:OS -eq 'Windows_NT') {
+    $ErrorActionPreference = 'Stop'
+    $e = try { Mount-NetworkShare -LocalName 'Y:' -RemoteName '\\no-such-server.invalid\share'; $null } catch { $_.Exception }
+    Assert-Equal ($null -ne $e -and $e.Data.Contains('NetUseCode') -and [int]$e.Data['NetUseCode'] -gt 0) $true 'with Stop, a failed net use still throws the error number (real net.exe)'
+}
+
+# The share account's domain gives the server's full name when the build did not record it.
+Assert-Equal (Get-ShareDomainHost -SharePath '\\imager\imager' -User 'Borealc.on.ca\image') 'imager.Borealc.on.ca' 'DOMAIN.TLD\user: short name + domain'
+Assert-Equal (Get-ShareDomainHost -SharePath '\\imager\imager\Deploy' -User 'image@borealc.on.ca') 'imager.borealc.on.ca' 'user@domain works too'
+Assert-Equal (Get-ShareDomainHost -SharePath '\\imager\imager' -User 'BOREALC\image') $null 'a NetBIOS domain adds nothing'
+Assert-Equal (Get-ShareDomainHost -SharePath '\\imager.borealc.on.ca\imager' -User 'Borealc.on.ca\image') $null 'a full name is left as is'
+Assert-Equal (Get-ShareDomainHost -SharePath '\\10.0.0.5\imager' -User 'Borealc.on.ca\image') $null 'an IP is left as is'
+
 # Deploy-Image's Find-ContentRoot uses them.
 $text = [IO.File]::ReadAllText((Join-Path $repo 'src/DeployCommon.psm1'))
 $find = $text.Substring($text.IndexOf('function Find-ContentRoot'), 3500)
-Assert-Equal ($find -match 'Wait-DeployNetwork' -and $find -match 'Connect-DeployShare' -and $find -match 'share-hosts\.json') $true 'Find-ContentRoot waits for an address and tries every name'
+Assert-Equal ($find -match 'Wait-DeployNetwork' -and $find -match 'Connect-DeployShare' -and $find -match 'share-hosts\.json' -and $find -match 'Get-ShareDomainHost') $true 'Find-ContentRoot waits for an address and tries every name'
 # A WinPE-only stick (network-stick.json, no Images) is not used as content: WinPE maps the share instead.
 Assert-Equal ($find -match "network-stick\.json" -and $find.IndexOf("'Images'") -lt $find.IndexOf('network-stick.json')) $true 'a WinPE-only stick falls through to the share'
 Assert-Equal ([IO.File]::ReadAllText((Join-Path $repo 'src/New-DeploymentMedia.ps1')) -match 'share-hosts\.json') $true 'the build writes the server names into boot.wim'
