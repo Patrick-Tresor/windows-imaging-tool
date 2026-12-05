@@ -43,3 +43,32 @@ foreach ($box in @('TxtFilterDrivers', 'TxtFilterLibrary', 'TxtFilterAd', 'TxtFi
 foreach ($box in @('TxtFilterImages', 'TxtFilterAnswers')) {
     Assert-Equal ($xaml -match [regex]::Escape("x:Name=`"$box`"")) $false "no ${box}: a short list needs no filter"
 }
+
+# What the grid is given (Get-ListFilterSource): a live list as itself while the box is empty, so rows added later
+# show; otherwise an array whose rows that report their own changes are the real objects, not PSObject wrappers
+# (WPF never sees a wrapped row change: driver download progress didn't show, 2026-12-05).
+if (-not ('FilterTest.LiveRow' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System.ComponentModel;
+namespace FilterTest {
+    public class LiveRow : INotifyPropertyChanged {
+        public event PropertyChangedEventHandler PropertyChanged;
+        public string Name { get; set; }
+        public void Touch() { var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs("Name")); }
+    }
+    public static class Probe {
+        public static bool Wrapped(object[] rows, int i) { return rows[i].GetType().FullName == "System.Management.Automation.PSObject"; }
+    }
+}
+'@
+}
+$live = New-Object 'Collections.ObjectModel.ObservableCollection[FilterTest.LiveRow]'
+foreach ($n in 'Latitude 5521', 'ThinkPad T14') { $r = New-Object FilterTest.LiveRow; $r.Name = $n; $live.Add($r) }
+$src = Get-ListFilterSource -Rows $live -Text ''
+Assert-Equal ([object]::ReferenceEquals($src, $live)) $true 'grid source: an empty filter shows the live list itself'
+$src = Get-ListFilterSource -Rows $live -Text 'latitude'
+Assert-Equal "$($src.Count)|$([FilterTest.Probe]::Wrapped($src, 0))" '1|False' 'grid source: a filtered live row is the real object, not a PSObject'
+$src = Get-ListFilterSource -Rows $rows -Text ''
+Assert-Equal "$($src.GetType().Name)|$($src.Count)" 'Object[]|3' 'grid source: plain rows stay a plain array'
+$one = Get-ListFilterSource -Rows $rows -Text 'iot'
+Assert-Equal "$($one.GetType().Name)|$($one.Count)" 'Object[]|1' 'grid source: one match is still an array'

@@ -195,7 +195,7 @@ function Set-ListFilter {
     # Shows the rows of one grid that contain its filter box's text; the full list stays in the $script:rows* variable.
     param([Parameter(Mandatory)]$Grid, [Parameter(Mandatory)]$Rows, $Box)
     $text = if ($Box) { "$($Box.Text)" } else { '' }
-    $Grid.ItemsSource = @(Filter-ConsoleRows -Rows $Rows -Text $text)
+    $Grid.ItemsSource = Get-ListFilterSource -Rows $Rows -Text $text
 }
 
 function Update-Images {

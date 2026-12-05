@@ -1346,7 +1346,26 @@ function Filter-ConsoleRows {
     })
 }
 
-Export-ModuleMember -Function Get-ImageFreshness, Filter-ConsoleRows, Get-WeeklySummaryAction, Test-WeeklySummaryTask, Set-WeeklySummaryTask, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot, Remove-SampleDriverEntries, Merge-LenovoSkuEntries,
+function Get-ListFilterSource {
+    <#
+    .SYNOPSIS
+        What a grid shows for its filter box: the rows themselves when the box is empty and they are a live
+        collection (an ObservableCollection: rows added later, like a driver download's, show at once), else the
+        matching rows. A row whose real object reports its own changes (INotifyPropertyChanged, such as the Driver
+        Library's rows) goes in as that object, not wrapped in a PSObject: WPF never sees a wrapped row change, so a
+        download's progress didn't show in its row (Patrick, 2026-12-05).
+    #>
+    param($Rows, [string]$Text)
+    if (-not "$Text".Trim() -and $Rows -is [Collections.Specialized.INotifyCollectionChanged]) { return , $Rows }
+    $list = [Collections.Generic.List[object]]::new()
+    foreach ($r in @(Filter-ConsoleRows -Rows $Rows -Text $Text)) {
+        if ($r.PSObject.BaseObject -is [ComponentModel.INotifyPropertyChanged]) { $list.Add($r.PSObject.BaseObject) }
+        else { $list.Add($r) }
+    }
+    , $list.ToArray()
+}
+
+Export-ModuleMember -Function Get-ImageFreshness, Filter-ConsoleRows, Get-ListFilterSource, Get-WeeklySummaryAction, Test-WeeklySummaryTask, Set-WeeklySummaryTask, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot, Remove-SampleDriverEntries, Merge-LenovoSkuEntries,
     Get-ImageList, Get-DriverCatalog, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
     Get-DeploySettings, Save-DeploySettings, Get-WinPEPasswordPath, Save-WinPEPassword, Read-WinPEPassword,
     Get-ScanExclusionFolders, Get-ScanExclusionTodo, Add-ScanExclusionsDone, Read-ScanExclusionResult, Get-ScanExclusionTip,
