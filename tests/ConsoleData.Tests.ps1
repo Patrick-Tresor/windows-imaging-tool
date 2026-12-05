@@ -280,7 +280,7 @@ finally {
 $root = Join-Path ([IO.Path]::GetTempPath()) ("sample-drivers-" + [guid]::NewGuid())
 try {
     Initialize-ContentRoot -Path $root
-    Assert-Equal ((Get-DriverCatalog -ContentRoot $root).entries.model -join ',') 'Virtual Machine' 'new content root: no example driver rows'
+    Assert-Equal @((Get-DriverCatalog -ContentRoot $root).entries).Count 0 'new content root: no example driver rows, no Virtual Machine row'
     Assert-Equal (Remove-SampleDriverEntries -ContentRoot $root) 0 'new content root: nothing to remove'
     Copy-Item (Join-Path $PSScriptRoot 'fixtures/driver-catalog-sample.json') (Join-Path $root 'config/driver-catalog.json') -Force
     $cat = Get-DriverCatalog -ContentRoot $root
