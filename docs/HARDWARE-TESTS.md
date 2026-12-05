@@ -67,6 +67,8 @@ Test PC used so far: Dell Latitude 5521 (Intel VMD on). Add a second maker (HP o
 | 2.22 | Rebuild the WinPE-only stick, deploy a PC on a port where file sharing is dropped (System error 53 before) | Deploy.log: "Port 445 (file sharing) on ... does not answer: trying the content service", "Using the content service at ...", "N files listed"; the Progress window shows **Downloading the image** with MB, then Applying; "Image downloaded from the content service: ... MB/s"; the PC shows on the Dashboard and its log in `Logs`; no `W:\_ImagingContent` left on the new Windows |
 | 2.23 | With the content service running, deploy where the share works | Deploy.log: "Using network content at Z:\" and no "Downloading the image": the share is used first |
 | 2.24 | Reimage a PC with the agent while the content service runs | Its WinPE takes the job through the service (`Reimage\Started` gets it), deploys unattended |
+| 2.25 | Deploy Settings: tick **Sign in to the wired network with this account (802.1X)**, Save, rebuild the WinPE-only stick, deploy on a bench port where WinPE got a restricted address before | Deploy.log: "Network sign-in on Ethernet as ...: profile added, account set", "Network sign-in succeeded", "Network after sign-in:" with a normal address, then "Using network content at Z:\" |
+| 2.26 | Same, with a wrong password for the account | Deploy.log: "Network sign-in did not succeed ..."; the deploy goes on and fails on the share as before (no hang) |
 
 ## 3. Features on the deployed PC
 

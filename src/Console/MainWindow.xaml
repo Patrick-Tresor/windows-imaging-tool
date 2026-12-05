@@ -674,6 +674,8 @@
                       <TextBlock x:Name="TxtShareTest" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="560"/>
                     </StackPanel>
                   </Grid>
+                  <CheckBox x:Name="ChkNetworkSignIn" Margin="160,10,0,0" Content="Sign in to the wired network with this account (802.1X)"/>
+                  <TextBlock Style="{StaticResource Hint}" Margin="160,4,0,0" Text="Turn on when PCs in WinPE get a restricted address and can't reach the share, but work in Windows. WinPE signs in to the switch like Windows does (PEAP, user name and password). Rebuild the sticks after changing it."/>
                 </StackPanel>
               </StackPanel>
             </Expander>

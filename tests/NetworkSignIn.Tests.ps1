@@ -1,0 +1,81 @@
+# Tests for the wired network sign-in (802.1X) in WinPE (src/NetworkSignIn.psm1). 2026-12-05: on the imaging bench,
+# PCs in WinPE got a restricted address (only DNS answered) while Windows, which signs in to the switch with PEAP,
+# worked on the same port. WinPE now signs in with the share account.
+# Run: powershell -File tests/NetworkSignIn.Tests.ps1
+
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
+. (Join-Path $PSScriptRoot 'TestHelpers.ps1')
+Import-Module (Join-Path $repo 'src/DeployCommon.psm1') -Force
+Import-Module (Join-Path $repo 'src/NetworkSignIn.psm1') -Force
+Set-DeployLogPath -Path (Join-Path ([IO.Path]::GetTempPath()) "NetworkSignIn-$([guid]::NewGuid().ToString('N')).log")
+
+# Account names.
+$a = Split-NetworkAccount 'Borealc.on.ca\image'
+Assert-Equal "$($a.User)|$($a.Domain)" 'image|Borealc.on.ca' 'DOMAIN\user'
+$a = Split-NetworkAccount 'image@borealc.on.ca'
+Assert-Equal "$($a.User)|$($a.Domain)" 'image|borealc.on.ca' 'user@domain'
+$a = Split-NetworkAccount 'image'
+Assert-Equal "$($a.User)|$($a.Domain)" 'image|' 'user alone'
+
+# The profile: PEAP (25) with MS-CHAP v2 (26), our own name and password, no certificate check.
+$p = [xml](Get-WiredSignInProfileXml)
+$text = $p.OuterXml
+Assert-Equal ($p.LANProfile.MSM.security.OneXEnabled) 'true' '802.1X on'
+Assert-Equal ($p.LANProfile.MSM.security.OneX.authMode) 'user' 'user sign-in'
+Assert-Equal ($text -match '<UseWinLogonCredentials>false</UseWinLogonCredentials>') $true 'not the Windows logon (WinPE has none)'
+Assert-Equal ($text -match 'PerformServerValidation[^>]*>false<') $true 'no server certificate check, like the network''s profile'
+Assert-Equal ($text -match '<Type>25</Type>' -and $text -match '<Type>26</Type>') $true 'PEAP with MS-CHAP v2'
+
+# The account data: escaped, so a password with < & " still makes valid XML.
+$u = [xml](Get-WiredSignInUserDataXml -Account 'Borealc.on.ca\image' -Password 'p<a&s"s')
+$ns = New-Object Xml.XmlNamespaceManager $u.NameTable
+$ns.AddNamespace('m', 'http://www.microsoft.com/provisioning/MsChapV2UserPropertiesV1')
+Assert-Equal $u.SelectSingleNode('//m:Username', $ns).InnerText 'image' 'user name'
+Assert-Equal $u.SelectSingleNode('//m:Password', $ns).InnerText 'p<a&s"s' 'password'
+Assert-Equal $u.SelectSingleNode('//m:LogonDomain', $ns).InnerText 'Borealc.on.ca' 'domain'
+
+# The setting.
+Assert-Equal (Test-WiredSignInEnabled ([pscustomobject]@{ network = [pscustomobject]@{ signIn = $true } })) $true 'network.signIn on'
+Assert-Equal (Test-WiredSignInEnabled ([pscustomobject]@{ share = $null })) $false 'off by default'
+Assert-Equal (Test-WiredSignInEnabled $null) $false 'no settings'
+
+# Connect-WiredSignIn with netsh faked: the calls it makes, the account file deleted, success read from netsh.
+$work = Join-Path ([IO.Path]::GetTempPath()) "signin-$([guid]::NewGuid().ToString('N'))"
+[void](New-Item -ItemType Directory -Path $work)
+try {
+    $calls = [Collections.Generic.List[string]]::new()
+    $seen = @{ UserFile = $false }
+    $run = {
+        param($file, [string[]]$arguments)
+        $line = "$file $($arguments -join ' ')"
+        $calls.Add($line)
+        if ($line -like '*set eapuserdata*') { $seen.UserFile = Test-Path (Join-Path $work 'wired-user.xml') }
+        $text = if ($line -like '*show interfaces*') { "    Name : Ethernet`n    State : Connected. Authentication succeeded." } else { 'ok' }
+        [pscustomobject]@{ Code = 0; Text = $text }
+    }.GetNewClosure()
+    $ok = Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work -Run $run -Interfaces { 'Ethernet' } -Sleep { }
+    Assert-Equal $ok $true 'a signed-in port: success'
+    Assert-Equal ($calls[0]) 'net.exe start dot3svc' 'starts Wired AutoConfig first'
+    Assert-Equal (@($calls | Where-Object { $_ -like 'netsh.exe lan add profile filename=*wired-profile.xml interface=Ethernet' }).Count) 1 'adds the profile to the adapter'
+    Assert-Equal (@($calls | Where-Object { $_ -like 'netsh.exe lan set eapuserdata filename=*wired-user.xml allusers=yes interface=Ethernet' }).Count) 1 'sets the account'
+    Assert-Equal $seen.UserFile $true 'the account file is there for netsh'
+    Assert-Equal (Test-Path (Join-Path $work 'wired-user.xml')) $false 'and deleted after (it holds the password)'
+    Assert-Equal (@($calls | Where-Object { $_ -eq 'ipconfig.exe /renew' }).Count) 1 'asks DHCP again for the normal network'
+
+    $refused = { param($file, [string[]]$arguments) [pscustomobject]@{ Code = 0; Text = $(if ("$arguments" -like '*show interfaces*') { 'State : Connected. Authentication failed.' } else { '' }) } }
+    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work -Run $refused -Interfaces { 'Ethernet' } -Sleep { }) $false 'a refused account: no success'
+
+    $noService = { param($file, [string[]]$arguments) [pscustomobject]@{ Code = 2; Text = 'The service name is invalid.' } }
+    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work -Run $noService -Interfaces { 'Ethernet' } -Sleep { }) $false 'an old boot image without Dot3Svc: no success'
+    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work -Run $run -Interfaces { } -Sleep { }) $false 'no wired adapter: no success'
+} finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+
+# Wiring: the boot image gets Dot3Svc, Find-ContentRoot signs in before it looks for the share.
+Import-Module (Join-Path $repo 'src/AdkCheck.psm1') -Force
+Assert-Equal ((Get-WinPEComponentNames) -contains 'WinPE-Dot3Svc') $true 'boot image has Wired AutoConfig'
+$common = [IO.File]::ReadAllText((Join-Path $repo 'src/DeployCommon.psm1'))
+$find = $common.Substring($common.IndexOf('function Find-ContentRoot'))
+Assert-Equal ($find.IndexOf('Connect-WiredSignIn') -gt 0 -and $find.IndexOf('Connect-WiredSignIn') -lt $find.IndexOf('Connect-DeployShare -LocalName')) $true 'signs in before mapping the share'
+
+Complete-Tests 'All network sign-in tests passed.'

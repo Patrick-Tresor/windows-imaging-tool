@@ -5,7 +5,7 @@ $script:AdkDownload = 'https://learn.microsoft.com/windows-hardware/get-started/
 
 # WinPE optional components added to boot.wim, in the order New-DeploymentMedia.ps1 adds them.
 $script:WinPEComponents = 'WinPE-WMI', 'WinPE-NetFX', 'WinPE-Scripting', 'WinPE-PowerShell',
-    'WinPE-StorageWMI', 'WinPE-DismCmdlets', 'WinPE-SecureStartup'
+    'WinPE-StorageWMI', 'WinPE-DismCmdlets', 'WinPE-SecureStartup', 'WinPE-Dot3Svc'   # Dot3Svc: wired 802.1X sign-in
 
 function Get-AdkDownloadUrl { $script:AdkDownload }
 
