@@ -154,6 +154,15 @@
                 <Button x:Name="BtnDriverImport" Grid.Column="6" Content="Import..." Margin="16,0,0,0"
                         ToolTip="Adds a driver pack you already have: an extracted folder, a .cab (Dell, Lenovo) or a .zip"/>
               </Grid>
+              <!-- Driver packs in the library that their maker has replaced with a newer one (Patrick, 2026-12-05: tell me
+                   so I can click Update). Hidden when there are none. -->
+              <Border x:Name="BdrDriverUpdates" Visibility="Collapsed" Margin="0,0,0,10" Padding="12,8" Background="{DynamicResource InfoSoftBrush}" BorderBrush="{DynamicResource InfoLineBrush}" BorderThickness="1" CornerRadius="8">
+                <DockPanel>
+                  <Button x:Name="BtnDriverUpdateAll" DockPanel.Dock="Right" Content="Update" Margin="10,0,0,0" VerticalAlignment="Center" Style="{StaticResource Primary}"
+                          ToolTip="Downloads the newer packs from their makers. The old drivers stay until the new ones are extracted."/>
+                  <TextBlock x:Name="TxtDriverUpdates" TextWrapping="Wrap" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                </DockPanel>
+              </Border>
               <!-- Models deployed without their driver pack (from the Dashboard's status records). Hidden when there are none. -->
               <Border x:Name="BdrUnknown" Visibility="Collapsed" Margin="0,0,0,10" Padding="12,8" Background="{DynamicResource WarningSoftBrush}" BorderBrush="{DynamicResource WarningLineBrush}" BorderThickness="1" CornerRadius="8">
                 <DockPanel>
