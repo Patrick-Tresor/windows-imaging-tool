@@ -411,7 +411,7 @@ whose folder is missing or has no .inf files is looked up in its maker's catalog
 any of the row's SKUs or machine types, then the model name). The console downloads the packs found
 (`Start-MissingDriverDownloads`, same hidden job and row progress as a manual download), skipping a pack
 already downloading and, through `Select-AutoDownloadPacks`, one started in the last 24 hours (recorded in
-`%LOCALAPPDATA%\ImagingConsole\auto-driver-downloads.json`). Virtual machine models
+`%LOCALAPPDATA%\ImagingConsole\auto-driver-downloads-v2.json`). Virtual machine models
 (`Test-VirtualMachineModel`) are never looked up and are left out of the unknown models report; the
 example Microsoft Corporation Virtual Machine row is removed from content roots.
 

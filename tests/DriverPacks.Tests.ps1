@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 Import-Module (Join-Path $repo 'src/Console/ConsoleData.psm1') -Force
 Import-Module (Join-Path $repo 'src/Console/DriverPacks.psm1') -Force
+Import-Module (Join-Path $repo 'src/JsonFile.psm1') -Force
 $common = Import-Module (Join-Path $repo 'src/DeployCommon.psm1') -Force -PassThru
 $fixtures = Join-Path $PSScriptRoot 'fixtures/driverpacks'
 
@@ -467,6 +468,10 @@ try {
     $d = [pscustomobject]@{ Model = 'D'; Url = 'https://example.test/d.exe' }
     $stuck = [Collections.ArrayList]@($c, $d)
     Assert-Equal (@(Select-AutoDownloadPacks -Packs @(, $stuck) -StatePath $autoState -Now $t0).Model -join ',') 'C,D' 'auto download: a list passed as one item becomes one download per pack'
+    $jobFile = [IO.Path]::Combine([IO.Path]::GetDirectoryName($autoState), 'job.json')
+    Save-JsonFile -Path $jobFile -InputObject @($c, $d) -Depth 4
+    $job = @(Read-DriverPackJob -Path $jobFile)
+    Assert-Equal "$($job.Count)|$($job[0].Model)|$($job[1].Url -is [string])" '2|C|True' 'download job: two packs read back as two (PS 5.1 ConvertFrom-Json)'
     Set-Content -LiteralPath $autoState -Value 'not json'
     Assert-Equal (@(Select-AutoDownloadPacks -Packs @($a) -StatePath $autoState -Now $t0).Model -join ',') 'A' 'auto download: an unreadable record starts over'
 } finally { Remove-Item ([IO.Path]::GetDirectoryName($autoState)) -Recurse -Force -ErrorAction SilentlyContinue }

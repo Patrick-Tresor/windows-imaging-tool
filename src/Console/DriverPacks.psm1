@@ -576,6 +576,14 @@ function Format-DriverPackUpdate {
     if ($ver) { "Newer pack: $ver" } else { 'Newer pack available' }
 }
 
+function Read-DriverPackJob {
+    # The packs of a download job file, one item per pack. Windows PowerShell 5.1's ConvertFrom-Json writes a JSON
+    # array as ONE object, so @(... | ConvertFrom-Json) gave a list holding the list: three missing packs became one
+    # pack whose Maker, Model and Url were lists (Join-Path ChildPath Object[], 2026-12-05).
+    param([Parameter(Mandatory)][string]$Path)
+    @(Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json | ForEach-Object { $_ })
+}
+
 function Select-AutoDownloadPacks {
     <#
     .SYNOPSIS
@@ -585,7 +593,7 @@ function Select-AutoDownloadPacks {
     #>
     param(
         [AllowEmptyCollection()][object[]]$Packs = @(),
-        [string]$StatePath = (Join-ContentPath (Split-Path (Get-DriverPackCacheDir) -Parent) 'auto-driver-downloads.json'),
+        [string]$StatePath = (Join-ContentPath (Split-Path (Get-DriverPackCacheDir) -Parent) 'auto-driver-downloads-v2.json'),
         [int]$Hours = 24,
         [datetime]$Now = (Get-Date)
     )
@@ -955,6 +963,6 @@ function Format-VendorDriverPack {
 
 Export-ModuleMember -Function Invoke-VendorExtract, Get-InnoSetupFailure, Get-InnoSetupExtractFolder, Get-DriverPackCacheDir, ConvertFrom-DellDriverPackCatalog, ConvertFrom-DellWinPEDriverPacks, Save-WinPEDriverPack, Test-VmdDriverPresent, ConvertFrom-HpWinPEPage, Save-HpWinPEDriverPack, ConvertFrom-HpDriverPackCatalog,
     ConvertFrom-LenovoDriverPackCatalog, Select-LatestDriverPacks, Get-DownloadKind, Get-BitsPercent, Resolve-CatalogDownload, Update-VendorCatalog, Get-VendorDriverPacks,
-    Get-DriverPackFolder, Get-InstalledDriverPack, Add-DriverPackLibraryStatus, Get-DriverPackUpdates, Format-DriverPackUpdate, Register-DriverPack, Select-AutoDownloadPacks,
+    Get-DriverPackFolder, Get-InstalledDriverPack, Add-DriverPackLibraryStatus, Get-DriverPackUpdates, Format-DriverPackUpdate, Register-DriverPack, Select-AutoDownloadPacks, Read-DriverPackJob,
     Expand-VendorDriverPack, Install-VendorDriverPack,
     Find-VendorDriverPack, Find-VendorDriverPackOnline, Find-DriverPackIds, Format-DriverPackName, Format-VendorDriverPack
