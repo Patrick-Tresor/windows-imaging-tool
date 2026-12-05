@@ -194,7 +194,6 @@
                 <DataGridTextColumn Header="SKU" Binding="{Binding Sku}" Width="70"/>
                 <DataGridTextColumn Header="Machine type" Binding="{Binding MachineType}" Width="100"/>
                 <DataGridTextColumn Header="Model pattern" Binding="{Binding ModelPattern}" Width="*"/>
-                <DataGridTextColumn Header="Folder (under Drivers)" Binding="{Binding Path}" Width="2*"/>
                 <!-- A pack being downloaded shows in its row at once (a new row on top for a model not in the library yet):
                      a bar with "Downloading 40%, under 1 min left", then checking, extracting, adding. A failed one stays
                      with its reason; right-click it for the log, Remove row takes it off (Patrick, 2026-11-27).

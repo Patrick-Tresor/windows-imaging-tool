@@ -25,7 +25,7 @@ Import-Module (Join-Path $PSScriptRoot 'BuildSteps.psm1') -Force
 $LogPath = Start-BuildLog -LogPath $LogPath
 if (-not (Test-ContentRoot $ContentRoot)) { throw "$ContentRoot is not a content root. Create it in the console first." }
 
-$packs = @(Get-Content -Raw $JobFile | ConvertFrom-Json)
+$packs = @(Read-DriverPackJob -Path $JobFile)
 if (-not $packs) {
     if ($ProgressFile) { Start-BuildProgress -Path $ProgressFile -Title 'Downloading driver packs' -Steps @() -LogPath $LogPath; Stop-BuildProgress -Message 'No matching driver packs.' }
     Write-Warning 'No matching driver packs.'; return
