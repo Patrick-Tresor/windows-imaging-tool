@@ -137,6 +137,7 @@ try {
     $missPaths = @{ Dell = $paths.Dell; HP = $paths.HP; Lenovo = (Join-Path $fixtures 'catalogv2.xml') }
     $miss = Get-MissingDriverPacks -ContentRoot $root -Rows $libRows -CatalogPaths $missPaths
     Assert-Equal ((@($miss.Packs | ForEach-Object Model) | Sort-Object) -join ',') 'Latitude 5540,ThinkPad T14 Gen 4' 'missing files: the maker''s pack for each row, once per pack'
+    Assert-Equal "$(@($miss.Packs).Count)|$(@($miss.Packs | Where-Object { $_.Url -is [string] -and $_.Maker -is [string] }).Count)" '2|2' 'missing files: two separate packs, not one item holding both (PS 5.1)'
     Assert-Equal (@($miss.NotFound | ForEach-Object Path) -join ',') 'Acme\Box 1' 'missing files: other makers can''t be found; the VM and rows with drivers are skipped'
     Assert-Equal @((Get-MissingDriverPacks -ContentRoot $root -Rows @($libRows[3]) -CatalogPaths $missPaths).Packs).Count 0 'missing files: nothing missing, nothing to download'
     Assert-Equal "$(Test-VirtualMachineModel -Maker 'Microsoft Corporation' -Model 'Virtual Machine')|$(Test-VirtualMachineModel -Maker 'VMware, Inc.' -Model 'VMware20,1')|$(Test-VirtualMachineModel -Maker 'Dell Inc.' -Model 'Latitude 5521')" 'True|True|False' 'virtual machines need no driver pack'

@@ -205,15 +205,17 @@ function Get-MissingDriverPacks {
         if (Test-VirtualMachineModel -Maker $r.Maker -Model $r.Model) { continue }
         [pscustomobject]@{ Maker = "$($r.Maker)"; Model = "$($r.Model)"; Sku = "$($r.Sku)"; MachineType = "$($r.MachineType)"; Path = "$($r.Path)" }
     })
-    $packs = [ordered]@{}; $notFound = @(); $errors = @()
+    # A List, not an ordered hashtable: Windows PowerShell 5.1 kept @($dict.Values) as ONE item, so three packs
+    # went to the downloader as a single pack with list properties (2026-12-05).
+    $packs = [Collections.Generic.List[object]]::new(); $urls = @{}; $notFound = @(); $errors = @()
     if ($want) {
         foreach ($m in @(Add-UnknownModelPacks -Models $want -CatalogPaths $CatalogPaths)) {
-            if ($m.Pack) { if (-not $packs.Contains("$($m.Pack.Url)")) { $packs["$($m.Pack.Url)"] = $m.Pack } }
+            if ($m.Pack) { if (-not $urls.ContainsKey("$($m.Pack.Url)")) { $urls["$($m.Pack.Url)"] = 1; $packs.Add($m.Pack) } }
             elseif ($m.PackText -like 'Could not read*') { $errors += $m.PackText; $notFound += $m }
             else { $notFound += $m }
         }
     }
-    [pscustomobject]@{ Packs = @($packs.Values); NotFound = @($notFound); Errors = @($errors | Select-Object -Unique) }
+    [pscustomobject]@{ Packs = $packs.ToArray(); NotFound = @($notFound); Errors = @($errors | Select-Object -Unique) }
 }
 
 function Set-UnknownModelInbox {

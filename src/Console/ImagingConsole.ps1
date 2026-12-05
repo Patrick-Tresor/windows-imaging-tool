@@ -1279,7 +1279,7 @@ function Start-MissingDriverDownloads {
         if ($row) { $row.StatusTip = "$($row.Status): $($m.PackText). Import the pack by hand (Import...)." }
     }
     $busy = @($script:WindowlessJobs | Where-Object { $_.Packs -and -not ($_.View -and $_.View.Finished) } | ForEach-Object { @($_.Packs) } | ForEach-Object { "$($_.Url)" })
-    $packs = @(Select-AutoDownloadPacks -Packs @(@($Missing.Packs) | Where-Object { "$($_.Url)" -notin $busy }))
+    $packs = @(Select-AutoDownloadPacks -Packs @(@($Missing.Packs | ForEach-Object { $_ }) | Where-Object { "$($_.Url)" -notin $busy }))
     if (-not $packs) { return $false }
     Start-DriverPackDownload -Packs $packs -ContentRoot $script:root -SrcDir $srcDir -Owner $window | Out-Null
     $names = (@($packs | ForEach-Object { Format-DriverPackName $_ }) -join ', ')
