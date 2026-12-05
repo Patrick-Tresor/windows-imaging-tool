@@ -596,9 +596,11 @@ function Select-AutoDownloadPacks {
             foreach ($p in @($j.PSObject.Properties)) { $tried[$p.Name] = [datetime]::ParseExact("$($p.Value)", 'yyyyMMddHHmmss', [Globalization.CultureInfo]::InvariantCulture) }
         } catch { $tried = @{} }   # one bad entry: start over rather than never downloading again
     }
-    $pick = @(foreach ($p in @($Packs)) {
+    # One pack per item: a list that arrived as a single item is unrolled, and an item whose Url is not one link
+    # (several packs stuck together) is never downloaded.
+    $pick = @(foreach ($p in @($Packs | ForEach-Object { $_ })) {
+        if ($p.Url -isnot [string] -or -not $p.Url) { continue }
         $url = "$($p.Url)"
-        if (-not $url) { continue }
         if ($tried.ContainsKey($url) -and $tried[$url] -gt $Now.AddHours(-$Hours)) { continue }
         $tried[$url] = $Now
         $p
