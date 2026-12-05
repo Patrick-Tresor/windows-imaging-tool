@@ -48,7 +48,7 @@ foreach ($box in @('TxtFilterImages', 'TxtFilterAnswers')) {
 # show; otherwise an array whose rows that report their own changes are the real objects, not PSObject wrappers
 # (WPF never sees a wrapped row change: driver download progress didn't show, 2026-12-05).
 if (-not ('FilterTest.LiveRow' -as [type])) {
-    Add-Type -ReferencedAssemblies ([psobject].Assembly.Location) -TypeDefinition @'
+    Add-Type -TypeDefinition @'
 using System.ComponentModel;
 namespace FilterTest {
     public class LiveRow : INotifyPropertyChanged {
@@ -57,7 +57,7 @@ namespace FilterTest {
         public void Touch() { var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs("Name")); }
     }
     public static class Probe {
-        public static bool Wrapped(object[] rows, int i) { return rows[i] is System.Management.Automation.PSObject; }
+        public static bool Wrapped(object[] rows, int i) { return rows[i].GetType().FullName == "System.Management.Automation.PSObject"; }
     }
 }
 '@
