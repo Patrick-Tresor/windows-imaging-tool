@@ -811,18 +811,47 @@ function Find-ContentRoot {
     # where the server's full name was not known.
     if ($settings.share.path) { $hosts += @(Get-ShareDomainHost -SharePath $settings.share.path -User $cred.User) }
 
-    if ($serviceUrl -and $ContentService) {
-        $shareServer = if ("$($settings.share.path)" -match '^\\\\([^\\]+)') { $Matches[1] } else { '' }
-        $urls = @(Get-ContentServiceCandidates -Url $serviceUrl -ShareServer $shareServer -OtherHosts $hosts -User $cred.User)
-        $root = & $ContentService $urls
-        if ($root) { return $root }
-        if (-not $settings.share.path) { throw "The content service did not answer at $($urls -join ', ') and no share is configured." }
-        Write-DeployLog "The content service did not answer: trying the share $($settings.share.path)" -Level WARN
+    # The share first: DISM applies straight from it. When it can't be reached and a content service is set, the content
+    # service (HTTP) instead. A quick port 445 check skips a share that is blocked, instead of waiting on net use.
+    $shareServer = if ("$($settings.share.path)" -match '^\\\\([^\\]+)') { $Matches[1] } else { '' }
+    $useService = $serviceUrl -and $ContentService
+    if ($settings.share.path) {
+        $smbOpen = (-not $useService) -or (Test-SmbReachable -Hosts (@($shareServer) + $hosts))
+        if ($smbOpen) {
+            try {
+                $used = Connect-DeployShare -LocalName 'Z:' -SharePath $settings.share.path -OtherHosts $hosts -User $cred.User -Password $cred.Password
+                Write-DeployLog "Using network content at Z:\ ($used)"
+                return 'Z:\'
+            } catch {
+                if (-not $useService) { throw }
+                Write-DeployLog "The share $($settings.share.path) did not connect ($($_.Exception.Message)): trying the content service" -Level WARN
+            }
+        } else {
+            Write-DeployLog "Port 445 (file sharing) on $shareServer does not answer: trying the content service" -Level WARN
+        }
     }
+    if (-not $useService) { throw 'No share configured and no content service to load the deployment from.' }
+    $urls = @(Get-ContentServiceCandidates -Url $serviceUrl -ShareServer $shareServer -OtherHosts $hosts -User $cred.User)
+    $root = & $ContentService $urls
+    if ($root) { return $root }
+    $shareNote = if ($settings.share.path) { "; the share $($settings.share.path) did not connect either" } else { '' }
+    throw "The content service did not answer at $($urls -join ', ')$shareNote."
+}
 
-    $used = Connect-DeployShare -LocalName 'Z:' -SharePath $settings.share.path -OtherHosts $hosts -User $cred.User -Password $cred.Password
-    Write-DeployLog "Using network content at Z:\ ($used)"
-    'Z:\'
+function Test-SmbReachable {
+    <#
+    .SYNOPSIS
+        WinPE: whether any of these hosts takes a TCP connection on port 445 (file sharing) within a few seconds.
+    #>
+    param([string[]]$Hosts, [int]$TimeoutMs = 3000)
+    foreach ($h in @($Hosts | Where-Object { $_ } | Select-Object -Unique)) {
+        $tcp = New-Object Net.Sockets.TcpClient
+        try {
+            $wait = $tcp.BeginConnect($h, 445, $null, $null)
+            if ($wait.AsyncWaitHandle.WaitOne($TimeoutMs) -and $tcp.Connected) { return $true }
+        } catch { } finally { $tcp.Close() }
+    }
+    $false
 }
 
 function Get-ContentServiceUrl($Settings) {
@@ -1262,7 +1291,7 @@ function New-EraseReport {
 
 #endregion
 
-Export-ModuleMember -Function Test-GenericComputerName, Get-WinPEDriverPlan, New-WinPEDriverStaging, Get-WinPEDriverResults, Get-WinPEBuildKey, Get-WinPEBuildCacheDir, Find-WinPEBuildCache, Save-WinPEBuildCache, Get-WinPEPackCopyPlan, Format-ConsoleText, Set-DeployConsole, Test-WinPE, Set-DeployConsoleWindow, Get-NativeProgress, Get-NativeLogLines, Read-SharedText, Get-AddDriverArgs, Get-WinPEDriverInfs, Import-WinPEDrivers, Format-WinPEDriverReport, Write-WinPEDriverReport, Get-DevicesWithoutDriver, Set-DeployLogPath, Write-DeployLog, Invoke-Native, Invoke-NativeWithProgress, Get-HardwareIdentity, Test-UefiBoot, New-DiskpartScript, ConvertTo-CatalogIdentity, Find-DriverCatalogMatch, Find-WinPEFallbackPack, Resolve-DriverPack,
+Export-ModuleMember -Function Test-GenericComputerName, Test-SmbReachable, Get-WinPEDriverPlan, New-WinPEDriverStaging, Get-WinPEDriverResults, Get-WinPEBuildKey, Get-WinPEBuildCacheDir, Find-WinPEBuildCache, Save-WinPEBuildCache, Get-WinPEPackCopyPlan, Format-ConsoleText, Set-DeployConsole, Test-WinPE, Set-DeployConsoleWindow, Get-NativeProgress, Get-NativeLogLines, Read-SharedText, Get-AddDriverArgs, Get-WinPEDriverInfs, Import-WinPEDrivers, Format-WinPEDriverReport, Write-WinPEDriverReport, Get-DevicesWithoutDriver, Set-DeployLogPath, Write-DeployLog, Invoke-Native, Invoke-NativeWithProgress, Get-HardwareIdentity, Test-UefiBoot, New-DiskpartScript, ConvertTo-CatalogIdentity, Find-DriverCatalogMatch, Find-WinPEFallbackPack, Resolve-DriverPack,
     Find-ContentRoot, Mount-NetworkShare, Get-DeployNetworkState, Format-DeployNetwork, Wait-DeployNetwork, Get-NoNetworkMessage, Get-ShareCandidates, Connect-DeployShare, Get-ShareHosts, Get-ShareDomainHost, Get-ContentServiceUrl, Get-ContentServiceCandidates, Get-NetUseErrorCode, Get-JoinCheckResult, Test-JoinAccount, Get-ShareCredential, Get-DiskConversionCommand, Get-OfflineImageState,
     Select-WindowsBootEntry, Get-WindowsBootNextArgs, Set-WindowsBootNext, New-DeployedMarker, Find-UnstartedDeployment,
     Get-EraseScript, Invoke-DiskErase, New-EraseReport, Get-MaxDeploysAtOnce, Enter-ImageCopySlot, Exit-ImageCopySlot, Get-DeployHardwareCheck, Get-ImageAppliedSize

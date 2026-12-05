@@ -188,8 +188,8 @@ All three use the same WinPE image and the same `Deploy-Image.ps1`. Only the
    `\\server\Deploy` using `config/deploy-settings.json`. The small USB is a WinPE-only stick
    (`New-DeploymentMedia -ContentFromShare`, Media tab **WinPE only**): its DEPLOY partition has
    `network-stick.json` and no `Images\` folder, so `Find-ContentRoot` skips it and maps the share.
-3. **Content service (HTTP)**: when `deploy-settings.json` has `contentService.url`, `Find-ContentRoot` tries it
-   before the share (`src/ContentService.psm1`; the server side is `src/ContentService.ps1`, a SYSTEM task made by
+3. **Content service (HTTP)**: when `deploy-settings.json` has `contentService.url`, `Find-ContentRoot` uses it
+   when the share can't be reached: port 445 closed (`Test-SmbReachable`, 3 s) or `net use` failing (`src/ContentService.psm1`; the server side is `src/ContentService.ps1`, a SYSTEM task made by
    `Install-ContentService.ps1`). WinPE mirrors the content root's small files to `X:\HttpContent` (empty
    stand-ins for the rest) and uses that as its content root; `Get-ContentServiceItem` downloads what the deploy
    uses onto `W:\_ImagingContent` after partitioning. Requests are HMAC-signed with the answer file key. For

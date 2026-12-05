@@ -169,8 +169,10 @@ try {
 # Deploy-Image uses it.
 $deploy = [IO.File]::ReadAllText((Join-Path $repo 'src/Deploy-Image.ps1'))
 $common = [IO.File]::ReadAllText((Join-Path $repo 'src/DeployCommon.psm1'))
-Assert-Equal ($common -match 'Get-ContentServiceCandidates' -and $common -match '& \$ContentService \$urls' -and $deploy -match 'Connect-ContentService' -and $deploy -match 'Sync-ContentServiceMirror') $true 'Find-ContentRoot tries the content service before the share'
-Assert-Equal ($common.IndexOf('& $ContentService $urls') -lt $common.IndexOf("Connect-DeployShare -LocalName 'Z:'")) $true 'the service comes first'
+Assert-Equal ($common -match 'Get-ContentServiceCandidates' -and $common -match '& \$ContentService \$urls' -and $deploy -match 'Connect-ContentService' -and $deploy -match 'Sync-ContentServiceMirror') $true 'Find-ContentRoot can use the content service'
+Assert-Equal ($common.IndexOf("Connect-DeployShare -LocalName 'Z:'") -lt $common.IndexOf('& $ContentService $urls')) $true 'the share comes first, the service is the backup'
+Assert-Equal ($common.IndexOf('Test-SmbReachable -Hosts') -lt $common.IndexOf("Connect-DeployShare -LocalName 'Z:'")) $true 'a blocked port 445 skips straight to the service'
+
 
 # Its addresses: the one in Deploy Settings, then the server's other names when it is the share's server.
 Import-Module (Join-Path $repo 'src/DeployCommon.psm1') -Force

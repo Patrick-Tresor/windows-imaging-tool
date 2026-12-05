@@ -232,8 +232,10 @@ service lets WinPE load the deployment over HTTP instead, on a port you pick.
    **Imaging content service**) and checks that it answers. Run it again after updating the tool or to change the port.
 3. Rebuild the **WinPE only** stick (Media tab) and the network boot image (the next Reimage does it).
 
-At deploy WinPE tries the content service first (its address, then the server's full name, IP addresses and
-the name with the share account's domain), and maps the share when it does not answer. From the service it
+At deploy WinPE uses the share first, because DISM applies straight from it with nothing to download. When
+port 445 (file sharing) on the share's server does not answer within 3 seconds, or the share does not connect,
+it uses the content service (its address, then the server's full name, IP addresses and the name with the
+share account's domain). From the service it
 copies the answer files and other small files to `X:\HttpContent`; once the disk is partitioned it downloads
 the image onto the new Windows partition (`W:\_ImagingContent`, the Progress window shows **Downloading the
 image** with MB), applies it from there and deletes the copy; the driver pack, applications, tasks and
