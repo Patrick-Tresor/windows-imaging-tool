@@ -400,6 +400,16 @@ release, then newest date; Dell WinPE packs are skipped). Installing a pack:
    model name, at the top of `driver-catalog.json`, replacing older entries
    with the same key.
 
+Missing driver files: each time the Driver Library opens, the background catalog check (the one that
+finds newer packs) also runs `Get-MissingDriverPacks` (DriverReport.psm1): every Dell, HP or Lenovo row
+whose folder is missing or has no .inf files is looked up in its maker's catalog (`Find-VendorPackForModel`,
+any of the row's SKUs or machine types, then the model name). The console downloads the packs found
+(`Start-MissingDriverDownloads`, same hidden job and row progress as a manual download), skipping a pack
+already downloading and, through `Select-AutoDownloadPacks`, one started in the last 24 hours (recorded in
+`%LOCALAPPDATA%\ImagingConsole\auto-driver-downloads.json`). Virtual machine models
+(`Test-VirtualMachineModel`) are never looked up and are left out of the unknown models report; the
+example Microsoft Corporation Virtual Machine row is removed from content roots.
+
 The downloads run in a hidden PowerShell process (`Get-DriverPacks.ps1
 -JobFile`, the script's only mode), like media builds, so the console stays usable.
 

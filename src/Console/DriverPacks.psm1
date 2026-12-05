@@ -576,6 +576,42 @@ function Format-DriverPackUpdate {
     if ($ver) { "Newer pack: $ver" } else { 'Newer pack available' }
 }
 
+function Select-AutoDownloadPacks {
+    <#
+    .SYNOPSIS
+        The packs the console may download by itself now: those not already started in the last -Hours (a pack that
+        failed, or a catalog link that is broken, is not downloaded again on every refresh). Records the ones it
+        returns in -StatePath (download link -> time), so the next call skips them.
+    #>
+    param(
+        [AllowEmptyCollection()][object[]]$Packs = @(),
+        [string]$StatePath = (Join-ContentPath (Split-Path (Get-DriverPackCacheDir) -Parent) 'auto-driver-downloads.json'),
+        [int]$Hours = 24,
+        [datetime]$Now = (Get-Date)
+    )
+    $tried = @{}
+    if (Test-Path -LiteralPath $StatePath) {
+        try {
+            $j = Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json
+            foreach ($p in @($j.PSObject.Properties)) { $tried[$p.Name] = [datetime]::ParseExact("$($p.Value)", 'yyyyMMddHHmmss', [Globalization.CultureInfo]::InvariantCulture) }
+        } catch { $tried = @{} }   # one bad entry: start over rather than never downloading again
+    }
+    $pick = @(foreach ($p in @($Packs)) {
+        $url = "$($p.Url)"
+        if (-not $url) { continue }
+        if ($tried.ContainsKey($url) -and $tried[$url] -gt $Now.AddHours(-$Hours)) { continue }
+        $tried[$url] = $Now
+        $p
+    })
+    if ($pick) {
+        $keep = [ordered]@{}
+        foreach ($k in $tried.Keys) { if ($tried[$k] -gt $Now.AddDays(-30)) { $keep[$k] = $tried[$k].ToString('yyyyMMddHHmmss', [Globalization.CultureInfo]::InvariantCulture) } }
+        New-Item -ItemType Directory -Path (Split-Path $StatePath -Parent) -Force | Out-Null
+        Save-JsonFile -Path $StatePath -InputObject ([pscustomobject]$keep)
+    }
+    $pick
+}
+
 function Register-DriverPack {
     # Points the pack at its folder in driver-catalog.json with ONE entry: its SKUs (Dell, HP), machine types (Lenovo)
     # and model name together (Patrick, 2026-11-11: a SKU row and a model row for the same pack looked like the same
@@ -917,6 +953,6 @@ function Format-VendorDriverPack {
 
 Export-ModuleMember -Function Invoke-VendorExtract, Get-InnoSetupFailure, Get-InnoSetupExtractFolder, Get-DriverPackCacheDir, ConvertFrom-DellDriverPackCatalog, ConvertFrom-DellWinPEDriverPacks, Save-WinPEDriverPack, Test-VmdDriverPresent, ConvertFrom-HpWinPEPage, Save-HpWinPEDriverPack, ConvertFrom-HpDriverPackCatalog,
     ConvertFrom-LenovoDriverPackCatalog, Select-LatestDriverPacks, Get-DownloadKind, Get-BitsPercent, Resolve-CatalogDownload, Update-VendorCatalog, Get-VendorDriverPacks,
-    Get-DriverPackFolder, Get-InstalledDriverPack, Add-DriverPackLibraryStatus, Get-DriverPackUpdates, Format-DriverPackUpdate, Register-DriverPack,
+    Get-DriverPackFolder, Get-InstalledDriverPack, Add-DriverPackLibraryStatus, Get-DriverPackUpdates, Format-DriverPackUpdate, Register-DriverPack, Select-AutoDownloadPacks,
     Expand-VendorDriverPack, Install-VendorDriverPack,
     Find-VendorDriverPack, Find-VendorDriverPackOnline, Find-DriverPackIds, Format-DriverPackName, Format-VendorDriverPack

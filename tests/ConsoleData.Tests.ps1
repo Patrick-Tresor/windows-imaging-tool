@@ -280,7 +280,7 @@ finally {
 $root = Join-Path ([IO.Path]::GetTempPath()) ("sample-drivers-" + [guid]::NewGuid())
 try {
     Initialize-ContentRoot -Path $root
-    Assert-Equal ((Get-DriverCatalog -ContentRoot $root).entries.model -join ',') 'Virtual Machine' 'new content root: no example driver rows'
+    Assert-Equal @((Get-DriverCatalog -ContentRoot $root).entries).Count 0 'new content root: no example driver rows, no Virtual Machine row'
     Assert-Equal (Remove-SampleDriverEntries -ContentRoot $root) 0 'new content root: nothing to remove'
     Copy-Item (Join-Path $PSScriptRoot 'fixtures/driver-catalog-sample.json') (Join-Path $root 'config/driver-catalog.json') -Force
     $cat = Get-DriverCatalog -ContentRoot $root
@@ -288,9 +288,9 @@ try {
     $cat | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $root 'config/driver-catalog.json')
     New-Item -ItemType Directory -Path (Join-Path $root 'Drivers/HP/EliteBook 840 G9') -Force | Out-Null
     Set-Content (Join-Path $root 'Drivers/HP/EliteBook 840 G9/a.inf') '[Version]'
-    Assert-Equal (Remove-SampleDriverEntries -ContentRoot $root) 5 'old content root: the empty example rows are removed'
+    Assert-Equal (Remove-SampleDriverEntries -ContentRoot $root) 6 'old content root: the empty example rows and the Virtual Machine row are removed'
     $left = @((Get-DriverCatalog -ContentRoot $root).entries | ForEach-Object { "$($_.maker) $($_.model)$($_.sku)" })
-    Assert-Equal ($left -join ',') 'HP 8A86,HP HP EliteBook 840 14 inch G9 Notebook PC,Microsoft Corporation Virtual Machine,Dell Latitude 5521' 'old content root: rows with drivers and own rows stay'
+    Assert-Equal ($left -join ',') 'HP 8A86,HP HP EliteBook 840 14 inch G9 Notebook PC,Dell Latitude 5521' 'old content root: rows with drivers and own rows stay'
     Assert-Equal ((Get-DriverCatalog -ContentRoot $root).fallbacks.Dell) 'Dell\_Generic WinPE-Storage-Net' 'old content root: fallbacks stay'
 } finally { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
 

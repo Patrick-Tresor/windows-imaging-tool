@@ -85,6 +85,8 @@ function Get-UnknownModels {
     $catalog = Get-DriverCatalog -ContentRoot $ContentRoot
     $driverRoot = Join-Path $ContentRoot 'Drivers'
     $open = foreach ($r in Get-DriverReportRecords -ContentRoot $ContentRoot) {
+        # Virtual machines need no driver pack (Patrick, 2026-12-05: don't show the Microsoft Virtual Machine).
+        if (Test-VirtualMachineModel -Maker $r.maker -Model $r.model) { continue }
         $id = [pscustomobject]@{ Maker = $r.maker; Model = $r.model; Sku = $r.sku; MachineType = $r.machineType }
         $m = Find-DriverCatalogMatch -Identity $id -Catalog $catalog
         $now = $m.Status
@@ -132,15 +134,24 @@ function Get-FleetDriverPackPaths {
     @($paths | Sort-Object -Unique)
 }
 
+function Test-VirtualMachineModel {
+    # True for a virtual machine's maker/model (Hyper-V "Microsoft Corporation Virtual Machine", VMware, VirtualBox,
+    # KVM, QEMU): it needs no driver pack.
+    param([string]$Maker, [string]$Model)
+    "$Maker $Model" -match '(?i)Virtual Machine|VMware|VirtualBox|\bKVM\b|QEMU'
+}
+
 function Find-VendorPackForModel {
-    # The vendor pack for a reported model: by SKU (Dell system ID, HP platform ID), Lenovo machine type, then model name.
+    # The vendor pack for a reported model: by SKU (Dell system ID, HP platform ID), Lenovo machine type, then model
+    # name. A library row's SKU and machine type can be lists ("21QD, 21QC"): any of them matches.
     param([Parameter(Mandatory)]$Model, [object[]]$Packs)
     $mine = @($Packs | Where-Object Maker -eq $Model.Maker)
-    $sku = "$($Model.Sku)".Trim().ToUpperInvariant()
-    $type = "$($Model.MachineType)".Trim().ToUpperInvariant()
+    $split = { param($v) @("$v" -split '\s*[,;]\s*' | ForEach-Object { $_.Trim().ToUpperInvariant() } | Where-Object { $_ }) }
+    $skus = @(& $split $Model.Sku)
+    $types = @(& $split $Model.MachineType)
     $hit = $null
-    if ($sku) { $hit = $mine | Where-Object { $_.Skus -contains $sku } | Select-Object -First 1 }
-    if (-not $hit -and $type) { $hit = $mine | Where-Object { $_.MachineTypes -contains $type } | Select-Object -First 1 }
+    if ($skus) { $hit = $mine | Where-Object { @($_.Skus | Where-Object { $_ -in $skus }).Count } | Select-Object -First 1 }
+    if (-not $hit -and $types) { $hit = $mine | Where-Object { @($_.MachineTypes | Where-Object { $_ -in $types }).Count } | Select-Object -First 1 }
     if (-not $hit -and $Model.Model) { $hit = $mine | Where-Object { $_.Model -eq "$($Model.Model)".Trim() } | Select-Object -First 1 }
     $hit
 }
@@ -176,6 +187,33 @@ function Add-UnknownModelPacks {
         $m | Add-Member -NotePropertyName Pack -NotePropertyValue $pack -Force
         $m | Add-Member -NotePropertyName PackText -NotePropertyValue $text -Force -PassThru
     }
+}
+
+function Get-MissingDriverPacks {
+    <#
+    .SYNOPSIS
+        The maker's pack for every Driver Library row whose folder is missing or holds no drivers (Patrick,
+        2026-12-05: when the files are missing, the console finds them online and downloads them by itself).
+        Reads each Dell, HP and Lenovo catalog once (cached for a day). Returns Packs (one per download link),
+        NotFound (rows whose model is not in its maker's catalog, or another maker) and Errors (catalogs that could
+        not be read). -Rows: the library rows (tests); by default read from the content root.
+    #>
+    param([Parameter(Mandatory)][string]$ContentRoot, [object[]]$Rows, [hashtable]$CatalogPaths = @{})
+    if (-not $PSBoundParameters.ContainsKey('Rows')) { $Rows = @(Get-DriverCatalogRows -ContentRoot $ContentRoot) }
+    $want = @(foreach ($r in @($Rows)) {
+        if ("$($r.Status)" -notin 'Missing folder', 'No .inf files' -or -not $r.Path) { continue }
+        if (Test-VirtualMachineModel -Maker $r.Maker -Model $r.Model) { continue }
+        [pscustomobject]@{ Maker = "$($r.Maker)"; Model = "$($r.Model)"; Sku = "$($r.Sku)"; MachineType = "$($r.MachineType)"; Path = "$($r.Path)" }
+    })
+    $packs = [ordered]@{}; $notFound = @(); $errors = @()
+    if ($want) {
+        foreach ($m in @(Add-UnknownModelPacks -Models $want -CatalogPaths $CatalogPaths)) {
+            if ($m.Pack) { if (-not $packs.Contains("$($m.Pack.Url)")) { $packs["$($m.Pack.Url)"] = $m.Pack } }
+            elseif ($m.PackText -like 'Could not read*') { $errors += $m.PackText; $notFound += $m }
+            else { $notFound += $m }
+        }
+    }
+    [pscustomobject]@{ Packs = @($packs.Values); NotFound = @($notFound); Errors = @($errors | Select-Object -Unique) }
 }
 
 function Set-UnknownModelInbox {
@@ -283,6 +321,6 @@ function Get-DeployPreview {
     $lines
 }
 
-Export-ModuleMember -Function Get-DriverReportDir, Get-DriverReportRecords, Get-UnknownModels, Find-VendorPackForModel,
+Export-ModuleMember -Function Get-DriverReportDir, Get-DriverReportRecords, Get-UnknownModels, Find-VendorPackForModel, Test-VirtualMachineModel, Get-MissingDriverPacks,
     ConvertFrom-AgentCheckInIdentity, Get-FleetDriverPackPaths,
     Add-UnknownModelPacks, Set-UnknownModelInbox, Get-DeployPreviewModels, Get-DeployPreview

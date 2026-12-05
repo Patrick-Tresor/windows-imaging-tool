@@ -1,8 +1,6 @@
 {
   "_comment": "Paths are relative to <ContentRoot>\\Drivers. Matched most-specific first: sku, model, modelPattern, then the maker fallback.",
-  "entries": [
-    { "maker": "Microsoft Corporation", "model": "Virtual Machine", "path": null }
-  ],
+  "entries": [],
   "fallbacks": {
     "Dell":   "Dell\\_Generic WinPE-Storage-Net",
     "HP":     "HP\\_Generic WinPE-Storage-Net",

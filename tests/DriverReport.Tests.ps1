@@ -124,6 +124,23 @@ try {
     $bad = @(Add-UnknownModelPacks -Models @($u) -CatalogPaths @{ Dell = (Join-Path $root 'nope.xml') } 3>$null)
     Assert-Equal ($bad[0].PackText -like 'Could not read the Dell catalog*') $true 'packs: catalog errors are shown on the row'
 
+    # Missing driver files: every library row whose folder is missing or empty gets its maker's pack, found by any of
+    # its SKUs or machine types (one download per pack); virtual machines and rows with drivers are left alone.
+    $libRows = @(
+        [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5540'; Sku = 'FFFF, 0B0C'; MachineType = ''; Path = 'Dell\Latitude 5540'; Status = 'Missing folder' }
+        [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5540'; Sku = '0B0C'; MachineType = ''; Path = 'Dell\Old 5540'; Status = 'Missing folder' }
+        [pscustomobject]@{ Maker = 'Lenovo'; Model = 'ThinkPad T14 Gen 4 Type 21HD 21HE'; Sku = ''; MachineType = '21HE, 21HD'; Path = 'Lenovo\T14'; Status = 'No .inf files' }
+        [pscustomobject]@{ Maker = 'HP'; Model = 'HP EliteBook 840 14 inch G9 Notebook PC'; Sku = '8A86'; MachineType = ''; Path = 'HP\840'; Status = '12 drivers' }
+        [pscustomobject]@{ Maker = 'Microsoft Corporation'; Model = 'Virtual Machine'; Sku = ''; MachineType = ''; Path = 'VM'; Status = 'Missing folder' }
+        [pscustomobject]@{ Maker = 'Acme'; Model = 'Box 1'; Sku = ''; MachineType = ''; Path = 'Acme\Box 1'; Status = 'Missing folder' }
+    )
+    $missPaths = @{ Dell = $paths.Dell; HP = $paths.HP; Lenovo = (Join-Path $fixtures 'catalogv2.xml') }
+    $miss = Get-MissingDriverPacks -ContentRoot $root -Rows $libRows -CatalogPaths $missPaths
+    Assert-Equal ((@($miss.Packs | ForEach-Object Model) | Sort-Object) -join ',') 'Latitude 5540,ThinkPad T14 Gen 4' 'missing files: the maker''s pack for each row, once per pack'
+    Assert-Equal (@($miss.NotFound | ForEach-Object Path) -join ',') 'Acme\Box 1' 'missing files: other makers can''t be found; the VM and rows with drivers are skipped'
+    Assert-Equal @((Get-MissingDriverPacks -ContentRoot $root -Rows @($libRows[3]) -CatalogPaths $missPaths).Packs).Count 0 'missing files: nothing missing, nothing to download'
+    Assert-Equal "$(Test-VirtualMachineModel -Maker 'Microsoft Corporation' -Model 'Virtual Machine')|$(Test-VirtualMachineModel -Maker 'VMware, Inc.' -Model 'VMware20,1')|$(Test-VirtualMachineModel -Maker 'Dell Inc.' -Model 'Latitude 5521')" 'True|True|False' 'virtual machines need no driver pack'
+
     # Fixing a model takes it off the report: downloading its pack, or marking it inbox only.
     Register-DriverPack -ContentRoot $root -Pack $dellPack -Path 'Dell\Latitude 5540' | Out-Null
     Assert-Equal ((@(Get-UnknownModels -ContentRoot $root)).Model -contains 'Latitude 5540') $true 'report: registered but folder not extracted is still listed'
