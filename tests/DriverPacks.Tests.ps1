@@ -452,4 +452,19 @@ try {
     Assert-Equal ((Format-VendorDriverPack @($r.Packs)[0]) -like 'Lenovo ThinkPad T570 - Windows 10 20H2*') $true 'find online: an older model gets its Windows 10 pack, and says so'
 } finally { Remove-Item $anyXml -Force -ErrorAction SilentlyContinue }
 
+# Missing driver files downloaded by the console itself: each pack at most once a day, so a failed one is not
+# downloaded again on every refresh; the record is kept in a small file.
+$autoState = [IO.Path]::Combine([IO.Path]::GetTempPath(), "auto-dl-$([guid]::NewGuid().ToString('N'))", 'auto-driver-downloads.json')
+try {
+    $a = [pscustomobject]@{ Model = 'A'; Url = 'https://example.test/a.exe' }
+    $b = [pscustomobject]@{ Model = 'B'; Url = 'https://example.test/b.exe' }
+    $t0 = [datetime]'2026-12-05T10:00:00'
+    Assert-Equal (@(Select-AutoDownloadPacks -Packs @($a) -StatePath $autoState -Now $t0).Model -join ',') 'A' 'auto download: a missing pack is downloaded'
+    Assert-Equal (@(Select-AutoDownloadPacks -Packs @($a, $b) -StatePath $autoState -Now $t0.AddHours(2)).Model -join ',') 'B' 'auto download: not the same pack again the same day'
+    Assert-Equal (@(Select-AutoDownloadPacks -Packs @($a, $b) -StatePath $autoState -Now $t0.AddHours(25)).Model -join ',') 'A' 'auto download: tried again the next day'
+    Assert-Equal @(Select-AutoDownloadPacks -Packs @() -StatePath $autoState -Now $t0).Count 0 'auto download: nothing missing, nothing to do'
+    Set-Content -LiteralPath $autoState -Value 'not json'
+    Assert-Equal (@(Select-AutoDownloadPacks -Packs @($a) -StatePath $autoState -Now $t0).Model -join ',') 'A' 'auto download: an unreadable record starts over'
+} finally { Remove-Item ([IO.Path]::GetDirectoryName($autoState)) -Recurse -Force -ErrorAction SilentlyContinue }
+
 Complete-Tests 'All tests passed'

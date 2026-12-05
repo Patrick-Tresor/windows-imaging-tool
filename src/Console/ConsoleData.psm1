@@ -125,8 +125,10 @@ function Get-DriverCatalog {
 }
 
 # The example rows the repo's driver-catalog.json used to seed every new content root with (Patrick, 2026-11-11:
-# "remove all the demo driver"). Remove-SampleDriverEntries takes them out of existing content roots.
+# "remove all the demo driver"). Remove-SampleDriverEntries takes them out of existing content roots. The
+# Microsoft Corporation Virtual Machine row (inbox drivers only) goes too (Patrick, 2026-12-05: don't show it).
 $script:SampleDriverEntries = @(
+    'Microsoft Corporation|model|Virtual Machine|',
     'Dell|sku|0B0B|Dell\Latitude 5440', 'Dell|model|Latitude 5440|Dell\Latitude 5440',
     'Dell|modelPattern|OptiPlex 70*0*|Dell\OptiPlex 7000 Series',
     'HP|sku|8A86|HP\EliteBook 840 G9', 'HP|model|HP EliteBook 840 14 inch G9 Notebook PC|HP\EliteBook 840 G9',
@@ -151,7 +153,7 @@ function Remove-SampleDriverEntries {
             $props = @($e.PSObject.Properties | Where-Object { $_.Value -and $_.Name -in 'sku', 'machineType', 'model', 'modelPattern' })
             if ($props.Count -eq 1 -and $e.$k -and ("$($e.maker)|$k|$($e.$k)|$($e.path)" -in $script:SampleDriverEntries)) { $sample = $true }
         }
-        if ($sample) {
+        if ($sample -and $e.path) {
             $full = Join-ContentPath $ContentRoot "Drivers\$($e.path)"
             if (@(Get-ChildItem -Path $full -Filter *.inf -Recurse -File -ErrorAction SilentlyContinue).Count) { $sample = $false }
         }

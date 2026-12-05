@@ -79,13 +79,20 @@ menu (the buttons under a list add something new or run the page's main action).
   library downloaded. Such a row's Status says **Newer pack: A12, 2026-11-02** (point at it for the version
   you have); right-click it for **Download the newer pack**. The old drivers stay until the new ones are
   extracted. Packs imported by hand are not checked.
+  **Missing driver files**: the same check finds, in its maker's catalog (by SKU, machine type, then
+  model), the pack of every Dell, HP or Lenovo row whose folder is missing or holds no drivers, and
+  downloads it by itself; the row shows the download. Each pack is tried at most once a day, so a
+  failed download is not started again on every refresh (the row keeps its reason; right-click
+  **Open the log**). A model its maker's catalog doesn't have keeps **Missing folder**: point at it
+  for why, and import the pack by hand. Virtual machines (Hyper-V, VMware...) need no pack: they are
+  not listed.
   **Deployed without a driver pack** shows, on the same page and only when there
   are any, the models without their pack: deployed PCs that got the maker
   fallback, inbox drivers only, or a catalog entry whose folder is missing, and
   PCs whose agent checks in with a model the library has no pack for (seen before
   they are reimaged), with how many PCs and which ones. **Find its pack** puts the selected model's pack
   in the Find a model online list, ready for **Download**. **No pack needed**
-  marks a model (a VM, say) as needing no pack.
+  marks a model as needing no pack.
 - **Apps and Tasks**: one list of application packs and task scripts, with
   when each runs. **Find an app online** (at the top) adds an application from the winget catalog
   (see Applications and Tasks below). **New application...** opens the pack builder, **New task...**

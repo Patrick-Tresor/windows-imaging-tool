@@ -1223,6 +1223,8 @@ $window.Add_Closing({
 # Newer driver packs: each time the Driver Library opens, the Dell, HP and Lenovo catalogs (read from the cache,
 # downloaded at most once a day) are checked in the background for packs newer than the downloaded ones in the
 # library. Their rows say "Newer pack: A12, 2026-11-02"; right-click > Download the newer pack (Patrick, 2026-11-30).
+# The same check finds the pack of every row whose folder is missing or empty and downloads it by itself, each pack
+# at most once a day (Patrick, 2026-12-05: when the files are missing, look online and download them).
 $script:driverUpdates = @{}
 $script:driverUpdateCheck = $null
 $script:driverUpdateTimer = [Windows.Threading.DispatcherTimer]::new()
@@ -1233,10 +1235,13 @@ function Start-DriverUpdateCheck {
     if ($script:driverUpdateCheck -or -not (Test-ContentRoot $script:root)) { return }
     $ps = [powershell]::Create()
     [void]$ps.AddScript({
-        param($Module, $Root)
+        param($Module, $Report, $Root)
         Import-Module $Module -Force
-        Get-DriverPackUpdates -ContentRoot $Root
-    }).AddArgument((Join-Path $PSScriptRoot 'DriverPacks.psm1')).AddArgument($script:root)
+        Import-Module $Report -Force
+        $u = Get-DriverPackUpdates -ContentRoot $Root
+        $missing = try { Get-MissingDriverPacks -ContentRoot $Root } catch { [pscustomobject]@{ Packs = @(); NotFound = @(); Errors = @("$($_.Exception.Message)") } }
+        [pscustomobject]@{ Updates = @($u.Updates); Errors = @($u.Errors); Missing = $missing }
+    }).AddArgument((Join-Path $PSScriptRoot 'DriverPacks.psm1')).AddArgument((Join-Path $PSScriptRoot 'DriverReport.psm1')).AddArgument($script:root)
     $script:driverUpdateCheck = [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke(); Root = $script:root }
     $script:driverUpdateTimer.Start()
 }
@@ -1255,9 +1260,29 @@ function Complete-DriverUpdateCheck {
         $script:driverUpdates = $found
     } catch { return } finally { try { $c.PS.Dispose() } catch { } }
     Show-DriverPackUpdates
+    if (Start-MissingDriverDownloads -Missing $r.Missing) { return }
     if ($script:driverUpdates.Count -and $ui.Tabs.SelectedItem -eq $ui.TabDrivers) {
         Set-Status "$($script:driverUpdates.Count) driver pack(s) have a newer version from their maker. Right-click the row: Download the newer pack."
     }
+}
+
+function Start-MissingDriverDownloads {
+    # Downloads the packs of the library rows whose folder is missing or empty (Get-MissingDriverPacks): their rows
+    # show the download like any other. Skips a pack already downloading, and one started in the last day
+    # (Select-AutoDownloadPacks), so a failed one is not retried on every refresh. True when downloads started.
+    param($Missing)
+    if (-not $Missing -or -not (Test-ContentRoot $script:root)) { return $false }
+    foreach ($m in @($Missing.NotFound)) {
+        $row = @($script:drivers | Where-Object { $_.Path -eq $m.Path -and -not $_.DownloadJob })[0]
+        if ($row) { $row.StatusTip = "$($row.Status): $($m.PackText). Import the pack by hand (Import...)." }
+    }
+    $busy = @($script:WindowlessJobs | Where-Object { $_.Packs -and -not ($_.View -and $_.View.Finished) } | ForEach-Object { @($_.Packs) } | ForEach-Object { "$($_.Url)" })
+    $packs = @(Select-AutoDownloadPacks -Packs @(@($Missing.Packs) | Where-Object { "$($_.Url)" -notin $busy }))
+    if (-not $packs) { return $false }
+    Start-DriverPackDownload -Packs $packs -ContentRoot $script:root -SrcDir $srcDir -Owner $window | Out-Null
+    $names = (@($packs | ForEach-Object { Format-DriverPackName $_ }) -join ', ')
+    Set-Status "Driver files missing: downloading $(if ($packs.Count -eq 1) { 'the pack' } else { "$($packs.Count) packs" }) from the maker by itself ($names). The rows show the progress."
+    $true
 }
 
 function Show-DriverPackUpdates {
