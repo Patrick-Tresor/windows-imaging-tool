@@ -194,6 +194,11 @@ All three use the same WinPE image and the same `Deploy-Image.ps1`. Only the
    stand-ins for the rest) and uses that as its content root; `Get-ContentServiceItem` downloads what the deploy
    uses onto `W:\_ImagingContent` after partitioning. Requests are HMAC-signed with the answer file key. For
    networks that drop TCP 445 from PCs not in Windows yet.
+4. **Wired network sign-in (802.1X)**: when `deploy-settings.json` has `network.signIn`, `Find-ContentRoot`
+   first runs `Connect-WiredSignIn` (`src/NetworkSignIn.psm1`): `net start dot3svc`, `netsh lan add profile`
+   (PEAP/MS-CHAP v2, no server validation) and `netsh lan set eapuserdata` with the share account on every wired
+   adapter, then `ipconfig /renew` and waits for an address. The account file (clear-text password) is
+   deleted right after `netsh` reads it.
 
 Every medium boots both UEFI and legacy BIOS;
 the deploy itself stops on a PC that started WinPE in legacy BIOS mode. The ISO carries both

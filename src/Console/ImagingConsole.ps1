@@ -118,6 +118,7 @@ Import-Module (Join-Path $srcDir 'PcHealth.psm1') -Force
 Import-Module (Join-Path $srcDir 'Warranty.psm1') -Force
 Import-Module (Join-Path $srcDir 'ToolVersion.psm1') -Force
 Import-Module (Join-Path $srcDir 'ContentService.psm1') -Force
+Import-Module (Join-Path $srcDir 'NetworkSignIn.psm1') -Force   # Test-WiredSignInEnabled (Deploy Settings)
 . (Join-Path $PSScriptRoot 'CaptureWizard.ps1')
 . (Join-Path $PSScriptRoot 'AnswerEditor.ps1')
 . (Join-Path $PSScriptRoot 'ImageVersions.ps1')
@@ -387,6 +388,7 @@ function Update-Settings {
     $ui.TxtMaxAtOnce.Text = if ($max -gt 0) { "$max" } else { '' }
     $ui.TxtContentUrl.Text = if ($s.PSObject.Properties['contentService'] -and $s.contentService -and $s.contentService.PSObject.Properties['url']) { "$($s.contentService.url)" } else { '' }
     Update-ContentServiceHint
+    $ui.ChkNetworkSignIn.IsChecked = Test-WiredSignInEnabled $s
     # 5. Message when a deploy ends.
     $n = if ($s.PSObject.Properties['notify'] -and $s.notify) { $s.notify } else { [pscustomobject]@{} }
     $nget = { param($k) if ($n.PSObject.Properties[$k] -and $null -ne $n.$k) { "$($n.$k)" } else { '' } }
@@ -2373,6 +2375,11 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
         catch { Show-Error "The content service installer could not be put in $(Join-Path $script:root 'ContentService'): $($_.Exception.Message)" }
     }
     if ($oldUrl -ne $contentUrl) { $r.MediaOutOfDate = $true }
+    # Wired network sign-in (802.1X) in WinPE: network.signIn, read by Find-ContentRoot.
+    $signIn = [bool]$ui.ChkNetworkSignIn.IsChecked
+    if ($signIn -ne (Test-WiredSignInEnabled $s)) { $r.MediaOutOfDate = $true }
+    $s.PSObject.Properties.Remove('network')
+    if ($signIn) { $s | Add-Member -NotePropertyName network -NotePropertyValue ([pscustomobject]@{ signIn = $true }) }
     $notifyBefore = if ($s.PSObject.Properties['notify']) { $s.notify | ConvertTo-Json -Compress } else { '' }
     $s.PSObject.Properties.Remove('notify')
     if ($notifyPage.Settings) { $s | Add-Member -NotePropertyName notify -NotePropertyValue $notifyPage.Settings }

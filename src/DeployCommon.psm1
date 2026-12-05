@@ -1,6 +1,7 @@
 # Shared helpers for capture and deploy. Runs in WinPE (PowerShell 5.1, WinPE-PowerShell component).
 
 Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
+Import-Module (Join-Path $PSScriptRoot 'NetworkSignIn.psm1')   # Connect-WiredSignIn (802.1X) for Find-ContentRoot
 
 $script:LogPath = 'X:\Windows\Temp\Deploy.log'
 
@@ -804,6 +805,16 @@ function Find-ContentRoot {
     if (-not $net.Ok) { throw ($(if ($networkStick) { 'This stick loads the images from the network. ' }) + (Get-NoNetworkMessage -Adapters $net.Adapters)) }
 
     $cred = Get-ShareCredential -SettingsPath $SettingsPath -Decrypt $Decrypt
+    # Networks where a switch port only lets a PC through once it signs in (802.1X): WinPE signs in with the share
+    # account, as Windows does, then waits for the address the normal network gives it.
+    if (Test-WiredSignInEnabled $settings) {
+        if (-not $cred.User -or -not $cred.Password) {
+            Write-DeployLog 'Network sign-in is on in Deploy Settings, but there is no share account and password to sign in with' -Level WARN
+        } elseif (Connect-WiredSignIn -Account $cred.User -Password $cred.Password -WorkDir $env:TEMP) {
+            $net = Wait-DeployNetwork
+            Write-DeployLog "Network after sign-in: $($net.Text)"
+        }
+    }
     # The server's full name and IP addresses, written when the boot image was built: WinPE may not resolve the short name.
     $hostsPath = [IO.Path]::Combine((Split-Path $SettingsPath -Parent), 'share-hosts.json')
     $hosts = @(try { if ([IO.File]::Exists($hostsPath)) { $h = [IO.File]::ReadAllText($hostsPath) | ConvertFrom-Json; @($h.fqdn) + @($h.ips) } } catch { })

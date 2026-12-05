@@ -182,7 +182,12 @@ menu (the buttons under a list add something new or run the page's main action).
   2) The Active Directory account WinPE signs in
   with: type its password in the console (saved encrypted in
   `deploy-settings.json`, like the answer files' passwords, no password file) and click **Test connection** to check the sign-in and
-  that the Dashboard's `Status` folder can be written. 3) Active Directory: the
+  that the Dashboard's `Status` folder can be written. **Sign in to the wired network with this account
+  (802.1X)**: for switch ports that only let a PC through once it signs in (Windows does it with a Group
+  Policy wired profile; a PC in WinPE gets a restricted address where only DNS answers). WinPE starts Wired
+  AutoConfig (`WinPE-Dot3Svc`, in every boot image), signs in with this account (PEAP with MS-CHAP v2, no
+  server certificate check), asks DHCP again and then maps the share; `Deploy.log` has the sign-in lines.
+  The account must be allowed on the wired network. Rebuild the sticks after changing it. 3) Active Directory: the
   **Domain controller** the Computers tab reads, left empty when the console PC
   is joined to the domain. 4) Checks after deploy: they always run; only the devices to ignore are set here.
   5) **Message when a deploy ends**: each PC sends one message to a Teams channel (a Workflows
