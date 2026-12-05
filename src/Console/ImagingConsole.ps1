@@ -357,6 +357,7 @@ function Update-Drivers {
     }
     # Packs downloading now show in their rows again (a new row on top for a model not in the library yet).
     Update-DriverDownloadRows
+    Show-DriverUpdateBanner
     $script:rowsDrivers = $script:drivers
     Set-ListFilter -Grid $ui.GridDrivers -Rows $script:rowsDrivers -Box $ui.TxtFilterDrivers
     Update-MediaPacks
@@ -1264,7 +1265,7 @@ function Complete-DriverUpdateCheck {
     Show-DriverPackUpdates
     if (Start-MissingDriverDownloads -Missing $r.Missing) { return }
     if ($script:driverUpdates.Count -and $ui.Tabs.SelectedItem -eq $ui.TabDrivers) {
-        Set-Status "$($script:driverUpdates.Count) driver pack(s) have a newer version from their maker. Right-click the row: Download the newer pack."
+        Set-Status "$($script:driverUpdates.Count) driver pack(s) have a newer version from their maker. Click Update above the library."
     }
 }
 
@@ -1287,8 +1288,39 @@ function Start-MissingDriverDownloads {
     $true
 }
 
+function Get-PendingDriverUpdates {
+    # The newer packs not already downloading, one per library folder.
+    @(foreach ($k in @($script:driverUpdates.Keys)) {
+        $u = $script:driverUpdates[$k]
+        $row = @($script:drivers | Where-Object { "$($_.Path)" -eq $k })[0]
+        if ($u -and -not ($row -and $row.DownloadJob)) { $u }
+    })
+}
+
+function Show-DriverUpdateBanner {
+    # Above the library: which packs have a newer version, and an Update button for them all (Patrick, 2026-12-05).
+    $pending = @(Get-PendingDriverUpdates)
+    if (-not $pending) { $ui.BdrDriverUpdates.Visibility = 'Collapsed'; return }
+    $names = @($pending | ForEach-Object { "$(Format-DriverPackName $_.Pack) ($(@($_.Pack.Version, $_.Pack.Released | Where-Object { $_ }) -join ', '))" })
+    $ui.TxtDriverUpdates.Text = $(if ($pending.Count -eq 1) { "A newer driver pack is available: $($names[0])." } else { "$($pending.Count) newer driver packs are available: $($names -join '; ')." }) + ' Click Update to download.'
+    $ui.BtnDriverUpdateAll.Content = if ($pending.Count -eq 1) { 'Update' } else { "Update all ($($pending.Count))" }
+    $ui.BdrDriverUpdates.Visibility = 'Visible'
+}
+
+function Start-AllDriverPackUpdates {
+    $pending = @(Get-PendingDriverUpdates)
+    if (-not $pending -or -not (Test-RootReady)) { return }
+    Start-DriverPackDownload -Packs @($pending | ForEach-Object { $_.Pack }) -ContentRoot $script:root -SrcDir $srcDir -Owner $window | Out-Null
+    foreach ($u in $pending) { $script:driverUpdates.Remove("$($u.Path)") }
+    Show-DriverUpdateBanner
+    Set-Status "Downloading $($pending.Count) newer driver pack(s). Their rows show the progress; the old drivers stay until the new ones are extracted."
+}
+$ui.BtnDriverUpdateAll.Add_Click({ Invoke-Safely { Start-AllDriverPackUpdates } })
+
 function Show-DriverPackUpdates {
-    # The rows whose pack has a newer version say so in Status (the drivers count goes to the tooltip).
+    # The rows whose pack has a newer version say so in Status (the drivers count goes to the tooltip), and the
+    # banner above the library lists them with an Update button.
+    Show-DriverUpdateBanner
     foreach ($row in @($script:drivers)) {
         if ($row.DownloadJob -or -not $row.Path) { continue }
         $u = $script:driverUpdates["$($row.Path)"]
@@ -1305,6 +1337,7 @@ function Start-DriverPackUpdate {
     $p = $u.Pack
     Start-DriverPackDownload -Packs @($p) -ContentRoot $script:root -SrcDir $srcDir -Owner $window
     $script:driverUpdates.Remove("$($u.Path)")
+    Show-DriverUpdateBanner
     Set-Status "Downloading the newer $(Format-DriverPackName $p) driver pack ($($p.SizeMB) MB). Its row shows the progress; the old drivers stay until the new ones are extracted."
 }
 

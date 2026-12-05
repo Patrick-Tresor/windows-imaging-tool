@@ -77,7 +77,8 @@ menu (the buttons under a list add something new or run the page's main action).
   **Newer driver packs**: each time the page opens, the Dell, HP and Lenovo catalogs (read from the
   cache, downloaded at most once a day) are checked in the background for packs newer than the ones the
   library downloaded. Such a row's Status says **Newer pack: A12, 2026-11-02** (point at it for the version
-  you have); right-click it for **Download the newer pack**. The old drivers stay until the new ones are
+  you have), and a blue bar above the library lists them with an **Update** button that downloads them
+  all (or right-click one row for **Download the newer pack**). The old drivers stay until the new ones are
   extracted. Packs imported by hand are not checked.
   **Missing driver files**: the same check finds, in its maker's catalog (by SKU, machine type, then
   model), the pack of every Dell, HP or Lenovo row whose folder is missing or holds no drivers, and
