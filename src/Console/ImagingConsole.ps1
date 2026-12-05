@@ -357,9 +357,9 @@ function Update-Drivers {
     }
     # Packs downloading now show in their rows again (a new row on top for a model not in the library yet).
     Update-DriverDownloadRows
-    Show-DriverUpdateBanner
     $script:rowsDrivers = $script:drivers
     Set-ListFilter -Grid $ui.GridDrivers -Rows $script:rowsDrivers -Box $ui.TxtFilterDrivers
+    Show-DriverUpdateBanner   # after the download rows: a pack downloading now is not offered again
     Update-MediaPacks
     # Models deployed (or checking in through the agent) without their driver pack, above the library; hidden when
     # every PC has its pack.
