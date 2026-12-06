@@ -266,9 +266,8 @@ function Import-WinPEDrivers {
 }
 
 function Format-WinPEDriverReport {
-    # One log line from config\winpe-drivers.json (written by New-DeploymentMedia.ps1); $null Report means an older build.
-    param($Report)
-    if (-not $Report) { return 'This boot image has no WinPE driver report: it was built before WinPE drivers were added. Rebuild the media.' }
+    # One log line from config\winpe-drivers.json (written by New-DeploymentMedia.ps1).
+    param([Parameter(Mandatory)]$Report)
     $parts = @(foreach ($s in @($Report.sources)) { "$($s.name): $($s.added) added$(if (@($s.failed).Count) { ", $(@($s.failed).Count) failed" })" })
     $text = if ($parts) { "WinPE drivers in this boot image (built $($Report.built)): $($parts -join '; ')." } else { "No extra WinPE drivers in this boot image (built $($Report.built))." }
     if ($Report.problem) { $text += " $($Report.problem)" }
@@ -278,7 +277,7 @@ function Format-WinPEDriverReport {
 function Write-WinPEDriverReport {
     param([Parameter(Mandatory)][string]$Path)
     $r = if (Test-Path $Path) { try { Get-Content -Raw $Path | ConvertFrom-Json } catch { $null } } else { $null }
-    Write-DeployLog (Format-WinPEDriverReport $r) -Level $(if ($r -and $r.vmd) { 'INFO' } else { 'WARN' })
+    if ($r) { Write-DeployLog (Format-WinPEDriverReport $r) -Level $(if ($r.vmd) { 'INFO' } else { 'WARN' }) }
 }
 
 function Get-DevicesWithoutDriver {

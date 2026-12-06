@@ -86,7 +86,6 @@ foreach ($f in Get-ChildItem (Join-Path $repo 'src') -Recurse -Include *.ps1, *.
 # Progress while drivers go into boot.wim: number, folder and name, elapsed time.
 
 # The log line saying which WinPE drivers the boot image has (config\winpe-drivers.json from the build).
-Assert-Equal (Format-WinPEDriverReport $null) 'This boot image has no WinPE driver report: it was built before WinPE drivers were added. Rebuild the media.' 'winpe report: older build'
 $report = [pscustomobject]@{ built = '2026-11-02 10:40'; vmd = $true; problem = $null
     sources = @([pscustomobject]@{ name = 'Dell WinPE 11 driver pack A11'; added = 87; failed = @('bad.inf') }) }
 Assert-Equal (Format-WinPEDriverReport $report) 'WinPE drivers in this boot image (built 2026-11-02 10:40): Dell WinPE 11 driver pack A11: 87 added, 1 failed. Intel RST/VMD storage driver: yes.' 'winpe report: pack added with VMD'
