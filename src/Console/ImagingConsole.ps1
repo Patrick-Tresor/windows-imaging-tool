@@ -410,7 +410,6 @@ function Update-Settings {
     $ui.TxtNotifySmtp.Text = (& $nget 'smtpServer') + $(if ((& $nget 'smtpServer') -and $port -and $port -ne '25') { ":$port" } else { '' })
     $ui.TxtNotifyFrom.Text = & $nget 'from'
     $ui.TxtNotifyTest.Text = ''
-    $ui.ChkNotifyWeekly.IsChecked = Test-WeeklySummaryTask
     # One setting for every deploy-ended message (Patrick, 2026-12-06): Teams/mail when deploy-settings has a
     # "notify"; otherwise this PC's notices, unless console.json says "off".
     $ui.CmbNotifyWhere.SelectedIndex = if ($s.PSObject.Properties['notify'] -and $s.notify) { 1 } elseif ($script:deployNoticesOff) { 2 } else { 0 }
@@ -423,13 +422,13 @@ function Update-Settings {
 function Get-NotifyWhere { "$($ui.CmbNotifyWhere.SelectedItem.Tag)" }
 
 function Update-NotifyWhere {
-    # The Teams and mail boxes, the weekly summary and the test buttons only show for "in Teams or by mail".
+    # The Teams and mail boxes and the test button only show for "in Teams or by mail".
     $ui.GrdNotifyRemote.Visibility = if ((Get-NotifyWhere) -eq 'all') { 'Visible' } else { 'Collapsed' }
 }
 
 function Get-NotifyPage {
     # The page's message boxes as deploy-settings "notify" (ConvertTo-NotifySettings): Settings and Problems. Nothing
-    # unless Tell me is "in Teams or by mail": Save then drops "notify" and the weekly summary task.
+    # unless Tell me is "in Teams or by mail": Save then drops "notify".
     if ((Get-NotifyWhere) -ne 'all') { return [pscustomobject]@{ Settings = $null; Problems = @() } }
     ConvertTo-NotifySettings -Only "$($ui.CmbNotifyOnly.SelectedItem.Tag)" -TeamsUrl $ui.TxtNotifyTeams.Text -To $ui.TxtNotifyTo.Text `
         -SmtpServer $ui.TxtNotifySmtp.Text -From $ui.TxtNotifyFrom.Text

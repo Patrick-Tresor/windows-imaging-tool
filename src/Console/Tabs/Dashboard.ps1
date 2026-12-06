@@ -22,22 +22,6 @@ $ui.BtnDashExport.Add_Click({ Invoke-Safely {
     Set-Status "Exported $($report.Count) deployment(s) to $($dlg.FileName)"
 } })
 
-$ui.BtnNotifyWeeklyNow.Add_Click({ Invoke-Safely {
-    # The weekly summary right now, with the boxes as they are (saved or not).
-    if (-not (Test-RootReady)) { return }
-    $page = Get-NotifyPage
-    if ($page.Problems) { $ui.TxtNotifyTest.Text = $page.Problems[0]; return }
-    $n = if ($page.Settings) { Get-DeployNotifySettings ([pscustomobject]@{ notify = $page.Settings }) }
-    if (-not $n) { $ui.TxtNotifyTest.Text = 'Type a Teams webhook, or a mail server and who gets the mail, first.'; return }
-    $folder = Get-DashboardFolder
-    $live = @(if ($folder) { Get-DeploymentStatus -Folder $folder })
-    $history = @(Get-DeploymentHistoryRows -ContentRoot $script:root -DashboardLogFiles @($live | ForEach-Object LogFile))
-    $summary = New-WeeklySummary -Rows (@($live) + @($history))
-    $window.Cursor = [Windows.Input.Cursors]::Wait
-    try { $failed = @(Send-DeployNotice -Notify $n -Subject $summary.Subject -Body $summary.Body) } finally { $window.Cursor = $null }
-    $ui.TxtNotifyTest.Text = if ($failed) { $failed -join ' ' } else { "Sent: $($summary.Subject)" }
-} })
-
 function Open-DashLog {
     $r = $ui.GridDash.SelectedItem
     if (-not $r -or -not $r.LogPath) { Show-Error 'This PC has not sent a log yet.'; return }

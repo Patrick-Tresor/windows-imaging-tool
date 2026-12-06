@@ -85,12 +85,8 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     $notifyChanged = $notifyBefore -ne $(if ($notifyPage.Settings) { $notifyPage.Settings | ConvertTo-Json -Compress } else { '' })
     if ($notifyChanged) { $r.MediaOutOfDate = $true }
     Save-DeploySettings -ContentRoot $script:root -Settings $s
-    # The weekly summary: a scheduled task on this PC (Send-WeeklySummary.ps1), only when a message is set up.
-    $weekly = [bool]$ui.ChkNotifyWeekly.IsChecked -and [bool]$notifyPage.Settings
-    if ($weekly -ne (Test-WeeklySummaryTask)) {
-        try { Set-WeeklySummaryTask -Enable:$weekly -ScriptPath (Join-Path $script:consoleDir 'Send-WeeklySummary.ps1') -ContentRoot $script:root }
-        catch { Show-Error "The weekly summary task could not be $(if ($weekly) { 'created' } else { 'removed' }): $($_.Exception.Message)" }
-    }
+    # The weekly summary was removed (Patrick, 2026-12-06): an old ImagingTool\WeeklySummary task on this PC goes.
+    try { Unregister-ScheduledTask -TaskPath '\ImagingTool\' -TaskName 'WeeklySummary' -Confirm:$false -ErrorAction Stop } catch { }
     Update-MediaKind   # the Media tab names the share a WinPE-only stick loads from
     # The domain controller is this console's own (console.json). The Computers tab's next Search uses this account
     # and domain controller.

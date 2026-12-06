@@ -112,7 +112,7 @@ foreach ($e in 'ExpSettingsShare', 'ExpSettingsAccount', 'ExpSettingsAd', 'ExpSe
     Assert-Equal ($byName.ContainsKey($e) -and $byName[$e].LocalName -eq 'Expander') $true "Deploy Settings: $e folds"
 }
 Assert-Equal ($code -match '\$ui\.ExpSettingsMore\.IsExpanded = \$false') $true 'More settings starts folded'
-foreach ($n in 'TxtMaxAtOnce', 'ChkNetworkSignIn', 'TxtCheckIgnore', 'TxtNotifyTeams', 'ChkNotifyWeekly') {
+foreach ($n in 'TxtMaxAtOnce', 'ChkNetworkSignIn', 'TxtCheckIgnore', 'TxtNotifyTeams') {
     Assert-Equal ($byName[$n] -and $byName['ExpSettingsMore'].OuterXml.Contains("x:Name=`"$n`"")) $true "Deploy Settings: $n is under More settings"
 }
 

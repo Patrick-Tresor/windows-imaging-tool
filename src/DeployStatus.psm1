@@ -967,36 +967,8 @@ function Get-PcDeployHistory {
     })
 }
 
-function New-WeeklySummary {
-    <#
-    .SYNOPSIS
-        The Monday message (Patrick, 2026-12-01): the deployments that started in the last -Days days, counted by how
-        they ended, with the PCs that failed or are not ready named. -Rows are Dashboard and History rows
-        (Get-DeploymentStatus, Get-DeploymentHistoryRows). Returns { Subject, Body, Count }.
-    #>
-    param([object[]]$Rows = @(), [int]$Days = 7, [datetime]$Now = (Get-Date))
-    $since = $Now.AddDays(-$Days)
-    $recent = @($Rows | Where-Object { $_ -and $_.Started -is [datetime] -and $_.Started -ge $since })
-    # One row per deployment: History keeps the final log of a row that was on the Dashboard too.
-    $recent = @($recent | Group-Object { "$($_.Serial)|$(([datetime]$_.Started).ToString('yyyyMMddHHmm'))" } | ForEach-Object { @($_.Group | Sort-Object { [bool]$_.PSObject.Properties['IsHistory'] })[0] })
-    $groups = [ordered]@{ Ready = @(); Warning = @(); 'Not ready' = @(); Failed = @(); Erased = @(); Running = @() }
-    foreach ($r in $recent) {
-        $k = switch -Regex ("$($r.State)") { '^Succeeded$' { 'Ready' } '^Warning$' { 'Warning' } '^Not ready$' { 'Not ready' } '^(Failed|Stalled)$' { 'Failed' } '^Erased$' { 'Erased' } default { 'Running' } }
-        $groups[$k] += $r
-    }
-    $name = { param($r) $n = if ($r.PSObject.Properties['ComputerName'] -and $r.ComputerName) { "$($r.ComputerName)" } else { "$($r.Serial)" }; if ($r.PSObject.Properties['Model'] -and $r.Model) { "$n ($($r.Model))" } else { $n } }
-    $counts = @(foreach ($k in $groups.Keys) { if ($groups[$k].Count) { "$($groups[$k].Count) $($k.ToLowerInvariant())" } })
-    $subject = if ($recent.Count) { "Imaging, last $Days days: $($recent.Count) deployment$(if ($recent.Count -ne 1) { 's' }) ($($counts -join ', '))" } else { "Imaging, last $Days days: no deployment" }
-    $lines = @("From $($since.ToString('yyyy-MM-dd')) to $($Now.ToString('yyyy-MM-dd')).")
-    foreach ($k in 'Failed', 'Not ready', 'Warning') {
-        if (-not $groups[$k].Count) { continue }
-        $lines += "${k}: " + (@($groups[$k] | ForEach-Object { & $name $_ }) -join ', ')
-    }
-    if ($groups['Ready'].Count) { $lines += "Ready: $($groups['Ready'].Count) PC$(if ($groups['Ready'].Count -ne 1) { 's' })." }
-    [pscustomobject]@{ Subject = $subject; Body = ($lines -join [Environment]::NewLine); Count = $recent.Count }
-}
 
-Export-ModuleMember -Function Get-PcDeployHistory, New-WeeklySummary, Get-StatusId, Resolve-StatusTarget, Start-DeployStatus, Resume-DeployStatus, Set-DeployStatus, Set-DeployCheckResult,
+Export-ModuleMember -Function Get-PcDeployHistory, Get-StatusId, Resolve-StatusTarget, Start-DeployStatus, Resume-DeployStatus, Set-DeployStatus, Set-DeployCheckResult,
     Start-LocalProgress, Get-ProgressCancelPath, Receive-ProgressCancel,
     Get-DeployStatusRecord, Get-PrimaryNetworkAddress, Get-StatusFolder, Get-DeploymentStatus, Get-DeploymentSummary,
     Get-DeployChecklist, Get-FailedApps, Get-DeployNotices, Update-DeployAppResults, Update-DeployCheckResults, Update-DeployResultText,

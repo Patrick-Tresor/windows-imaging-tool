@@ -186,43 +186,6 @@ function Test-ShareConnection {
 
 #region Message when a deploy ends
 
-$script:WeeklyTaskPath = '\ImagingTool\'
-$script:WeeklyTaskName = 'WeeklySummary'
-
-function Get-WeeklySummaryAction {
-    # The scheduled task's program and arguments: Send-WeeklySummary.ps1 for this content root, in a hidden window.
-    param([Parameter(Mandatory)][string]$ScriptPath, [Parameter(Mandatory)][string]$ContentRoot)
-    [pscustomobject]@{
-        Execute   = 'powershell.exe'
-        Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`" -ContentRoot `"$($ContentRoot.TrimEnd('\'))`""
-    }
-}
-
-function Test-WeeklySummaryTask {
-    # Is the weekly summary task there (for the Deploy Settings tick box)?
-    try { [bool](Get-ScheduledTask -TaskPath $script:WeeklyTaskPath -TaskName $script:WeeklyTaskName -ErrorAction Stop) } catch { $false }
-}
-
-function Set-WeeklySummaryTask {
-    <#
-    .SYNOPSIS
-        Creates (-Enable) or removes the scheduled task ImagingTool\WeeklySummary on this PC: Mondays at 8:00, as the
-        signed-in user (who can read the share), run at the next sign-in when the PC was off or nobody was signed in.
-    #>
-    param([switch]$Enable, [string]$ScriptPath, [string]$ContentRoot)
-    if (-not $Enable) {
-        if (Test-WeeklySummaryTask) { Unregister-ScheduledTask -TaskPath $script:WeeklyTaskPath -TaskName $script:WeeklyTaskName -Confirm:$false -ErrorAction Stop }
-        return
-    }
-    $a = Get-WeeklySummaryAction -ScriptPath $ScriptPath -ContentRoot $ContentRoot
-    $action = New-ScheduledTaskAction -Execute $a.Execute -Argument $a.Arguments
-    $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At ([datetime]::Today.AddHours(8))
-    $set = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([timespan]::FromMinutes(10))
-    $who = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-    $principal = New-ScheduledTaskPrincipal -UserId $who -LogonType Interactive -RunLevel Limited
-    $null = Register-ScheduledTask -TaskPath $script:WeeklyTaskPath -TaskName $script:WeeklyTaskName -Action $action -Trigger $trigger -Settings $set -Principal $principal -Force -ErrorAction Stop
-}
-
 function ConvertTo-NotifySettings {
     <#
     .SYNOPSIS
