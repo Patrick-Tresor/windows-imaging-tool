@@ -40,13 +40,9 @@ param(
     [string[]]$DriverPacks,          # with -ContentSource: only these driver packs (catalog paths, e.g. 'Dell\Latitude 5440'); default all
     [switch]$NoDriverPacks,          # with -ContentSource: no driver packs at all (PCs get Windows inbox drivers)
     [string]$OutputPath = (Get-Location).Path,
-    [string]$WinPEDrivers,           # optional NIC/storage drivers WinPE itself needs on newer hardware
     [switch]$NoWinPECache,           # add the WinPE components and drivers again instead of reusing the last build's boot.wim
-    [switch]$NoVendorWinPEDrivers,   # don't add any vendor WinPE driver pack (Intel RST/VMD storage, network) to boot.wim
-    [string[]]$WinPEDriverVendors = @('Dell', 'HP'),   # whose WinPE driver packs go into boot.wim: Dell, HP (comma list from the console)
     [string]$SettingsPath,           # deploy-settings.json to bake in; defaults to the repo copy
     [string]$WinPEPasswordFile,      # file holding the WinPE password (read, then deleted when it is in %TEMP%): WinPE asks for it at start
-    [switch]$NoAppDownloads,         # with -ContentSource: don't download online applications onto the stick (each PC downloads them at first boot)
     [switch]$UpdateOnly,             # with -Target Usb: update a stick this tool built (WINPE + DEPLOY) without erasing it
     [switch]$ContentFromShare,       # with -Target Usb: WinPE only on the stick; at deploy it loads everything from the share in the settings
     [string]$ProgressFile,           # JSON file the console's Build progress window reads: each step, its percent and time
@@ -64,13 +60,13 @@ if ($LogPath) {
 }
 # The steps the progress window lists, in the order they run. Only the parameters decide them, so the list is
 # there before anything can fail.
-$appDownloads = $Target -eq 'Usb' -and $ContentSource -and -not $NoAppDownloads
+$appDownloads = $Target -eq 'Usb' -and $ContentSource
 $steps = @(, @('check', 'Checking the ADK and the content'))
 if ($appDownloads) { $steps += , @('apps', 'Downloading online applications') }
 $packDrivers = $Target -eq 'Usb' -and $ContentSource
 if ($packDrivers) { $steps += , @('packdrivers', 'Packing each driver pack into one file') }
 $steps += , @('copype', 'Copying WinPE files')
-if (-not $NoVendorWinPEDrivers) { $steps += , @('pedrivers', 'Getting the WinPE driver packs') }
+$steps += , @('pedrivers', 'Getting the WinPE driver packs')
 $steps += @(
     , @('mount', 'Mounting boot.wim')
     , @('components', 'Adding WinPE components')
@@ -86,7 +82,7 @@ switch ($Target) {
         if ($UpdateOnly) { $steps += @(@('stick', 'Checking what changed on the stick'), @('bootfiles', 'Updating WinPE on the stick')) }
         else { $steps += @(@('stick', 'Partitioning the USB stick'), @('bootfiles', 'Copying WinPE to the stick')) }
         if ($ContentSource) { $steps += , @('content', $(if ($UpdateOnly) { 'Copying changed images and content' } else { 'Copying images and content' })) }
-        if (-not $NoVendorWinPEDrivers -and -not $ContentFromShare) { $steps += , @('packs', 'Copying WinPE driver packs to the stick') }
+        if (-not $ContentFromShare) { $steps += , @('packs', 'Copying WinPE driver packs to the stick') }
     }
     'Wim' { $steps += , @('wim', 'Writing boot.wim') }
 }
@@ -138,8 +134,6 @@ if (-not $SettingsPath) { $SettingsPath = "$repo\config\deploy-settings.json" }
 if ($AnswerFiles -and -not $ContentSource) { throw '-AnswerFiles needs -ContentSource.' }
 # The console passes the names as one comma-separated argument (powershell.exe -File doesn't take arrays).
 $AnswerFiles = @($AnswerFiles | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-$WinPEDriverVendors = @($WinPEDriverVendors | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
-foreach ($v in $WinPEDriverVendors) { if ($v -notin 'Dell', 'HP') { throw "-WinPEDriverVendors: '$v' is not Dell or HP." } }
 if (($DriverPacks -or $NoDriverPacks) -and -not $ContentSource) { throw '-DriverPacks and -NoDriverPacks need -ContentSource.' }
 if ($DriverPacks -and $NoDriverPacks) { throw 'Pass -DriverPacks or -NoDriverPacks, not both.' }
 # Pack folders can contain commas, so the console joins them with | (not allowed in Windows file names).
@@ -249,23 +243,21 @@ $bootWim = Join-Path $WorkDir 'media\sources\boot.wim'
 # into the cache; a build without internet carries on without it. Lenovo publishes no single WinPE pack, but the
 # Intel storage drivers in Dell's pack match the controller, so they cover Lenovo PCs with VMD too.
 $peSources = @(); $peProblem = $null; $vendorPacks = @()
-if (-not $NoVendorWinPEDrivers) {
-    Start-BuildStep 'pedrivers'
-    foreach ($vendor in $WinPEDriverVendors) {
-        Set-BuildStepProgress 'pedrivers' -Detail "$vendor (downloaded once, then taken from the cache)"
-        try {
-            $pack = if ($vendor -eq 'HP') { Save-HpWinPEDriverPack } else { Save-WinPEDriverPack }
-            $vendorPacks += $pack
-            $peSources += [pscustomobject]@{ Path = $pack.Path; Name = $pack.Source }
-        } catch {
-            $msg = "$vendor WinPE driver pack not added: $($_.Exception.Message)"
-            $peProblem = (@($peProblem, $msg) | Where-Object { $_ }) -join ' '
-            Write-Warning $msg
-        }
+Start-BuildStep 'pedrivers'
+foreach ($vendor in 'Dell', 'HP') {
+    Set-BuildStepProgress 'pedrivers' -Detail "$vendor (downloaded once, then taken from the cache)"
+    try {
+        $pack = if ($vendor -eq 'HP') { Save-HpWinPEDriverPack } else { Save-WinPEDriverPack }
+        $vendorPacks += $pack
+        $peSources += [pscustomobject]@{ Path = $pack.Path; Name = $pack.Source }
+    } catch {
+        $msg = "$vendor WinPE driver pack not added: $($_.Exception.Message)"
+        $peProblem = (@($peProblem, $msg) | Where-Object { $_ }) -join ' '
+        Write-Warning $msg
     }
-    Complete-BuildStep 'pedrivers' -Detail $(if ($peProblem) { 'Some packs missing, see the log' } else { (@($vendorPacks | ForEach-Object Source) -join ', ') })
 }
-if ($WinPEDrivers) { $peSources += [pscustomobject]@{ Path = $WinPEDrivers; Name = 'Extra WinPE drivers' } }
+Complete-BuildStep 'pedrivers' -Detail $(if ($peProblem) { 'Some packs missing, see the log' } else { (@($vendorPacks | ForEach-Object Source) -join ', ') })
+# Other NIC/storage drivers WinPE itself needs: put them in Drivers\_WinPE.
 if ($ContentSource -and (Test-Path "$ContentSource\Drivers\_WinPE")) { $peSources += [pscustomobject]@{ Path = "$ContentSource\Drivers\_WinPE"; Name = 'Drivers\_WinPE' } }
 # x64 drivers only (Dell's pack also has x86), each driver once.
 $pePlan = @(Get-WinPEDriverPlan -Sources $peSources)

@@ -73,13 +73,12 @@ try {
     $log = Get-DeploymentLogs -ContentRoot $root | Select-Object -First 1
     Assert-Equal "$($log.Serial)|$($log.Status)|$($log.When.ToString('yyyy-MM-dd HH:mm'))" 'ABC123|OK|2026-10-22 15:30' 'log name is parsed'
 
-    # Settings round-trip. There is no default answer file: an older setup's entry is dropped on save.
+    # Settings round-trip.
     $s = Get-DeploySettings -ContentRoot $root
     $s.share.path = '\\server\Deploy'
-    $s | Add-Member -NotePropertyName defaultAnswerFile -NotePropertyValue 'Lab' -Force
     Save-DeploySettings -ContentRoot $root -Settings $s
     $back = Get-DeploySettings -ContentRoot $root
-    Assert-Equal "$($back.share.path)|$([bool]$back.PSObject.Properties['defaultAnswerFile'])" '\\server\Deploy|False' 'settings round-trip, old defaultAnswerFile dropped'
+    Assert-Equal "$($back.share.path)" '\\server\Deploy' 'settings round-trip'
 
 
     # Answer files.
@@ -119,7 +118,7 @@ try {
     Assert-Equal (@(Get-AnswerFileIssues -ContentRoot $root -Answer $back | Where-Object { $_ -like '*password*' }).Count) 0 'encrypted passwords count as saved'
     $kept = Save-AnswerFromEditor -ContentRoot $root -Answer $back
     Assert-Equal "$((Read-AnswerFile -Path $kept).JoinPasswordEncrypted)" "$($back.JoinPasswordEncrypted)" 'saving again without typing keeps the encrypted password'
-    Assert-Equal (Test-SavedPassword -ContentRoot $root -RelativePath $back.JoinPasswordFile -Encrypted $back.JoinPasswordEncrypted) $true 'the editor shows the password as saved'
+    Assert-Equal (Test-SavedPassword -Encrypted $back.JoinPasswordEncrypted) $true 'the editor shows the password as saved'
     $threw = $false
     try { Save-AnswerFromEditor -ContentRoot $root -Answer $ed -IsNew | Out-Null } catch { $threw = $true }
     Assert-Equal $threw $true 'a new answer file cannot overwrite an existing one'

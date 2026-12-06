@@ -6,7 +6,7 @@ class TaskRow {
     [string]$Phase
     [string]$Script
     [string]$Command
-    [string]$Task      # what the Task column shows: the library task, or Command for an older answer file's plain command
+    [string]$Task      # what the Task column shows: the library task (Command: an older answer file's plain command, refused on save)
 }
 
 function Show-AnswerEditor {
@@ -112,8 +112,8 @@ function Show-AnswerEditor {
     $e.CmbFallback.Text = $a.UILanguageFallback
     $e.TxtLanguagePacks.Text = @($(if ($a.PSObject.Properties['LanguagePacks']) { $a.LanguagePacks })) -join '; '
     $e.ChkAdmin.IsChecked = $a.EnableAdministrator
-    $pwState = { param($file, $enc) if ((Test-SavedPassword -ContentRoot $ContentRoot -RelativePath $file -Encrypted $enc)) { 'A password is saved (encrypted in the answer file). Leave empty to keep it.' } else { 'No password saved yet.' } }
-    $e.TxtAdminPwState.Text = & $pwState $a.AdminPasswordFile $a.AdminPasswordEncrypted
+    $pwState = { param($enc) if ((Test-SavedPassword -Encrypted $enc)) { 'A password is saved (encrypted in the answer file). Leave empty to keep it.' } else { 'No password saved yet.' } }
+    $e.TxtAdminPwState.Text = & $pwState $a.AdminPasswordEncrypted
 
     $e.RbNameWmi.IsChecked = $a.NamingMode -eq 'WMI'
     $e.RbNameCustom.IsChecked = $a.NamingMode -eq 'Custom'
@@ -129,13 +129,13 @@ function Show-AnswerEditor {
     $e.TxtJoinUser.Text = $a.JoinUser
     $e.TxtJoinDomain.Text = $a.JoinDomain
     $e.TxtWorkgroup.Text = $a.Workgroup
-    $e.TxtJoinPwState.Text = & $pwState $a.JoinPasswordFile $a.JoinPasswordEncrypted
+    $e.TxtJoinPwState.Text = & $pwState $a.JoinPasswordEncrypted
 
     $tasks = [Collections.ObjectModel.ObservableCollection[TaskRow]]::new()
     foreach ($t in $a.Tasks) {
         $r = [TaskRow]::new(); $r.Phase = $t.Phase; $r.Command = $t.Command
         $r.Script = if ($t.PSObject.Properties['Script']) { $t.Script } else { '' }
-        # An older answer file's plain command keeps running; its Arguments box holds the command itself.
+        # An older answer file's plain command no longer runs: it shows as Command, and saving says to replace it.
         $r.Task = if ($r.Script) { $r.Script } else { 'Command' }
         $tasks.Add($r)
     }
@@ -306,7 +306,7 @@ function Show-AnswerEditor {
         try {
             & $collect
             # A domain join or Administrator password is required the first time; later it can stay as saved.
-            $joinPwSaved = Test-SavedPassword -ContentRoot $ContentRoot -RelativePath $a.JoinPasswordFile -Encrypted $a.JoinPasswordEncrypted
+            $joinPwSaved = Test-SavedPassword -Encrypted $a.JoinPasswordEncrypted
             $joinProblem = Get-DomainJoinProblem -Answer $a -PasswordTyped ([bool]$e.PwdJoin.Password) -PasswordSaved $joinPwSaved
             if ($joinProblem) {
                 # Show the page and put the cursor in the field that is missing.
@@ -324,7 +324,7 @@ function Show-AnswerEditor {
                 if (Test-ProductKeyValue $a.ProductKey) { [void]$e.TxtProductKey.Focus() } else { [void]$e.CmbTimeZone.Focus() }
                 throw $settingProblem
             }
-            if ($a.EnableAdministrator -and -not $e.PwdAdmin.Password -and -not (Test-SavedPassword -ContentRoot $ContentRoot -RelativePath $a.AdminPasswordFile -Encrypted $a.AdminPasswordEncrypted)) {
+            if ($a.EnableAdministrator -and -not $e.PwdAdmin.Password -and -not (Test-SavedPassword -Encrypted $a.AdminPasswordEncrypted)) {
                 throw 'Enter the Administrator password (Advanced).'
             }
             Save-AnswerFromEditor -ContentRoot $ContentRoot -Answer $a -JoinPassword $e.PwdJoin.Password `

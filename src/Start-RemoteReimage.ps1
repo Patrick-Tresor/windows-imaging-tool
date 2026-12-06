@@ -8,7 +8,7 @@
       1. Its agent must have checked in lately (ImagingAgent.psm1). A PC without one (Install agent on the
          Computers tab puts it there), whose agent is silent, that answers with another name, starts in legacy BIOS
          mode, has a serial many PCs share or is on Wi-Fi only is skipped, with nothing changed on it.
-      2. Writes Reimage\<serial>.json on the share: the answer file, and the name and OU to keep.
+      2. Writes Reimage\<serial>.json on the share: the answer file (it names the PC) and the OU to join it back into.
       3. Puts a job the console signed and the network boot image in Status\Agents\Jobs\<serial>: the agent copies
          WinPE to C:\_ImagingBoot, adds a one-time boot entry, suspends BitLocker for one restart, and restarts
          the PC after a warning. No WinRM or file sharing on the PC is needed.
@@ -23,15 +23,11 @@ param(
     [Parameter(Mandatory)][string]$ContentRoot,     # the deployment share WinPE maps (jobs go there)
     [Parameter(Mandatory)][string]$BootWim,         # the network boot image to start on each PC
     [Parameter(Mandatory)][string]$AnswerFile,
-    [string]$TargetsFile,           # JSON from the console: [{ name, address, ou }]; deleted once read
-    [string[]]$Computers,           # or names/addresses (the answer file's OU and the PC's own name are kept)
-    [switch]$KeepNames,             # each PC keeps its name (else the answer file names it)
-    [switch]$KeepOU,                # each PC joins back into the OU it is in now (from TargetsFile)
-    [int]$RestartDelay = 60,        # seconds of warning for anyone logged on
+    [string]$TargetsFile,           # JSON from the console: [{ name, address, ou }]; deleted once read. Each PC joins back into its OU
+    [string[]]$Computers,           # or names/addresses (these join the answer file's OU)
     [int]$TimeoutMinutes = 20,      # how long to wait for each PC to start its deploy
     [string]$StatusFolder,          # where the agents check in (the Dashboard's folder); default <ContentRoot>\Status
     [string]$KeyRoot,               # the content root whose config\secrets holds the agent signing key; default ContentRoot
-    [int]$AgentPickupMinutes = 10,  # how long an agent has to take its job
     [string]$StartAt,               # a scheduled reimage ('o' date): each agent keeps its job and restarts the PC then
     [string]$ProgressFile,
     [string]$LogPath
@@ -43,6 +39,8 @@ Import-Module (Join-Path $PSScriptRoot 'BuildSteps.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImagingAgent.psm1') -Force
 
 $LogPath = Start-BuildLog -LogPath $LogPath
+$RestartDelay = 60          # seconds of warning for anyone logged on
+$AgentPickupMinutes = 10   # how long an agent has to take its job
 $startTime = $null
 if ($StartAt) {
     $startTime = [datetime]::Parse($StartAt, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime()
@@ -114,7 +112,7 @@ try {
             if (-not $bootHash) { $bootHash = (Get-FileHash -LiteralPath $BootWim -Algorithm SHA256).Hash }
             $p.Serial = "$($agent.serial)"
             $queued = (New-ReimageJob -ContentRoot $ContentRoot -Serial $p.Serial -Uuid "$($agent.uuid)" -AnswerFile $AnswerFile `
-                -ComputerName $p.Name -KeepName:$KeepNames -OU $(if ($KeepOU) { $p.OU } else { '' }) -ExpiresHours ([Math]::Max(2, [Math]::Ceiling($TimeoutMinutes / 60) + 1)) -StartAt $startTime)
+                -ComputerName $p.Name -OU "$($p.OU)" -ExpiresHours ([Math]::Max(2, [Math]::Ceiling($TimeoutMinutes / 60) + 1)) -StartAt $startTime)
             $p.RequestedAt = "$($queued.requestedAt)"
             $p.AgentJob = New-AgentJob -StatusFolder $StatusFolder -PrivateKey $agentKey -CheckIn $agent -BootWim $BootWim -BootWimSha256 $bootHash -DelaySeconds $RestartDelay -StartAt $startTime
             $p.Agent = $agent; $p.State = 'AgentQueued'; $p.QueuedAt = Get-Date

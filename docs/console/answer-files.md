@@ -87,9 +87,8 @@ downloaded once into the console's cache
 (`%LOCALAPPDATA%\ImagingConsole\VendorCatalogs\WinPE`) and reused; the same
 driver in two packs goes in once. Lenovo publishes no single WinPE pack, but the
 Intel storage drivers in Dell's pack match the controller, so they cover Lenovo
-and other PCs with VMD too. The console always adds both; from the command
-line `-WinPEDriverVendors Dell` picks one and `-NoVendorWinPEDrivers` skips
-them. Each pack makes boot.wim bigger. Adding the components and drivers
+and other PCs with VMD too. Both are always added; other drivers WinPE itself
+needs go in `Drivers\_WinPE`. Each pack makes boot.wim bigger. Adding the components and drivers
 takes many minutes, so the result is kept in
 `%LOCALAPPDATA%\ImagingConsole\WinPEBuilds` (the last two builds) and the next
 build reuses it while the ADK, the components and every driver .inf stay the

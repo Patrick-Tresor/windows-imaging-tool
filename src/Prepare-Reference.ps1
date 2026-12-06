@@ -8,7 +8,7 @@
 
     Before sysprep it frees space so the captured image is smaller: Windows Update downloads, the Delivery
     Optimization cache, temp folders, the recycle bin, and old copies of updated Windows components (DISM component
-    cleanup with /ResetBase, so updates already installed can no longer be uninstalled). -SkipCleanup skips that;
+    cleanup with /ResetBase, so updates already installed can no longer be uninstalled);
     -CleanupOnly frees the space and stops without sysprep (for a VM captured with sysprep at deploy); add -ShutDown
     to shut the VM down fully after.
 .EXAMPLE
@@ -22,9 +22,7 @@
 param(
     [switch]$CheckOnly,        # report problems and stop, without running sysprep
     [switch]$RemoveUserApps,   # remove Store apps that are installed for a user but not provisioned (they break sysprep); never the Store itself
-    [string]$Unattend,         # optional answer file passed to sysprep /unattend
     [switch]$SkipRebootCheck,  # a pending restart is only a warning (sysprep at deploy restarts by itself first)
-    [switch]$SkipCleanup,      # don't free space before sysprep
     [switch]$CleanupOnly,      # free space, then stop without sysprep (a VM captured with sysprep at deploy)
     [switch]$ShutDown          # with -CleanupOnly: then shut down fully (shutdown /s /t 0, not Fast Startup's hibernation)
 )
@@ -237,8 +235,7 @@ elseif ($problems.Count) { Write-Host "`nFix the problems above, then run this a
 else { Write-Host 'Reference machine is ready for capture.' -ForegroundColor Green }
 if ($CheckOnly -and -not $CleanupOnly) { return }
 
-if ($SkipCleanup -and -not $CleanupOnly) { Write-Host 'Skipping the clean-up before capture (-SkipCleanup).' }
-else { Invoke-ReferenceCleanup -Keep @($PSScriptRoot, $Unattend) }
+Invoke-ReferenceCleanup -Keep @($PSScriptRoot)
 if ($CleanupOnly) {
     if ($ShutDown) { Write-Host 'Clean-up done. Shutting down; then capture the disk.' -ForegroundColor Green; & shutdown.exe /s /t 0; return }
     Write-Host 'Clean-up done. Shut the VM down (shutdown /s /t 0), then capture its disk.' -ForegroundColor Green; return
@@ -255,6 +252,5 @@ if ($rv -and (@('ActiveScenario', 'ShippedWithReserves') | Where-Object { $rv.PS
 }
 
 $sysprepArgs = @('/generalize', '/oobe', '/shutdown')
-if ($Unattend) { $sysprepArgs += "/unattend:$Unattend" }
 Write-Host 'Running sysprep. The machine shuts down when it finishes; then capture its disk with the capture wizard in the console.'
 & "$env:WINDIR\System32\Sysprep\sysprep.exe" @sysprepArgs

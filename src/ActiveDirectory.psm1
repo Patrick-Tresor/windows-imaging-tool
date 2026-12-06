@@ -142,12 +142,11 @@ function Get-AdDomainFromAccount {
 
 function Resolve-AdDomain {
     # The domain the Computers tab reads: from the domain controller's full name (dc01.corp.local), else from the
-    # Deploy Settings account (user@corp.local), else the one an older console saved, else this PC's own.
-    param([string]$Server, [string]$Account, [string]$Saved, [string]$Default)
+    # Deploy Settings account (user@corp.local), else this PC's own.
+    param([string]$Server, [string]$Account, [string]$Default)
     if ("$Server".Trim() -notmatch '^[\d.]+$' -and "$Server".Trim() -match '^[A-Za-z0-9-]+\.([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+)$') { return $Matches[1].ToLowerInvariant() }
     $d = Get-AdDomainFromAccount $Account
     if ($d) { return $d }
-    if ("$Saved".Trim()) { return "$Saved".Trim() }
     "$Default"
 }
 

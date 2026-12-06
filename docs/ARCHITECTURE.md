@@ -3,7 +3,7 @@
 A hardware-independent imaging tool built on Microsoft's own tooling (Windows ADK,
 WinPE, DISM, Sysprep) and driven by PowerShell. No third-party runtime.
 
-## The four pieces
+## The pieces
 
 | Piece | Runs on | What it does |
 |---|---|---|
@@ -11,7 +11,7 @@ WinPE, DISM, Sysprep) and driven by PowerShell. No third-party runtime.
 | **Capture** (`src/Capture-VMImage.ps1`) | The admin PC, reading the shut-down reference VM's disk file | Captures the sysprepped Windows on the disk to `Images\<name>.wim`; an existing image of that name is replaced once the capture succeeds and kept in `Images\Previous\`. |
 | **Sysprep at deploy** (`src/SysprepAtDeploy.psm1`, `src/Invoke-SysprepAtDeploy.ps1`) | WinPE, then the deployed PC's first start | Optional, for an image captured without sysprep (`Capture-VMImage.ps1 -SysprepAtDeploy`). After applying the image, WinPE sees it is not generalized and sets `HKLM\SYSTEM\Setup` SetupType 2 + CmdLine offline. At the first start that hook starts a SYSTEM task and waits for it, so no logon screen appears; the task runs `Prepare-Reference.ps1 -CheckOnly -RemoveUserApps` and `sysprep /generalize /oobe /quit /unattend` (when sysprep stops on a Store app installed for a user but not provisioned, hr 0x80073cf2, it removes that package for every user and runs sysprep again, the provisioned copy stays), and removes the task and its PreventDeviceEncryption value before sysprep. The deploy screen and the PC show nothing about sysprep; only a failure turns the hook off and is shown on the logon screen and logged to `C:\Windows\Temp\SysprepAtDeploy.log`. |
 | **Image versions** (`src/ImageVersions.psm1`, `src/Invoke-ImageVersion.ps1`) | WinPE and the admin workstation | Keeps earlier images, rolls back, and resolves the version an answer file is pinned to. |
-| **Reimage from Active Directory** (`src/ActiveDirectory.psm1`, `src/RemoteReimage.psm1`, `src/Start-RemoteReimage.ps1`) | Admin workstation, then WinPE | The console's Computers tab lists computer accounts over LDAP (ADSI, no RSAT). A reimage goes through each PC's agent only (a PC with no agent checking in is refused; **Install agent** puts one on over WinRM or the admin share): it writes `Reimage\<serial>.json` on the share and a signed agent job, and the agent copies `Boot\boot.wim` to `C:\_ImagingBoot` with a one-time RAM disk boot entry (`bcdedit /bootsequence`), suspends BitLocker for one restart and restarts. `Deploy-Image.ps1` takes the job by serial (UUID checked) right after mapping the share, moves it to `Reimage\Started`, and deploys its answer file with the kept name and OU, no wizard and no password prompts. |
+| **Reimage from Active Directory** (`src/ActiveDirectory.psm1`, `src/RemoteReimage.psm1`, `src/Start-RemoteReimage.ps1`) | Admin workstation, then WinPE | The console's Computers tab lists computer accounts over LDAP (ADSI, no RSAT). A reimage goes through each PC's agent only (a PC with no agent checking in is refused; **Install agent** puts one on over WinRM or the admin share): it writes `Reimage\<serial>.json` on the share and a signed agent job, and the agent copies `Boot\boot.wim` to `C:\_ImagingBoot` with a one-time RAM disk boot entry (`bcdedit /bootsequence`), suspends BitLocker for one restart and restarts. `Deploy-Image.ps1` takes the job by serial (UUID checked) right after mapping the share, moves it to `Reimage\Started`, and deploys its answer file (which names the PC) into the PC's current OU, no wizard and no password prompts. |
 | **Agent on imaged PCs** (`src/ImagingAgent.psm1`, `src/ImagingAgent.ps1`, `src/Install-RemoteAgent.ps1`) | Deployed PC (SYSTEM task), console | `Deploy-Image.ps1` stages the agent in `C:\ProgramData\ImagingTool\Agent` with `agent.json` (UNC status folder, the console's public key from boot.wim) and `FirstBoot.ps1` registers the task `ImagingTool\Agent`. It checks in to `Status\Agents\<serial>.json` every 5 minutes and polls `Status\Agents\Jobs\<serial>\job.json` every minute. Jobs are RSA-signed by the console (`config\secrets\agent-key.xml`) and bound to serial, UUID and the agent's per-install id; a reimage job carries boot.wim's SHA-256 and the agent runs `Invoke-LocalDiskBoot -Method Local`. `Start-RemoteReimage.ps1` sends reimage jobs through the agent only; a PC whose agent does not pick the job up within 10 minutes is left as it was. |
 | **Driver library** (`config/driver-catalog.json` + `Drivers\`) | The share or USB | Maps a PC's identity (maker, model, SKU / Lenovo machine type) to a driver folder. |
 | **Deploy** (`src/Deploy-Image.ps1`) | WinPE, booted on the target PC | Detects the model, partitions the disk, applies the WIM, injects the matching drivers offline, writes boot files and unattend. |
@@ -39,116 +39,31 @@ and Items for a submenu. `Add-ColumnChooser` gives a grid's column headers a men
 preview) open in `DetailsWindow.xaml` (`Show-DetailsWindow`), not a message box; a hint such as
 "select a PC first" goes to the status bar.
 
-## Deploy wizard
+## WinPE windows
 
-`DeployWizard.psm1` is the window the technician sees in WinPE. WinPE-NetFX
-has no WPF, so it uses WinForms. Its pages are: answer file (with a preview and
-any validation problems), computer name, OU and target disk, applications (the
-answer file's ticked, the rest of the library unticked), and a summary with an
-erase confirmation. It holds no deploy logic: `Deploy-Image.ps1` passes it two
-script blocks, one that reads an answer file and one (`Get-DeployPlan`) that
-maps the answer file's shares and finds the image, driver pack, application
-library and suggested name (from the answer file's naming). So a
-missing image is reported when the answer file is picked, before anything is
-erased. There is no Windows 11 hardware check. The plan also carries extra
-summary lines (BitLocker) that the wizard shows before the ERASE line. The choices come back as a copy of the
-answer object with `DiskNumber`, `OrganizationalUnit` and `Applications`
-replaced, and the deploy continues exactly as for a command-line run.
-`-NoPrompt` and an `Unattended` countdown skip the window;
-a key pressed during the countdown opens it.
+`DeployWizard.psm1` is the WinForms wizard the technician sees in WinPE (WinPE-NetFX has no WPF). It holds no
+deploy logic: `Deploy-Image.ps1` passes it a script block that reads an answer file and one (`Get-DeployPlan`)
+that finds the image, driver pack, applications and suggested name, so a missing image shows before anything is
+erased. Its choices come back as a copy of the answer object. `-NoPrompt` and an `Unattended` countdown skip it.
 
-Both the wizard and the progress window list the steps (answer file, computer
-name, applications, confirm, install, finish) down a sidebar.
+`DeployProgressWindow.ps1` runs in its own process so it keeps redrawing while DISM runs. It reads
+`X:\Windows\Temp\DeployProgress.json`, which `DeployStatus.psm1` writes on every `Set-DeployStatus`;
+`DeployProgress.psm1` turns a record into what the window shows (`Get-ProgressView`), so that logic is tested
+without a screen.
 
-## Progress window
+## Capture, versions and updates
 
-From the moment WinPE starts the deploy, `Deploy-Image.ps1` starts
-`DeployProgressWindow.ps1` in its own process, so the window keeps redrawing
-while DISM runs. It shows the hardware, the answer file, image, computer name
-and driver pack, the current step with a progress bar and elapsed time, and the
-end of `Deploy.log`. During an `Unattended` countdown it shows the seconds left
-and a **Change settings** button that opens the wizard instead. At the end it
-shows the result (installed, installed with warnings, failed with the error and
-the step it failed in, or cancelled) with **Restart** and **Shut down**, plus
-**View log** (Notepad) and **Command prompt** at any time. If the deploy script
-dies without writing a result, the window says it stopped.
+`Capture-VMImage.ps1` reads a shut-down VM's disk file on the admin PC (a VHD/VHDX mounted read-only, a VMDK
+converted to a temporary VHD with qemu-img, a VMware snapshot read at its newest delta) and captures into
+`Images\.capture-<name>\`, so a failed capture leaves the current image alone. The wizard's Check the disk page
+runs it with `-CheckOnly -ResultPath`; the converted disk is reused while its `.source` note still matches.
 
-The window reads `X:\Windows\Temp\DeployProgress.json`, which `DeployStatus.psm1`
-writes on every `Set-DeployStatus` (`Start-LocalProgress`), whether or not the
-dashboard share is reachable; `Set-DeployStatus -LocalOnly` updates only that
-file. `DeployProgress.psm1` turns a record into what the window shows
-(`Get-ProgressView`), so that logic is tested without a screen.
-
-## Capture wizard
-
-The wizard captures a VM's disk file: it runs `Capture-VMImage.ps1 -DiskPath` on the
-admin PC, and no media is built (the capture ISO that booted the VM into WinPE was
-removed on 2026-11-22). A VHD or VHDX is mounted read-only; a VMDK is first converted to a temporary VHD
-with qemu-img (`Get-DiskConversionCommand`); other formats are refused. A VMware disk with snapshots is read at
-the newest delta (`Resolve-VmdkCurrentDisk` in `VMwareVM.psm1`). The VM, its
-disk and its snapshots are not changed.
-
-Before that, the wizard's Check the disk page runs the quick checks of
-`Get-CaptureDiskChecklist` (`CaptureCheck.psm1`), then `Capture-VMImage.ps1 -CheckOnly
--ResultPath` in a hidden PowerShell. It mounts the disk read-only, reads the edition
-from a copy of the SOFTWARE hive and the sysprep state, and writes a JSON result the
-page reads twice a second (`Get-CaptureCheckView`). The temporary VHD it made is kept
-with a `.source` note (names, sizes and times of the VM's disk files); the capture
-gets it with `-ReuseConvertedDisk` and uses it only while that note still matches
-(`Test-ConvertedDiskReusable`). The capture then reports its steps with `-ProgressFile`
-to the console, which shows it on top of the Images list (RowProgress.ps1) with the time left for a
-step with a percent (`Format-TimeLeft` in `BuildSteps.psm1`).
-
-## Image versions
-
-`ImageVersions.psm1` (used in WinPE and by the console) treats every folder
-`Images\Previous\<name>_<stamp>\` that holds the image's file as a version. The
-stamp (`yyyyMMdd-HHmm`, `-2` for a second one in the same minute) is the
-version's name. A folder holds the image's parts with their original names, its
-`<name>.updates.json` history when there is one, and `version.json` (reason,
-note). Backups made by the offline updater have no `version.json` and are listed
-as kept by an offline update.
-
-- `Save-ImageVersion` copies the image to a new version, or with `-Move`
-  empties the slot first (recapture, rollback). A failed move is put back. The
-  update history is copied in both cases, so it stays with the image slot.
-- `Restore-ImageVersion` moves the current image to a new version and then
-  *links* the chosen one back (a hard link, or a copy where the volume can't), so
-  answer files pinned to it keep a valid path and a rollback takes no extra space.
-  Only image files are linked; the update history is copied, since it is rewritten
-  in place. Nothing writes an image in place, so the two names can share data.
-  If the link fails, the partial copy is removed and the old current image moved back.
-- Retention: `Invoke-ImageVersionRetention` (in `ImageVersions.psm1`, so WinPE can
-  use it too) keeps the newest N and deletes older versions that no answer file is
-  pinned to, plus anything passed as `-Protect`. N is `versionsToKeep` in
-  deploy-settings.json (one count for every image, set in the Versions window), else
-  0 (keep all). It runs after a rollback, a capture (`Capture-VMImage.ps1`) and an
-  offline update.
-- `Test-ImageHardLinks` tells the rollback whether it can link; the console and
-  `Invoke-ImageVersion.ps1` warn when it can't and the rollback will copy.
-- `Capture-VMImage.ps1` captures into `Images\.capture-<name>\`, then archives
-  the old image (when there is one) and moves the new one in, so a failed capture
-  leaves the current image alone.
-- `Deploy-Image.ps1` reads `<image><version>`; when it is set it deploys
-  `Get-ImageVersionPath` (the file in the version folder) instead of the current image.
-- Deleting and pruning (`Remove-ImageVersions`, `Get-ImageVersionsToDelete` in
-  `ConsoleData.psm1`) refuse versions an answer file names.
-
-## Offline image updates
-
-`UpdateImage.ps1` (the console dialog) lists packages from `Updates\` with
-`Get-UpdatePackageRows` and starts `Update-OfflineImage.ps1` through
-`-EncodedCommand`, because `-File` can't pass the package list as an array. The
-script works on a local copy in `%ProgramData%\ImagingConsole\Servicing` (DISM
-mounts must be on a local NTFS volume). Per index: `DISM /Mount-Image`,
-`/Add-Package` for each package in order (exit 0x800F081E, not applicable, is a
-warning), `/Cleanup-Image /StartComponentCleanup` (always from the console; `/ResetBase` only with `-ResetBase` on the command line),
-`/Unmount-Image /Commit`. Then every index is exported to a new WIM to reclaim the
-space of superseded components, and only after the export is verified is the
-original moved to `Images\Previous\` and replaced. Any failure before that
-discards the mount and leaves the original alone. `Add-ImageServicingRecord`
-appends the packages, results and resulting builds to `Images\<name>.updates.json`,
-which the Images tab reads.
+`ImageVersions.psm1` (WinPE and console) treats each `Images\Previous\<name>_<stamp>\` folder as a version.
+A rollback moves the current image to a new version and hard-links the chosen one back, so answer files pinned
+to it keep a valid path. Retention (`versionsToKeep` in deploy-settings.json) never deletes a version an answer
+file names. `Update-OfflineImage.ps1` adds .msu/.cab updates to every index of a local copy (DISM mounts must be
+on local NTFS), exports to a new WIM, and only then archives and replaces the original; the history goes to
+`Images\<name>.updates.json`.
 
 ## Why the golden image is hardware-independent
 
@@ -166,8 +81,8 @@ Read from WMI inside WinPE:
 - `Win32_ComputerSystem.Model` first 4 chars (Lenovo machine type, e.g. "21HD")
 - `MS_SystemInformation.SystemSKU` (Dell SKU / HP product ID, more exact than the name)
 
-Lenovo has no SKU here: its machine type is the ID (an old `LENOVO_MT_...` SystemSKU in
-the catalog or a status record is read as the machine type, one row per model).
+Lenovo has no SKU here: its machine type is the ID (its SystemSKU text, `LENOVO_MT_...`, is
+not used).
 
 The catalog is matched most-specific first: SKU or machine type, then exact model, then a
 wildcard model pattern, then a per-maker fallback (e.g. a generic
@@ -243,32 +158,13 @@ before anything is erased, telling the operator to pick the UEFI boot entry.
 |---|---|---|
 | GPT | EFI 260 MB FAT32 (S:), MSR 16 MB, Windows (W:), Recovery 1 GB | `bcdboot /f UEFI` |
 
-On first boot, `FirstBoot.ps1` (as SYSTEM, before logon) installs the
-applications in order through `Invoke-AppInstall` (detect, skip if present, run
-with a timeout, stopped early when stuck on a window for 5 idle minutes (`Invoke-PackProcess -IdleSeconds`, `Get-ProcessTreeActivity`), check exit code, detect again), writes the results to
-`C:\ProgramData\ImagingTool\deploy-result.json`, applies the options,
-runs FIRSTBOOT tasks, turns on BitLocker if the answer file asks for it, runs the
-post-deploy checks and removes the files it staged in `C:\Temp` (other files there are left alone).
-It keeps the PC awake until it ends, and `Invoke-PackProcess` times each installer against the
-clock. A downloaded MSI's product code replaces the pack's single MSI detection rule (`Update-MsiDetectionRule`), since a "latest" MSI link changes it with every version.
-
-`AppPack.psm1` holds the application pack format: reading and normalizing
-`app.json`, validation, installer inspection (MSI properties through the Windows
-Installer COM object, MSIX manifests, framework markers in .exe files), silent
-switch suggestions, templates (`config\app-templates.json`), downloads at first boot
-(`Get-AppDownload`: SHA256 check, or a file signed by the pack's publisher; `Get-AppExpectedSigners` adds the signer names of well-known publishers by name or download site), maker and
-model requirements, and detection rules (all must match). The console's builder is
-`src/Console/AppPackEditor.ps1` + `.xaml`.
-
-`TaskPack.psm1` is the same for library tasks (`task.json`). What applications and
-tasks share is written once in `LibraryPack.psm1`: reading and saving the pack
-folder, templates, the maker and model check, and running the program with a
-timeout, success codes and a log of its output (`App-<name>.log`, `Task-<name>.log`
-in `C:\Windows\Temp`). The two editor windows share their Makers / Models boxes,
-template picker and File... / Folder... buttons through `XamlWindow.psm1`.
-The scripts that run on their own (`FirstBoot.ps1`, `Clear-UnattendPasswords.ps1`,
-`Invoke-SysprepAtDeploy.ps1`, `Add-ScanExclusions.ps1`) write their logs through
-`ScriptLog.psm1`, staged next to each.
+On first boot, `FirstBoot.ps1` (as SYSTEM, before logon) installs the applications in order
+(`Invoke-AppInstall`: detect, skip if present, run with a timeout, check the exit code, detect again), applies the
+options, runs FIRSTBOOT tasks, turns on BitLocker when asked, runs the post-deploy checks, writes
+`C:\ProgramData\ImagingTool\deploy-result.json` and removes only the files it staged in `C:\Temp`.
+`AppPack.psm1` and `TaskPack.psm1` hold the app and task pack formats (`app.json`, `task.json`); what they share
+(pack folders, templates, maker/model check, running with a timeout and a log) is in `LibraryPack.psm1`.
+Stand-alone scripts log through `ScriptLog.psm1`, staged next to each.
 
 ## BitLocker
 
@@ -296,7 +192,7 @@ at each step; `<id>` is the BIOS serial, or `MAC-<mac>` for placeholder serials.
 `Resolve-StatusTarget` picks the folder: the share's `Status` whenever
 `deploy-settings.json` names a share (a USB deploy maps it as `R:` with the share
 account, and falls back to the stick's `Status` when it can't), else the content
-root's `Status`. An older `reporting.path` is still honoured. The example share
+root's `Status`. The example share
 names (`\\deploy-server`, `\\server`, `\\yourserver`) count as no share. DISM's apply runs
 through `Invoke-NativeWithProgress`, which polls its output every 15 seconds
 for a percentage and doubles as a heartbeat. Reporting never fails a deployment:
@@ -310,23 +206,10 @@ ends as Warning instead of Succeeded.
 
 ### Post-deploy checks
 
-`PostDeployChecks.psm1` is split so it can be tested off Windows. In WinPE,
-`New-PostDeployCheckPlan` writes what the PC should look like into
-`firstboot.json` (`checks`: name, membership, domain, BitLocker and device errors
-(always `Report`: a warning, never a failure), applications and any legacy `detect` rule). At the end of `FirstBoot.ps1`,
-`Get-PostDeployFacts` reads the PC (`Win32_ComputerSystem`,
-`Test-ComputerSecureChannel`, `Win32_PnPEntity` with a non-zero
-`ConfigManagerErrorCode`, the Uninstall registry keys, `Get-BitLockerVolume`),
-`Invoke-PostDeployCheck` compares the two and returns Passed, Failed, Warning
-or Skipped per check, and `Set-DeployCheckResult` (in `DeployStatus.psm1`)
-stores them on the status record as `checks`, `checkResult` and `checkSummary`.
-Failed checks are one warning that starts with `Post-deploy checks:`, so a
-re-run replaces it. FirstBoot copies both modules and
-`deploy-result.json` to `C:\ProgramData\ImagingTool`: the PC's one result file
-(check plan, status folder and id, each app pack's install result, every check,
-and what WinPE recorded). `DeployResult.txt` is made from it, and the app retry,
-the agent's BitLocker check and its daily re-run of every check (while one did not
-pass; it updates the record, keeping the original finish time) all change it.
+`PostDeployChecks.psm1`: in WinPE, `New-PostDeployCheckPlan` writes what the PC should look like (name, domain,
+BitLocker, device errors, applications) into `firstboot.json`; at the end of first boot `Get-PostDeployFacts`
+reads the PC and `Invoke-PostDeployCheck` returns Passed, Failed, Warning or Skipped per check, stored on the
+status record. The agent re-runs the checks daily while one did not pass and updates `deploy-result.json`.
 
 USB deploys without a network folder (or when WinPE cannot reach it) keep
 their status on the stick's `Status` folder. Whenever a DEPLOY stick is
@@ -368,12 +251,8 @@ vendor's public catalog of enterprise driver packs:
 | HP | `hpia.hpcloud.hp.com/downloads/driverpackcatalog/HPClientDriverPackCatalog.cab` | SoftPaq .exe (`/s /e /f <dir>`) | platform ID = baseboard product |
 | Lenovo | `download.lenovo.com/cdrt/td/catalogv2.xml` | SCCM pack .exe (`/VERYSILENT /DIR=<dir> /EXTRACT=YES`) | machine type |
 
-**Add a pack...** on the Driver Library tab (From Dell, HP or Lenovo) searches all three catalogs at
-once (`Find-VendorDriverPackOnline`): type the model ("Latitude 5521",
-"EliteBook 840 G9", "T14 Gen 4"), a Dell/HP SKU or a Lenovo machine type, pick
-the pack and click **Download**. Every word must match (a number as a whole
-word); a maker name in the query reads only that catalog. The download runs hidden
-through `Get-DriverPacks.ps1 -JobFile`, with its progress in the model's row of the library.
+**Add a pack...** on the Driver Library tab searches the three catalogs (`Find-VendorDriverPackOnline`); the
+download runs hidden through `Get-DriverPacks.ps1 -JobFile`, with its progress in the model's library row.
 
 Catalogs are cached for a day in `%LOCALAPPDATA%\ImagingConsole\VendorCatalogs`.
 For each model and OS only the newest x64 pack is offered (highest Windows
@@ -391,48 +270,11 @@ release, then newest date; Dell WinPE packs are skipped). Installing a pack:
    model name, at the top of `driver-catalog.json`, replacing older entries
    with the same key.
 
-Missing driver files: each time the Driver Library opens, the background catalog check (the one that
-finds newer packs) also runs `Get-MissingDriverPacks` (DriverReport.psm1): every Dell, HP or Lenovo row
-whose folder is missing or has no .inf files is looked up in its maker's catalog (`Find-VendorPackForModel`,
-any of the row's SKUs or machine types, then the model name). The console downloads the packs found
-(`Start-MissingDriverDownloads`, same hidden job and row progress as a manual download), skipping a pack
-already downloading and, through `Select-AutoDownloadPacks`, one started in the last 24 hours (recorded in
-`%LOCALAPPDATA%\ImagingConsole\auto-driver-downloads-v2.json`). Virtual machine models
-(`Test-VirtualMachineModel`) are never looked up and get no **Not in library** row.
-
-The downloads run in a hidden PowerShell process (`Get-DriverPacks.ps1
--JobFile`, the script's only mode), like media builds, so the console stays usable.
-
-Packs can still be added by hand: extract one to `Drivers\<Maker>\<Model>\`
-and import it from the Driver Library tab (**Add a pack...**, One I already have).
-
-### Models deployed without a driver pack
-
-Every deployment's dashboard status record (`Status\<id>.json`, the same
-file the Dashboard reads) holds the PC's maker, model, SKU / machine type,
-computer name, and `driverStatus`, the result from `Find-DriverCatalogMatch`
-(the same matching as the deploy): `Matched`, `InboxOnly` (a catalog entry
-with no folder), `Fallback` (maker fallback), `None`, or `MissingFolder`.
-One record per PC, so a reimage replaces it. Cancelled deployments are left
-out. Older versions wrote `Reports\Drivers\<serial>.json`; those files are
-still read, and a newer status record of the same PC wins.
-
-Agent check-ins (`Status\Agents\<serial>.json`, maker and model from WMI, read as the deploy reads them: a
-Lenovo's model is its machine type) add the PCs that have no status record, so a model with no pack shows
-before its first reimage. `Get-FleetDriverPackPaths` matches every known PC the same way; the Media tab
-starts with those packs checked (all of them when no PC is known yet).
-
-`src/Console/DriverReport.psm1` reads these records and re-checks each PC against
-the current catalog and `Drivers\` folder, so a model leaves the report as soon
-as the library covers it. The rest are grouped by maker, model and SKU / machine
-type, most PCs first. The Driver Library shows each as a **Not in library (N PCs)** row at the top
-(`Add-UnknownModelRows`), and the background catalog check passes them to `Get-MissingDriverPacks`, so for
-Dell, HP and Lenovo their pack (SKU or machine type, then model name) downloads by itself like a missing
-folder's. Right-click **No pack needed** adds a catalog entry with no folder, keyed on the SKU, machine type
-or model.
-
-PCs already deployed keep the drivers they got. Reimage them, or install the
-pack on them by other means, once it is in the library.
+Rows whose folder is missing or empty, and models deployed without a pack (from the status records'
+`driverStatus` and the agents' check-ins, re-checked against the current catalog by `DriverReport.psm1`), are
+looked up in their maker's catalog by the background check and downloaded by themselves
+(`Get-MissingDriverPacks`, at most once a day per pack). Virtual machine models are skipped. PCs already
+deployed keep the drivers they got until they are reimaged.
 
 ## Not in v1
 

@@ -76,7 +76,7 @@ try {
     # The script wires it up: cleanup before sysprep, never in -CheckOnly (sysprep at deploy), -CleanupOnly stops.
     $text = [IO.File]::ReadAllText($script)
     Assert-Equal ($text -match 'if \(\$CheckOnly -and -not \$CleanupOnly\) \{ return \}') $true '-CheckOnly never cleans up'
-    Assert-Equal ($text -match 'Invoke-ReferenceCleanup -Keep @\(\$PSScriptRoot, \$Unattend\)') $true 'cleanup keeps the script folder and answer file'
+    Assert-Equal ($text -match 'Invoke-ReferenceCleanup -Keep @\(\$PSScriptRoot\)') $true 'cleanup keeps the script folder'
     Assert-Equal ($text -match '/StartComponentCleanup /ResetBase') $true 'component cleanup runs'
     Assert-Equal ($text -match 'if \(\$problems\.Count -and \$CleanupOnly\)') $true '-CleanupOnly still cleans up when a check finds a problem'
     Assert-Equal ($text -match 'if \(\$ShutDown\).*shutdown\.exe /s /t 0') $true '-CleanupOnly -ShutDown shuts down fully'

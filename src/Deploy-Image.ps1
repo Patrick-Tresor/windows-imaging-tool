@@ -375,11 +375,10 @@ function Update-NativeStepStatus([string]$Step, [Nullable[int]]$Percent) {
 
 function Connect-StatusFolder([string]$Root, $Settings) {
     # Where this PC reports progress for the console's dashboard (see Resolve-StatusTarget). $null if unreachable.
-    $report = if ($Settings.PSObject.Properties['reporting']) { $Settings.reporting.path } else { $null }
-    $target = Resolve-StatusTarget -ContentRoot $Root -SharePath $Settings.share.path -ReportPath $report
+    $target = Resolve-StatusTarget -ContentRoot $Root -SharePath $Settings.share.path
     if (-not $target.Map) { return $target }
     try {
-        # A separate status share (USB deployments reporting to a server): needs the network and the share account.
+        # The share's Status folder (USB deployments reporting to the server): needs the network and the share account.
         & wpeutil.exe WaitForNetwork | Out-Null
         $user = $null; $pw = $null
         if ($Settings.share.user) {
@@ -444,7 +443,7 @@ function Set-SysprepAtDeploy([string]$UnattendXml) {
 
 function Invoke-Phase([string]$Phase, [object[]]$Tasks, [string]$Root) {
     # POSTIMAGE tasks run here in WinPE with the new Windows at %OSDRIVE% (W:) and content at %DEPLOYROOT%.
-    # A task stops the deployment when it fails only when it is set to (stopOnFailure); plain commands always are.
+    # A task stops the deployment when it fails only when it is set to (stopOnFailure).
     $env:OSDRIVE = 'W:'
     $env:DEPLOYROOT = $Root.TrimEnd('\')
     foreach ($t in @($Tasks | Where-Object Phase -eq $Phase)) {
@@ -524,14 +523,7 @@ try {
     }
     if ($job) {
         Write-DeployLog ("Reimage requested by {0} at {1}: answer file {2}, name '{3}', OU '{4}'" -f $job.requestedBy, $job.requestedAt, $job.answerFile, $job.computerName, $job.ou)
-        $AnswerFile = $job.answerFile
-        $kept = Get-ReimageKeptName $job
-        if ($job.computerName -and -not $kept) { Write-DeployLog "Not keeping the name $($job.computerName): the PC is named by the answer file" }
-        if ($kept -and -not $ComputerName) {
-            if (Test-GenericComputerName $kept) {
-                Write-DeployLog "Not keeping the name ${kept}: Windows made it up; the PC is named by the answer file"
-            } else { $ComputerName = $kept }
-        }
+        $AnswerFile = $job.answerFile   # the answer file names the PC
     }
     $givenName = $ComputerName
     # Someone is at this PC to type a password that is not on the media, unless -NoPrompt or a reimage job started it.
@@ -625,7 +617,7 @@ try {
 
     if (-not $deployPlan) { $deployPlan = & $preparePlan $answer }
     if (-not $ComputerName) { $ComputerName = $deployPlan.DefaultName }
-    $nameSource = if ($givenName -and $ComputerName -eq $givenName) { if ($job -and $job.computerName -eq $givenName) { 'kept from Active Directory' } else { 'parameter' } }
+    $nameSource = if ($givenName -and $ComputerName -eq $givenName) { 'parameter' }
                   elseif ($ComputerName -eq $deployPlan.DefaultName) { $deployPlan.NameSource } else { 'typed by the operator' }
     Write-DeployLog "Answer file: $($answer.Name) ($($answer.Mode)), name $ComputerName ($nameSource), disk $($answer.DiskNumber)"
     Set-DeployStatus -Step 'Checking the answer file' -Percent 6 -Fields @{ answerFile = $answer.Name; image = $answer.ImageFile; computerName = $ComputerName; toolVersion = $toolVersion.Text }
@@ -646,8 +638,7 @@ try {
     # So are the task library's scripts: a missing or broken one stops here, not halfway through.
     $taskRoot = Resolve-ContentPath $root $answer.TaskLocation
     $deployTasks = @(Resolve-DeployTasks -Answer $answer -TaskRoot $taskRoot -Identity $hw -OnSkip { param($m) Write-DeployLog $m })
-    $libraryTasks = @($deployTasks | Where-Object Folder)   # the ones with a folder to stage
-    if ($libraryTasks) { Write-DeployLog "Tasks: $(($libraryTasks | ForEach-Object { "$($_.Name) ($($_.Phase))" }) -join ', ')" }
+    if ($deployTasks) { Write-DeployLog "Tasks: $(($deployTasks | ForEach-Object { "$($_.Name) ($($_.Phase))" }) -join ', ')" }
 
     $joinPassword  = if ($answer.Membership -eq 'Domain') { Get-DeploySecret -Root $root -RelativePath $answer.JoinPasswordFile -Answer $answer -Label 'join account password' } else { $null }
     if ($answer.Membership -eq 'Domain') {
@@ -659,7 +650,7 @@ try {
 
     # The unattend is built and checked now, before the disk is wiped: a setting Windows Setup rejects would only show
     # after the restart, as "could not parse or process the unattend answer file" at Getting ready.
-    # FIRSTLOGON tasks (plain commands too) run through Run-LogonTask.ps1 in C:\ProgramData\ImagingTool\Tasks, which
+    # FIRSTLOGON tasks run through Run-LogonTask.ps1 in C:\ProgramData\ImagingTool\Tasks, which
     # stays after first boot clears C:\Temp, so they get the same timeout, success codes and log as FIRSTBOOT tasks.
     $logonCount = @($deployTasks | Where-Object Phase -eq 'FIRSTLOGON').Count
     $logonCommands = @(for ($i = 0; $i -lt $logonCount; $i++) { Get-LogonTaskCommand -Index $i })
@@ -810,7 +801,7 @@ try {
         Copy-Item -Path $appSource -Destination 'W:\Temp\Apps\' -Recurse -Force
     }
     # Library tasks: FIRSTBOOT ones next to the applications, FIRSTLOGON ones where the first user's logon finds them.
-    foreach ($t in @($libraryTasks | Where-Object Phase -in 'FIRSTBOOT', 'FIRSTLOGON')) {
+    foreach ($t in @($deployTasks | Where-Object Phase -in 'FIRSTBOOT', 'FIRSTLOGON')) {
         $dest = if ($t.Phase -eq 'FIRSTBOOT') { 'W:\Temp\Tasks' } else { 'W:\ProgramData\ImagingTool\Tasks' }
         Write-DeployLog "Staging task $($t.Name) ($($t.Phase))"
         New-Item -ItemType Directory -Path $dest -Force | Out-Null

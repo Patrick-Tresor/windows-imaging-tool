@@ -6,10 +6,9 @@ $script:adOnline = @{}
 
 function Get-AdSettings {
     # The Computers tab's domain controller (set on Deploy Settings), kept in console.json (never a password).
-    # domain is only what an older console saved.
     $c = Get-ConsoleConfig
     if ($c.PSObject.Properties['activeDirectory'] -and $c.activeDirectory) { return $c.activeDirectory }
-    [pscustomobject]@{ domain = ''; server = '' }
+    [pscustomobject]@{ server = '' }
 }
 
 function Save-AdSettings {
@@ -17,8 +16,7 @@ function Save-AdSettings {
     $c = Get-ConsoleConfig
     $old = Get-AdSettings
     $ad = [pscustomobject]@{
-        domain     = "$($old.domain)"
-        server     = $(if ($PSBoundParameters.ContainsKey('Server')) { $Server.Trim() } else { "$($old.server)" })
+        server = $(if ($PSBoundParameters.ContainsKey('Server')) { $Server.Trim() } else { "$($old.server)" })
     }
     $c | Add-Member -NotePropertyName activeDirectory -NotePropertyValue $ad -Force
     Save-ConsoleConfig $c
@@ -39,7 +37,7 @@ function Get-AdConnection {
     $server = "$($ad.server)".Trim()
     [pscustomobject]@{
         Server = $server
-        Domain = Resolve-AdDomain -Server $server -Account $(if ($share) { $share.ShareUser }) -Saved "$($ad.domain)" -Default (Get-AdDefaultDomain)
+        Domain = Resolve-AdDomain -Server $server -Account $(if ($share) { $share.ShareUser }) -Default (Get-AdDefaultDomain)
     }
 }
 
@@ -196,7 +194,7 @@ function Search-AdComputers {
     $cred = Get-AdCredential; $share = Get-ShareAccount
     $ps = [powershell]::Create()
     [void]$ps.AddScript({
-        param($Module, $Name, $Ip, $Server, $Account, $Saved, $Cred)
+        param($Module, $Name, $Ip, $Server, $Account, $Cred)
         try {
             Import-Module $Module -Force
             $note = ''
@@ -205,7 +203,7 @@ function Search-AdComputers {
             if ($Name -or -not $Ip) {
                 # This PC's own domain is only asked when the domain controller and the account don't name one:
                 # asking it can take long on a PC outside the domain.
-                $domain = Resolve-AdDomain -Server $Server -Account $Account -Saved $Saved -Default ''
+                $domain = Resolve-AdDomain -Server $Server -Account $Account -Default ''
                 if (-not $domain) { $domain = Get-AdDefaultDomain }
                 $found = @(Get-AdComputers -Domain $domain -Server $Server -Name $Name -Credential $Cred)
             }
@@ -219,7 +217,7 @@ function Search-AdComputers {
         } catch { [pscustomobject]@{ Rows = @(); Note = ''; Error = $_.Exception.Message } }
     })
     $argList = @((Join-Path $srcDir 'ActiveDirectory.psm1'), "$($find.Name)", "$($find.Ip)", "$($ad.server)".Trim(),
-        $(if ($share) { "$($share.ShareUser)" } else { '' }), "$($ad.domain)", $cred)
+        $(if ($share) { "$($share.ShareUser)" } else { '' }), $cred)
     foreach ($a in $argList) { [void]$ps.AddArgument($a) }
     $script:adSearch = [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke(); Select = $Select; Quiet = [bool]$Quiet }
     $window.Cursor = 'AppStarting'

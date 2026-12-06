@@ -26,7 +26,6 @@ in the image: [docs/REFERENCE-PC.md](../REFERENCE-PC.md).
    Store apps installed for a user only (the Store stays) and refuses a missing Microsoft Store, frees space so the image is smaller
    (Windows Update downloads, Delivery Optimization cache, temp folders, recycle bin, and DISM
    component cleanup with `/ResetBase`, 10-30 minutes), then runs sysprep and shuts down.
-   `-SkipCleanup` skips freeing space.
    Or tick **Skip sysprep here: each PC runs sysprep at its first start**: the wizard then shows the
    prepare command with `-CleanupOnly -ShutDown` (frees space, no sysprep, then `shutdown /s /t 0`).
    Each deployed PC then runs these checks and sysprep itself

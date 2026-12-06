@@ -66,11 +66,10 @@ function Get-AgentStatusFolder {
     .SYNOPSIS
         Deploy: the UNC status folder the agent on a newly deployed PC checks in to, or '' when there is none. The one
         WinPE reported to; else, for a USB deploy that could not reach the share, the share's Status folder from
-        deploy-settings.json (reporting.path on older setups), which Windows reaches later as the computer account.
+        deploy-settings.json, which Windows reaches later as the computer account.
     #>
     param($StatusTarget, $Settings)
     if ($StatusTarget -and $StatusTarget.Unc) { return "$($StatusTarget.Unc)" }
-    if ($Settings -and $Settings.PSObject.Properties['reporting'] -and $Settings.reporting -and "$($Settings.reporting.path)" -like '\\*') { return "$($Settings.reporting.path)".TrimEnd('\') }
     $share = if ($Settings -and $Settings.PSObject.Properties['share'] -and $Settings.share) { "$($Settings.share.path)".Trim().TrimEnd('\') } else { '' }
     # The shipped example (\\deploy-server\Deploy) points at no real server.
     if (-not $share -or $share -notlike '\\*' -or $share -match '^\\\\(deploy-server|server|yourserver)\\') { return '' }

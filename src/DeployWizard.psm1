@@ -360,14 +360,9 @@ function Get-DeploySummary {
     "Image:        $($Plan.ImagePath) (index $($Answer.ImageIndex))"
     "Drivers:      $(if ($Plan.DriverPack) { $Plan.DriverPack } else { 'inbox only' })"
     "Applications: $(if ($Applications) { $Applications -join ', ' } else { 'none' })"
-    # Tasks from the Tasks tab by name and when they run; plain commands only counted.
-    $taskRows = @($Answer.Tasks | Where-Object { $_ })
-    if ($taskRows) {
-        $named = @($taskRows | Where-Object { $_.PSObject.Properties['Script'] -and $_.Script } | ForEach-Object { "$($_.Script) ($($_.Phase))" })
-        $plain = $taskRows.Count - $named.Count
-        if ($plain) { $named += "$plain command$(if ($plain -gt 1) { 's' })" }
-        "Tasks:        $($named -join ', ')"
-    }
+    # Tasks from the Tasks tab by name and when they run.
+    $named = @($Answer.Tasks | Where-Object { $_ -and $_.PSObject.Properties['Script'] -and $_.Script } | ForEach-Object { "$($_.Script) ($($_.Phase))" })
+    if ($named) { "Tasks:        $($named -join ', ')" }
     "Name:         $ComputerName"
     "Joins:        $join"
     # Deploy-Image adds its own lines (BitLocker) to the plan.

@@ -23,10 +23,6 @@ try {
     Assert-Equal "$($t.Local)|$($t.Map)|$($t.Unc)" 'R:\|\\srv\Deploy\Status|\\srv\Deploy\Status' 'USB with a share: reports to the share Status folder'
     $t = Resolve-StatusTarget -ContentRoot 'Z:\' -SharePath '\\srv\Deploy\'
     Assert-Equal "$($t.Map)|$($t.Unc)" '|\\srv\Deploy\Status' 'network root: first boot reports to the share Status folder'
-    $t = Resolve-StatusTarget -ContentRoot 'Z:\' -SharePath '\\srv\Deploy' -ReportPath '\\SRV\deploy\Reports\Status'
-    Assert-Equal "$($t.Local)|$($t.Map)|$($t.Unc)" 'Z:\Reports\Status||\\SRV\deploy\Reports\Status' 'status path under the share reuses the share drive'
-    $t = Resolve-StatusTarget -ContentRoot 'E:\' -SharePath '\\srv\Deploy' -ReportPath '\\srv\Status'
-    Assert-Equal "$($t.Local)|$($t.Map)|$($t.Unc)" 'R:\|\\srv\Status|\\srv\Status' 'USB with a status share maps it as R:'
 
     # WinPE lifecycle
     $folder = Join-Path $root 'Status'
@@ -144,8 +140,8 @@ try {
     Assert-Equal (Import-StickDeployStatus -StickRoot $stick -Folder (Join-Path $stick 'Status')) 0 'a dashboard folder on the stick itself is left alone'
     Assert-Equal (Test-Path (Join-Path $stick 'Status\junk.json')) $true 'self import deletes nothing'
 
-    $s = [pscustomobject]@{ reporting = [pscustomobject]@{ path = '\\srv\Status' } }
-    Assert-Equal (Get-StatusFolder -ContentRoot $root -Settings $s) '\\srv\Status' 'console reads the status share when set'
+    $s = [pscustomobject]@{ reporting = [pscustomobject]@{ path = '\\srv\Status' }; share = [pscustomobject]@{ path = '\\srv\Deploy' } }
+    Assert-Equal (Get-StatusFolder -ContentRoot $root -Settings $s) '\\srv\Deploy\Status' 'an old reporting.path is not read: the share Status folder'
     Assert-Equal (Get-StatusFolder -ContentRoot $root -Settings ([pscustomobject]@{ share = @{} })) (Join-Path $root 'Status') 'console defaults to the content root Status folder'
     Assert-Equal (Get-StatusFolder -ContentRoot $root -Settings ([pscustomobject]@{ share = [pscustomobject]@{ path = '\\srv\Deploy\' } })) '\\srv\Deploy\Status' 'console reads the share Status folder when a share is set'
 

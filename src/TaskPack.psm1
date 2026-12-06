@@ -1,6 +1,6 @@
 # Task library: Tasks\<name>\ holds a script (PowerShell, batch or an .exe) and a task.json that says how to run it,
 # when (POSTIMAGE in WinPE, FIRSTBOOT as SYSTEM, FIRSTLOGON as the first user), which PCs it is for, and which exit
-# codes mean success. Answer files pick tasks from the library and put them in order with their plain commands.
+# codes mean success. Answer files pick tasks from the library and put them in order.
 # Used by the console (Tasks tab, answer file editor), Deploy-Image.ps1 in WinPE and FirstBoot.ps1 on the deployed PC.
 # PowerShell 5.1 compatible; nothing Windows-only runs at import.
 
@@ -139,7 +139,7 @@ function Get-TaskLaunch {
     <#
     .SYNOPSIS
         The program and arguments that run a task from $Folder: powershell.exe -File for .ps1, cmd.exe /c for
-        .cmd/.bat and for a plain command (New-CommandTaskDefinition), the .exe itself otherwise. $ExtraArguments (from the answer file) go after the task's own.
+        .cmd/.bat, the .exe itself otherwise. $ExtraArguments (from the answer file) go after the task's own.
     #>
     param([Parameter(Mandatory)]$Definition, [string]$Folder, [string]$ExtraArguments)
     $d = $Definition
@@ -147,7 +147,6 @@ function Get-TaskLaunch {
     $all = (@($d.arguments, $ExtraArguments) | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ' '
     $tail = if ($all) { " $all" } else { '' }
     switch ($d.type) {
-        'command'    { [pscustomobject]@{ FilePath = 'cmd.exe'; Arguments = "/c $all" } }
         'powershell' { [pscustomobject]@{ FilePath = 'powershell.exe'; Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$file`"$tail" } }
         'cmd'        { [pscustomobject]@{ FilePath = 'cmd.exe'; Arguments = "/c `"`"$file`"$tail`"" } }
         default      { [pscustomobject]@{ FilePath = $file; Arguments = $all } }
@@ -168,9 +167,7 @@ function Resolve-DeployTasks {
         The answer file's tasks in order, with each library task read from $TaskRoot. Library tasks limited to other
         makers or models are left out (reported through -OnSkip). Throws when a library task is missing or broken,
         so Deploy-Image.ps1 stops before the disk is erased.
-        Each row: Phase, Name (task name or the command), Command (plain command or $null), Definition (a plain
-        command gets one too, New-CommandTaskDefinition, so every task runs the same way), Folder ($null for a plain
-        command), Arguments.
+        Each row: Phase, Name, Definition, Folder, Arguments.
     #>
     param(
         [Parameter(Mandatory)]$Answer,
@@ -181,10 +178,7 @@ function Resolve-DeployTasks {
     $problems = @()
     $rows = foreach ($t in @($Answer.Tasks)) {
         $scriptName = if ($t.PSObject.Properties['Script']) { "$($t.Script)" } else { '' }
-        if (-not $scriptName) {
-            [pscustomobject]@{ Phase = $t.Phase; Name = $t.Command; Command = $t.Command; Definition = (New-CommandTaskDefinition $t.Command); Folder = $null; Arguments = '' }
-            continue
-        }
+        if (-not $scriptName) { $problems += "'$($t.Command)' is a plain command, not a task from the library."; continue }
         $folder = Join-Path $TaskRoot $scriptName
         $def = $null
         try { $def = Read-TaskPack -TaskRoot $TaskRoot -Name $scriptName } catch { $problems += $_.Exception.Message; continue }
@@ -194,21 +188,14 @@ function Resolve-DeployTasks {
             & $OnSkip "Skipping task ${scriptName}: it is for $((@($def.requirements.makers) + @($def.requirements.models)) -join ', ') only"
             continue
         }
-        [pscustomobject]@{ Phase = $t.Phase; Name = $scriptName; Command = $null; Definition = $def; Folder = $folder; Arguments = "$($t.Command)".Trim() }
+        [pscustomobject]@{ Phase = $t.Phase; Name = $scriptName; Definition = $def; Folder = $folder; Arguments = "$($t.Command)".Trim() }
     }
     if ($problems) { throw "Answer file $($Answer.Name) tasks: $($problems -join ' ')" }
     @($rows)
 }
 
-function New-CommandTaskDefinition {
-    # A plain command from the answer file (no script in the library) as a task definition: cmd /c, exit 0 is
-    # success, and a POSTIMAGE one that fails stops the deployment, as before.
-    param([Parameter(Mandatory)][string]$Command)
-    ConvertTo-TaskDefinition -Name $Command -Json @{ type = 'command'; arguments = $Command; timeoutMinutes = 60; stopOnFailure = $true }
-}
-
 function Get-TaskLogName {
-    # Task-<name>.log, with the characters a file name can't hold (a plain command's \ : " and so on) replaced.
+    # Task-<name>.log, with the characters a file name can't hold replaced.
     param([Parameter(Mandatory)][string]$Name, [string]$Suffix)
     $n = ($Name -replace '[\\/:*?"<>|%]+', '_').Trim()
     if ($n.Length -gt 60) { $n = $n.Substring(0, 60).Trim() }
@@ -227,7 +214,7 @@ function Get-LogonTaskCommand {
 }
 
 function New-LogonTaskPlan {
-    # What logon-tasks.json holds: the FIRSTLOGON tasks in order (plain commands too), each with its definition and arguments.
+    # What logon-tasks.json holds: the FIRSTLOGON tasks in order, each with its definition and arguments.
     param([object[]]$Tasks = @())
     @($Tasks | Where-Object { $_.Phase -eq 'FIRSTLOGON' -and $_.Definition } | ForEach-Object {
         [pscustomobject]@{ name = $_.Name; task = $_.Definition; arguments = $_.Arguments }
@@ -237,14 +224,14 @@ function New-LogonTaskPlan {
 function Invoke-TaskPack {
     <#
     .SYNOPSIS
-        Runs one task (a library task from $Folder, or a plain command) with a timeout, its output going to $LogPath.
+        Runs one library task from $Folder with a timeout, its output going to $LogPath.
         Every phase runs its tasks through this: POSTIMAGE (Deploy-Image.ps1), FIRSTBOOT (FirstBoot.ps1) and
         FIRSTLOGON (Run-LogonTask.ps1).
         Returns @{ Status = Succeeded | Failed | TimedOut; ExitCode; Message; LogPath }.
     #>
     param(
         [Parameter(Mandatory)]$Definition,
-        [string]$Folder,             # the task's folder; a plain command has none
+        [string]$Folder,             # the task's folder
         [string]$ExtraArguments,
         [Parameter(Mandatory)][string]$LogPath,
         [scriptblock]$Log = { param($m) Write-Host $m }
@@ -284,7 +271,7 @@ function New-TaskFromTemplate {
 
 #endregion
 
-Export-ModuleMember -Function Get-TaskTypeFromFile, ConvertTo-TaskDefinition, ConvertTo-TaskJson, Read-TaskPack, Get-TaskPackNames, Test-TaskPack, New-CommandTaskDefinition, Get-TaskLogName,
+Export-ModuleMember -Function Get-TaskTypeFromFile, ConvertTo-TaskDefinition, ConvertTo-TaskJson, Read-TaskPack, Get-TaskPackNames, Test-TaskPack, Get-TaskLogName,
     Write-TaskScriptText, Save-TaskPack, Get-TaskScriptText, Get-TaskLaunch, Get-TaskCommandLine,
     Resolve-DeployTasks, Get-LogonTaskFolder, Get-LogonTaskCommand, New-LogonTaskPlan, Invoke-TaskPack,
     Get-TaskTemplates, New-TaskFromTemplate

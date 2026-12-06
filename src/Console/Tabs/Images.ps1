@@ -43,4 +43,7 @@ Add-RowJobMenu -DataGrid $ui.GridImages -Grid 'images' -FallbackLog {
     @{ Header = 'Update image...'; Click = { Start-ImageUpdate }; When = $imageReady }
     @{ Header = 'Versions...'; Click = { Show-ImageVersions }; When = $imageReady }
 )
+# Right-click a column header to show or hide columns; Editions starts hidden (Last updated stays: it turns
+# orange when the image is over 45 days behind).
+Add-ColumnChooser -DataGrid $ui.GridImages -Key 'images' -DefaultHidden 'Editions (index: name)'
 $ui.GridImages.Add_MouseDoubleClick({ Invoke-Safely { if ($ui.GridImages.SelectedItem) { Show-ImageVersions } } })

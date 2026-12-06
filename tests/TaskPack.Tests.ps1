@@ -70,7 +70,7 @@ try {
     Assert-Equal (Get-TaskCommandLine -Definition $exe -Folder 'C:\Program Data\T') '"C:\Program Data\T\tool.exe" /s' 'an .exe path with spaces is quoted in a command line'
     Assert-Equal (Get-LogonTaskFolder 'Wallpaper') 'C:\ProgramData\ImagingTool\Tasks\Wallpaper' 'FIRSTLOGON tasks live under ProgramData'
 
-    # Answer files: script tasks round-trip, mixed with plain commands, in order.
+    # Answer files: script tasks round-trip in order (an older file's plain command still reads, and is refused).
     $path = Join-Path $root 'AnswerFiles/Default.xml'
     $a = Read-AnswerFile -Path $path -SkipValidation
     Assert-Equal $a.TaskLocation 'Tasks' 'answer files read the task library location'
@@ -84,10 +84,13 @@ try {
     Export-AnswerFile -Answer $a -Path $path
     $b = Read-AnswerFile -Path $path -SkipValidation
     Assert-Equal (($b.Tasks | ForEach-Object { "$($_.Phase):$($_.Script):$($_.Command)" }) -join '|') 'POSTIMAGE:Cleanup:|FIRSTBOOT::echo hi|FIRSTBOOT:Wallpaper:-Path X.jpg|FIRSTLOGON:Rename:|FIRSTLOGON::logon.cmd' 'script tasks and commands keep their order'
-    Assert-Equal @(Test-AnswerFile $b | Where-Object { $_ -like '*task*' }).Count 0 'a script task needs no command'
+    Assert-Equal @(Test-AnswerFile $b | Where-Object { $_ -like '*task*' -and $_ -notlike '*plain command*' }).Count 0 'a script task needs no command'
+    Assert-Equal @(Test-AnswerFile $b | Where-Object { $_ -like '*plain command*' }).Count 2 'the two plain commands are refused'
     $b.Tasks[0].Script = 'bad name'
     Assert-Equal @(Test-AnswerFile $b | Where-Object { $_ -like "*isn't a task library name*" }).Count 1 'a bad task name is caught'
     $b.Tasks[0].Script = 'Cleanup'
+    Assert-Throws { Resolve-DeployTasks -Answer $b -TaskRoot $taskRoot } "*'echo hi' is a plain command*" 'a plain command stops the deploy before the disk is erased'
+    $b.Tasks = @($b.Tasks | Where-Object Script)
 
     # Usage, the Tasks tab list, and delete.
     $rows = @(Get-TaskList -ContentRoot $root)
@@ -101,24 +104,21 @@ try {
     $skipped = @()
     $hp = [pscustomobject]@{ Maker = 'HP'; Model = 'EliteBook 840'; MachineType = '' }
     $plan = @(Resolve-DeployTasks -Answer $b -TaskRoot $taskRoot -Identity $hp -OnSkip { param($m) $script:skipped += $m })
-    Assert-Equal (($plan | ForEach-Object Name) -join '|') 'echo hi|Wallpaper|Rename|logon.cmd' 'the Dell-only task is left out on an HP'
+    Assert-Equal (($plan | ForEach-Object Name) -join '|') 'Wallpaper|Rename' 'the Dell-only task is left out on an HP'
     Assert-Equal $skipped.Count 1 'the skipped task is reported'
     $dell = [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5521'; MachineType = '' }
     $plan = @(Resolve-DeployTasks -Answer $b -TaskRoot $taskRoot -Identity $dell)
-    Assert-Equal $plan.Count 5 'every task runs on a Dell'
-    Assert-Equal "$($plan[2].Arguments)|$($plan[2].Definition.script)" '-Path X.jpg|set.ps1' 'a library task carries its answer file arguments'
+    Assert-Equal $plan.Count 3 'every task runs on a Dell'
+    Assert-Equal "$($plan[1].Arguments)|$($plan[1].Definition.script)" '-Path X.jpg|set.ps1' 'a library task carries its answer file arguments'
 
     $fb = New-FirstBootPlan -Answer $b -Tasks $plan
-    Assert-Equal (($fb.tasks | ForEach-Object { "$($_.task.type):$($_.name)" }) -join '|') 'command:echo hi|powershell:Wallpaper' 'first boot gets the FIRSTBOOT commands and tasks in order, each with a definition'
-    $echo = $plan | Where-Object Command -eq 'echo hi'
-    Assert-Equal "$($echo.Definition.type)|$($echo.Definition.successCodes -join ',')|$($echo.Definition.stopOnFailure)|$($echo.Folder)" 'command|0|True|' 'a plain command is a task definition too: exit 0, stops a POSTIMAGE deploy, no folder'
-    Assert-Equal ((Get-TaskLaunch -Definition $echo.Definition) | ForEach-Object { "$($_.FilePath) $($_.Arguments)" }) 'cmd.exe /c echo hi' 'a plain command runs with cmd /c'
-    Assert-Equal (Get-TaskLogName 'copy "C:\a b\x.txt" D:\' ) 'Task-copy _C_a b_x.txt_ D_.log' 'a plain command makes a safe log name'
+    Assert-Equal (($fb.tasks | ForEach-Object { "$($_.task.type):$($_.name)" }) -join '|') 'powershell:Wallpaper' 'first boot gets the FIRSTBOOT tasks in order, each with a definition'
+    Assert-Equal (Get-TaskLogName 'copy "C:\a b\x.txt" D:\' ) 'Task-copy _C_a b_x.txt_ D_.log' 'odd characters make a safe log name'
     Assert-Equal (Get-TaskLogName 'Wallpaper' -Suffix 'pat') 'Task-Wallpaper-pat.log' 'a library task keeps its name in the log name'
     $fbJson = $fb | ConvertTo-Json -Depth 8 | ConvertFrom-Json
-    $again = ConvertTo-TaskDefinition -Name $fbJson.tasks[1].name -Json $fbJson.tasks[1].task
-    Assert-Equal "$($again.script)|$($again.type)|$($fbJson.tasks[1].arguments)" 'set.ps1|powershell|-Path X.jpg' 'FirstBoot.ps1 can rebuild the task from firstboot.json'
-    Assert-Equal @((New-FirstBootPlan -Answer $b).tasks).Count 1 'without resolved tasks only plain commands go in the plan'
+    $again = ConvertTo-TaskDefinition -Name $fbJson.tasks[0].name -Json $fbJson.tasks[0].task
+    Assert-Equal "$($again.script)|$($again.type)|$($fbJson.tasks[0].arguments)" 'set.ps1|powershell|-Path X.jpg' 'FirstBoot.ps1 can rebuild the task from firstboot.json'
+    Assert-Equal @((New-FirstBootPlan -Answer $b).tasks).Count 0 'without resolved tasks the plan has none'
 
     $logon = @($plan | Where-Object Phase -eq 'FIRSTLOGON' | ForEach-Object {
         Get-TaskCommandLine -Definition $_.Definition -Folder (Get-LogonTaskFolder $_.Name) -ExtraArguments $_.Arguments
@@ -126,9 +126,9 @@ try {
     [xml]$u = New-UnattendXml -Answer $b -ComputerName 'PC-01' -LogonCommands $logon
     $ns = [Xml.XmlNamespaceManager]::new($u.NameTable); $ns.AddNamespace('u', 'urn:schemas-microsoft-com:unattend')
     $cmds = @($u.SelectNodes('//u:FirstLogonCommands/u:SynchronousCommand/u:CommandLine', $ns) | ForEach-Object InnerText)
-    Assert-Equal ($cmds -join '|') 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\ProgramData\ImagingTool\Tasks\Rename\Rename-Pc.ps1"|cmd.exe /c logon.cmd' 'FIRSTLOGON tasks run from ProgramData, in order with commands'
+    Assert-Equal ($cmds -join '|') 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\ProgramData\ImagingTool\Tasks\Rename\Rename-Pc.ps1"' 'FIRSTLOGON tasks run from ProgramData'
     [xml]$u2 = New-UnattendXml -Answer $b -ComputerName 'PC-01'
-    Assert-Equal (@($u2.SelectNodes('//u:FirstLogonCommands/u:SynchronousCommand', $ns)).Count) 1 'without resolved tasks a script task is not written as a command'
+    Assert-Equal (@($u2.SelectNodes('//u:FirstLogonCommands/u:SynchronousCommand', $ns)).Count) 0 'without resolved tasks nothing is written as a command'
 
     $b.Tasks += [pscustomobject]@{ Phase = 'FIRSTBOOT'; Script = 'Gone'; Command = '' }
     Assert-Throws { Resolve-DeployTasks -Answer $b -TaskRoot $taskRoot -Identity $dell } "*Task 'Gone' has no task.json*" 'a missing task stops the deploy before the disk is erased'
@@ -141,7 +141,7 @@ try {
 
     # FIRSTLOGON library tasks go through Run-LogonTask.ps1 with their own entry in logon-tasks.json.
     $logonPlan = @(New-LogonTaskPlan -Tasks $plan)
-    Assert-Equal (($logonPlan | ForEach-Object name) -join ',') 'Rename,logon.cmd' 'logon-tasks.json holds every FIRSTLOGON task, plain commands too'
+    Assert-Equal (($logonPlan | ForEach-Object name) -join ',') 'Rename' 'logon-tasks.json holds every FIRSTLOGON task'
     $deployText = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
     Assert-Equal ($deployText.Contains('for ($i = 0; $i -lt $logonCount; $i++) { Get-LogonTaskCommand -Index $i }')) $true 'every FIRSTLOGON task goes through Run-LogonTask.ps1'
     Assert-Equal ($deployText -match "'Run-LogonTask\.ps1'\), \(Join-Path \`$PSScriptRoot 'TaskPack\.psm1'\), \(Join-Path \`$PSScriptRoot 'LibraryPack\.psm1'\) \`$logonDir") $true 'the logon runner gets LibraryPack.psm1, which TaskPack.psm1 imports'
@@ -156,15 +156,14 @@ try {
     # The deploy summary names the tasks.
     Import-Module (Join-Path $repo 'src/DeployWizard.psm1') -Force
     $sum = @(Get-DeploySummary -Answer $b -Plan ([pscustomobject]@{ ImagePath = 'x.wim'; DriverPack = $null }) -ComputerName 'PC1' -Disk ([pscustomobject]@{ Number = 0; FriendlyName = 'SSD'; Size = 256GB; BusType = 'NVMe' }))
-    Assert-Equal (@($sum | Where-Object { $_ -like 'Tasks:*' }) -join '') 'Tasks:        Cleanup (POSTIMAGE), Wallpaper (FIRSTBOOT), Rename (FIRSTLOGON), Gone (FIRSTBOOT), 2 commands' 'the summary lists library tasks and counts commands'
+    Assert-Equal (@($sum | Where-Object { $_ -like 'Tasks:*' }) -join '') 'Tasks:        Cleanup (POSTIMAGE), Wallpaper (FIRSTBOOT), Rename (FIRSTLOGON), Gone (FIRSTBOOT)' 'the summary lists the library tasks'
 
-    # FIRSTBOOT task results become post-deploy checks; plain commands don't.
+    # FIRSTBOOT task results become post-deploy checks.
     Import-Module (Join-Path $repo 'src/PostDeployChecks.psm1') -Force
     $checks = (Invoke-PostDeployCheck -Plan ([pscustomobject]@{ applications = @() }) -Facts ([pscustomobject]@{ ComputerName = 'PC1' }) -TaskResults @(
-        [pscustomobject]@{ name = 'echo hi'; status = 'Ran'; ok = $true; exitCode = 0; message = 'exit 0' }
         [pscustomobject]@{ name = 'Wallpaper'; status = 'Succeeded'; ok = $true; exitCode = 0; message = 'exit 0' }
         [pscustomobject]@{ name = 'Cleanup'; status = 'Failed'; ok = $false; exitCode = 2; message = 'exit code 2 is not a success code (0)' }))
-    Assert-Equal (($checks | Where-Object name -like 'Task:*' | ForEach-Object { "$($_.name)=$($_.result)" }) -join '|') 'Task: Wallpaper=Passed|Task: Cleanup=Failed' 'library tasks are checked, commands are not'
+    Assert-Equal (($checks | Where-Object name -like 'Task:*' | ForEach-Object { "$($_.name)=$($_.result)" }) -join '|') 'Task: Wallpaper=Passed|Task: Cleanup=Failed' 'each task is a check'
     Assert-Equal (($checks | Where-Object name -eq 'Task: Cleanup').detail -like '*Task-Cleanup.log*') $true 'a failed task check points to its log'
 
     # Templates: each one makes a valid task whose PowerShell parses; placeholders must be replaced before saving.

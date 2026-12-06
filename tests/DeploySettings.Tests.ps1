@@ -42,7 +42,7 @@ try {
     Assert-Equal $v.PasswordSaved $false 'no password file yet'
 
     # The old default named a plain password file (config\share.cred). It is not read any more: the password is
-    # typed once on the page and saved encrypted; the passwordFile entry is dropped.
+    # typed once on the page and saved encrypted.
     $s = Get-DeploySettings -ContentRoot $root
     $s.share | Add-Member -NotePropertyName passwordFile -NotePropertyValue 'config\share.cred' -Force
     Save-DeploySettings -ContentRoot $root -Settings $s
@@ -52,7 +52,6 @@ try {
     $r = Save-DeploySettingsPage -ContentRoot $root -SharePath '\\SRV01\Deploy\' -ShareUser 'CORP\svc-deploy' -NewPassword 'Old-Pass1'
     $s = Get-DeploySettings -ContentRoot $root
     Assert-Equal $s.share.path '\\SRV01\Deploy' 'share saved without the trailing backslash'
-    Assert-Equal ($null -eq $s.share.PSObject.Properties['passwordFile']) $true 'no passwordFile in the settings any more'
     Assert-Equal (@(Get-ChildItem -LiteralPath (Join-ContentPath $root 'config\secrets') -File | Where-Object Name -ne 'answer-key.txt').Count) 0 'and no new password file is made'
     Assert-Equal ($s.share.encryptedPassword -like 'aes256:*') $true 'the password is in the settings, encrypted'
     Assert-Equal ((Get-Content -Raw $settingsFile) -like '*Old-Pass1*') $false 'never as plain text'
@@ -81,13 +80,10 @@ try {
     $v = Get-DeploySettingsView -ContentRoot $root
     Assert-Equal "$($v.Mode) $($v.PasswordSaved)" 'Usb True' 'and reads back as USB only, password still there'
 
-    # An old setup's separate Dashboard folder (reporting.path) is dropped on save: every deploy reports to the share.
-    $s = Get-DeploySettings -ContentRoot $root
-    $s | Add-Member -NotePropertyName reporting -NotePropertyValue ([pscustomobject]@{ path = '\\SRV01\Deploy\Status' }) -Force
-    Save-DeploySettings -ContentRoot $root -Settings $s
+    # Back to a share: WinPE reads it, so the stick needs updating.
     $r = Save-DeploySettingsPage -ContentRoot $root -SharePath '\\SRV01\Deploy' -ShareUser 'CORP\svc-deploy'
     $s = Get-DeploySettings -ContentRoot $root
-    Assert-Equal "$($s.share.path)|$($s.share.user)|$([bool]$s.PSObject.Properties['reporting'])" '\\SRV01\Deploy|CORP\svc-deploy|False' 'the share is saved and the old reporting.path dropped'
+    Assert-Equal "$($s.share.path)|$($s.share.user)" '\\SRV01\Deploy|CORP\svc-deploy' 'the share is saved'
     Assert-Equal $r.MediaOutOfDate $true 'which WinPE reads, so the stick needs updating'
 
     if ($onWindows) {
