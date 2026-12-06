@@ -8,7 +8,7 @@
 function New-PostDeployCheckPlan {
     # What the deployed PC should look like, written into firstboot.json by Deploy-Image.ps1.
     # Settings come from deploy-settings.json "checks": ignoreDevices (wildcards matched against device names and
-    # ids). The checks always run: an older "enabled": false is ignored. BitLocker and device driver problems are always reported as warnings, never a
+    # ids). The checks always run. BitLocker and device driver problems are always reported as warnings, never a
     # failed deploy; older settings' bitLocker / deviceErrors values are ignored.
     param(
         [Parameter(Mandatory)]$Answer,

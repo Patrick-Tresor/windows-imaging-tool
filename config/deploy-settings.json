@@ -6,7 +6,6 @@
   },
   "checks": {
     "_comment": "Post-deploy checks at the end of first boot, reported to the Dashboard. BitLocker and device driver problems are warnings. ignoreDevices: wildcards for device names or ids to skip.",
-    "enabled": true,
     "ignoreDevices": []
   }
 }
