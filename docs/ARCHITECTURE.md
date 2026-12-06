@@ -81,8 +81,8 @@ Read from WMI inside WinPE:
 - `Win32_ComputerSystem.Model` first 4 chars (Lenovo machine type, e.g. "21HD")
 - `MS_SystemInformation.SystemSKU` (Dell SKU / HP product ID, more exact than the name)
 
-Lenovo has no SKU here: its machine type is the ID (an old `LENOVO_MT_...` SystemSKU in
-the catalog or a status record is read as the machine type, one row per model).
+Lenovo has no SKU here: its machine type is the ID (its SystemSKU text, `LENOVO_MT_...`, is
+not used).
 
 The catalog is matched most-specific first: SKU or machine type, then exact model, then a
 wildcard model pattern, then a per-maker fallback (e.g. a generic
