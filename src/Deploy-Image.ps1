@@ -524,14 +524,7 @@ try {
     }
     if ($job) {
         Write-DeployLog ("Reimage requested by {0} at {1}: answer file {2}, name '{3}', OU '{4}'" -f $job.requestedBy, $job.requestedAt, $job.answerFile, $job.computerName, $job.ou)
-        $AnswerFile = $job.answerFile
-        $kept = Get-ReimageKeptName $job
-        if ($job.computerName -and -not $kept) { Write-DeployLog "Not keeping the name $($job.computerName): the PC is named by the answer file" }
-        if ($kept -and -not $ComputerName) {
-            if (Test-GenericComputerName $kept) {
-                Write-DeployLog "Not keeping the name ${kept}: Windows made it up; the PC is named by the answer file"
-            } else { $ComputerName = $kept }
-        }
+        $AnswerFile = $job.answerFile   # the answer file names the PC
     }
     $givenName = $ComputerName
     # Someone is at this PC to type a password that is not on the media, unless -NoPrompt or a reimage job started it.
@@ -625,7 +618,7 @@ try {
 
     if (-not $deployPlan) { $deployPlan = & $preparePlan $answer }
     if (-not $ComputerName) { $ComputerName = $deployPlan.DefaultName }
-    $nameSource = if ($givenName -and $ComputerName -eq $givenName) { if ($job -and $job.computerName -eq $givenName) { 'kept from Active Directory' } else { 'parameter' } }
+    $nameSource = if ($givenName -and $ComputerName -eq $givenName) { 'parameter' }
                   elseif ($ComputerName -eq $deployPlan.DefaultName) { $deployPlan.NameSource } else { 'typed by the operator' }
     Write-DeployLog "Answer file: $($answer.Name) ($($answer.Mode)), name $ComputerName ($nameSource), disk $($answer.DiskNumber)"
     Set-DeployStatus -Step 'Checking the answer file' -Percent 6 -Fields @{ answerFile = $answer.Name; image = $answer.ImageFile; computerName = $ComputerName; toolVersion = $toolVersion.Text }
