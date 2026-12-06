@@ -321,12 +321,12 @@ ends as Warning instead of Succeeded.
 or Skipped per check, and `Set-DeployCheckResult` (in `DeployStatus.psm1`)
 stores them on the status record as `checks`, `checkResult` and `checkSummary`.
 Failed checks are one warning that starts with `Post-deploy checks:`, so a
-re-run replaces it. FirstBoot copies both modules, `Test-Deployment.ps1` and
+re-run replaces it. FirstBoot copies both modules and
 `deploy-result.json` to `C:\ProgramData\ImagingTool`: the PC's one result file
 (check plan, status folder and id, each app pack's install result, every check,
 and what WinPE recorded). `DeployResult.txt` is made from it, and the app retry,
-the agent's BitLocker check and `Test-Deployment.ps1` (which re-runs the checks
-and updates the record, keeping the original finish time) all change it.
+the agent's BitLocker check and its daily re-run of every check (while one did not
+pass; it updates the record, keeping the original finish time) all change it.
 
 USB deploys without a network folder (or when WinPE cannot reach it) keep
 their status on the stick's `Status` folder. Whenever a DEPLOY stick is

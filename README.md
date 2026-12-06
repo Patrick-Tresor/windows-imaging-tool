@@ -54,7 +54,7 @@ src/                 the scripts and modules that run in WinPE, at first boot an
                      and network boot image), Capture-VMImage.ps1 + Prepare-Reference.ps1 (capture),
                      Update-OfflineImage.ps1, Start-RemoteReimage.ps1, ImagingAgent.ps1 (the agent on imaged
                      PCs), Install-RemoteAgent.ps1, Invoke-SysprepAtDeploy.ps1, Get-DriverPacks.ps1,
-                     Test-Deployment.ps1, and their *.psm1 modules; Assets\ (logo)
+                     and their *.psm1 modules; Assets\ (logo)
 src/Console/         ImagingConsole.ps1 (WPF GUI, MainWindow.xaml) with one file per page in Tabs\, the capture
                      wizard, answer file, application and task editors, Update image, Versions and Progress
                      windows, RowProgress.ps1 (work shown in page rows), Styles.xaml (colours and button styles),

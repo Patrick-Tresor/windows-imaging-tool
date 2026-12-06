@@ -613,6 +613,47 @@ function Sync-AgentBitLockerCheck {
     $check
 }
 
+function Sync-AgentDeployChecks {
+    <#
+    .SYNOPSIS
+        PC: once a day, while a check in the deploy result did not pass, runs every post-deploy check again (Patrick,
+        2026-12-06: replaces running Test-Deployment.ps1 by hand). A driver added later, a domain join fixed or an
+        app installed by hand then shows on the Dashboard without anyone on the PC. Only checks whose result
+        changed are written: deploy-result.json, C:\Windows\Temp\DeployResult.txt and this PC's Dashboard row.
+        Returns those checks (empty when nothing changed or nothing is left to check). -Run: Start-PostDeployCheck's
+        answer, read from the PC when not given (tests give it).
+    #>
+    param(
+        [string]$ToolDir = "$env:ProgramData\ImagingTool",
+        [string]$ResultPath = "$env:WINDIR\Temp\DeployResult.txt",
+        [string]$StatusFolder,
+        [string]$Serial,
+        $Run,
+        [datetime]$Now = (Get-Date)
+    )
+    $dataPath = [IO.Path]::Combine($ToolDir, 'deploy-result.json')
+    $data = Read-LocalDeployResult -Path $dataPath
+    if (-not $data -or -not $data.PSObject.Properties['plan'] -or -not $data.plan) { return @() }
+    $old = @(if ($data.PSObject.Properties['checks']) { @($data.checks) | Where-Object { $_ } })
+    if (-not @($old | Where-Object { "$($_.result)" -in 'Failed', 'Warning' })) { return @() }
+    if (-not $PSBoundParameters.ContainsKey('Run')) {
+        $Run = Start-PostDeployCheck -Plan $data.plan -AppResults @(if ($data.PSObject.Properties['appResults']) { $data.appResults }) `
+            -TaskResults @(if ($data.PSObject.Properties['taskResults']) { $data.taskResults })
+    }
+    $changed = @(foreach ($r in @($Run.Results | Where-Object { $_ })) {
+        $was = @($old | Where-Object { "$($_.name)" -eq "$($r.name)" }) | Select-Object -First 1
+        if (-not $was -or "$($was.result)" -ne "$($r.result)") { $r }
+    })
+    if (-not $changed) { return @() }
+    # The Dashboard first: when the share is down, nothing is saved and the next day tries again.
+    if ($StatusFolder -and $Serial) {
+        $null = Update-DeployCheckResults -StatusFolder $StatusFolder -Id (Get-StatusId -Serial $Serial) -Results $changed -By 'the agent' -Now $Now `
+            -CheckWarning { param($all) ConvertTo-CheckWarning (Get-PostDeployCheckSummary -Results @($all)) }
+    }
+    $null = Update-LocalDeployResult -Results $changed -DataPath $dataPath -ResultPath $ResultPath
+    $changed
+}
+
 #endregion
 
 #region Check-ins
@@ -1133,6 +1174,6 @@ function Publish-AgentInstaller {
 
 Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
-    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentBitLockerCheck, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature, Get-UserFilesSummary, Get-UserFilesWarning,
+    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentBitLockerCheck, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature, Get-UserFilesSummary, Get-UserFilesWarning,
     New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Find-AgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, Get-AgentKnownAddresses, Select-RowsWithoutAgent, Get-AgentRowView,
     Get-AgentCheckInSeconds, New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem

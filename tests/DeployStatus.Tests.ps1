@@ -177,7 +177,7 @@ try {
         -AppResults @([pscustomobject]@{ name = 'Chrome'; ok = $true; status = 'Installed' }) -DataPath $one -ResultPath (Join-Path $root 'one.txt')
     $o = Read-LocalDeployResult -Path $one
     Assert-Equal "$($o.plan.bitLocker)|$($o.deploy.computerName)|$(@($o.checks)[0].result)" 'Report|PC9|Passed' 'plan, deploy and checks live in one file'
-    Assert-Equal ((@($o.appResults) | ForEach-Object { "$($_.name)=$($_.ok)" }) -join ',') 'Zoom=True,Chrome=True' 'Test-Deployment sees the new install of Chrome'
+    Assert-Equal ((@($o.appResults) | ForEach-Object { "$($_.name)=$($_.ok)" }) -join ',') 'Zoom=True,Chrome=True' 'the agent''s daily check sees the new install of Chrome'
 }
 finally {
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue

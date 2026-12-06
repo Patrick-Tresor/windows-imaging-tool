@@ -641,7 +641,7 @@ function Save-LocalDeployResult {
     <#
     .SYNOPSIS
         A deployed PC's one result file (deploy-result.json), changed in place: what DeployResult.txt is made from
-        (-Deploy: what WinPE recorded; -Checks: every check, apps and tasks too) and what Test-Deployment.ps1 needs to
+        (-Deploy: what WinPE recorded; -Checks: every check, apps and tasks too) and what the agent needs to
         check again (-Fields plan, status, appResults, taskResults). Only what is given changes. Replaces the old
         checks.json, last-check.json, FirstBoot-apps.json and FirstBoot-tasks.json.
     #>
@@ -663,7 +663,7 @@ function Update-LocalDeployResult {
         the result the agent reports. Each one replaces the check of the same name in deploy-result.json and the whole
         result is made again, so the agent's hourly retry, its install apps jobs and its BitLocker check never undo one
         another. A PC deployed before deploy-result.json existed gets each line changed in place (apps excepted).
-        -AppResults: the installs behind App: results ({ name, ok, status, message }), so Test-Deployment.ps1 checks
+        -AppResults: the installs behind App: results ({ name, ok, status, message }), so the agent's daily check runs
         those apps again from their new install, not first boot's. Returns the new first line, or $null when there
         was nothing to update.
     #>

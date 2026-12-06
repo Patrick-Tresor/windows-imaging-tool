@@ -315,6 +315,9 @@ function Invoke-UpdateJob($Job, [string]$JobDir) {
 }
 
 $script:lastSlowRound = [datetime]::MinValue
+# Every post-deploy check again once a day while one did not pass: the first an hour after the agent starts (first
+# boot runs them itself), then every 24 hours.
+$script:nextRecheck = (Get-Date).AddHours(1)
 function Invoke-SlowRound {
     # Every 5 minutes, not at each check-in (every 30 s): the BitLocker check and the failed apps.
     if (((Get-Date) - $script:lastSlowRound).TotalMinutes -lt 5) { return }
@@ -329,6 +332,13 @@ function Invoke-SlowRound {
         $script:lastBitLockerError = $m
     }
     Invoke-FailedAppsRetry
+    if ((Get-Date) -ge $script:nextRecheck) {
+        $script:nextRecheck = (Get-Date).AddHours(24)
+        try {
+            $fixed = @(Sync-AgentDeployChecks -StatusFolder $statusFolder -Serial $identity.serial)
+            if ($fixed) { Write-Log "Checks run again: $(@($fixed | ForEach-Object { "$($_.name) $($_.result)" }) -join ', '): deploy result and Dashboard updated"; Send-CheckIn }
+        } catch { Write-Log "Could not run the checks again: $($_.Exception.Message)" }
+    }
     # The files people keep only on this PC, counted about once an hour (the Reimage confirmation warns about them).
     if (((Get-Date) - $script:lastUserFiles).TotalMinutes -ge 55) {
         $script:lastUserFiles = Get-Date

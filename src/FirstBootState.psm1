@@ -8,7 +8,7 @@ $script:MaxRuns = 5   # the first run and 4 restarts; an installer that restarts
 
 # What Deploy-Image stages in <Windows>\Temp for first boot. One list for the copy, the admins-only lock and
 # FirstBoot.ps1's cleanup, so a file added here is copied, locked and deleted alike.
-$script:FirstBootScripts = @('FirstBoot.ps1', 'FirstBootState.psm1', 'DeployStatus.psm1', 'PostDeployChecks.psm1', 'Test-Deployment.ps1',
+$script:FirstBootScripts = @('FirstBoot.ps1', 'FirstBootState.psm1', 'DeployStatus.psm1', 'PostDeployChecks.psm1',
     'AppPack.psm1', 'TaskPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1')
 $script:FirstBootDataFiles = @('firstboot.json', 'firstboot-progress.json', 'firstboot.lock', 'deployed.json')
 

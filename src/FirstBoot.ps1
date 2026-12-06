@@ -5,7 +5,7 @@
     Deploy-Image.ps1 copies this to C:\Temp with firstboot.json and the answer file's applications.
     Installs the applications in order, applies options, runs FIRSTBOOT tasks, turns on BitLocker, runs the post-deploy checks
     (PostDeployChecks.psm1), then removes what it staged in C:\Temp. The checks and their state stay in C:\ProgramData\ImagingTool,
-    where Test-Deployment.ps1 can run them again later.
+    where the agent runs them again once a day while one did not pass.
     Each step is recorded in C:\Temp\firstboot-progress.json (FirstBootState.psm1). When the PC restarts in the middle
     (an installer or a task that restarts it), the startup task starts this again and it carries on after the last
     finished step; the step the restart cut short is not run again. It gives up after 5 starts.
@@ -245,15 +245,15 @@ if ($plan.bitlocker -and -not $giveUp -and (Get-FirstBootStepState -Progress $pr
 }
 if ($plan.bitlocker -and $giveUp -and (Get-FirstBootStepState -Progress $progress -Step 'bitlocker') -ne 'Done') { Write-Log 'BitLocker NOT enabled: first boot gave up after too many restarts' }
 
-# Post-deploy checks. Their files move to C:\ProgramData\ImagingTool so Test-Deployment.ps1 can re-run them
-# after C:\Temp is cleared, for example once a missing driver is added.
+# Post-deploy checks. Their result stays in C:\ProgramData\ImagingTool (deploy-result.json) after C:\Temp is cleared:
+# the agent runs them again from it once a day while one did not pass (a missing driver added later, say).
 if ($plan.PSObject.Properties['checks'] -and $plan.checks) {
     Set-Progress 'Running post-deploy checks' 99
     try {
         $toolDir = "$env:ProgramData\ImagingTool"
         New-Item -ItemType Directory -Path $toolDir -Force | Out-Null
-        Copy-Item (Join-Path $deployDir 'PostDeployChecks.psm1'), (Join-Path $deployDir 'DeployStatus.psm1'), (Join-Path $deployDir 'Test-Deployment.ps1') $toolDir -Force
-        # One file for this PC's result (deploy-result.json): what Test-Deployment.ps1 needs to check again, and later
+        Copy-Item (Join-Path $deployDir 'PostDeployChecks.psm1'), (Join-Path $deployDir 'DeployStatus.psm1') $toolDir -Force
+        # One file for this PC's result (deploy-result.json): what the agent needs to check again, and later
         # what DeployResult.txt is made from.
         if (-not (Get-Command Save-LocalDeployResult -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $deployDir 'DeployStatus.psm1') }
         Save-LocalDeployResult -Fields @{ plan = $plan.checks; status = $(if ($plan.PSObject.Properties['status']) { $plan.status } else { $null })

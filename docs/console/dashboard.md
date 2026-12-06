@@ -78,14 +78,12 @@ The application pack's detection rules (set on the Apps and Tasks tab) catch
 installers that exit 0 without installing anything: first boot checks them after
 each install, and the check reports what it found.
 
-The checks stay on the PC in `C:\ProgramData\ImagingTool`. After fixing
-something (adding a missing driver, re-joining the domain) or once BitLocker
-finishes, run them again as an administrator; the dashboard row updates, and
-the warning clears when everything passes:
-
-```
-powershell -ExecutionPolicy Bypass -File C:\ProgramData\ImagingTool\Test-Deployment.ps1
-```
+The checks stay on the PC in `C:\ProgramData\ImagingTool`. While one did not pass, the
+PC's agent runs them all again once a day (the first time an hour after it starts),
+so after fixing something (adding a missing driver, re-joining the domain) the
+Dashboard row updates by itself within a day, and the warning clears when everything
+passes. BitLocker is checked every 5 minutes while it is off. A PC that ended
+**Not ready** keeps that verdict; its checks still update.
 
 **Remove** takes one PC off the dashboard; succeeded, warning and cancelled PCs
 leave by themselves 7 days after their last report. Their final logs stay under the **History** filter. A PC

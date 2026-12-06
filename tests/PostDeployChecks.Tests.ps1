@@ -122,7 +122,7 @@ try {
     $utc = { param($d) ([datetime]$d).ToUniversalTime().ToString('s') }    # PowerShell 7 reads ISO dates back as DateTime
     $finished = & $utc (Get-DeployStatusRecord).finished
 
-    Import-Module (Join-Path $repo 'src/DeployStatus.psm1') -Force    # Test-Deployment.ps1 runs in a new process
+    Import-Module (Join-Path $repo 'src/DeployStatus.psm1') -Force    # the agent runs in a new process
     $null = Resume-DeployStatus -Folder $folder -Id 'ABC123'
     $passed = Invoke-PostDeployCheck -Plan $plan -Facts $good -AppResults $appRuns
     $ps = Get-PostDeployCheckSummary -Results $passed
