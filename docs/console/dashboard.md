@@ -10,8 +10,7 @@ task and check) show underneath. Right-click a PC for **Open log** (its whole lo
 that does not apply to that PC is greyed out. At the end, the **Result**
 column says whether the PC is ready (see [Deployment dashboard](#deployment-dashboard)). Refreshes every 10 seconds while it is open.
 The counters at the top (Deploying, Succeeded, With warnings, Need attention, PCs
-listed) are the filter: click one to show only those PCs. **Open folder** and
-**History** are above the list. **History**
+listed, History) are the filter: click one to show only those PCs. **Open folder** is above the list. **History**
 lists the final log of each deployment cleared from the Dashboard; capture and
 image update logs open from an image's right-click **Open the log** on the Images tab.
 **Export...** saves every deployment, on the Dashboard and in History, to a CSV file that opens in

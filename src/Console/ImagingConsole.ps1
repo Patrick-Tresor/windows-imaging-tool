@@ -558,18 +558,20 @@ function Update-Dashboard {
     # Notices for PCs that finished or failed since the last read (also on other tabs: see the timer below).
     Show-DashboardNotices -Rows $rows
 
+    # Deployments removed or cleared from the Dashboard, from their final log in Logs\: counted in the History box.
+    $onDash = @($rows | ForEach-Object LogFile)
+    $historyRows = @(if (Test-ContentRoot $script:root) { Get-DeploymentHistoryRows -ContentRoot $script:root -DashboardLogFiles $onDash })
+    $ui.TxtDashHistory.Text = $historyRows.Count
     $filter = $script:dashFilter
     if ($filter -eq 'History') {
-        # Deployments removed or cleared from the Dashboard, from their final log in Logs\.
-        $onDash = @($rows | ForEach-Object LogFile)
-        $rows = @(if (Test-ContentRoot $script:root) { Get-DeploymentHistoryRows -ContentRoot $script:root -DashboardLogFiles $onDash })
+        $rows = $historyRows
     } else {
         $states = @(Get-DashboardFilterStates $filter)
         if ($states) { $rows = @($rows | Where-Object State -in $states) }
     }
     Update-DashboardCards
     $ui.TxtDashShowing.Text = switch ($filter) {
-        'History'   { 'Showing: history (deployments removed or cleared from here). Click a box to go back.' }
+        'History'   { 'Showing: history (deployments removed or cleared from here)' }
         'Running'   { 'Showing: deploying now' }
         'Succeeded' { 'Showing: ready' }
         'Warning'   { 'Showing: ready, with warnings' }
@@ -621,7 +623,7 @@ function Get-DashboardFilterStates([string]$Filter) {
 
 function Update-DashboardCards {
     # The count box that filters the list now is outlined in the accent colour.
-    foreach ($card in $ui.CardDashRunning, $ui.CardDashSucceeded, $ui.CardDashWarning, $ui.CardDashFailed, $ui.CardDashTotal) {
+    foreach ($card in $ui.CardDashRunning, $ui.CardDashSucceeded, $ui.CardDashWarning, $ui.CardDashFailed, $ui.CardDashTotal, $ui.CardDashHistory) {
         $on = "$($card.Tag)" -eq $script:dashFilter
         if ($on) {
             $card.SetResourceReference([Windows.Controls.Border]::BorderBrushProperty, 'AccentBrush')

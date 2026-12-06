@@ -1,11 +1,11 @@
 # Dashboard tab of the admin console. Dot-sourced by ImagingConsole.ps1 at script scope, after the shared
 # helpers and loaders, so it uses $ui, $window, $script:root and every function defined there.
 
-# The count boxes filter the list (PCs listed: all); History shows deployments removed or cleared from here.
-foreach ($card in $ui.CardDashRunning, $ui.CardDashSucceeded, $ui.CardDashWarning, $ui.CardDashFailed, $ui.CardDashTotal) {
+# The count boxes filter the list (PCs listed: all; History: deployments removed or cleared from here, a box like the
+# others since 2026-12-06, no separate button).
+foreach ($card in $ui.CardDashRunning, $ui.CardDashSucceeded, $ui.CardDashWarning, $ui.CardDashFailed, $ui.CardDashTotal, $ui.CardDashHistory) {
     $card.Add_MouseLeftButtonUp({ param($sender, $e) Invoke-Safely { $script:dashFilter = "$($sender.Tag)"; Update-Dashboard } })
 }
-$ui.BtnDashHistory.Add_Click({ Invoke-Safely { $script:dashFilter = 'History'; Update-Dashboard } })
 $ui.BtnDashExport.Add_Click({ Invoke-Safely {
     # Every deployment, on the Dashboard and in History, to a CSV for Excel (its list separator: ; on a French PC).
     if (-not (Test-RootReady)) { return }

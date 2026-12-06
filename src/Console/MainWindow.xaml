@@ -451,13 +451,13 @@
                 <Border x:Name="CardDashWarning" Tag="Warning" ToolTip="Show only the PCs that are ready, with warnings"><StackPanel><TextBlock x:Name="TxtDashWarning" Text="0" FontSize="26" FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}"/><TextBlock Text="With warnings" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
                 <Border x:Name="CardDashFailed" Tag="Attention" ToolTip="Show only the PCs that failed, stalled, or finished but are not ready"><StackPanel><TextBlock x:Name="TxtDashFailed" Text="0" FontSize="26" FontWeight="SemiBold" Foreground="{DynamicResource ErrorBrush}"/><TextBlock Text="Need attention" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
                 <Border x:Name="CardDashTotal" Tag="All" Margin="0" ToolTip="Show every PC on the Dashboard"><StackPanel><TextBlock x:Name="TxtDashTotal" Text="0" FontSize="26" FontWeight="SemiBold"/><TextBlock Text="PCs listed" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
+                <Border x:Name="CardDashHistory" Tag="History" Margin="8,0,0,0" ToolTip="Deployments removed or cleared from the Dashboard, with their final log"><StackPanel><TextBlock x:Name="TxtDashHistory" Text="0" FontSize="26" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"/><TextBlock Text="History" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
               </UniformGrid>
             </StackPanel>
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
               <TextBlock x:Name="TxtDashShowing" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
               <Button x:Name="BtnDashOpen" DockPanel.Dock="Right" Content="Open folder" Margin="8,0,0,0"/>
               <Button x:Name="BtnDashExport" DockPanel.Dock="Right" Content="Export..." Margin="8,0,0,0" ToolTip="Save every deployment (on the Dashboard and in History) to a CSV file that opens in Excel: computer, serial, model, result, answer file, image, date."/>
-              <Button x:Name="BtnDashHistory" DockPanel.Dock="Right" Content="History" Margin="8,0,0,0" ToolTip="Deployments removed or cleared from the Dashboard, with their final log. Click a count box to go back."/>
               <TextBlock/>
             </DockPanel>
             <TextBlock x:Name="TxtDashAgents" DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource WarningBrush}"
