@@ -25,6 +25,8 @@ function Save-DriverLibrary {
     Set-Status "Driver library saved ($(@($script:drivers | Where-Object { -not $_.IsDownloadEntry }).Count) entries)"
 }
 
+# Right-click a column header to show or hide columns; Model pattern starts hidden.
+Add-ColumnChooser -DataGrid $ui.GridDrivers -Key 'drivers' -DefaultHidden 'Model pattern'
 # Typed in the grid: opening the tab again does not reload (and lose) a row still being edited.
 $ui.GridDrivers.Add_CellEditEnding({ $script:driversEdited = $true })
 # A finished row edit (Enter, or another row clicked) is saved at once, after the grid has put it in the row.

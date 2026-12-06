@@ -96,6 +96,8 @@ Assert-Equal ($code -match 'Show-DriverImportDialog -Owner \$window') $true 'Imp
 Assert-Equal ($rowSrc -match 'if \(\$Item\.Items\)' -and $rowSrc -match 'Add-RowMenuItem -Menu \$Menu -Item \$c -Parent \$m') $true 'right-click menus can have submenus'
 Assert-Equal ($code -match "Header = 'On the PC'; When = \`$adHasAgent" -and $code -match "Header = 'Look up'; Items = @\(") $true 'computers: agent jobs under On the PC, lookups under Look up'
 Assert-Equal ($rowSrc -match 'function Add-ColumnChooser' -and $rowSrc -match 'hiddenColumns') $true 'a column chooser keeps hidden columns in console.json'
+Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridImages -Key 'images' -DefaultHidden 'Editions \(index: name\)'") $true 'images: Editions starts hidden'
+Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridDrivers -Key 'drivers' -DefaultHidden 'Model pattern'") $true 'drivers: Model pattern starts hidden'
 Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridAd -Key 'ad'") $true 'computers: right-click a column header to hide or show columns'
 foreach ($f in 'Show-DeployPreview', 'Show-AdBitLockerKey', 'Show-AdLapsPassword', 'Show-PcDeployHistory') {
     $body = [regex]::Match($code, "(?s)function $f \{.*?\n\}").Value

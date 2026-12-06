@@ -108,6 +108,7 @@ Assert-Equal ($console -match "Add-RowJobMenu -DataGrid \`$ui\.GridImages -Grid 
 Assert-Equal ($console -match "Header = 'Cancel reimage'; Click = \{ Stop-AdReimage \}") $true 'computers: Cancel reimage is in the right-click menu'
 $xamlText = Get-Content -Raw (Join-Path $repo 'src/Console/MainWindow.xaml')
 Assert-Equal ($xamlText -match 'BtnImageLog|BtnAdCancel') $false 'no Open log button on Images and no Cancel reimage button: the right-click menu has them'
+Assert-Equal "$(Get-HiddenColumns -Key 'x' -Config ([pscustomobject]@{}) -Default 'A')|$(Get-HiddenColumns -Key 'x' -Config ([pscustomobject]@{ hiddenColumns = [pscustomobject]@{ x = @() } }) -Default 'A')" 'A|' 'default hidden columns until the columns were chosen once'
 $rowSrc = Get-Content -Raw (Join-Path $repo 'src/Console/RowProgress.ps1')
 Assert-Equal ($rowSrc -match '& \$t\.FallbackLog \$row') $true 'the menu asks for the row''s own log when no job is on it'
 

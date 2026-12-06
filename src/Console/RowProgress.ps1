@@ -268,11 +268,12 @@ function Add-RowMenuItem {
 }
 
 function Get-HiddenColumns {
-    # The column headers hidden on a grid (-Key, such as 'ad'), from console.json's hiddenColumns.
-    param([Parameter(Mandatory)][string]$Key, $Config)
-    if (-not $Config -or -not $Config.PSObject.Properties['hiddenColumns'] -or -not $Config.hiddenColumns) { return @() }
+    # The column headers hidden on a grid (-Key, such as 'ad'), from console.json's hiddenColumns; -Default until
+    # the grid's columns were chosen once.
+    param([Parameter(Mandatory)][string]$Key, $Config, [string[]]$Default = @())
+    if (-not $Config -or -not $Config.PSObject.Properties['hiddenColumns'] -or -not $Config.hiddenColumns) { return @($Default) }
     $h = $Config.hiddenColumns
-    if ($h.PSObject.Properties[$Key]) { @($h.$Key | Where-Object { $_ }) } else { @() }
+    if ($h.PSObject.Properties[$Key]) { @($h.$Key | Where-Object { $_ }) } else { @($Default) }
 }
 
 function Set-HiddenColumns {
@@ -290,10 +291,11 @@ function Add-ColumnChooser {
     .SYNOPSIS
         Right-click a column header of the grid: a menu with a tick per column, to hide the ones you do not use (the
         first column always stays). The choice is kept in console.json under -Key and comes back at the next start.
+        -DefaultHidden: the columns hidden until the first choice (rarely used ones).
     #>
-    param([Parameter(Mandatory)]$DataGrid, [Parameter(Mandatory)][string]$Key)
+    param([Parameter(Mandatory)]$DataGrid, [Parameter(Mandatory)][string]$Key, [string[]]$DefaultHidden = @())
     $script:ColumnChooserKeys[$DataGrid.Name] = $Key
-    $hidden = @(Get-HiddenColumns -Key $Key -Config (Get-ConsoleConfig))
+    $hidden = @(Get-HiddenColumns -Key $Key -Config (Get-ConsoleConfig) -Default $DefaultHidden)
     foreach ($c in @($DataGrid.Columns | Select-Object -Skip 1)) { if ("$($c.Header)" -in $hidden) { $c.Visibility = 'Collapsed' } }
     $DataGrid.Add_ContextMenuOpening({
         param($sender, $e)

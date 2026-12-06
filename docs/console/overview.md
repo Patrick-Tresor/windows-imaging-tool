@@ -25,5 +25,7 @@ the share) with **Browse...**; a new folder gets the content folders right away.
 reloads when you open it, so there are no Refresh buttons.
 The long lists (drivers, apps and tasks, computers, the dashboard) have a **Filter rows**
 search box beside the page title: type to keep only the rows that contain the text (any column, case-insensitive); empty shows all again.
+Right-click a column header on Images, Driver Library or Computers to show or hide columns; Images
+**Editions** and Driver Library **Model pattern** start hidden.
 Each page has a one-line intro; point at it for the details. Row actions are in each list's right-click
 menu (the buttons under a list add something new or run the page's main action). The pages follow the work, top to bottom; each has its own page of documentation (see the README).
