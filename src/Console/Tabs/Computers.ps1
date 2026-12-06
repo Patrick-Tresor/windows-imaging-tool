@@ -627,16 +627,12 @@ function Show-AdLapsPassword {
 }
 
 function Show-AdInstalledApps {
-    # Every app installed on the selected PC (InstalledApps.ps1): its agent's list, else read from the PC now.
+    # Every app installed on the selected PC (InstalledApps.ps1), from the list its agent sends every 6 hours.
     $row = $ui.GridAd.SelectedItem
     if (-not $row -or -not $row.Name) { Set-Status 'Select a PC first.'; return }
     $folder = $(if (Test-ContentRoot $script:root) { Get-DashboardFolder })
-    $cred = $null; $credProblem = ''
-    try { if (Test-ContentRoot $script:root) { $cred = Get-AdCredential } } catch { $credProblem = $_.Exception.Message }
-    # Its name first, then the address the tab reached (DNS can be old).
-    $addresses = [string[]]@(@("$($row.Address)", "$($row.IpAddress)") | Where-Object { $_ })
-    $next = Show-InstalledAppsDialog -Owner $window -ComputerName "$($row.Name)" -Address $addresses -Serial "$($row.Serial)" -StatusFolder "$folder" `
-        -Credential $cred -CredentialProblem $credProblem -HasAgent:([bool]$row.HasAgent) -SrcDir $srcDir
+    $next = Show-InstalledAppsDialog -Owner $window -ComputerName "$($row.Name)" -Serial "$($row.Serial)" -StatusFolder "$folder" `
+        -HasAgent:([bool]$row.HasAgent)
     if ($next -eq 'installapps') { Send-AdAgentJob -Action installapps }
 }
 # Double-click a PC (or right-click > Look up > Installed apps): its installed apps (Patrick, 2026-12-01).

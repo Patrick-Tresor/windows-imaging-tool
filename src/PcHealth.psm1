@@ -239,28 +239,4 @@ function Select-Programs {
     } | Where-Object { -not $t -or $_.Name.IndexOf($t, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $_.Version.IndexOf($t, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $_.Publisher.IndexOf($t, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
 }
 
-function Read-RemotePrograms {
-    <#
-    .SYNOPSIS
-        Console: the program list of a PC read now over the network (PowerShell remoting, else its admin share:
-        Open-RemoteChannel in RemoteReimage.psm1, which the caller imports). -ComputerName: its name, then other
-        addresses (the IP the Computers tab reached; DNS can be old). Throws one line saying why on failure.
-    #>
-    param([Parameter(Mandatory)][string[]]$ComputerName, [pscredential]$Credential)
-    $why = @()
-    foreach ($pc in @($ComputerName | Where-Object { "$_".Trim() } | Select-Object -Unique)) {
-        foreach ($method in 'WinRM', 'Smb') {
-            $ch = $null
-            try {
-                $ch = Open-RemoteChannel -ComputerName $pc -Credential $Credential -Method $method
-                $rows = @(Invoke-RemoteChannel -Channel $ch -ScriptBlock ${function:Get-ProgramRows} -TimeoutSeconds 90)
-                return , @(ConvertTo-ProgramList -Rows $rows)
-            } catch {
-                $why += "$pc ${method}: $(@("$($_.Exception.Message)" -split "`r?`n" | Where-Object { $_.Trim() })[0])"
-            } finally { if ($ch) { Close-RemoteChannel $ch } }
-        }
-    }
-    throw "Could not read the apps on $($ComputerName[0]) ($($why -join '; '))"
-}
-
-Export-ModuleMember -Function Join-PcHealthView, ConvertTo-ProgramList, Get-ProgramRows, Get-InstalledPrograms, Save-AgentPrograms, Get-PcProgramList, Select-Programs, Read-RemotePrograms, ConvertTo-DiskHealth, ConvertTo-BatteryHealth, Get-PcHealth, Format-PcHealth, ConvertTo-PatchLevel, Get-PatchLevel, Format-PatchLevel
+Export-ModuleMember -Function Join-PcHealthView, ConvertTo-ProgramList, Get-ProgramRows, Get-InstalledPrograms, Save-AgentPrograms, Get-PcProgramList, Select-Programs, ConvertTo-DiskHealth, ConvertTo-BatteryHealth, Get-PcHealth, Format-PcHealth, ConvertTo-PatchLevel, Get-PatchLevel, Format-PatchLevel

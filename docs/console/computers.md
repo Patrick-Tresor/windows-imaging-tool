@@ -12,8 +12,7 @@ the password copied to the clipboard; your account needs the right to read them)
 **Open the log** and **Clear the message**. Lookups open in a Details window whose text you can select, with
 **Copy all**. Right-click a column header to hide or show columns (remembered).
 **Installed apps** (double-click a PC, or right-click > **Look up**) lists every app installed on that
-PC with its version and publisher, a search box, **Copy list** and **Install an app...** (through its agent): from the list its agent sends every 6 hours,
-or read from the PC over the network (**Read from the PC now**, and at once when it has no agent list yet).
+PC with its version and publisher, a search box, **Copy list** and **Install an app...** (through its agent): from the list its agent sends every 6 hours.
 Hints such as "Select one or more PCs first" show in the status bar, not in a pop-up. From the PC's agent, a **Health**
 column (point at it for the details; orange when it needs a look) names the worst problem: a disk Windows calls
 unhealthy or 80% worn, a battery under 60%, less than 10 GB free on C:, or **Updates behind** when the last
