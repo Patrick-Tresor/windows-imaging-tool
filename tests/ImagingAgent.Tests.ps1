@@ -81,8 +81,6 @@ try {
     Remove-Item -LiteralPath $pc4File
     $gone = @(Get-AgentCheckIns -StatusFolder $status -Now $now.AddMinutes(1) -Cache $cache)
     Assert-Equal "$(@($gone | Where-Object computerName -eq 'PC04').Count)|$($cache.Count)" "0|$($gone.Count)" 'a removed file leaves the list and the cache'
-    Assert-Equal (Get-AgentCheckInSeconds ([pscustomobject]@{ agent = [pscustomobject]@{ checkInMinutes = 5 } })) 30 'the old checkInMinutes setting is not read: 30 s'
-    Assert-Equal (Get-AgentCheckInSeconds ([pscustomobject]@{ agent = [pscustomobject]@{ checkInSeconds = 3 } })) 10 'checkInSeconds: at least 10'
     $agentScript = [IO.File]::ReadAllText((Join-Path $repo 'src/ImagingAgent.ps1'))
     Assert-Equal ($agentScript -match 'Start-Sleep -Seconds 5\b' -and $agentScript -notmatch "config\.checkInMinutes") $true 'the agent looks for a job every 5 s and ignores the old 5-minute setting'
     $consoleScript = (Get-ConsoleCode)

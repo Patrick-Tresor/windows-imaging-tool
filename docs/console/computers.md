@@ -194,6 +194,6 @@ share"). And PCs in the domain (outside it the share can't tell who
 the PC is). Rebuild the sticks and the network boot image once, so deploys put
 the agent on and trust this console's key. The agent comes with each deploy,
 and the console updates it after a tool update (see Updates above).
-`agent.checkInSeconds` changes how often it checks in (30 seconds by default). Its log on the PC:
+It checks in every 30 seconds. Its log on the PC:
 `C:\Windows\Temp\ImagingAgent.log`. To try it by hand on a PC, as
 administrator: `powershell -File C:\ProgramData\ImagingTool\Agent\ImagingAgent.ps1 -Once`.

@@ -163,9 +163,8 @@ function Update-AgentInstaller {
         $share = Get-ReimageShare
         $statusFolder = Get-DashboardFolder
         if (-not $share -or $share -notlike '\\*' -or -not $statusFolder -or $statusFolder -notlike '\\*') { return }
-        $settings = Get-DeploySettings -ContentRoot $script:root
         $key = Get-AgentPublicKey -ContentRoot $script:root -Create
-        $config = New-AgentConfig -StatusFolder $statusFolder -PublicKeys @($key) -CheckInSeconds (Get-AgentCheckInSeconds $settings) `
+        $config = New-AgentConfig -StatusFolder $statusFolder -PublicKeys @($key) `
             -Deploy ([pscustomobject]@{ answerFile = ''; image = ''; toolVersion = ''; deployedAt = '' })
         $folder = Publish-AgentInstaller -Folder "$($share.TrimEnd('\'))\Agent" -SourceDir $srcDir -Config $config
         $agentItem = @($ui.GridAd.ContextMenu.Items | Where-Object { $_ -is [Windows.Controls.MenuItem] -and "$($_.Header)" -eq 'Install agent' })[0]
