@@ -56,7 +56,7 @@ try {
     Set-Content -LiteralPath $delta -Value "# Disk DescriptorFile`nversion=1`nparentFileNameHint=`"Ref.vmdk`"`ncreateType=`"monolithicSparse`"" -Encoding Ascii
 
     $noReader = Get-CaptureDiskChecklist -DiskPath $base
-    Assert-Equal $noReader.Passed $false 'a VMDK without qemu-img or VirtualBox does not pass'
+    Assert-Equal $noReader.Passed $false 'a VMDK without qemu-img does not pass'
     Assert-Equal (Get-Row $noReader 'reader').Ok $false 'the disk reader line has a cross'
     Assert-Equal ((Get-Row $noReader 'snapshots').Detail -like '*Ref-000001.vmdk*') $true 'the snapshot line names the newest delta'
     Assert-Equal (Split-Path -Leaf $noReader.ReadPath) 'Ref-000001.vmdk' 'the newest delta is read'

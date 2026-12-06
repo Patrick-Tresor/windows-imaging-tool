@@ -81,9 +81,8 @@ file. `DeployProgress.psm1` turns a record into what the window shows
 
 The wizard captures a VM's disk file: it runs `Capture-VMImage.ps1 -DiskPath` on the
 admin PC, and no media is built (the capture ISO that booted the VM into WinPE was
-removed on 2026-11-22). A VHD or VHDX is mounted read-only; a VMDK, VDI,
-qcow2 or raw disk is first converted to a temporary VHD with qemu-img or
-VirtualBox (`Get-DiskConversionCommand`). A VMware disk with snapshots is read at
+removed on 2026-11-22). A VHD or VHDX is mounted read-only; a VMDK is first converted to a temporary VHD
+with qemu-img (`Get-DiskConversionCommand`); other formats are refused. A VMware disk with snapshots is read at
 the newest delta (`Resolve-VmdkCurrentDisk` in `VMwareVM.psm1`). The VM, its
 disk and its snapshots are not changed.
 

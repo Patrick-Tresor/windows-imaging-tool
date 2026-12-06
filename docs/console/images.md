@@ -14,7 +14,7 @@ latest cumulative update, so new PCs don't start a month or more behind.
 
 ## Build the reference and capture it
 
-**Build the reference** in a VM (VMware Workstation, VirtualBox, Hyper-V or others): install Windows,
+**Build the reference** in a VM (VMware Workstation, or Hyper-V for a VHDX): install Windows,
 apps and updates, no OEM drivers. Step by step, including audit mode and keeping the Microsoft Store
 in the image: [docs/REFERENCE-PC.md](../REFERENCE-PC.md).
 
@@ -51,18 +51,18 @@ The image is saved to the Save to folder, and right-clicking it on the Images ta
 Without the console: run `Prepare-Reference.ps1` in the VM, then
 `src\Capture-VMImage.ps1 -DiskPath <disk file> -Name <name> -ContentRoot <content root>` on this PC.
 
-**A VM's disk file (VMware, VirtualBox, Proxmox, ESXi and others).** The simplest way
+**A VM's disk file (VMware VMDK, or VHD and VHDX).** The simplest way
 to capture a VM. In the wizard pick the VM's disk. On the next page the wizard shows the
 prepare command: run it in the VM as administrator (turn BitLocker off first, and don't
 capture while updates are installing), and sysprep shuts the VM down. Then the tool runs
 `src\Capture-VMImage.ps1 -DiskPath <disk file>` on the admin PC. VHD and VHDX files are
-mounted directly. VMDK, VDI, qcow2 and raw files are first converted to a temporary VHD
-of the whole disk with qemu-img (or VirtualBox), so the admin PC needs free space for it.
+mounted directly. A VMDK is first converted to a temporary VHD of the whole disk with qemu-img,
+so the admin PC needs free space for it. Other disk formats (VDI, qcow2, raw) are refused.
 For a VMware disk with snapshots, the newest snapshot of the chain is read, whichever
 .vmdk you pick, and the capture refuses to start while VMware still has the VM open. No
 password or ISO is needed, and the VM, its disk and its snapshots are left alone.
 Afterwards revert the VM to a snapshot taken before sysprep if you want to keep working
-on it. VMDK capture from VMware Workstation has worked; the other conversions are untested.
+on it. VMDK capture from VMware Workstation has worked.
 
 ### Image versions and rollback
 

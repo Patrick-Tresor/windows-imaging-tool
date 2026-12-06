@@ -1,22 +1,12 @@
 # The checks the capture wizard runs on a VM's disk file before capturing it (Check the disk page), and the
 # helpers Capture-VMImage.ps1 -CheckOnly uses to report what it found: which Windows is on the disk, how big it is,
-# and whether sysprep has run. The check copies a VMDK, VDI or qcow2 disk to a temporary VHD to read it; that copy
+# and whether sysprep has run. The check copies a VMDK disk to a temporary VHD to read it; that copy
 # is kept and reused by the capture, as long as the VM's disk files have not changed since.
 # PowerShell 5.1 compatible. Only Get-CaptureDiskChecklist touches the disk files; the rest is plain data.
 
 Import-Module (Join-Path $PSScriptRoot 'VMwareVM.psm1')
 Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Format.psm1')
-
-function Find-VBoxManage {
-    # VirtualBox's VBoxManage converts VMDK and VDI disks when qemu-img is not installed.
-    $cmd = Get-Command VBoxManage.exe -ErrorAction SilentlyContinue
-    if ($cmd) { return $cmd.Source }
-    if ($env:ProgramFiles) {
-        $path = [IO.Path]::Combine($env:ProgramFiles, 'Oracle', 'VirtualBox', 'VBoxManage.exe')
-        if ([IO.File]::Exists($path)) { return $path }
-    }
-}
 
 function Get-DiskSourceFiles {
     # The files that make up a disk: for a VMDK every .vmdk in its folder (the snapshot chain and its -s001 extents
@@ -76,8 +66,7 @@ function Get-CaptureDiskChecklist {
     param(
         [Parameter(Mandatory)][AllowEmptyString()][string]$DiskPath,
         [string]$TempDir = [IO.Path]::GetTempPath(),
-        [string]$QemuImg,
-        [string]$VBoxManage
+        [string]$QemuImg
     )
     $rows = New-Object Collections.ArrayList
     $result = { param($read) [pscustomobject]@{ ReadPath = $read; Rows = @($rows); Passed = -not @($rows | Where-Object { $_.Ok -ne $true }).Count } }
@@ -130,9 +119,12 @@ function Get-CaptureDiskChecklist {
         [void]$rows.Add((New-CheckRow 'reader' 'Disk reader' $true 'VHD and VHDX disks are read in place, without a copy.'))
         return (& $result $read)
     }
-    $reader = if ($QemuImg) { "qemu-img ($QemuImg)" } elseif ($VBoxManage -and $ext -in '.vmdk', '.vdi') { "VirtualBox ($VBoxManage)" }
-    [void]$rows.Add($(if ($reader) {
-        New-CheckRow 'reader' 'Disk reader' $true "$reader copies the disk to a temporary VHD that Windows can read."
+    if ($ext -ne '.vmdk') {
+        [void]$rows.Add((New-CheckRow 'reader' 'Disk reader' $false 'Only VMware disks (.vmdk), VHD and VHDX are captured.'))
+        return (& $result $read)
+    }
+    [void]$rows.Add($(if ($QemuImg) {
+        New-CheckRow 'reader' 'Disk reader' $true "qemu-img ($QemuImg) copies the disk to a temporary VHD that Windows can read."
     } else {
         New-CheckRow 'reader' 'Disk reader' $false 'qemu-img.exe is missing: install QEMU for Windows and add its folder to PATH.'
     }))
@@ -248,6 +240,6 @@ function Test-SlowImageTarget {
     ($DriveType -in 'Removable', 'Network') -or ($BusType -in 'USB', 'SD', 'MMC', 'iSCSI')
 }
 
-Export-ModuleMember -Function Test-SlowImageTarget, Find-VBoxManage, Get-DiskSourceFiles, Get-DiskSourceSignature, Save-ConvertedDiskSource,
+Export-ModuleMember -Function Test-SlowImageTarget, Get-DiskSourceFiles, Get-DiskSourceSignature, Save-ConvertedDiskSource,
     Test-ConvertedDiskReusable, Remove-ConvertedDisk, Get-CaptureDiskChecklist, ConvertFrom-RegQuery, Get-WindowsDisplayName,
     Write-CaptureCheckResult, Read-CaptureCheckResult, Get-CaptureCheckView

@@ -1,11 +1,10 @@
 <#
 .SYNOPSIS
-    Captures a shut-down reference VM's disk file to a WIM on the admin PC (VMware, VirtualBox and others).
+    Captures a shut-down reference VM's disk file to a WIM on the admin PC (VMware VMDK, or VHD and VHDX).
 .DESCRIPTION
     Runs on the admin PC (elevated, with DISM). The VM must already be shut down and its Windows already
     sysprepped: boot it, run Prepare-Reference.ps1 in it, and let sysprep shut it down. The file can be a VHD or
-    VHDX, which is mounted directly, or a VMDK, VDI, qcow2 or raw disk, which is converted to a temporary VHD first
-    with qemu-img or VirtualBox (whichever is installed). A VMware disk with snapshots is read at its newest
+    VHDX, which is mounted directly, or a VMDK, which is converted to a temporary VHD first with qemu-img. A VMware disk with snapshots is read at its newest
     snapshot. The script does not change the VM, its disk file, or its snapshots.
 
     -CheckOnly only reads the disk and reports, in the JSON file -ResultPath, which Windows is on it and whether
@@ -142,7 +141,7 @@ function Get-DiskForCapture {
     # OnProgress gets the conversion's percent (or $null) every few seconds.
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$TempPath, [scriptblock]$OnProgress = { })
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Disk file not found: $Path" }
-    $conversion = Get-DiskConversionCommand -SourcePath $Path -DestinationPath $TempPath -QemuImg (Find-QemuImg) -VBoxManage (Find-VBoxManage)
+    $conversion = Get-DiskConversionCommand -SourcePath $Path -DestinationPath $TempPath -QemuImg (Find-QemuImg)
     if (-not $conversion) { return [pscustomobject]@{ Path = $Path; Temp = $null } }
     Write-DeployLog "Converting $(Split-Path $Path -Leaf) to a temporary VHD. This copies the whole disk, so it needs free space."
     Invoke-NativeWithProgress -FilePath $conversion.FilePath -ArgumentList $conversion.ArgumentList -OnProgress $OnProgress

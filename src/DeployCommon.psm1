@@ -1041,21 +1041,18 @@ function Get-ShareCredential {
 }
 
 function Get-DiskConversionCommand {
-    # The command that converts a VM disk file to a VHD Windows can mount, or $null when it is a VHD or VHDX already.
-    # qemu-img converts qcow2, raw, vmdk and vdi. VirtualBox's VBoxManage converts vmdk and vdi.
+    # The command that converts a VMware disk (VMDK) to a VHD Windows can mount, with qemu-img, or $null when it is a
+    # VHD or VHDX already. Other disk formats are refused.
     param(
         [Parameter(Mandatory)][string]$SourcePath,
         [Parameter(Mandatory)][string]$DestinationPath,
-        [string]$QemuImg,
-        [string]$VBoxManage
+        [string]$QemuImg
     )
     $ext = [IO.Path]::GetExtension($SourcePath).ToLowerInvariant()
     if ($ext -in '.vhd', '.vhdx') { return $null }
+    if ($ext -ne '.vmdk') { throw "$(Split-Path $SourcePath -Leaf) is not a VMDK, VHD or VHDX disk: only those are captured." }
     if ($QemuImg) { return @{ FilePath = $QemuImg; ArgumentList = @('convert', '-p', '-O', 'vpc', $SourcePath, $DestinationPath) } }
-    if ($VBoxManage -and $ext -in '.vmdk', '.vdi') {
-        return @{ FilePath = $VBoxManage; ArgumentList = @('clonemedium', 'disk', $SourcePath, $DestinationPath, '--format', 'VHD') }
-    }
-    throw "Cannot convert $(Split-Path $SourcePath -Leaf) to VHD. Install qemu-img (for qcow2, raw, vmdk and vdi) or VirtualBox (for vmdk and vdi)."
+    throw "Cannot convert $(Split-Path $SourcePath -Leaf) to VHD: install qemu-img (QEMU for Windows)."
 }
 
 function Get-OfflineImageState {

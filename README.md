@@ -10,7 +10,7 @@ PowerShell.
 - A Windows admin PC (the console PC) with the [Windows ADK and its WinPE add-on](https://learn.microsoft.com/windows-hardware/get-started/adk-install).
   The console's Media tab says when they are missing and has a **Download ADK** button.
 - A content root: a local folder, or a share on a server (`\\server\Deploy`) when PCs deploy over the network.
-- A reference Windows in a VM (VMware Workstation, VirtualBox, Hyper-V or others) to capture.
+- A reference Windows in a VM (VMware Workstation, or Hyper-V) to capture.
 - A USB stick (under 150 GB) for USB deploys.
 
 ## First image, first stick, first deploy
