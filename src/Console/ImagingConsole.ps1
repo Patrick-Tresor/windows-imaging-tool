@@ -134,10 +134,10 @@ $form = New-ConsoleWindow 'MainWindow.xaml'
 $window = $form.Window
 $ui = $form.Controls
 
-# This copy's version in the header; a stick built with an older one gets a banner (Update-StickVersionBanner).
+# This copy's version in the header; a stick built with an older one turns the Media tab's stick button into Update (Update-StickButton).
 $script:toolVersion = Get-ToolVersion -SourceRoot $srcDir
 $ui.TxtToolVersion.Text = if ($script:toolVersion.Release) { $script:toolVersion.Release } else { "version $($script:toolVersion.Text)" }
-$script:stickOldHidden = ''
+$script:stickOld = ''   # why the plugged-in stick needs updating, '' when none does
 
 $config = Get-ConsoleConfig
 $script:root = $config.contentRoot
@@ -767,27 +767,39 @@ function Get-SettingsChangedAt {
     $v
 }
 
-function Update-StickVersionBanner {
-    # A banner at the top when a plugged-in stick was built with an older version of the tool, or before the Deploy
-    # Settings last changed something WinPE reads: the fix or setting the operator expects is then not on the stick. "Not now" hides it until another stick (or another version) is plugged in.
-    # (An older network boot image needs no banner: Reimage rebuilds it first.)
-    $msg = Get-StaleStickMessage -Console $script:toolVersion -StickRoots (Get-DeployStickRoots) -SettingsChanged (Get-SettingsChangedAt)
-    if ($msg -and $msg -ne $script:stickOldHidden) {
-        $ui.TxtStickOld.Text = $msg
-        $ui.BdrStickOld.Visibility = 'Visible'
+function Update-StickButton {
+    # One Check / Update the stick button on the Media tab (Patrick, 2026-12-06: the banner and the button fused). When a
+    # plugged-in stick was built with an older version of the tool, or before the Deploy Settings last changed something
+    # WinPE reads, the button turns blue (the fix or setting the operator expects is not on that stick yet) and the
+    # status line says why, once. (An older network boot image needs nothing: Reimage rebuilds it first.)
+    $msg = "$(Get-StaleStickMessage -Console $script:toolVersion -StickRoots (Get-DeployStickRoots) -SettingsChanged (Get-SettingsChangedAt))"
+    if ($msg -eq $script:stickOld) { return }
+    $script:stickOld = $msg
+    if ($msg) {
+        $ui.BtnStickCheck.Style = $window.FindResource('Primary')
+        $ui.BtnStickCheck.ToolTip = "$msg Click to update it."
+        Set-Status $msg
     } else {
-        $ui.BdrStickOld.Visibility = 'Collapsed'
+        $ui.BtnStickCheck.ClearValue([Windows.FrameworkElement]::StyleProperty)
+        $ui.BtnStickCheck.ToolTip = 'Compares a plugged-in stick built by this tool with the content root (files missing, older or no longer needed), and offers to update it.'
     }
 }
 
+function Invoke-StickCheckOrUpdate {
+    # An old stick is updated at once; otherwise it is checked against the content root, with an offer to update it.
+    if ($script:stickOld) { Select-StickForUpdate; return }
+    Show-StickCheck
+}
+
 function Select-StickForUpdate {
+    param([string]$StickRoot)   # this stick (Check the stick found it out of date), else the first old one plugged in
     # "Update the stick", one click: the Media tab with the old stick's disk (updated in place, it is ours), the answer
     # files and driver packs the stick already holds checked, and the build started (it still asks before it
     # writes, and for the WinPE password when that box is empty).
     $ui.Tabs.SelectedItem = $ui.TabMedia
     Update-UsbDisks
     $changed = Get-SettingsChangedAt
-    $old = @(Get-DeployStickRoots | Where-Object { Test-StickStale -Console $script:toolVersion -Stick (Get-StickToolVersion -StickRoot $_) -SettingsChanged $changed })
+    $old = if ($StickRoot) { @($StickRoot) } else { @(Get-DeployStickRoots | Where-Object { Test-StickStale -Console $script:toolVersion -Stick (Get-StickToolVersion -StickRoot $_) -SettingsChanged $changed }) }
     $item = $null
     if ($old) {
         $disk = try { (Get-Partition -DriveLetter $old[0].Substring(0, 1) -ErrorAction Stop).DiskNumber } catch { $null }
@@ -2150,8 +2162,9 @@ function Show-StickCheck {
     $verdict = if ($check.UpToDate) { "$stick matches the content root." } else { "$stick is not up to date: $(@($check.Missing).Count) missing, $(@($check.Changed).Count) changed. Build media updates it." }
     Set-Status $verdict
     Show-DetailsWindow -Owner $window -Title 'Check the stick' -Heading $verdict -Lines @($text)
+    if (-not $check.UpToDate -and (Confirm-Action "$verdict`n`nUpdate it now? Build media updates the stick in place (only what changed).")) { Select-StickForUpdate -StickRoot $stick }
 }
-$ui.BtnStickCheck.Add_Click({ Invoke-Safely { Show-StickCheck } })
+$ui.BtnStickCheck.Add_Click({ Invoke-Safely { Invoke-StickCheckOrUpdate } })
 $ui.CmbUsb.Add_SelectionChanged({ Invoke-Safely { Update-UsbMode } })
 $ui.PwdWinPE.Add_PasswordChanged({ Update-WinPEPasswordAgain })
 $ui.BtnAdkCheck.Add_Click({ Invoke-Safely { $s = Update-AdkStatus; Set-Status $(if ($s.Ready) { 'Windows ADK and WinPE add-on found' } else { 'Windows ADK or WinPE add-on missing' }) } })
@@ -2329,8 +2342,8 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     # The Computers tab uses this account and share: show the change there too.
     Update-Answers; Update-Settings; Update-Computers; Update-Dashboard
     $null = Get-SettingsChangedAt -Fresh
-    Update-StickVersionBanner
-    Set-Status $(if ($r.MediaOutOfDate) { 'Deploy settings saved. WinPE reads them from the boot image: a stick built before now gets the Update the stick banner when it is plugged in (Reimage rebuilds the network boot image by itself).' } else { 'Deploy settings saved' })
+    Update-StickButton
+    Set-Status $(if ($r.MediaOutOfDate) { 'Deploy settings saved. WinPE reads them from the boot image: a stick built before now turns the Media tab''s Check / Update the stick button blue when it is plugged in (Reimage rebuilds the network boot image by itself).' } else { 'Deploy settings saved' })
 } })
 
 $ui.BtnNotifyTest.Add_Click({ Invoke-Safely {
@@ -2541,11 +2554,9 @@ $window.Add_Closed({ if ($script:dashNotifyIcon) { try { $script:dashNotifyIcon.
 $window.Add_Closed({ $script:dashTimer.Stop(); $script:agentTimer.Stop(); $script:scanTimer.Stop(); $script:stickTimer.Stop(); Stop-AdOnlineCheck; Stop-AdSearch })
 
 # A stick can be plugged in at any time: look every 5 seconds (DriveInfo only, no disk queries).
-$ui.BtnStickOldUpdate.Add_Click({ Invoke-Safely { Select-StickForUpdate } })
-$ui.BtnStickOldHide.Add_Click({ $script:stickOldHidden = $ui.TxtStickOld.Text; $ui.BdrStickOld.Visibility = 'Collapsed' })
 $script:stickTimer = [Windows.Threading.DispatcherTimer]::new()
 $script:stickTimer.Interval = [timespan]::FromSeconds(5)
-$script:stickTimer.Add_Tick({ try { Update-StickVersionBanner } catch { $script:stickTimer.Stop(); Set-Status "USB stick version check failed: $($_.Exception.Message)" } })
+$script:stickTimer.Add_Tick({ try { Update-StickButton } catch { $script:stickTimer.Stop(); Set-Status "USB stick version check failed: $($_.Exception.Message)" } })
 $script:stickTimer.Start()
 
 #endregion

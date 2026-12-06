@@ -133,6 +133,11 @@ Assert-Equal ($prompt -match 'Add_TextChanged' -and $prompt -match 'Test-Unatten
 Assert-Equal $byName.ContainsKey('BtnAdInstalledApps') $false 'Computers tab: no Installed apps button (double-click or Look up)'
 Assert-Equal ($code -match "Header = 'Installed apps'; Click = \{ Show-AdInstalledApps \}" -and $code -match 'GridAd\.Add_MouseDoubleClick') $true 'Installed apps opens from Look up and by double-click'
 
+# One Check / Update the stick button (Patrick, 2026-12-06): no banner; an old stick turns the button into the update.
+Assert-Equal ($byName.ContainsKey('BdrStickOld') -or $byName.ContainsKey('BtnStickOldUpdate')) $false 'no old-stick banner'
+Assert-Equal ($byName['BtnStickCheck'].GetAttribute('Content')) 'Check / Update the stick' 'Media tab: one Check / Update the stick button'
+$fused = [regex]::Match($code, '(?s)function Invoke-StickCheckOrUpdate \{.*?\n\}').Value
+Assert-Equal ($fused -match 'Select-StickForUpdate' -and $fused -match 'Show-StickCheck') $true 'the button updates an old stick, else checks it'
 # Check the stick and Compare with current: their results in the Details window, not Notepad.
 $stickCheck = [regex]::Match($code, "(?s)function Show-StickCheck \{.*?\n\}").Value
 Assert-Equal ($stickCheck -match 'Show-DetailsWindow' -and $stickCheck -notmatch '(?i)notepad|MessageBox') $true 'Check the stick: its list in the Details window, WinPE-only stick in the status line'

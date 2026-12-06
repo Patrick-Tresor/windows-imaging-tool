@@ -1020,7 +1020,7 @@ function Save-DeploySettingsPage {
     $old = $before | ConvertFrom-Json
     $oldWinpe = if ($old.PSObject.Properties['share'] -and $old.share) { & $winpe $old } else { '' }
     $outOfDate = [bool]$NewPassword -or ((& $winpe $s) -replace '\|aes256:[^|]*', '|') -ne ($oldWinpe -replace '\|aes256:[^|]*', '|')
-    # When it changed something WinPE reads: a stick built before then gets the console's Update the stick banner.
+    # When it changed something WinPE reads: a stick built before then turns the Media tab's Check / Update the stick button blue.
     if ($outOfDate) { & $set $s 'winpeChangedAt' (Get-Date).ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) }
     Save-DeploySettings -ContentRoot $ContentRoot -Settings $s
     [pscustomobject]@{ MediaOutOfDate = $outOfDate }

@@ -61,17 +61,6 @@
       </DockPanel>
     </Border>
 
-    <!-- Shown when a USB stick plugged into this PC was built with an older version of the tool. -->
-    <Border x:Name="BdrStickOld" DockPanel.Dock="Top" Visibility="Collapsed" Padding="18,8" Background="{DynamicResource WarningSoftBrush}" BorderBrush="{DynamicResource WarningLineBrush}" BorderThickness="0,0,0,1">
-      <DockPanel>
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button x:Name="BtnStickOldUpdate" Content="Update the stick" Margin="12,0,0,0"/>
-          <Button x:Name="BtnStickOldHide" Content="Not now" Margin="8,0,0,0"/>
-        </StackPanel>
-        <TextBlock x:Name="TxtStickOld" TextWrapping="Wrap" VerticalAlignment="Center"/>
-      </DockPanel>
-    </Border>
-
     <!-- Status bar: one quiet line under the page. -->
     <Border DockPanel.Dock="Bottom" Padding="20,0,20,8">
       <TextBlock x:Name="TxtStatus" Text="Ready" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis"/>
@@ -316,8 +305,8 @@
             <ComboBox x:Name="CmbUsb" Grid.Column="1" DisplayMemberPath="Label"/>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
               <Button x:Name="BtnUsbRefresh" Content="Refresh" Margin="8,0,0,0"/>
-              <Button x:Name="BtnStickCheck" Content="Check the stick" Margin="8,0,0,0"
-                      ToolTip="Compares a plugged-in stick built by this tool with the content root: lists the files missing, older or no longer needed on it."/>
+              <Button x:Name="BtnStickCheck" Content="Check / Update the stick" Margin="8,0,0,0"
+                      ToolTip="Compares a plugged-in stick built by this tool with the content root (files missing, older or no longer needed), and offers to update it. Blue when a plugged-in stick is out of date: a click updates it."/>
             </StackPanel>
 
             <Label Grid.Row="2" Content="What goes on the stick" VerticalAlignment="Top"/>
