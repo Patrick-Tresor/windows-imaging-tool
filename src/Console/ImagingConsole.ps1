@@ -1971,15 +1971,28 @@ $ui.GridAd.Add_MouseDoubleClick({
     }
 })
 
-function Show-AdDeployHistory {
-    $row = $ui.GridAd.SelectedItem
-    if (-not $row -or -not (Test-ContentRoot $script:root)) { return }
+function Show-PcDeployHistory {
+    param([string]$Serial, [string]$Name)
+    # One deploy history window for a PC (Patrick, 2026-12-06): every deployment on the Dashboard and in History,
+    # opened from the Computers tab (Look up > Deploy history) and from the Dashboard (right-click > Deploy history).
+    if (-not (Test-ContentRoot $script:root)) { return }
     $folder = Get-DashboardFolder
     $live = @(if ($folder) { Get-DeploymentStatus -Folder $folder })
     $history = @(Get-DeploymentHistoryRows -ContentRoot $script:root -DashboardLogFiles @($live | ForEach-Object LogFile))
-    $lines = @(Get-PcDeployHistory -Rows (@($live) + @($history)) -Serial "$($row.Serial)" -ComputerName "$($row.Name)")
-    if (-not $lines) { Set-Status "No deployment of $($row.Name) on the Dashboard or in History.$(if (-not $row.Serial) { ' Its serial is not known (no agent), so only its name was looked for.' })"; return }
-    Show-DetailsWindow -Owner $window -Title 'Deploy history' -Heading "$($row.Name): $($lines.Count) deployment(s)" -Lines $lines
+    $lines = @(Get-PcDeployHistory -Rows (@($live) + @($history)) -Serial $Serial -ComputerName $Name)
+    $who = if ($Name) { $Name } else { $Serial }
+    if (-not $lines) { Set-Status "No deployment of $who on the Dashboard or in History.$(if (-not $Serial) { ' Its serial is not known (no agent), so only its name was looked for.' })"; return }
+    Show-DetailsWindow -Owner $window -Title 'Deploy history' -Heading "${who}: $($lines.Count) deployment(s)" -Lines $lines
+}
+
+function Show-AdDeployHistory {
+    $row = $ui.GridAd.SelectedItem
+    if ($row) { Show-PcDeployHistory -Serial "$($row.Serial)" -Name "$($row.Name)" }
+}
+
+function Show-DashDeployHistory {
+    $r = $ui.GridDash.SelectedItem
+    if ($r) { Show-PcDeployHistory -Serial "$($r.Serial)" -Name "$($r.ComputerName)" }
 }
 function Remove-AdRenamedAccount {
     $row = $ui.GridAd.SelectedItem
@@ -2426,11 +2439,13 @@ function Remove-DashRow {
     Update-Dashboard
     Set-Status "Removed $($r.Serial) from the dashboard. History has its final log."
 }
-# Right-click a PC: Open log, Retry failed apps, Reimage..., Remove (also the Delete key). Each is greyed out when it
+# Right-click a PC: Open log, Deploy history, Retry failed apps, Reimage..., Remove (also the Delete key). Each is greyed out when it
 # does not apply to that PC.
 $dashLive = { param($r) [bool]($r -and -not $r.PSObject.Properties['IsHistory']) }
 [void](Add-RowMenu -DataGrid $ui.GridDash -Items @(
     @{ Header = 'Open log'; Click = { Open-DashLog }; When = { param($r) [bool]($r -and $r.LogPath) } }
+    @{ Header = 'Deploy history'; Click = { Show-DashDeployHistory }; When = { param($r) [bool]($r -and ($r.Serial -or $r.ComputerName)) }
+       ToolTip = 'Every deployment of this PC: date, result, answer file, image and time. The same window as Look up > Deploy history on the Computers tab.' }
     @{ Header = 'Retry failed apps'; Click = { Start-DashRetry }; Data = $dashLive
        ToolTip = 'Sends this PC''s agent a signed job to install again only the applications that failed, without reimaging. The PC must be on with its agent checking in.'
        When = { param($r, $live) $failed = @(if (& $live $r) { Get-FailedApps -Row $r }); [bool]($failed -and $r.State -notin 'Running', 'Stalled') }
