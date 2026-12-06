@@ -192,7 +192,7 @@ at each step; `<id>` is the BIOS serial, or `MAC-<mac>` for placeholder serials.
 `Resolve-StatusTarget` picks the folder: the share's `Status` whenever
 `deploy-settings.json` names a share (a USB deploy maps it as `R:` with the share
 account, and falls back to the stick's `Status` when it can't), else the content
-root's `Status`. An older `reporting.path` is still honoured. The example share
+root's `Status`. The example share
 names (`\\deploy-server`, `\\server`, `\\yourserver`) count as no share. DISM's apply runs
 through `Invoke-NativeWithProgress`, which polls its output every 15 seconds
 for a percentage and doubles as a heartbeat. Reporting never fails a deployment:

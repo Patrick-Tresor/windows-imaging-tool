@@ -375,11 +375,10 @@ function Update-NativeStepStatus([string]$Step, [Nullable[int]]$Percent) {
 
 function Connect-StatusFolder([string]$Root, $Settings) {
     # Where this PC reports progress for the console's dashboard (see Resolve-StatusTarget). $null if unreachable.
-    $report = if ($Settings.PSObject.Properties['reporting']) { $Settings.reporting.path } else { $null }
-    $target = Resolve-StatusTarget -ContentRoot $Root -SharePath $Settings.share.path -ReportPath $report
+    $target = Resolve-StatusTarget -ContentRoot $Root -SharePath $Settings.share.path
     if (-not $target.Map) { return $target }
     try {
-        # A separate status share (USB deployments reporting to a server): needs the network and the share account.
+        # The share's Status folder (USB deployments reporting to the server): needs the network and the share account.
         & wpeutil.exe WaitForNetwork | Out-Null
         $user = $null; $pw = $null
         if ($Settings.share.user) {

@@ -35,30 +35,22 @@ function Resolve-StatusTarget {
     # Works out where WinPE writes status and which UNC path, if any, the new Windows can report to at first boot.
     # With a share in the settings every deploy reports to <share>\Status, USB deploys too (mapped as R:; when the
     # share can't be reached, Deploy-Image keeps the status on the stick). Without a share: <content root>\Status.
-    #   ReportPath (old setups' reporting.path) under the share: written through the share's drive letter.
-    #   ReportPath elsewhere:          mapped as R:.
     param(
         [Parameter(Mandatory)][string]$ContentRoot,
         [string]$SharePath,          # deploy-settings share.path
-        [string]$ReportPath,         # deploy-settings reporting.path
         [string]$ShareDrive = 'Z:\'  # where Find-ContentRoot maps the share
     )
     $onShare = $SharePath -and $ContentRoot.TrimEnd('\') -eq $ShareDrive.TrimEnd('\')
     $realShare = Get-RealSharePath $SharePath
-    if (-not $ReportPath -and $realShare -and -not $onShare) { $ReportPath = $realShare + '\Status' }
-    if (-not $ReportPath) {
-        return [pscustomobject]@{
-            Local = $ContentRoot.TrimEnd('\') + '\Status'   # a WinPE path; string-built so tests run off Windows
-            Map   = $null
-            Unc   = if ($onShare) { $SharePath.TrimEnd('\') + '\Status' } else { $null }
-        }
+    if ($realShare -and -not $onShare) {
+        $report = $realShare + '\Status'
+        return [pscustomobject]@{ Local = 'R:\'; Map = $report; Unc = $report }
     }
-    $report = $ReportPath.TrimEnd('\')
-    $share = if ($SharePath) { $SharePath.TrimEnd('\') } else { '' }
-    if ($onShare -and ($report -eq $share -or $report.StartsWith("$share\", [StringComparison]::OrdinalIgnoreCase))) {
-        return [pscustomobject]@{ Local = $ShareDrive.TrimEnd('\') + '\' + $report.Substring($share.Length).TrimStart('\'); Map = $null; Unc = $report }
+    [pscustomobject]@{
+        Local = $ContentRoot.TrimEnd('\') + '\Status'   # a WinPE path; string-built so tests run off Windows
+        Map   = $null
+        Unc   = if ($onShare) { $SharePath.TrimEnd('\') + '\Status' } else { $null }
     }
-    [pscustomobject]@{ Local = 'R:\'; Map = $report; Unc = $report }
 }
 
 function New-StatusRecord {
@@ -271,9 +263,8 @@ function Get-PrimaryNetworkAddress {
 
 function Get-StatusFolder {
     # The console reads from <share>\Status when deploy-settings has a share (every deploy reports there),
-    # an old setup's reporting.path when set, otherwise <content root>\Status.
+    # otherwise <content root>\Status.
     param([Parameter(Mandatory)][string]$ContentRoot, $Settings)
-    if ($Settings -and $Settings.PSObject.Properties['reporting'] -and $Settings.reporting -and $Settings.reporting.path) { return $Settings.reporting.path }
     $share = if ($Settings -and $Settings.PSObject.Properties['share'] -and $Settings.share) { Get-RealSharePath $Settings.share.path } else { '' }
     if ($share) { return $share + '\Status' }
     Join-Path $ContentRoot 'Status'
