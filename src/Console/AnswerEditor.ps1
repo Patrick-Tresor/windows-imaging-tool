@@ -6,7 +6,7 @@ class TaskRow {
     [string]$Phase
     [string]$Script
     [string]$Command
-    [string]$Task      # what the Task column shows: the library task, or Command for an older answer file's plain command
+    [string]$Task      # what the Task column shows: the library task (Command: an older answer file's plain command, refused on save)
 }
 
 function Show-AnswerEditor {
@@ -135,7 +135,7 @@ function Show-AnswerEditor {
     foreach ($t in $a.Tasks) {
         $r = [TaskRow]::new(); $r.Phase = $t.Phase; $r.Command = $t.Command
         $r.Script = if ($t.PSObject.Properties['Script']) { $t.Script } else { '' }
-        # An older answer file's plain command keeps running; its Arguments box holds the command itself.
+        # An older answer file's plain command no longer runs: it shows as Command, and saving says to replace it.
         $r.Task = if ($r.Script) { $r.Script } else { 'Command' }
         $tasks.Add($r)
     }

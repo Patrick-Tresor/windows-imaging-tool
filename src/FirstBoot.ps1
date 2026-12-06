@@ -202,7 +202,7 @@ function Enable-DeployBitLocker($cfg) {
 }
 
 # FIRSTBOOT tasks in the answer file's order, all through Invoke-TaskPack: library tasks (Tasks tab) from
-# C:\Temp\Tasks\<name>, plain commands with cmd /c, each with its timeout and success codes (0 for a plain command).
+# C:\Temp\Tasks\<name>, each with its timeout and success codes.
 # Each one logs to C:\Windows\Temp\Task-<name>.log, next to FirstBoot.log.
 if (@($plan.tasks).Count -and -not $giveUp) { Set-Progress 'Running first boot tasks' 98 }
 Import-Module (Join-Path $deployDir 'TaskPack.psm1') -Force
@@ -213,7 +213,7 @@ foreach ($t in @($plan.tasks)) {
     $step = "task:$k"
     $state = Get-FirstBootStepState -Progress $progress -Step $step
     if ($state -eq 'Done' -or $giveUp) { continue }
-    $def = if ($t.task) { ConvertTo-TaskDefinition -Name $t.name -Json $t.task } else { New-CommandTaskDefinition "$($t.command)" }
+    $def = ConvertTo-TaskDefinition -Name $t.name -Json $t.task
     $label = $def.name
     if ($state -eq 'Interrupted') {
         Write-Log "FIRSTBOOT task ${label}: the PC restarted while it ran; not run again"
@@ -223,7 +223,7 @@ foreach ($t in @($plan.tasks)) {
         Start-FirstBootStep -Progress $progress -Step $step; Save-Progress
         Write-Log "FIRSTBOOT task $label"
         Set-Progress "Running task $label" 98
-        $folder = if ($def.type -ne 'command') { Join-Path $deployDir "Tasks\$label" }
+        $folder = Join-Path $deployDir "Tasks\$label"
         $r = try { Invoke-TaskPack -Definition $def -Folder $folder -ExtraArguments $t.arguments `
                        -LogPath "$env:WINDIR\Temp\$(Get-TaskLogName $label)" -Log { param($m) Write-Log $m } }
              catch { [pscustomobject]@{ Status = 'Failed'; ExitCode = $null; Message = $_.Exception.Message } }

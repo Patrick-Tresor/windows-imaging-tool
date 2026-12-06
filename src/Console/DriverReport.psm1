@@ -313,7 +313,7 @@ function Get-DeployPreview {
     foreach ($phase in 'POSTIMAGE', 'FIRSTBOOT', 'FIRSTLOGON') {
         foreach ($t in @($tasks | Where-Object { $_.Phase -eq $phase })) {
             $what = if ($t.Script) { "$($t.Script)$(if ($t.Command) { " $($t.Command)" })" } else { $t.Command }
-            $lines += "  $phase  $what$(if ($t.Script -and -not (& $exists "$taskRoot\$($t.Script)")) { '  Problem: not in the task library' })"
+            $lines += "  $phase  $what$(if (-not $t.Script) { '  Problem: a plain command, which no longer runs' } elseif (-not (& $exists "$taskRoot\$($t.Script)")) { '  Problem: not in the task library' })"
         }
     }
 

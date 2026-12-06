@@ -443,7 +443,7 @@ function Set-SysprepAtDeploy([string]$UnattendXml) {
 
 function Invoke-Phase([string]$Phase, [object[]]$Tasks, [string]$Root) {
     # POSTIMAGE tasks run here in WinPE with the new Windows at %OSDRIVE% (W:) and content at %DEPLOYROOT%.
-    # A task stops the deployment when it fails only when it is set to (stopOnFailure); plain commands always are.
+    # A task stops the deployment when it fails only when it is set to (stopOnFailure).
     $env:OSDRIVE = 'W:'
     $env:DEPLOYROOT = $Root.TrimEnd('\')
     foreach ($t in @($Tasks | Where-Object Phase -eq $Phase)) {
@@ -638,8 +638,7 @@ try {
     # So are the task library's scripts: a missing or broken one stops here, not halfway through.
     $taskRoot = Resolve-ContentPath $root $answer.TaskLocation
     $deployTasks = @(Resolve-DeployTasks -Answer $answer -TaskRoot $taskRoot -Identity $hw -OnSkip { param($m) Write-DeployLog $m })
-    $libraryTasks = @($deployTasks | Where-Object Folder)   # the ones with a folder to stage
-    if ($libraryTasks) { Write-DeployLog "Tasks: $(($libraryTasks | ForEach-Object { "$($_.Name) ($($_.Phase))" }) -join ', ')" }
+    if ($deployTasks) { Write-DeployLog "Tasks: $(($deployTasks | ForEach-Object { "$($_.Name) ($($_.Phase))" }) -join ', ')" }
 
     $joinPassword  = if ($answer.Membership -eq 'Domain') { Get-DeploySecret -Root $root -RelativePath $answer.JoinPasswordFile -Answer $answer -Label 'join account password' } else { $null }
     if ($answer.Membership -eq 'Domain') {
@@ -651,7 +650,7 @@ try {
 
     # The unattend is built and checked now, before the disk is wiped: a setting Windows Setup rejects would only show
     # after the restart, as "could not parse or process the unattend answer file" at Getting ready.
-    # FIRSTLOGON tasks (plain commands too) run through Run-LogonTask.ps1 in C:\ProgramData\ImagingTool\Tasks, which
+    # FIRSTLOGON tasks run through Run-LogonTask.ps1 in C:\ProgramData\ImagingTool\Tasks, which
     # stays after first boot clears C:\Temp, so they get the same timeout, success codes and log as FIRSTBOOT tasks.
     $logonCount = @($deployTasks | Where-Object Phase -eq 'FIRSTLOGON').Count
     $logonCommands = @(for ($i = 0; $i -lt $logonCount; $i++) { Get-LogonTaskCommand -Index $i })
@@ -802,7 +801,7 @@ try {
         Copy-Item -Path $appSource -Destination 'W:\Temp\Apps\' -Recurse -Force
     }
     # Library tasks: FIRSTBOOT ones next to the applications, FIRSTLOGON ones where the first user's logon finds them.
-    foreach ($t in @($libraryTasks | Where-Object Phase -in 'FIRSTBOOT', 'FIRSTLOGON')) {
+    foreach ($t in @($deployTasks | Where-Object Phase -in 'FIRSTBOOT', 'FIRSTLOGON')) {
         $dest = if ($t.Phase -eq 'FIRSTBOOT') { 'W:\Temp\Tasks' } else { 'W:\ProgramData\ImagingTool\Tasks' }
         Write-DeployLog "Staging task $($t.Name) ($($t.Phase))"
         New-Item -ItemType Directory -Path $dest -Force | Out-Null

@@ -36,7 +36,7 @@ try {
     # Validation.
     $bad = $default.PSObject.Copy()
     $bad.Membership = 'Domain'; $bad.JoinPasswordFile = $null
-    $bad.Tasks = @([pscustomobject]@{ Phase = 'LATER'; Command = 'x' })
+    $bad.Tasks = @([pscustomobject]@{ Phase = 'LATER'; Script = 'X'; Command = '' })
     $problems = @(Test-AnswerFile $bad)
     Assert-Equal $problems.Count 2 'validation lists every problem (join creds, phase)'
     # Extra network shares were removed: an older answer file's <shares> is ignored.
@@ -87,9 +87,9 @@ try {
     $d = $default.PSObject.Copy()
     $d.Membership = 'Domain'; $d.Domain = 'corp.example.com'; $d.OrganizationalUnit = 'OU=Labs,DC=corp,DC=example,DC=com'
     $d.Organization = 'R&D <Labs>'; $d.InputLocale = 'fr-CA'
-    $d.Tasks = @([pscustomobject]@{ Phase = 'FIRSTLOGON'; Command = 'a.cmd' }, [pscustomobject]@{ Phase = 'FIRSTBOOT'; Command = 'b.cmd' },
-                 [pscustomobject]@{ Phase = 'FIRSTLOGON'; Command = 'c.cmd' })
-    [xml]$u = New-UnattendXml -Answer $d -ComputerName 'PC-01' -JoinPassword 'p&ss'
+    $d.Tasks = @([pscustomobject]@{ Phase = 'FIRSTLOGON'; Script = 'A'; Command = '' }, [pscustomobject]@{ Phase = 'FIRSTBOOT'; Script = 'B'; Command = '' },
+                 [pscustomobject]@{ Phase = 'FIRSTLOGON'; Script = 'C'; Command = '' })
+    [xml]$u = New-UnattendXml -Answer $d -ComputerName 'PC-01' -JoinPassword 'p&ss' -LogonCommands @('a.cmd', 'c.cmd')
     $ns = [Xml.XmlNamespaceManager]::new($u.NameTable); $ns.AddNamespace('u', 'urn:schemas-microsoft-com:unattend')
     Assert-Equal $u.SelectSingleNode('//u:ComputerName', $ns).InnerText 'PC-01' 'unattend sets the computer name'
     Assert-Equal $u.SelectSingleNode('//u:JoinDomain', $ns).InnerText 'corp.example.com' 'unattend joins the domain'
@@ -122,7 +122,7 @@ try {
     $nf = $default.PSObject.Copy(); $nf.UILanguageFallback = $null
     [xml]$noFallback = New-UnattendXml -Answer $nf -ComputerName 'PC-04'
     Assert-Equal $noFallback.SelectSingleNode('//u:UILanguageFallback', $ns) $null 'an empty fallback language is left out of the unattend'
-    Assert-Equal (($u.SelectNodes('//u:FirstLogonCommands/u:SynchronousCommand/u:CommandLine', $ns) | ForEach-Object InnerText) -join ',') 'a.cmd,c.cmd' 'only FIRSTLOGON tasks go to FirstLogonCommands, in order'
+    Assert-Equal (($u.SelectNodes('//u:FirstLogonCommands/u:SynchronousCommand/u:CommandLine', $ns) | ForEach-Object InnerText) -join ',') 'a.cmd,c.cmd' 'the FIRSTLOGON task lines go to FirstLogonCommands, in order'
     [xml]$wg = New-UnattendXml -Answer $default -ComputerName 'PC-02'
     Assert-Equal $wg.SelectSingleNode('//u:JoinWorkgroup', $ns).InnerText 'WORKGROUP' 'workgroup answer file joins the workgroup'
     # Local account page. A domain PC deployed with no built-in Administrator (the Dell 5521, French OOBE) stopped
@@ -226,8 +226,11 @@ try {
     $fbText = Get-Content -Raw (Join-Path $repo 'src/FirstBoot.ps1')
     Assert-Equal ($fbText -match 'Remove-Item[^\r\n]*Panther') $false 'first boot leaves unattend.xml in place for OOBE'
     Assert-Equal ($fbText -match 'net\.exe user Administrator ') $false 'first boot finds the built-in Administrator by SID, not by its English name'
-    $plan = New-FirstBootPlan -Answer $d -AppDefinitions @()
-    Assert-Equal (($plan.tasks | ForEach-Object command) -join ',') 'b.cmd' 'first boot plan holds the FIRSTBOOT tasks'
+    $plan = New-FirstBootPlan -Answer $d -AppDefinitions @() -Tasks @([pscustomobject]@{ Phase = 'FIRSTLOGON'; Name = 'A'; Definition = $null; Arguments = '' },
+        [pscustomobject]@{ Phase = 'FIRSTBOOT'; Name = 'B'; Definition = $null; Arguments = '-X' })
+    Assert-Equal (($plan.tasks | ForEach-Object { "$($_.name) $($_.arguments)" }) -join ',') 'B -X' 'first boot plan holds the FIRSTBOOT tasks'
+    $plain = $default.PSObject.Copy(); $plain.Tasks = @([pscustomobject]@{ Phase = 'FIRSTBOOT'; Script = ''; Command = 'echo hi' })
+    Assert-Equal (@(Test-AnswerFile $plain | Where-Object { $_ -like "*'echo hi' is a plain command*" }).Count) 1 'a plain command in an older answer file is refused, with what to do'
     # Windows skips SetupComplete.cmd with an OEM product key (the Dell 5521's firmware key): no app or FIRSTBOOT task ran.
     # Specialize creates a startup task as the backup start, on every PC.
     $task = { param($doc) @($doc.SelectNodes('//u:settings[@pass="specialize"]//u:RunSynchronousCommand/u:Path', $ns) | Where-Object { $_.InnerText -like 'schtasks.exe /Create*' }) }

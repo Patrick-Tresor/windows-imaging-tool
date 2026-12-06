@@ -142,8 +142,8 @@ or with **New task...** on the answer file editor's Tasks page:
 In the answer file editor's **Tasks** page, pick a task under **Available** and
 **Add >** (or double-click it): it goes in the **Run order**, where you set when it
 runs, its order (**Up**/**Down**) and, in **Arguments**, extra arguments for that
-answer file. A plain command saved by an older version still runs and shows as
-**Command**; for a new one, make a task. A missing or broken task stops the
+answer file. A plain command saved by an older version no longer runs: it shows as
+**Command**, and the answer file is refused until you replace it with a task. A missing or broken task stops the
 deployment in WinPE before the disk is erased. USB sticks get the whole `Tasks`
 folder with the answer files. The deploy summary (wizard and `Deploy.log`) lists
 the tasks. POSTIMAGE and FIRSTBOOT runs are logged to
@@ -152,7 +152,4 @@ the tasks. POSTIMAGE and FIRSTBOOT runs are logged to
 and each FIRSTBOOT task is a post-deploy check on the Dashboard. FIRSTLOGON tasks
 are kept in `C:\ProgramData\ImagingTool\Tasks` and run through
 `Run-LogonTask.ps1` with the same timeout and success codes, logged to
-`C:\Windows\Temp\Task-<name>-<user>.log`. A plain command in the list runs the
-same way in every phase (`cmd /c`, exit code 0 is success, 60 minute timeout,
-its own log named after the command); a POSTIMAGE command that fails stops the
-deployment, and a FIRSTBOOT one is a post-deploy check like the library tasks.
+`C:\Windows\Temp\Task-<name>-<user>.log`.

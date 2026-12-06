@@ -127,7 +127,8 @@ function Read-AnswerFile {
     $a.Applications = @($d.SelectNodes('applications/application') |
         Sort-Object { [int]$_.GetAttribute('order') } |
         ForEach-Object { "$($_.InnerText)".Trim() } | Where-Object { $_ })
-    # A task is a plain command, or a script from the task library (script="name") whose text is extra arguments.
+    # A task is a script from the task library (script="name"); its text is extra arguments. (A plain command, with
+    # no script, is refused by Test-AnswerFile.)
     $a.Tasks = @($d.SelectNodes('tasks/task') | ForEach-Object {
         [pscustomobject]@{ Phase = $_.GetAttribute('phase').ToUpperInvariant(); Script = $_.GetAttribute('script').Trim(); Command = "$($_.InnerText)".Trim() }
     })
@@ -164,7 +165,7 @@ function Test-AnswerFile {
         if ($t.Phase -notin $script:Phases) { "Task phase '$($t.Phase)' must be one of $($script:Phases -join ', ')." }
         $taskScript = if ($t.PSObject.Properties['Script']) { "$($t.Script)" } else { '' }
         if ($taskScript -and $taskScript -notmatch '^[A-Za-z0-9._-]+$') { "Task '$taskScript' isn't a task library name (letters, digits, dot, dash and underscore)." }
-        elseif (-not $taskScript -and -not $t.Command) { "A $($t.Phase) task has no command." }
+        elseif (-not $taskScript) { "The $($t.Phase) task '$($t.Command)' is a plain command, which no longer runs: make it a task on Apps and Tasks (New task...) and pick that task instead." }
     }
     foreach ($lp in @($(if ($a.PSObject.Properties['LanguagePacks']) { $a.LanguagePacks }))) {
         if ("$lp" -notmatch '^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8}){0,2}$') { "Language pack '$lp' must be a language tag such as fr-CA or en-US." }
@@ -493,8 +494,7 @@ function New-UnattendXml {
 "@
     }
 
-    $logon = if ($PSBoundParameters.ContainsKey('LogonCommands')) { @($LogonCommands | Where-Object { $_ }) }
-             else { @($a.Tasks | Where-Object { $_.Phase -eq 'FIRSTLOGON' -and -not ($_.PSObject.Properties['Script'] -and $_.Script) } | ForEach-Object Command) }
+    $logon = @($LogonCommands | Where-Object { $_ })
     $logonBlock = ''
     if ($logon) {
         $i = 0
@@ -613,19 +613,17 @@ function Test-UnattendXml {
 function New-FirstBootPlan {
     # What FirstBoot.ps1 runs on the deployed PC (as SYSTEM, from SetupComplete.cmd): apps in order, then tasks.
     # BitLocker runs last, after the FIRSTBOOT tasks (TPM only, XTS-AES 256).
-    # -Tasks: Resolve-DeployTasks rows (library tasks read, other PCs' tasks left out). Not passed: the plain commands.
-    param([Parameter(Mandatory)]$Answer, [object[]]$AppDefinitions = @(), [object[]]$Tasks)
+    # -Tasks: Resolve-DeployTasks rows (library tasks read, other PCs' tasks left out).
+    param([Parameter(Mandatory)]$Answer, [object[]]$AppDefinitions = @(), [object[]]$Tasks = @())
     $bl = $Answer.BitLocker
-    $rows = if ($PSBoundParameters.ContainsKey('Tasks')) { @($Tasks) }
-            else { @($Answer.Tasks | Where-Object { -not ($_.PSObject.Properties['Script'] -and $_.Script) } | ForEach-Object { [pscustomobject]@{ Phase = $_.Phase; Name = $_.Command; Command = $_.Command; Definition = $null; Arguments = '' } }) }
-    # Each first boot task: a library task staged in C:\Temp\Tasks\<name>, or a plain command (FirstBoot.ps1 runs both
-    # through Invoke-TaskPack; a plain command without a definition gets one there).
+    $rows = @($Tasks)
+    # Each first boot task is a library task staged in C:\Temp\Tasks\<name>; FirstBoot.ps1 runs it through Invoke-TaskPack.
     [pscustomobject]@{
         answerFile           = $Answer.Name
         enableAdministrator  = $Answer.EnableAdministrator
         applications         = @($AppDefinitions)
         tasks                = @($rows | Where-Object Phase -eq 'FIRSTBOOT' | ForEach-Object {
-            [pscustomobject]@{ name = $_.Name; command = $_.Command; task = $_.Definition; arguments = $_.Arguments }
+            [pscustomobject]@{ name = $_.Name; task = $_.Definition; arguments = $_.Arguments }
         })
         bitlocker            = if ($bl -and $bl.Enabled) {
             [pscustomobject]@{
