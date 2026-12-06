@@ -25,11 +25,9 @@ param(
     [Parameter(Mandatory)][string]$AnswerFile,
     [string]$TargetsFile,           # JSON from the console: [{ name, address, ou }]; deleted once read. Each PC joins back into its OU
     [string[]]$Computers,           # or names/addresses (these join the answer file's OU)
-    [int]$RestartDelay = 60,        # seconds of warning for anyone logged on
     [int]$TimeoutMinutes = 20,      # how long to wait for each PC to start its deploy
     [string]$StatusFolder,          # where the agents check in (the Dashboard's folder); default <ContentRoot>\Status
     [string]$KeyRoot,               # the content root whose config\secrets holds the agent signing key; default ContentRoot
-    [int]$AgentPickupMinutes = 10,  # how long an agent has to take its job
     [string]$StartAt,               # a scheduled reimage ('o' date): each agent keeps its job and restarts the PC then
     [string]$ProgressFile,
     [string]$LogPath
@@ -41,6 +39,8 @@ Import-Module (Join-Path $PSScriptRoot 'BuildSteps.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImagingAgent.psm1') -Force
 
 $LogPath = Start-BuildLog -LogPath $LogPath
+$RestartDelay = 60          # seconds of warning for anyone logged on
+$AgentPickupMinutes = 10   # how long an agent has to take its job
 $startTime = $null
 if ($StartAt) {
     $startTime = [datetime]::Parse($StartAt, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime()
