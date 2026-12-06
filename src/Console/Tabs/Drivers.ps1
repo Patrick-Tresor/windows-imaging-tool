@@ -34,13 +34,6 @@ $ui.BtnDriverFoundDownload.Add_Click({ Invoke-Safely {
     Set-Status "Downloading the $(Format-DriverPackName $p) driver pack ($($p.SizeMB) MB). Its row in the library shows the progress."
 } })
 
-function Show-DriverPacksFound([object[]]$Packs) {
-    # Puts packs in the Find a model online box, the first one picked, ready for Download.
-    $ui.CmbDriverFound.Items.Clear()
-    $script:driverFound = @($Packs)
-    foreach ($p in $script:driverFound) { [void]$ui.CmbDriverFound.Items.Add((Format-VendorDriverPack $p)) }
-    $ui.CmbDriverFound.SelectedIndex = 0; $ui.CmbDriverFound.IsEnabled = $true; $ui.BtnDriverFoundDownload.IsEnabled = $true
-}
 function Remove-DriverRow {
     $row = $ui.GridDrivers.SelectedItem
     if ($row -isnot [ImagingTool.DriverRow]) { return }
