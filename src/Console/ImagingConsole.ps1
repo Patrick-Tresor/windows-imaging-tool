@@ -748,9 +748,20 @@ function Get-UsbDiskChoices {
 }
 
 function Update-UsbDisks {
-    $ui.CmbUsb.ItemsSource = @(Get-UsbDiskChoices)
-    if ($ui.CmbUsb.Items.Count) { $ui.CmbUsb.SelectedIndex = 0 }
+    # Called on start, when the Media tab opens and when a removable drive comes or goes (no Refresh button). The
+    # stick picked before stays picked while it is still plugged in.
+    $was = $ui.CmbUsb.SelectedItem
+    $disks = @(Get-UsbDiskChoices)
+    $ui.CmbUsb.ItemsSource = $disks
+    $keep = @(if ($was) { $disks | Where-Object { $_.Number -eq $was.Number } })
+    if ($keep) { $ui.CmbUsb.SelectedItem = $keep[0] } elseif ($ui.CmbUsb.Items.Count) { $ui.CmbUsb.SelectedIndex = 0 }
     Update-UsbMode
+}
+
+function Get-RemovableDriveKey {
+    # The drive letters of removable drives right now (DriveInfo only, cheap enough for the 5 s timer): when it changes,
+    # a stick was plugged in or pulled out and the USB list reloads.
+    @([IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Removable' } | ForEach-Object { $_.Name }) -join ','
 }
 
 function Initialize-WinPEPassword {
@@ -773,7 +784,7 @@ function Update-UsbMode {
     # Says what Build media will do with the selected stick: update one this tool built, or erase any other.
     $d = $ui.CmbUsb.SelectedItem
     $ui.TxtUsbMode.Text = if (-not $d) { 'No USB stick found. Only USB sticks under 150 GB are listed, never an internal disk or a big external drive.' }
-        elseif ($d.Ours) { 'Built by this tool before: it is updated in place. WinPE is replaced and only the files that changed are copied. To start it fresh, format it in File Explorer and click Refresh.' }
+        elseif ($d.Ours) { 'Built by this tool before: it is updated in place. WinPE is replaced and only the files that changed are copied. To start it fresh, format it in File Explorer.' }
         else { 'Not built by this tool: everything on it is erased.' }
 }
 

@@ -14,14 +14,13 @@ $onMediaKind = {
 }
 $ui.RdoMediaFull.Add_Checked($onMediaKind)
 $ui.RdoMediaShare.Add_Checked($onMediaKind)
-$ui.BtnUsbRefresh.Add_Click({ Invoke-Safely { Update-UsbDisks } })
 
 function Show-StickCheck {
     # Check the stick: a plugged-in stick this tool built against the content root, for the answer files and driver
     # packs it holds. The list opens in the Details window.
     if (-not (Test-RootReady)) { return }
     $roots = @(Get-DeployStickRoots)
-    if (-not $roots) { Show-Error 'No stick built by this tool is plugged in. Its DEPLOY partition needs a drive letter: click Refresh after plugging it in.'; return }
+    if (-not $roots) { Show-Error 'No stick built by this tool is plugged in. Its DEPLOY partition needs a drive letter.'; return }
     $stick = $roots[0]
     $d = $ui.CmbUsb.SelectedItem
     if ($d -and $roots.Count -gt 1) {
@@ -55,7 +54,6 @@ function Show-StickCheck {
 $ui.BtnStickCheck.Add_Click({ Invoke-Safely { Invoke-StickCheckOrUpdate } })
 $ui.CmbUsb.Add_SelectionChanged({ Invoke-Safely { Update-UsbMode } })
 $ui.PwdWinPE.Add_PasswordChanged({ Update-WinPEPasswordAgain })
-$ui.BtnAdkCheck.Add_Click({ Invoke-Safely { $s = Update-AdkStatus; Set-Status $(if ($s.Ready) { 'Windows ADK and WinPE add-on found' } else { 'Windows ADK or WinPE add-on missing' }) } })
 $ui.BtnAdkDownload.Add_Click({ Invoke-Safely { Start-Process (Get-AdkDownloadUrl) } })
 
 $ui.BtnBuild.Add_Click({ Invoke-Safely {
@@ -66,7 +64,7 @@ $ui.BtnBuild.Add_Click({ Invoke-Safely {
     $buildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (ConvertTo-Arg "$srcDir\New-DeploymentMedia.ps1"), '-SettingsPath', (ConvertTo-Arg $settingsPath))
 
     $disk = $ui.CmbUsb.SelectedItem
-    if (-not $disk) { Set-Status 'No USB stick selected. Plug one in (under 150 GB) and click Refresh.'; return }
+    if (-not $disk) { Set-Status 'No USB stick selected. Plug one in (under 150 GB): the list updates by itself.'; return }
     # A stick always has a WinPE password: the answer files' passwords and the key that decrypts them are on it.
     $pePw = $ui.PwdWinPE.Password
     if (-not $pePw) { Show-Error 'Type the WinPE password. Every stick needs one: it locks the passwords on the stick.'; [void]$ui.PwdWinPE.Focus(); return }

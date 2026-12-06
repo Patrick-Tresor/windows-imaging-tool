@@ -269,7 +269,6 @@
             <DockPanel>
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button x:Name="BtnAdkDownload" Content="Download ADK" Margin="8,0,0,0"/>
-                <Button x:Name="BtnAdkCheck" Content="Check again" Margin="8,0,0,0"/>
               </StackPanel>
               <TextBlock x:Name="TxtAdk" TextWrapping="Wrap" VerticalAlignment="Center"/>
             </DockPanel>
@@ -282,7 +281,6 @@
             <Label Content="USB disk"/>
             <ComboBox x:Name="CmbUsb" Grid.Column="1" DisplayMemberPath="Label"/>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
-              <Button x:Name="BtnUsbRefresh" Content="Refresh" Margin="8,0,0,0"/>
               <Button x:Name="BtnStickCheck" Content="Check / Update the stick" Margin="8,0,0,0"
                       ToolTip="Compares a plugged-in stick built by this tool with the content root (files missing, older or no longer needed), and offers to update it. Blue when a plugged-in stick is out of date: a click updates it."/>
             </StackPanel>

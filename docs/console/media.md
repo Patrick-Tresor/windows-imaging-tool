@@ -5,7 +5,10 @@
 Build a USB stick in one click. The tab shows
 whether the Windows ADK and its WinPE add-on are installed (and their version),
 with a **Download ADK** button when they aren't. Media builds and the capture
-wizard refuse to start until both are there.
+wizard refuse to start until both are there. There are no Refresh or Check again buttons: the tab looks
+at the ADK and the USB sticks each time it opens, and the stick list updates by itself within 5 seconds
+when a stick with a drive letter is plugged in or pulled out (a blank stick with no drive letter shows
+the next time you open the tab).
 A USB stick gets the answer files you check in the list, the image each one
 names (its pinned version when it has one), drivers, applications and config.
 The build stops before erasing the stick when an answer file's image is missing.

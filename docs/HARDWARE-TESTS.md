@@ -116,4 +116,5 @@ Test PC used so far: Dell Latitude 5521 (Intel VMD on). Add a second maker (HP o
 | 5.23 | Computers tab: right-click with no PC selected, **Reimage...** | The status bar says to select PCs first; no pop-up |
 | 5.24 | Deploy Settings | Four sections; 4. More settings is folded (PCs at once, wired sign-in, checks, messages); a click on a title opens or folds that section; Save stays at the bottom |
 | 5.25 | WinPE wizard, first page | **Erase this PC...** is in red, set apart to the right of Command prompt and Copy logs, not touching Back |
+| 5.27 | Media tab open, plug in a USB stick, then pull it out; install the ADK while the console runs, open another tab and come back to Media | The USB disk list adds then drops the stick within 5 seconds, with the picked stick kept; the ADK line turns green with no button to click |
 | 5.26 | Deploy a Dell, HP or Lenovo model that has no pack in the library, then open the Driver Library | A **Not in library (1 PC)** row at the top; within a minute its pack downloads in that row and the row becomes a normal library row; an HP Pavilion stays Not in library, and right-click **No pack needed** removes it |

@@ -164,6 +164,10 @@ $ui.Tabs.Add_SelectionChanged({
             elseif ($tab -eq $ui.TabDrivers -and -not $script:driversEdited) { Update-Drivers }
         } catch { Set-Status "Refresh failed: $($_.Exception.Message)" }
     }
+    if ($e.OriginalSource -eq $ui.Tabs -and $ui.Tabs.SelectedItem -eq $ui.TabMedia) {
+        # No Refresh or Check again buttons: the sticks and the ADK are looked at each time the tab opens.
+        try { Update-UsbDisks; Update-AdkStatus | Out-Null } catch { Set-Status "Refresh failed: $($_.Exception.Message)" }
+    }
     if ($e.OriginalSource -eq $ui.Tabs -and $ui.Tabs.SelectedItem -eq $ui.TabComputers -and -not $script:adAutoTried) {
         # Once per console session, after the tab has painted.
         $script:adAutoTried = $true
@@ -192,5 +196,10 @@ $window.Add_Closed({ $script:dashTimer.Stop(); $script:agentTimer.Stop(); $scrip
 # A stick can be plugged in at any time: look every 5 seconds (DriveInfo only, no disk queries).
 $script:stickTimer = [Windows.Threading.DispatcherTimer]::new()
 $script:stickTimer.Interval = [timespan]::FromSeconds(5)
-$script:stickTimer.Add_Tick({ try { Update-StickButton } catch { $script:stickTimer.Stop(); Set-Status "USB stick version check failed: $($_.Exception.Message)" } })
+$script:usbKey = Get-RemovableDriveKey
+$script:stickTimer.Add_Tick({ try {
+    Update-StickButton
+    $k = Get-RemovableDriveKey
+    if ($k -ne $script:usbKey) { $script:usbKey = $k; Update-UsbDisks }
+} catch { $script:stickTimer.Stop(); Set-Status "USB stick version check failed: $($_.Exception.Message)" } })
 $script:stickTimer.Start()
