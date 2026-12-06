@@ -445,14 +445,6 @@
                     </Style>
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
-                <!-- Warranty is off for now (Patrick, 2026-12-04): $script:warrantyFeature in ImagingConsole.ps1 turns it back on. -->
-                <DataGridTextColumn Header="Warranty" Binding="{Binding Warranty}" Width="110" Visibility="Collapsed">
-                  <DataGridTextColumn.ElementStyle>
-                    <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding WarrantyDetail}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-                      <Style.Triggers><DataTrigger Binding="{Binding WarrantyWarn}" Value="True"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger></Style.Triggers>
-                    </Style>
-                  </DataGridTextColumn.ElementStyle>
-                </DataGridTextColumn>
                 <DataGridTextColumn Header="Reimage" Binding="{Binding Reimage}" Width="*">
                   <DataGridTextColumn.ElementStyle>
                     <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding Reimage}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style>
@@ -751,30 +743,6 @@
               </StackPanel>
             </Expander>
 
-            <!-- 6. Warranty lookup (Patrick, 2026-12-01): keys stay on this PC, encrypted for your Windows account.
-                 Hidden for now (Patrick, 2026-12-04): $script:warrantyFeature in ImagingConsole.ps1 shows it again. -->
-            <Expander x:Name="ExpSettingsWarranty" Style="{StaticResource SettingsSection}" Visibility="Collapsed">
-              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="6. Warranty"/></Expander.Header>
-              <StackPanel>
-                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
-                           Text="The Computers tab shows each PC's warranty end date, asked from its maker once a week. Each maker needs your own API key: Dell from TechDirect (Warranty API), HP from the HP Developer Portal (Warranty API), Lenovo from your Lenovo rep. The keys stay on this PC, encrypted for your Windows account. Leave a maker empty to skip it."/>
-                <Grid>
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                  <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
-                  <Label Content="Dell client id"/>
-                  <TextBox x:Name="TxtWarrantyDellId" Grid.Column="1" Width="320" HorizontalAlignment="Left"/>
-                  <Label Grid.Row="2" Content="Dell client secret"/>
-                  <PasswordBox x:Name="PwdWarrantyDellSecret" Grid.Row="2" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="Empty keeps the saved secret."/>
-                  <Label Grid.Row="4" Content="HP API key"/>
-                  <TextBox x:Name="TxtWarrantyHpKey" Grid.Row="4" Grid.Column="1" Width="320" HorizontalAlignment="Left"/>
-                  <Label Grid.Row="6" Content="HP API secret"/>
-                  <PasswordBox x:Name="PwdWarrantyHpSecret" Grid.Row="6" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="Empty keeps the saved secret."/>
-                  <Label Grid.Row="8" Content="Lenovo client id"/>
-                  <TextBox x:Name="TxtWarrantyLenovoId" Grid.Row="8" Grid.Column="1" Width="320" HorizontalAlignment="Left"/>
-                  <TextBlock x:Name="TxtWarrantyState" Grid.Row="10" Grid.Column="1" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
-                </Grid>
-              </StackPanel>
-            </Expander>
           </StackPanel>
         </ScrollViewer>
         </DockPanel>

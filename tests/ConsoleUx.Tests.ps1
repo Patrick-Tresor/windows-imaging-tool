@@ -103,22 +103,13 @@ foreach ($f in 'Show-DeployPreview', 'Show-AdBitLockerKey', 'Show-AdLapsPassword
 }
 $detailsXaml = Get-Content -Raw -LiteralPath (Join-Path $console 'DetailsWindow.xaml')
 Assert-Equal ($detailsXaml -match 'x:Name="TxtDetails"[^>]*IsReadOnly="True"' -and $detailsXaml -match 'x:Name="BtnCopy"') $true 'Details window: read-only selectable text and Copy all'
-foreach ($e in 'ExpSettingsShare', 'ExpSettingsAccount', 'ExpSettingsAd', 'ExpSettingsChecks', 'ExpSettingsNotify', 'ExpSettingsWarranty') {
+foreach ($e in 'ExpSettingsShare', 'ExpSettingsAccount', 'ExpSettingsAd', 'ExpSettingsChecks', 'ExpSettingsNotify') {
     Assert-Equal ($byName.ContainsKey($e) -and $byName[$e].LocalName -eq 'Expander') $true "Deploy Settings: $e folds"
 }
-Assert-Equal ($code -match '\$ui\.ExpSettingsNotify\.IsExpanded = \[bool\]' -and $code -match '\$ui\.ExpSettingsWarranty\.IsExpanded = \[bool\]') $true 'Messages and Warranty start folded while empty'
+Assert-Equal ($code -match '\$ui\.ExpSettingsNotify\.IsExpanded = \[bool\]') $true 'Messages start folded while empty'
 
-# Warranty is off for now (Patrick, 2026-12-04): section 6 and the Computers column hidden, no lookups, code kept.
-Assert-Equal ($code -match '(?m)^\$script:warrantyFeature = \$false') $true 'warranty: the feature switch is off'
-Assert-Equal ($byName['ExpSettingsWarranty'].GetAttribute('Visibility')) 'Collapsed' 'warranty: Deploy Settings section 6 hidden'
-$warrantyCol = @($xaml.SelectNodes('//*[local-name()="DataGridTextColumn"]') | Where-Object { $_.GetAttribute('Header') -eq 'Warranty' })
-Assert-Equal ($warrantyCol.Count -eq 1 -and $warrantyCol[0].GetAttribute('Visibility') -eq 'Collapsed') $true 'warranty: Computers column hidden in the XAML'
-Assert-Equal ($code -match '\$ui\.GridAd\.Columns\.Remove\(') $true 'warranty: column taken out so the column chooser does not offer it'
-$wStart = [regex]::Match($code, '(?s)function Start-WarrantyCheck \{.*?\n\}').Value
-$wSave = [regex]::Match($code, '(?s)function Save-WarrantyPage \{.*?\n\}').Value
-Assert-Equal ($wStart -match '-not \$script:warrantyFeature' -and $wSave -match '-not \$script:warrantyFeature') $true 'warranty: no lookup and no key save while off'
-$iSwitch = $code.IndexOf('$script:warrantyFeature = $false'); $iChooser = $code.IndexOf("Add-ColumnChooser -DataGrid `$ui.GridAd")
-Assert-Equal ($iSwitch -gt 0 -and $iSwitch -lt $iChooser) $true 'warranty: column removed before the column chooser reads the columns'
+# Warranty removed (Patrick, 2026-12-06): no module, no column, no Deploy Settings section.
+Assert-Equal ((Test-Path (Join-Path $repo 'src/Warranty.psm1')) -or $code -match '(?i)warranty' -or ($xaml.OuterXml -match '(?i)warranty')) $false 'warranty: gone from the console'
 Assert-Equal ($code -match "Show-Error '(Select |Choose the )") $false 'no pop-up only to say to select something first: the status line says it'
 $wizSrc = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/DeployWizard.psm1')
 Assert-Equal ($wizSrc -match "\`$eraseBtn\.ForeColor = Get-ThemeColor 'Bad'" -and $wizSrc -match 'Set-ButtonRow -Buttons @\(\$w\.EraseButton\)') $true 'WinPE: Erase this PC in red, apart from Command prompt and Copy logs'

@@ -115,7 +115,6 @@ Import-Module (Join-Path $srcDir 'ActiveDirectory.psm1') -Force
 Import-Module (Join-Path $srcDir 'RemoteReimage.psm1') -Force
 Import-Module (Join-Path $srcDir 'ImagingAgent.psm1') -Force
 Import-Module (Join-Path $srcDir 'PcHealth.psm1') -Force
-Import-Module (Join-Path $srcDir 'Warranty.psm1') -Force
 Import-Module (Join-Path $srcDir 'ToolVersion.psm1') -Force
 Import-Module (Join-Path $srcDir 'ContentService.psm1') -Force
 Import-Module (Join-Path $srcDir 'NetworkSignIn.psm1') -Force   # Test-WiredSignInEnabled (Deploy Settings)
@@ -401,35 +400,9 @@ function Update-Settings {
     $ui.TxtNotifyFrom.Text = & $nget 'from'
     $ui.TxtNotifyTest.Text = ''
     $ui.ChkNotifyWeekly.IsChecked = Test-WeeklySummaryTask
-    # 6. Warranty: the keys of this PC's Windows account (Warranty.psm1); secrets are never shown again.
-    $k = $script:warrantyKeys
-    $ui.TxtWarrantyDellId.Text = "$($k.dellId)"; $ui.TxtWarrantyHpKey.Text = "$($k.hpKey)"; $ui.TxtWarrantyLenovoId.Text = "$($k.lenovoId)"
-    $ui.PwdWarrantyDellSecret.Password = ''; $ui.PwdWarrantyHpSecret.Password = ''
-    $ui.TxtWarrantyState.Text = if ($script:warrantyReady) { "Looked up for: $($script:warrantyReady -join ', ')." } else { 'No warranty key saved: the Warranty column stays empty.' }
-    # Sections 5 and 6 start folded while they are empty, so the page shows what is in use; a click on the title opens them.
+    # Section 5 starts folded while it is empty, so the page shows what is in use; a click on the title opens them.
     $ui.ExpSettingsNotify.IsExpanded = [bool]($ui.TxtNotifyTeams.Text -or $ui.TxtNotifyTo.Text -or $ui.TxtNotifySmtp.Text -or $ui.TxtNotifyFrom.Text -or $ui.ChkNotifyWeekly.IsChecked)
-    $ui.ExpSettingsWarranty.IsExpanded = [bool]($ui.TxtWarrantyDellId.Text -or $ui.TxtWarrantyHpKey.Text -or $ui.TxtWarrantyLenovoId.Text)
     Update-SettingsState
-}
-
-function Save-WarrantyPage {
-    # The Warranty section's boxes, saved for this Windows account; an empty secret box keeps the saved secret, an empty
-    # id or key drops that maker. The Computers tab asks the makers again. Nothing while the feature is off.
-    if (-not $script:warrantyFeature) { return }
-    $old = $script:warrantyKeys
-    $dellId = $ui.TxtWarrantyDellId.Text.Trim(); $hpKey = $ui.TxtWarrantyHpKey.Text.Trim()
-    $keys = [pscustomobject][ordered]@{
-        dellId     = $dellId
-        dellSecret = $(if (-not $dellId) { '' } elseif ($ui.PwdWarrantyDellSecret.Password) { $ui.PwdWarrantyDellSecret.Password } else { "$($old.dellSecret)" })
-        lenovoId   = $ui.TxtWarrantyLenovoId.Text.Trim()
-        hpKey      = $hpKey
-        hpSecret   = $(if (-not $hpKey) { '' } elseif ($ui.PwdWarrantyHpSecret.Password) { $ui.PwdWarrantyHpSecret.Password } else { "$($old.hpSecret)" })
-    }
-    if (($keys | ConvertTo-Json -Compress) -eq ($old | ConvertTo-Json -Compress)) { return }
-    Save-WarrantyKeys -Keys $keys
-    $script:warrantyKeys = Read-WarrantyKeys
-    $script:warrantyReady = @(Get-WarrantyMakersReady $script:warrantyKeys)
-    $script:warrantyCheckedAt = [datetime]::MinValue
 }
 
 function Get-NotifyPage {
@@ -1442,60 +1415,6 @@ function Get-NetworkBootRebuild {
     Get-NetworkBootRebuildReason -Settings (Get-DeploySettings -ContentRoot $script:root) -Boot $boot -Stale "$stale" -SettingsNewer:$newer
 }
 
-#region Warranty column (Warranty.psm1; Patrick, 2026-12-01)
-
-# Off for now (Patrick, 2026-12-04): no Warranty column on the Computers tab, no Deploy Settings section 6 and no
-# lookups with the makers. The code stays: $true shows the section and the column again and turns the lookup back on.
-$script:warrantyFeature = $false
-if ($script:warrantyFeature) {
-    $ui.ExpSettingsWarranty.Visibility = 'Visible'
-    foreach ($c in @($ui.GridAd.Columns | Where-Object { "$($_.Header)" -eq 'Warranty' })) { $c.Visibility = 'Visible' }
-} else {
-    # Taken out of the grid, so the column chooser (right-click a header) does not offer it either.
-    foreach ($c in @($ui.GridAd.Columns | Where-Object { "$($_.Header)" -eq 'Warranty' })) { [void]$ui.GridAd.Columns.Remove($c) }
-}
-$script:warrantyKeys = Read-WarrantyKeys
-$script:warrantyReady = @(Get-WarrantyMakersReady $script:warrantyKeys)
-$script:warrantyCache = Read-WarrantyCache
-$script:warrantyCheck = $null
-$script:warrantyCheckedAt = [datetime]::MinValue
-$script:warrantyTimer = [Windows.Threading.DispatcherTimer]::new()
-$script:warrantyTimer.Interval = [timespan]::FromMilliseconds(700)
-$script:warrantyTimer.Add_Tick({ try { Complete-WarrantyCheck } catch { $script:warrantyTimer.Stop(); $script:warrantyCheck = $null } })
-
-function Start-WarrantyCheck {
-    # In the background, at most every 6 hours: asks the makers about the PCs whose agent checks in and whose cached
-    # warranty is missing or a week old.
-    param([object[]]$CheckIns, [switch]$Now)
-    if (-not $script:warrantyFeature -or $script:warrantyCheck -or -not $script:warrantyReady) { return }
-    if (-not $Now -and ((Get-Date) - $script:warrantyCheckedAt).TotalHours -lt 6) { return }
-    $pcs = @($CheckIns | Where-Object { $_.serial } | ForEach-Object { [pscustomobject]@{ serial = "$($_.serial)"; maker = "$($_.maker)" } })
-    if (-not $pcs) { return }
-    $script:warrantyCheckedAt = Get-Date
-    $ps = [powershell]::Create()
-    [void]$ps.AddScript({
-        param($Module, $Pcs, $Keys)
-        Import-Module $Module -Force
-        Update-WarrantyCache -Pcs $Pcs -Keys $Keys
-    }).AddArgument((Join-Path $srcDir 'Warranty.psm1')).AddArgument($pcs).AddArgument($script:warrantyKeys)
-    $script:warrantyCheck = [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke() }
-    $script:warrantyTimer.Start()
-}
-
-function Complete-WarrantyCheck {
-    $c = $script:warrantyCheck
-    if (-not $c) { $script:warrantyTimer.Stop(); return }
-    if (-not $c.Handle.IsCompleted) { return }
-    $script:warrantyTimer.Stop()
-    $script:warrantyCheck = $null
-    $r = try { @($c.PS.EndInvoke($c.Handle))[0] } catch { $null } finally { try { $c.PS.Dispose() } catch { } }
-    $script:warrantyCache = Read-WarrantyCache
-    if ($r -and @($r.Errors)) { Set-Status "Warranty lookup: $(@($r.Errors)[0])" }
-    if ($r -and $r.Checked) { Update-AdRowsLive }
-}
-
-#endregion
-
 function Show-AdRows {
     $states = @{}
     if ($script:adRows -and (Test-ContentRoot $script:root)) {
@@ -1504,7 +1423,6 @@ function Show-AdRows {
     }
     $checkIns = @(if ($script:adRows) { Get-ConsoleAgentCheckIns })
     Send-AgentUpdates $checkIns
-    Start-WarrantyCheck -CheckIns $checkIns
     # Keep the selected PCs selected when the Agent column fills in.
     $picked = @($ui.GridAd.SelectedItems | ForEach-Object Name)
     $script:rowsAd = @(Set-AdRowValues -States $states -CheckIns $checkIns)
@@ -1532,7 +1450,7 @@ function Update-AdRowsLive {
 # The columns Set-AdRowValues writes on each Computers row. They are added once per row, then only set: Add-Member
 # for each value of each row made the tab slow with hundreds of PCs (Patrick, 2026-12-01).
 $script:adRowColumns = @('IpAddress', 'Agent', 'AgentDetail', 'HasAgent', 'Health', 'HealthDetail', 'HealthWarn', 'Updates', 'UpdatesDetail',
-    'UpdatesWarn', 'Warranty', 'WarrantyDetail', 'WarrantyWarn', 'Serial', 'AgentOtherKey', 'RenamedTo', 'Reimage')
+    'UpdatesWarn', 'Serial', 'AgentOtherKey', 'RenamedTo', 'Reimage')
 
 function Set-AdRowValues($States, $CheckIns) {
     $checkIns = @($CheckIns)
@@ -1546,7 +1464,6 @@ function Set-AdRowValues($States, $CheckIns) {
     # check-in for every PC.
     $byName = @{}
     foreach ($c in $checkIns) { $n = "$($c.computerName)"; if ($n -and -not $byName.ContainsKey($n)) { $byName[$n] = $c } }
-    $makersReady = @($script:warrantyReady)
     $checking = [bool]$script:adCheck
     @(foreach ($row in @($script:adRows)) {
         $props = $row.PSObject.Properties
@@ -1562,13 +1479,11 @@ function Set-AdRowValues($States, $CheckIns) {
         $row.Agent = $view.Agent
         $row.AgentDetail = $view.AgentDetail
         $row.HasAgent = [bool]($agent -and $agent.Online)
-        # Health, Updates and Warranty columns: from the agent's check-in and the warranty cache (Patrick, 2026-12-01).
+        # Health and Updates columns: from the agent's check-in (Patrick, 2026-12-01).
         $h = Format-PcHealth $(if ($agent -and $agent.PSObject.Properties['health']) { $agent.health }) -FreeC $(if ($agent -and $agent.PSObject.Properties['freeC']) { $agent.freeC })
         $u = Format-PatchLevel $(if ($agent -and $agent.PSObject.Properties['patch']) { $agent.patch })
-        $w = Format-Warranty -Entry $(if ($agent) { Get-CachedWarranty -Cache $script:warrantyCache -Serial "$($agent.serial)" }) -Maker $(if ($agent) { "$($agent.maker)" }) -Configured:($makersReady -contains (Get-WarrantyMaker $(if ($agent) { "$($agent.maker)" })))
         $row.Health = $h.Text; $row.HealthDetail = $h.Detail; $row.HealthWarn = $h.Warn
         $row.Updates = $u.Text; $row.UpdatesDetail = $u.Detail; $row.UpdatesWarn = $u.Warn
-        $row.Warranty = $w.Text; $row.WarrantyDetail = $w.Detail; $row.WarrantyWarn = $w.Warn
         $row.Serial = $(if ($agent) { "$($agent.serial)" } else { '' })
         # An agent that trusts another console key refuses this console's jobs: Reimage installs it again first.
         $row.AgentOtherKey = [bool]($agent -and $agent.Online -and (Test-AgentKeyMismatch -Agent $agent -KeyId $keyId))
@@ -2419,7 +2334,6 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     $notifyChanged = $notifyBefore -ne $(if ($notifyPage.Settings) { $notifyPage.Settings | ConvertTo-Json -Compress } else { '' })
     if ($notifyChanged) { $r.MediaOutOfDate = $true }
     Save-DeploySettings -ContentRoot $script:root -Settings $s
-    Save-WarrantyPage
     # The weekly summary: a scheduled task on this PC (Send-WeeklySummary.ps1), only when a message is set up.
     $weekly = [bool]$ui.ChkNotifyWeekly.IsChecked -and [bool]$notifyPage.Settings
     if ($weekly -ne (Test-WeeklySummaryTask)) {

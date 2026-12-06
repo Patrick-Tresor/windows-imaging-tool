@@ -33,9 +33,9 @@ $c['GridAnswers'].ItemsSource = @(
     [pscustomobject]@{ Name = 'Windows 11 Lab'; Mode = 'Workgroup'; Image = 'Win11-24H2-Base.wim'; Apps = 2; Joins = 'LAB'; Status = 'Ready' })
 $c['GridAd'].ItemsSource = @(
     [pscustomobject]@{ Name = 'GWHZLG3'; IpAddress = '10.10.64.51'; OUPath = 'corp.local/Workstations/Finance'; OperatingSystem = 'Windows 11 Enterprise'; LastLogonText = '2026-12-03'
-        Agent = 'v1.71, seen 2 min ago'; AgentDetail = ''; Health = 'OK'; HealthWarn = $false; Updates = 'Up to date'; UpdatesWarn = $false; Warranty = '2028-05-01'; WarrantyWarn = $false; Reimage = ''; Description = 'Finance laptop' }
+        Agent = 'v1.71, seen 2 min ago'; AgentDetail = ''; Health = 'OK'; HealthWarn = $false; Updates = 'Up to date'; UpdatesWarn = $false; Reimage = ''; Description = 'Finance laptop' }
     [pscustomobject]@{ Name = 'DPF5VT945'; IpAddress = '10.10.64.77'; OUPath = 'corp.local/Workstations/Lab'; OperatingSystem = 'Windows 10 Pro'; LastLogonText = '2026-11-30'
-        Agent = 'No agent'; AgentDetail = ''; Health = 'Disk 91% full'; HealthWarn = $true; Updates = '3 missing'; UpdatesWarn = $true; Warranty = '2026-12-20'; WarrantyWarn = $true; Reimage = ''; Description = '' })
+        Agent = 'No agent'; AgentDetail = ''; Health = 'Disk 91% full'; HealthWarn = $true; Updates = '3 missing'; UpdatesWarn = $true; Reimage = ''; Description = '' })
 $c['GridDash'].ItemsSource = @(
     [pscustomobject]@{ ComputerName = 'GWHZLG3'; Model = 'Latitude 5521'; IpAddress = '10.10.64.51'; LastSeenText = '1 min ago'; State = 'Running'; Percent = 40; StatusText = 'Applying the image'; StatusTip = ''; Result = ''; ResultText = ''; ResultState = ''; Started = [datetime]'2026-12-04 10:00'; Duration = '12 min' }
     [pscustomobject]@{ ComputerName = 'T14-0042'; Model = 'ThinkPad T14 Gen 6'; IpAddress = '10.10.64.90'; LastSeenText = '20 min ago'; State = 'Succeeded'; Percent = 100; StatusText = 'Done'; StatusTip = ''; Result = 'Ready'; ResultText = ''; ResultState = 'Ready'; Started = [datetime]'2026-12-04 08:40'; Duration = '41 min' })
