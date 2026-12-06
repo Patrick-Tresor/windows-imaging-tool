@@ -78,9 +78,8 @@ function Save-DeploySettingsPage {
     <#
     .SYNOPSIS
         Saves the share and account parts of the Deploy Settings page. An empty share means USB only.
-        Every deploy reports to <share>\Status, so an old setup's separate reporting.path is dropped. The share password is kept
-        encrypted in deploy-settings.json (share.encryptedPassword, AES-256 with the answer file key, like the answer
-        files' passwords): no password file. An older setup's passwordFile entry is dropped (its file is not read).
+        Every deploy reports to <share>\Status. The share password is kept encrypted in deploy-settings.json
+        (share.encryptedPassword, AES-256 with the answer file key, like the answer files' passwords): no password file.
         Returns whether anything WinPE reads changed, so the page can say the stick needs
         updating.
     #>
@@ -96,8 +95,7 @@ function Save-DeploySettingsPage {
     if (-not $s.PSObject.Properties['share'] -or -not $s.share) { $s | Add-Member -NotePropertyName share -NotePropertyValue ([pscustomobject]@{}) -Force }
     $set = { param($o, $n, $v) if ($o.PSObject.Properties[$n]) { $o.$n = $v } else { $o | Add-Member -NotePropertyName $n -NotePropertyValue $v } }
 
-    # The password typed now, encrypted into the settings. An old passwordFile entry is dropped below: password
-    # files are not read any more, so its password has to be typed once.
+    # The password typed now, encrypted into the settings.
     if ($NewPassword) {
         $key = Get-AnswerKey -ContentRoot $ContentRoot -Create
         & $set $s.share 'encryptedPassword' (Protect-AnswerPassword -Password $NewPassword -Key $key)
@@ -105,9 +103,7 @@ function Save-DeploySettingsPage {
 
     & $set $s.share 'path' $SharePath
     & $set $s.share 'user' $(if ($SharePath) { "$ShareUser".Trim() } else { '' })
-    if ($s.share.PSObject.Properties['passwordFile']) { $s.share.PSObject.Properties.Remove('passwordFile') }
-    if ($s.PSObject.Properties['reporting']) { $s.PSObject.Properties.Remove('reporting') }
-    $winpe = { param($o) "$($o.share.path)|$($o.share.user)|$(if ($o.share.PSObject.Properties['encryptedPassword']) { $o.share.encryptedPassword })|$(if ($o.PSObject.Properties['reporting'] -and $o.reporting) { $o.reporting.path })" }
+    $winpe = { param($o) "$($o.share.path)|$($o.share.user)|$(if ($o.share.PSObject.Properties['encryptedPassword']) { $o.share.encryptedPassword })" }
     $old = $before | ConvertFrom-Json
     $oldWinpe = if ($old.PSObject.Properties['share'] -and $old.share) { & $winpe $old } else { '' }
     $outOfDate = [bool]$NewPassword -or ((& $winpe $s) -replace '\|aes256:[^|]*', '|') -ne ($oldWinpe -replace '\|aes256:[^|]*', '|')

@@ -592,8 +592,6 @@ function Get-DeploySettings {
 
 function Save-DeploySettings {
     param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)]$Settings)
-    # There is no default answer file any more (each deploy or reimage picks one): drop an older setup's entry.
-    $Settings.PSObject.Properties.Remove('defaultAnswerFile')
     Save-JsonFile -Path (Join-ContentPath $ContentRoot 'config\deploy-settings.json') -InputObject $Settings -Depth 5
 }
 
