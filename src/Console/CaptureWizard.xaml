@@ -110,7 +110,7 @@
       <ScrollViewer x:Name="Page3" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
           <TextBlock Style="{StaticResource Title}" Text="Image details"/>
-          <TextBlock x:Name="TxtDetailsIntro" Style="{StaticResource Body}" Text="Name the image and choose where to save it. An image with the same name is replaced once the capture succeeds; the old one is kept as an earlier version."/>
+          <TextBlock Style="{StaticResource Body}" Text="Name the image and choose where to save it. An image with the same name is replaced once the capture succeeds; the old one is kept as an earlier version."/>
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
@@ -127,8 +127,8 @@
               <ComboBoxItem Content="Smallest (.esd, slowest capture)" Tag="recovery"
                             ToolTip="About a quarter smaller than Maximum, so a stick build copies less. The capture takes longer (it is compressed a second time) and each deploy a little longer."/>
             </ComboBox>
-            <Label x:Name="LblSaveTo" Grid.Row="6" Content="Save to"/>
-            <DockPanel x:Name="PnlSaveTo" Grid.Row="6" Grid.Column="1">
+            <Label Grid.Row="6" Content="Save to"/>
+            <DockPanel Grid.Row="6" Grid.Column="1">
               <Button x:Name="BtnSaveToDefault" DockPanel.Dock="Right" Content="Default" Margin="6,0,0,0"
                       ToolTip="The Images folder of the content root"/>
               <Button x:Name="BtnSaveTo" DockPanel.Dock="Right" Content="Browse..."/>
@@ -142,7 +142,7 @@
       <!-- Page 5: summary -->
       <DockPanel x:Name="Page4" Visibility="Collapsed">
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource Title}" Text="Summary"/>
-        <TextBlock x:Name="TxtSummaryIntro" DockPanel.Dock="Top" Style="{StaticResource Body}"
+        <TextBlock DockPanel.Dock="Top" Style="{StaticResource Body}"
                    Text="Clicking Start shows the capture on top of the Images list, with each step and the time left. The copy of the disk made by the check is reused, so the capture starts right away. The new image takes its place in the list when it finishes."/>
         <TextBox x:Name="TxtSummary" IsReadOnly="True" FontFamily="Consolas" TextWrapping="Wrap"
                  VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Background="{DynamicResource SubtleBrush}"/>

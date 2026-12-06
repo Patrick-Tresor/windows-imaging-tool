@@ -359,7 +359,7 @@ by the deploy and the console.
 ## Driver packs
 
 The driver pack builder (`src/Console/DriverPacks.psm1`, the console's
-**Find a model online** box, and `src/Get-DriverPacks.ps1`) uses each
+**Add a pack...** window, and `src/Get-DriverPacks.ps1`) uses each
 vendor's public catalog of enterprise driver packs:
 
 | Maker | Catalog | Pack | Matched by |
@@ -368,7 +368,7 @@ vendor's public catalog of enterprise driver packs:
 | HP | `hpia.hpcloud.hp.com/downloads/driverpackcatalog/HPClientDriverPackCatalog.cab` | SoftPaq .exe (`/s /e /f <dir>`) | platform ID = baseboard product |
 | Lenovo | `download.lenovo.com/cdrt/td/catalogv2.xml` | SCCM pack .exe (`/VERYSILENT /DIR=<dir> /EXTRACT=YES`) | machine type |
 
-**Find a model online** on the Driver Library tab searches all three catalogs at
+**Add a pack...** on the Driver Library tab (From Dell, HP or Lenovo) searches all three catalogs at
 once (`Find-VendorDriverPackOnline`): type the model ("Latitude 5521",
 "EliteBook 840 G9", "T14 Gen 4"), a Dell/HP SKU or a Lenovo machine type, pick
 the pack and click **Download**. Every word must match (a number as a whole
@@ -404,7 +404,7 @@ The downloads run in a hidden PowerShell process (`Get-DriverPacks.ps1
 -JobFile`, the script's only mode), like media builds, so the console stays usable.
 
 Packs can still be added by hand: extract one to `Drivers\<Maker>\<Model>\`
-and import it from the Driver Library tab (**Import...**).
+and import it from the Driver Library tab (**Add a pack...**, One I already have).
 
 ### Models deployed without a driver pack
 

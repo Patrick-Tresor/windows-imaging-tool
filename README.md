@@ -21,7 +21,7 @@ PowerShell.
 2. **Capture the image.** Prepare the reference VM as [docs/REFERENCE-PC.md](docs/REFERENCE-PC.md) says, then
    on the **Images** tab click **Capture new image...** and follow the wizard
    ([Images tab](docs/console/images.md)).
-3. **Add drivers.** On the **Driver Library** tab, **Find a model online** for each model you have
+3. **Add drivers.** On the **Driver Library** tab, **Add a pack...** for each model you have
    ([Driver Library tab](docs/console/driver-library.md)). Models deployed later without a pack get theirs by
    themselves.
 4. **Make an answer file.** On the **Answer Files** tab click **New...**: pick the image, the computer name,

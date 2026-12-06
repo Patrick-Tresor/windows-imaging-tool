@@ -39,7 +39,7 @@
   <DockPanel Margin="16">
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
       <TextBlock x:Name="TxtCount" DockPanel.Dock="Right" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
-      <TextBlock x:Name="TxtHeader" FontSize="18" FontWeight="SemiBold" Text="Progress"/>
+      <TextBlock FontSize="18" FontWeight="SemiBold" Text="Progress"/>
     </DockPanel>
 
     <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">

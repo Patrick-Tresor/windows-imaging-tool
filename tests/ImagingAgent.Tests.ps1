@@ -338,11 +338,13 @@ try {
     Assert-Equal ($null -eq (Update-AgentDeployStatus -StatusFolder $status -Serial 'NOPE' -Results @())) $true 'no status for the PC, nothing to update'
 
     # BitLocker turned on by a FIRSTLOGON task after first boot's checks (GWHZLG3): the agent checks again and the
-    # result, the Dashboard row and last-check.json say it is on.
+    # result, the Dashboard row and deploy-result.json say it is on.
     $tool = Join-Path $root 'ToolDir'; New-Item -ItemType Directory -Path $tool -Force | Out-Null
     $resultTxt = Join-Path $root 'DeployResult.txt'
     $blChecks = @(@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, @{ name = 'BitLocker'; result = 'Warning'; detail = 'Off (FullyDecrypted)' })
-    @{ checked = 'x'; result = 'Warning'; summary = 'Warning 1/2: BitLocker'; checks = $blChecks } | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $tool 'last-check.json')
+    Import-Module (Join-Path $repo 'src/DeployStatus.psm1')
+    $dep1 = [pscustomobject]@{ computerName = 'GWHZLG3'; maker = 'Dell Inc.'; model = 'Latitude 5521'; driverPack = 'Dell\Latitude 5521'; state = 'Succeeded' }
+    Save-LocalDeployResult -Deploy $dep1 -Checks $blChecks -Fields @{ plan = @{ bitLocker = 'Report' } } -Path (Join-Path $tool 'deploy-result.json')
     [ordered]@{ id = 'GWHZLG3'; serial = 'GWHZLG3'; driverPack = 'Dell\Latitude 5521'; state = 'Warning'; warnings = @('Post-deploy checks: Warning 1/2: BitLocker'); checks = $blChecks } |
         ConvertTo-Json -Depth 5 | Set-Content (Join-Path $status 'GWHZLG3.json')
     Set-Content $resultTxt ("GWHZLG3 (Dell Inc. Latitude 5521) - Ready, with warnings: BitLocker`r`n" + ('  {0,-8} {1,-13} {2}' -f 'OK', 'Domain join', 'Joined') + "`r`n" + ('  {0,-8} {1,-13} {2}' -f 'WARNING', 'BitLocker', 'Off (FullyDecrypted)'))
@@ -360,8 +362,8 @@ try {
     Assert-Equal $rows[0].Result 'Ready' 'the Dashboard result says Ready'
     $txt = Get-Content -Raw $resultTxt
     Assert-Equal ($txt -like 'GWHZLG3 (Dell Inc. Latitude 5521) - Ready*') $true 'DeployResult.txt says Ready (the agent''s check-in result)'
-    Assert-Equal ($txt -match '(?m)^  OK\s+BitLocker\s+Encrypting') $true 'and its BitLocker line is OK'
-    Assert-Equal ((Get-Content -Raw (Join-Path $tool 'last-check.json') | ConvertFrom-Json).result) 'Passed' 'last-check.json passes'
+    Assert-Equal (@((Get-Content -Raw (Join-Path $tool 'deploy-result.json') | ConvertFrom-Json).checks | Where-Object name -eq 'BitLocker')[0].result) 'Passed' 'deploy-result.json passes'
+    Assert-Equal ($null -eq (Sync-AgentBitLockerCheck -ToolDir (Join-Path $root 'NoResult') -ResultPath $resultTxt -BitLocker $on)) $true 'no deploy-result.json (a PC deployed before 2026-11-27): nothing to update'
     Assert-Equal ($null -eq (Sync-AgentBitLockerCheck @sync -BitLocker $on)) $true 'once it passed, it is not checked again'
 
     # The same with this version's one result file (deploy-result.json): no last-check.json, the whole result made again.

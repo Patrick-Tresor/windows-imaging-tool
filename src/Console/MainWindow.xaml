@@ -120,29 +120,11 @@
                 <TextBlock Style="{StaticResource SectionTitle}" Text="Driver library"/>
               </DockPanel>
               <TextBlock Style="{StaticResource HelpHint}" Text="Each row maps a PC model to its driver folder. Edits save by themselves; right-click a row to remove it. &#x24D8;"
-                         ToolTip="The deploy matches SKU first, then Lenovo machine type, then exact model, then model pattern (wildcards allowed). Run Get-HardwareIdentity in WinPE to see a PC's values. Type in a cell to change it: the row is saved when you press Enter or click another row. Right-click a row (or press Delete) to remove it; the driver files stay on disk. Find a model online downloads a pack from Dell, HP or Lenovo; Import... adds a pack you already have."/>
-              <Grid Margin="0,4,0,10">
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="Auto"/>
-                  <ColumnDefinition Width="220"/>
-                  <ColumnDefinition Width="Auto"/>
-                  <ColumnDefinition Width="Auto"/>
-                  <ColumnDefinition Width="*"/>
-                  <ColumnDefinition Width="Auto"/>
-                  <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0" Text="Find a model online:" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <TextBox x:Name="TxtDriverFind" Grid.Column="1" VerticalContentAlignment="Center"
-                         ToolTip="Type the PC model (Latitude 5521, EliteBook 840 G9, ThinkPad T14 Gen 4), a Dell or HP SKU or a Lenovo machine type, then press Enter or Search"/>
-                <Button x:Name="BtnDriverFind" Grid.Column="3" Content="Search" Margin="6,0,0,0" IsDefault="False"
-                        ToolTip="Searches the Dell, HP and Lenovo driver pack catalogs"/>
-                <ComboBox x:Name="CmbDriverFound" Grid.Column="4" Margin="6,0,0,0" IsEnabled="False"
-                          ToolTip="Driver packs found in the vendor catalogs: model, Windows version, release date and size"/>
-                <Button x:Name="BtnDriverFoundDownload" Grid.Column="5" Content="Download" Margin="6,0,0,0" IsEnabled="False" Style="{StaticResource Primary}"
-                        ToolTip="Downloads the pack from the vendor, checks it, extracts it to Drivers\Maker\Model and adds it to the library"/>
-                <Button x:Name="BtnDriverImport" Grid.Column="6" Content="Import..." Margin="16,0,0,0"
-                        ToolTip="Adds a driver pack you already have: an extracted folder, a .cab (Dell, Lenovo) or a .zip"/>
-              </Grid>
+                         ToolTip="The deploy matches SKU first, then Lenovo machine type, then exact model, then model pattern (wildcards allowed). Run Get-HardwareIdentity in WinPE to see a PC's values. Type in a cell to change it: the row is saved when you press Enter or click another row. Right-click a row (or press Delete) to remove it; the driver files stay on disk. Add a pack... downloads one from Dell, HP or Lenovo, or adds one you already have."/>
+              <StackPanel Orientation="Horizontal" Margin="0,4,0,10">
+                <Button x:Name="BtnDriverImport" Content="Add a pack..." Margin="0" Style="{StaticResource Primary}"
+                        ToolTip="From Dell, HP or Lenovo (search by model, SKU or machine type, then download), or a pack you already have: an extracted folder, a .cab (Dell, Lenovo) or a .zip"/>
+              </StackPanel>
               <!-- Driver packs in the library that their maker has replaced with a newer one (Patrick, 2026-12-05: tell me
                    so I can click Update). Hidden when there are none. -->
               <Border x:Name="BdrDriverUpdates" Visibility="Collapsed" Margin="0,0,0,10" Padding="12,8" Background="{DynamicResource InfoSoftBrush}" BorderBrush="{DynamicResource InfoLineBrush}" BorderThickness="1" CornerRadius="8">
@@ -184,7 +166,7 @@
             <TextBlock Style="{StaticResource HelpHint}" Text="Installers and scripts the answer files pick from. Double-click to edit; right-click to edit or delete. &#x24D8;"
                        ToolTip="Applications: an installer with its silent command, detection rules and the PCs it is for, installed at first boot. Tasks: scripts to run during or after a deployment (PowerShell, batch or a program) with arguments, timeout and success exit codes; POSTIMAGE and FIRSTBOOT runs are logged in C:\Windows\Temp\Task-&lt;name&gt;.log on the PC. Answer files pick which ones each PC gets. Find an app online adds one from Microsoft's winget catalog: the PC downloads it from the publisher at install."/>
           </StackPanel>
-          <!-- Find an app online: at the top, like Find a model online on the Driver Library. -->
+          <!-- Find an app online: at the top of the page. -->
           <Grid DockPanel.Dock="Top" Margin="0,4,0,10">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto"/>
@@ -321,7 +303,7 @@
                 </StackPanel>
               </StackPanel>
               <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"
-                         x:Name="TxtWinPEPwHint" Text="Required, at least 8 characters. WinPE asks for this one password when it starts, and nothing else: the join, local Administrator and other passwords go inside the boot image, encrypted with it. Remembered for your Windows account on this PC after a build."/>
+                         Text="Required, at least 8 characters. WinPE asks for this one password when it starts, and nothing else: the join, local Administrator and other passwords go inside the boot image, encrypted with it. Remembered for your Windows account on this PC after a build."/>
             </StackPanel>
           </Grid>
 
@@ -591,7 +573,7 @@
               <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="1. Network share"/></Expander.Header>
               <StackPanel>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="The content root on your server. Network boot and the Computers tab load from it, and every PC reports its progress to its Status folder for the Dashboard (a USB stick still deploys from the stick). Leave it empty to use USB sticks only."/>
-                <Grid x:Name="PnlSharePath">
+                <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                   <Label Content="Share"/>
                   <TextBox x:Name="TxtSharePath" Grid.Column="1" ToolTip="For example \\SERVER01\Deploy."/>

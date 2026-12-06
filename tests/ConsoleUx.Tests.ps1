@@ -56,7 +56,7 @@ foreach ($b in 'TxtAnswerIssues', 'TxtLibIssues') {
     Assert-Equal ($code -match "\`$ui\.$b\.Visibility = if \(\`$ui\.$b\.Text\)") $true "$b shows when it has text"
 }
 
-# Search bars at the top of their page, like Find a model online.
+# Search bars at the top of their page.
 $appFind = $byName['TxtAppFind'].ParentNode
 Assert-Equal $appFind.GetAttribute('DockPanel.Dock') 'Top' 'Find an app online is at the top of Apps and Tasks'
 

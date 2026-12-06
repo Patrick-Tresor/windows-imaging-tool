@@ -28,10 +28,9 @@ try {
     Assert-Equal "[$(Get-ReimageKeptName $job)]" '[]' 'without -KeepName the answer file names the PC'
     $kept = New-ReimageJob -ContentRoot $root -Serial 'KEEP01' -AnswerFile 'Staff-W11' -ComputerName 'pc02' -KeepName -Now $now
     Assert-Equal (Get-ReimageKeptName $kept) 'PC02' 'with -KeepName WinPE keeps the name'
-    Assert-Equal (Get-ReimageKeptName ([pscustomobject]@{ computerName = 'OLD01' })) 'OLD01' 'an older job without keepName kept the name'
     Remove-Item -LiteralPath (Join-Path $root 'Reimage/KEEP01.json') -Force
     Assert-Equal (Test-Path (Join-Path $root 'Reimage/ABC123.json')) $true 'the job is written by serial'
-    Assert-Equal (Get-ReimageJob -ContentRoot $root -Serial 'ABC123').ou 'OU=Laptops,DC=corp,DC=local' 'the job keeps the OU'
+    Assert-Equal (Get-Content -Raw (Join-Path $root 'Reimage/ABC123.json') | ConvertFrom-Json).ou 'OU=Laptops,DC=corp,DC=local' 'the job keeps the OU'
 
     $states = Get-ReimageStates -ContentRoot $root -Now $now.AddMinutes(1)
     Assert-Equal $states['PC01'] 'Waiting: Staff-W11' 'the console shows the waiting job by computer name'
@@ -68,7 +67,7 @@ try {
     Assert-Equal ($null -ne (Receive-ReimageJob -ContentRoot $root -Serial 'XYZ9' -Uuid 'ANY' -Now $now)) $true 'a job without UUID is taken by serial'
     [void](New-ReimageJob -ContentRoot $root -Serial 'CANCEL1' -AnswerFile 'Staff-W11' -ComputerName 'PC09' -Now $now)
     Remove-ReimageJob -ContentRoot $root -Serial 'cancel1'
-    Assert-Equal ($null -eq (Get-ReimageJob -ContentRoot $root -Serial 'CANCEL1')) $true 'a cancelled job is gone'
+    Assert-Equal (Test-Path (Join-Path $root 'Reimage/CANCEL1.json')) $false 'a cancelled job is gone'
 
     # Network boot image and the checks before a reimage
     $settings = [pscustomobject]@{ share = [pscustomobject]@{ path = '\\srv\Deploy' } }
