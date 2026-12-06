@@ -63,7 +63,7 @@ Write-Log "Agent starting: PowerShell $($PSVersionTable.PSVersion) as $([Securit
 # script could not see Invoke-LocalDiskBoot (GWHZLG3's reimage job: "Invoke-LocalDiskBoot is not recognized").
 # DeployStatus.psm1 the same way, before ImagingAgent.psm1 (which then reuses it): Update-LocalDeployResult.
 # AppPack.psm1: install apps jobs run the same app pack code first boot runs (Invoke-AppReinstall).
-# PcHealth.psm1: the Health and Updates columns (Get-PcHealth, Get-PatchLevel).
+# PcHealth.psm1: the Health column (Get-PcHealth, Get-PatchLevel).
 # TaskPack.psm1: run task jobs run a task library script as first boot does (Invoke-TaskPack).
 # AnswerFile.psm1: Test-UsableSerial (the check-in refuses a serial many PCs share).
 # Each one stops the agent with its reason in the log (an antivirus blocking a module says so here).

@@ -1,7 +1,7 @@
 # Disk, battery and Windows update health of a deployed PC. PowerShell 5.1 compatible.
 #
 # The agent (ImagingAgent.ps1) reads them about every 6 hours and puts them in its check-in (health, patch); the
-# console's Computers tab shows them in its Health and Updates columns (Patrick, 2026-12-01). The Get-* functions read
+# console's Computers tab shows them in its Health column (Patrick, 2026-12-01). The Get-* functions read
 # the PC; the ConvertTo-*/Format-* functions only work on what they are given, so tests run anywhere.
 
 # A disk is worn at this percentage of its rated writes; a battery is worn below this percentage of its design capacity.
@@ -119,7 +119,7 @@ function Get-PatchLevel {
 }
 
 function Format-PatchLevel {
-    # Console, Computers tab: the Updates column ("2026-11-12 (19 days)"), its tooltip, and Warn when it is behind.
+    # Console, Computers tab: the update part of the Health column ("2026-11-12 (19 days)"), its tooltip, and Warn when it is behind.
     param($Patch, [datetime]$Now = (Get-Date))
     if (-not $Patch -or -not "$($Patch.lastUpdate)") {
         $b = if ($Patch -and $Patch.build) { "Windows build $($Patch.build). " } else { '' }
@@ -132,6 +132,27 @@ function Format-PatchLevel {
         Text   = "$($Patch.lastUpdate) ($days day$(if ($days -ne 1) { 's' }))$(if ($late) { ', behind' })"
         Detail = "Last update installed $($Patch.lastUpdate)$(if ($Patch.lastKb) { " ($($Patch.lastKb))" }). Windows build $($Patch.build).$(if ($late) { " More than $script:PatchLateDays days: check Windows Update on this PC." })"
         Warn   = $late
+    }
+}
+
+function Join-PcHealthView {
+    <#
+    .SYNOPSIS
+        Console, Computers tab: the one Health column (Patrick, 2026-12-06: Health and Updates fused). -Health is
+        Format-PcHealth, -Patch is Format-PatchLevel. The text names the worst problem (disk, battery, low C: space,
+        then updates behind); the tooltip has both details; Warn when either warns.
+    #>
+    param([Parameter(Mandatory)]$Health, [Parameter(Mandatory)]$Patch)
+    $text = if ($Health.Warn -and $Patch.Warn) { "$($Health.Text), updates behind" }
+            elseif ($Health.Warn) { "$($Health.Text)" }
+            elseif ($Patch.Warn) { 'Updates behind' }
+            elseif ($Health.Text) { "$($Health.Text)" }
+            elseif ($Patch.Text) { 'OK' }
+            else { '' }
+    [pscustomobject]@{
+        Text   = $text
+        Detail = (@("$($Health.Detail)", "$($Patch.Detail)") | Where-Object { $_ }) -join "`n"
+        Warn   = [bool]($Health.Warn -or $Patch.Warn)
     }
 }
 
@@ -242,4 +263,4 @@ function Read-RemotePrograms {
     throw "Could not read the apps on $($ComputerName[0]) ($($why -join '; '))"
 }
 
-Export-ModuleMember -Function ConvertTo-ProgramList, Get-ProgramRows, Get-InstalledPrograms, Save-AgentPrograms, Get-PcProgramList, Select-Programs, Read-RemotePrograms, ConvertTo-DiskHealth, ConvertTo-BatteryHealth, Get-PcHealth, Format-PcHealth, ConvertTo-PatchLevel, Get-PatchLevel, Format-PatchLevel
+Export-ModuleMember -Function Join-PcHealthView, ConvertTo-ProgramList, Get-ProgramRows, Get-InstalledPrograms, Save-AgentPrograms, Get-PcProgramList, Select-Programs, Read-RemotePrograms, ConvertTo-DiskHealth, ConvertTo-BatteryHealth, Get-PcHealth, Format-PcHealth, ConvertTo-PatchLevel, Get-PatchLevel, Format-PatchLevel

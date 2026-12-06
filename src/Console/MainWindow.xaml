@@ -431,17 +431,10 @@
                     <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding AgentDetail}"/></Style>
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
-                <DataGridTextColumn Header="Health" Binding="{Binding Health}" Width="110">
+                <DataGridTextColumn Header="Health" Binding="{Binding Health}" Width="150">
                   <DataGridTextColumn.ElementStyle>
                     <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding HealthDetail}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
                       <Style.Triggers><DataTrigger Binding="{Binding HealthWarn}" Value="True"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger></Style.Triggers>
-                    </Style>
-                  </DataGridTextColumn.ElementStyle>
-                </DataGridTextColumn>
-                <DataGridTextColumn Header="Updates" Binding="{Binding Updates}" Width="130">
-                  <DataGridTextColumn.ElementStyle>
-                    <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding UpdatesDetail}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-                      <Style.Triggers><DataTrigger Binding="{Binding UpdatesWarn}" Value="True"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger></Style.Triggers>
                     </Style>
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>

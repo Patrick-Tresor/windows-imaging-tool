@@ -1426,8 +1426,8 @@ function Update-AdRowsLive {
 
 # The columns Set-AdRowValues writes on each Computers row. They are added once per row, then only set: Add-Member
 # for each value of each row made the tab slow with hundreds of PCs (Patrick, 2026-12-01).
-$script:adRowColumns = @('IpAddress', 'Agent', 'AgentDetail', 'HasAgent', 'Health', 'HealthDetail', 'HealthWarn', 'Updates', 'UpdatesDetail',
-    'UpdatesWarn', 'Serial', 'AgentOtherKey', 'RenamedTo', 'Reimage')
+$script:adRowColumns = @('IpAddress', 'Agent', 'AgentDetail', 'HasAgent', 'Health', 'HealthDetail', 'HealthWarn',
+    'Serial', 'AgentOtherKey', 'RenamedTo', 'Reimage')
 
 function Set-AdRowValues($States, $CheckIns) {
     $checkIns = @($CheckIns)
@@ -1456,11 +1456,11 @@ function Set-AdRowValues($States, $CheckIns) {
         $row.Agent = $view.Agent
         $row.AgentDetail = $view.AgentDetail
         $row.HasAgent = [bool]($agent -and $agent.Online)
-        # Health and Updates columns: from the agent's check-in (Patrick, 2026-12-01).
+        # Health column: disk, battery, C: space and updates from the agent's check-in, worst first (Patrick, 2026-12-06).
         $h = Format-PcHealth $(if ($agent -and $agent.PSObject.Properties['health']) { $agent.health }) -FreeC $(if ($agent -and $agent.PSObject.Properties['freeC']) { $agent.freeC })
         $u = Format-PatchLevel $(if ($agent -and $agent.PSObject.Properties['patch']) { $agent.patch })
-        $row.Health = $h.Text; $row.HealthDetail = $h.Detail; $row.HealthWarn = $h.Warn
-        $row.Updates = $u.Text; $row.UpdatesDetail = $u.Detail; $row.UpdatesWarn = $u.Warn
+        $hv = Join-PcHealthView -Health $h -Patch $u
+        $row.Health = $hv.Text; $row.HealthDetail = $hv.Detail; $row.HealthWarn = $hv.Warn
         $row.Serial = $(if ($agent) { "$($agent.serial)" } else { '' })
         # An agent that trusts another console key refuses this console's jobs: Reimage installs it again first.
         $row.AgentOtherKey = [bool]($agent -and $agent.Online -and (Test-AgentKeyMismatch -Agent $agent -KeyId $keyId))

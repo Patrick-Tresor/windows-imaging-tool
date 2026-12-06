@@ -25,7 +25,7 @@ Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'RemoteReimage.psm1')   # ConvertTo-SerialKey, Invoke-LocalDiskBoot
 Import-Module (Join-Path $PSScriptRoot 'DeployStatus.psm1')     # Update-DeployAppResults, Update-DeployCheckResults, Update-LocalDeployResult
 Import-Module (Join-Path $PSScriptRoot 'PostDeployChecks.psm1') # Get-BitLockerCheck (BitLocker checked again)
-Import-Module (Join-Path $PSScriptRoot 'PcHealth.psm1')         # Get-PcHealth, Get-PatchLevel (Health and Updates columns)
+Import-Module (Join-Path $PSScriptRoot 'PcHealth.psm1')         # Get-PcHealth, Get-PatchLevel (Health column)
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')       # Test-UnattendComputerName (rename jobs)
 
 $script:AgentDir = 'C:\ProgramData\ImagingTool\Agent'
@@ -687,7 +687,7 @@ function New-AgentCheckIn {
         features       = @($script:AgentFeatures)
         # Files kept only on this PC (Get-UserFilesSummary): the console warns before a reimage erases them.
         userFiles      = $UserFiles
-        # Disk wear, battery and the last Windows update (PcHealth.psm1): the Health and Updates columns.
+        # Disk wear, battery and the last Windows update (PcHealth.psm1): the Health column.
         health         = $Health
         patch          = $Patch
     }
