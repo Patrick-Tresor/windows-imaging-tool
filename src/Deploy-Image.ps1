@@ -295,9 +295,7 @@ function Protect-StagedItem([string]$Path, [switch]$Folder) {
 
 function Copy-AgentToImage([string]$StatusFolder, $Settings, [string]$Root, $Deploy) {
     # ImagingAgent.ps1 and what it needs into C:\ProgramData\ImagingTool\Agent (administrators and SYSTEM only: it
-    # runs as SYSTEM), with agent.json and its task's XML. deploy-settings agent.enabled false leaves it out.
-    $cfg = if ($Settings -and $Settings.PSObject.Properties['agent']) { $Settings.agent } else { $null }
-    if ($cfg -and $cfg.PSObject.Properties['enabled'] -and -not $cfg.enabled) { Write-DeployLog 'Agent turned off in deploy-settings.json (agent.enabled): not put on this PC'; return }
+    # runs as SYSTEM), with agent.json and its task's XML.
     # The console's public key: baked into boot.wim by the build, or on the content root.
     $keys = @(foreach ($p in [IO.Path]::Combine($PSScriptRoot, 'config', 'agent-public-key.xml'), [IO.Path]::Combine($Root, 'config', 'agent-public-key.xml')) {
         if ([IO.File]::Exists($p)) { [IO.File]::ReadAllText($p).Trim() }

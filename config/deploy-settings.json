@@ -5,8 +5,7 @@
     "user": "DOMAIN\\svc-deploy"
   },
   "agent": {
-    "_comment": "The agent on each PC deployed while a share is set: checks in to <share>\\Status\\Agents every checkInSeconds (30 by default, at least 10) and takes the reimage jobs the console signs. false leaves it off the PCs.",
-    "enabled": true,
+    "_comment": "The agent on each PC deployed while a share is set: checks in to <share>\\Status\\Agents every checkInSeconds (30 by default, at least 10) and takes the reimage jobs the console signs.",
     "checkInSeconds": 30
   },
   "checks": {
