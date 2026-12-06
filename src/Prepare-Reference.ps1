@@ -22,7 +22,6 @@
 param(
     [switch]$CheckOnly,        # report problems and stop, without running sysprep
     [switch]$RemoveUserApps,   # remove Store apps that are installed for a user but not provisioned (they break sysprep); never the Store itself
-    [string]$Unattend,         # optional answer file passed to sysprep /unattend
     [switch]$SkipRebootCheck,  # a pending restart is only a warning (sysprep at deploy restarts by itself first)
     [switch]$SkipCleanup,      # don't free space before sysprep
     [switch]$CleanupOnly,      # free space, then stop without sysprep (a VM captured with sysprep at deploy)
@@ -238,7 +237,7 @@ else { Write-Host 'Reference machine is ready for capture.' -ForegroundColor Gre
 if ($CheckOnly -and -not $CleanupOnly) { return }
 
 if ($SkipCleanup -and -not $CleanupOnly) { Write-Host 'Skipping the clean-up before capture (-SkipCleanup).' }
-else { Invoke-ReferenceCleanup -Keep @($PSScriptRoot, $Unattend) }
+else { Invoke-ReferenceCleanup -Keep @($PSScriptRoot) }
 if ($CleanupOnly) {
     if ($ShutDown) { Write-Host 'Clean-up done. Shutting down; then capture the disk.' -ForegroundColor Green; & shutdown.exe /s /t 0; return }
     Write-Host 'Clean-up done. Shut the VM down (shutdown /s /t 0), then capture its disk.' -ForegroundColor Green; return
@@ -255,6 +254,5 @@ if ($rv -and (@('ActiveScenario', 'ShippedWithReserves') | Where-Object { $rv.PS
 }
 
 $sysprepArgs = @('/generalize', '/oobe', '/shutdown')
-if ($Unattend) { $sysprepArgs += "/unattend:$Unattend" }
 Write-Host 'Running sysprep. The machine shuts down when it finishes; then capture its disk with the capture wizard in the console.'
 & "$env:WINDIR\System32\Sysprep\sysprep.exe" @sysprepArgs
