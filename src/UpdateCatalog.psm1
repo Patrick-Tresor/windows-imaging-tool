@@ -179,8 +179,34 @@ function Save-LatestCumulativeUpdate {
         }
         $files += $path
     }
+    # What was downloaded for this release, for the day the catalog can't be read (Get-SavedCumulativeUpdate).
+    $record = [pscustomobject]@{ kb = "$($update.Kb)"; title = "$(if ($update.PSObject.Properties['Title']) { $update.Title })"; files = @($names); saved = (Get-Date).ToString('yyyy-MM-dd') }
+    try { [IO.File]::WriteAllText((Get-SavedUpdatePath -Build $Build -Folder $Folder), (ConvertTo-Json -InputObject $record -Depth 3), (New-Object Text.UTF8Encoding $false)) } catch { }
     $update | Add-Member -NotePropertyName Files -NotePropertyValue $files -PassThru
 }
 
+function Get-SavedUpdatePath {
+    # Updates\latest-<major.minor.build>.json: one record per Windows release (the revision changes with each update).
+    param([Parameter(Mandatory)][string]$Build, [Parameter(Mandatory)][string]$Folder)
+    $release = (@("$Build" -split '\.') | Select-Object -First 3) -join '.'
+    [IO.Path]::Combine($Folder, "latest-$release.json")
+}
+
+function Get-SavedCumulativeUpdate {
+    <#
+    .SYNOPSIS
+        The cumulative update last downloaded for this build's release, when the catalog can't be read now (Patrick,
+        2026-12-06): { Kb, Title, Saved, Files } with the full paths in apply order, or $null when there is none or a
+        file is gone from the folder.
+    #>
+    param([Parameter(Mandatory)][string]$Build, [Parameter(Mandatory)][string]$Folder)
+    $path = Get-SavedUpdatePath -Build $Build -Folder $Folder
+    if (-not [IO.File]::Exists($path)) { return $null }
+    $r = try { [IO.File]::ReadAllText($path) | ConvertFrom-Json } catch { return $null }
+    $files = @(@($r.files) | Where-Object { $_ } | ForEach-Object { [IO.Path]::Combine($Folder, "$_") })
+    if (-not $files -or @($files | Where-Object { -not [IO.File]::Exists($_) })) { return $null }
+    [pscustomobject]@{ Kb = "$($r.kb)"; Title = "$($r.title)"; Saved = "$($r.saved)"; Files = $files }
+}
+
 Export-ModuleMember -Function Get-WindowsReleaseName, ConvertFrom-CatalogSearch, Select-LatestCumulativeUpdate, ConvertFrom-CatalogDownloadDialog,
-    Get-UpdateFileOrder, Find-LatestCumulativeUpdate, Save-LatestCumulativeUpdate
+    Get-UpdateFileOrder, Find-LatestCumulativeUpdate, Save-LatestCumulativeUpdate, Get-SavedCumulativeUpdate

@@ -16,7 +16,9 @@
 
     -LatestUpdate first finds the newest cumulative update for the image's Windows version in the Microsoft Update
     Catalog and downloads it into the content root's Updates folder (src/UpdateCatalog.psm1). The catalog has no
-    API, so this can break when Microsoft changes its pages: the error then says to download the .msu by hand.
+    API, so this can break when Microsoft changes its pages: the update last downloaded for that Windows release is
+    then used (Updates\latest-<build>.json), and the image's row says so. With none, the packages picked by hand are
+    added; with none of those either, the error says to download the .msu by hand.
 
     Order matters: a standalone servicing stack update (SSU) goes before the cumulative
     update, and the .NET cumulative update after it. Windows 11 24H2 "checkpoint" updates
@@ -96,19 +98,27 @@ try {
                 Write-DeployLog "Downloading $FileName ($Number of $Count)"
                 Set-BuildStepProgress 'download' -Percent (100 * ($Number - 1) / $Count) -Detail $FileName
             }
+            $fromCatalog = $true
         } catch {
-            $why = "$($_.Exception.Message) Put its .msu from the Microsoft Update Catalog in $updatesDir and pick it in Update image."
-            if (-not $PackagePath) { throw $why }
-            Write-DeployLog $why -Level WARN
-            $latest = $null
+            # The catalog page changed or can't be reached: the update downloaded last time for this release, if any.
+            $catalogError = $_.Exception.Message
+            Write-DeployLog "Microsoft Update Catalog: $catalogError" -Level WARN
+            $latest = Get-SavedCumulativeUpdate -Build $build -Folder $updatesDir
+            $fromCatalog = $false
+            if (-not $latest) {
+                $why = "$catalogError Put its .msu from the Microsoft Update Catalog in $updatesDir and pick it in Update image."
+                if (-not $PackagePath) { throw $why }
+                Write-DeployLog $why -Level WARN
+            }
         }
         if ($latest) {
-            Write-DeployLog "Latest cumulative update for build ${build}: $($latest.Title)"
+            Write-DeployLog "$(if ($fromCatalog) { 'Latest' } else { "Catalog unreachable: using the last downloaded ($($latest.Saved))" }) cumulative update for build ${build}: $(if ($latest.Title) { $latest.Title } else { $latest.Kb })"
             # The downloaded files go first; a package chosen by hand that is the same file is not added twice.
             $PackagePath = @($latest.Files) + @($PackagePath | Where-Object { [IO.Path]::GetFileName($_) -notin @($latest.Files | ForEach-Object { [IO.Path]::GetFileName($_) }) })
-            Complete-BuildStep 'download' -Detail $latest.Kb
+            if ($fromCatalog) { Complete-BuildStep 'download' -Detail $latest.Kb }
+            else { Complete-BuildStep 'download' -State failed -Detail "Catalog unreachable: using $($latest.Kb), downloaded $($latest.Saved)" }
         } else {
-            Complete-BuildStep 'download' -State failed -Detail 'Not downloaded, only the chosen packages are added'
+            Complete-BuildStep 'download' -State failed -Detail 'Catalog unreachable: only the chosen packages are added (see the log)'
         }
     }
 

@@ -75,6 +75,12 @@ try {
         -Download { param($Url, $Path) $got.Add([IO.Path]::GetFileName($Path)); Set-Content -LiteralPath $Path -Value 'new' }.GetNewClosure()
     Assert-Equal (($saved.Files | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ',') 'windows11.0-kb5043080-x64_def.msu,windows11.0-kb5066835-x64_abc.msu' 'files returned in apply order'
     Assert-Equal ($got -join ',') 'windows11.0-kb5066835-x64_abc.msu' 'only the missing file is downloaded'
+    # The day the catalog can't be read: the update downloaded last time for that release.
+    $last = Get-SavedCumulativeUpdate -Build '10.0.26100.4652' -Folder $tmp
+    Assert-Equal "$($last.Kb)|$((@($last.Files) | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ',')" 'KB5066835|windows11.0-kb5043080-x64_def.msu,windows11.0-kb5066835-x64_abc.msu' 'saved: the same KB and files, for any revision of the release'
+    Assert-Equal ($null -eq (Get-SavedCumulativeUpdate -Build '10.0.22631.1' -Folder $tmp)) $true 'another release: nothing saved'
+    Remove-Item -LiteralPath (Join-Path $tmp 'windows11.0-kb5066835-x64_abc.msu')
+    Assert-Equal ($null -eq (Get-SavedCumulativeUpdate -Build '10.0.26100.1' -Folder $tmp)) $true 'a file gone: not used'
 }
 finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 

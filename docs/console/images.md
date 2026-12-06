@@ -105,8 +105,9 @@ that version (not a preview) in the
 it into the content root's `Updates` folder (both files for a Windows 11 24H2
 checkpoint update; Windows 11 26H2 uses the cumulative update it shares with 25H2), then applies it. The catalog has no official interface, so this
 can stop working when Microsoft changes the site, and it needs internet: when the
-catalog can't be reached, the packages in the list are still added (one warning line
-in the log), and with no packages the update stops before touching the image and
+catalog can't be reached, the update downloaded last time for that Windows release is used
+(`Updates\latest-<build>.json` remembers it) and the image's row says "Catalog unreachable: using KB...".
+With none, the packages in the list are still added (the row says so too), and with no packages the update stops before touching the image and
 says to download the `.msu` by hand into `Updates`. Every `.msu`/`.cab` in `Updates` (the dialog lists them; move one out of the
 folder to leave it out: the .NET cumulative update, or one downloaded by hand) is applied after it, in a fixed order: a standalone
 servicing stack update (`ssu` in its name) first, then Windows, then .NET,
