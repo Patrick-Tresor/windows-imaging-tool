@@ -60,7 +60,7 @@ src/Console/         ImagingConsole.ps1 (WPF GUI, MainWindow.xaml) with one file
                      windows, RowProgress.ps1 (work shown in page rows), Styles.xaml (colours and button styles),
                      ConsoleData.psm1, DriverPacks.psm1 (vendor catalogs), DriverReport.psm1
 config/              default deploy-settings.json, driver-catalog.json, app-templates.json, task-templates.json,
-                     office-configuration.xml, answer-files/Default.xml (commented sample)
+                     answer-files/Default.xml (commented sample)
 winpe/               startnet.cmd (auto-starts the deploy or capture in WinPE)
 docs/                ARCHITECTURE.md (how it works), HARDWARE-TESTS.md, REFERENCE-PC.md, console/ (one page per tab)
 tests/               Run-All.ps1 (every suite, as CI runs them), *.Tests.ps1 (pwsh -File tests/<name>.Tests.ps1), fixtures/

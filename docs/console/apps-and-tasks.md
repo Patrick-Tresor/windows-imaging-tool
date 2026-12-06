@@ -53,8 +53,7 @@ slept does not stretch it; the PC is kept awake until first boot ends), and is m
 failed when it exits 0 but detection still can't find it. An installer that shows
 a window and does nothing (no CPU, disk or network) for 5 minutes is waiting for
 a click nobody gives (a wrong silent switch, an error box): it is stopped then
-instead of after its whole timeout, so the PC does not stay on "Please wait"
-(Office's setup is left to its timeout). Results go to
+instead of after its whole timeout, so the PC does not stay on "Please wait". Results go to
 `C:\Windows\Temp\FirstBoot.log` and `C:\Windows\Temp\DeployResult.txt`, and
 each installer's own output to `C:\Windows\Temp\App-<name>.log`, as a task's does.
 First boot starts from `SetupComplete.cmd`. Windows skips that script when it
@@ -64,28 +63,18 @@ startup task, `ImagingTool\FirstBoot`, that starts it five minutes after boot.
 Only the first of the two runs it; the first line of `FirstBoot.log` says which.
 Old `app.json` files with only `command` and `successCodes` still work.
 
-Two installers need more than a silent switch:
+**Microsoft 365 Apps (Office)** goes in the reference image, not in an application pack: `OfficeSetup.exe`
+from office.com exits 0 without installing anything at first boot.
 
-- **Microsoft 365 Apps (Office).** `OfficeSetup.exe` from office.com exits 0
-  without installing anything. Use the Office Deployment Tool's `setup.exe`
-  with a `configuration.xml` next to it (template `Microsoft-365-Apps`, sample in
-  `config\office-configuration.xml`). Each USB build and each reimage first
-  downloads the Office files into the pack on the console PC (`setup.exe
-  /download`, refreshed every 14 days or when `configuration.xml` changes, older
-  versions removed), so every PC installs Office from its own copy instead of
-  downloading 2-3 GB from Microsoft; the internet stays as a backup. On the PC,
-  the pack's own `configuration.xml` is used (found by name in the pack folder),
-  made silent (no Office window, EULA accepted), and a `SourcePath` the PC can't
-  reach is dropped, as is a `Logging` or `DownloadPath` folder from the console
-  PC. Office writes its own log to `C:\Windows\Temp`. Office gets at least 60 minutes.
+One installer needs more than a silent switch:
+
 - **Dell Command | Update 5** needs the .NET 8 Desktop Runtime and exits 4
   without it. Add the `DotNet-Desktop-Runtime-8` application and list it
   before Dell Command | Update in the answer file.
 
 Some applications are ready to download with nothing to get first, because
 `config\app-templates.json` has a `download` address for them: .NET 8 Desktop
-Runtime, Microsoft 365 Apps (Office Deployment Tool plus
-`config\office-configuration.xml`), Teams, Zoom, Google Chrome and Firefox.
+Runtime, Teams, Zoom, Google Chrome and Firefox.
 The PC needs internet at first boot; it tries 6 times, 20 seconds apart (about
 two minutes), and a failed download marks the application failed in
 `FirstBoot.log`. A link the server refuses (HTTP 403, 404...) is not tried
@@ -93,7 +82,7 @@ again, and once one download found no internet, the next applications try only
 once.
 To make one, click **New application...** on the Apps and Tasks tab and pick the
 template with the installer left empty: the pack gets the publisher's
-link (and, for Office, `configuration.xml`). A pack's details on the Apps and
+link. A pack's details on the Apps and
 Tasks tab show where it downloads from, and the builder's **Download from**
 box takes any other address. When the installer file is
 in the pack folder anyway, it is used and nothing is downloaded.
@@ -106,7 +95,7 @@ Installer, on Windows 10 1809 and later and Windows 11). The new pack keeps
 the publisher's download address, the silent switches and the file's SHA256
 from the catalog; nothing big is downloaded when you add it. The PC downloads
 the installer at first boot and checks its SHA256. A "latest" link whose file
-the publisher has since replaced (Chrome's MSI, Office's `setup.exe`) gives
+the publisher has since replaced (Chrome's MSI) gives
 another SHA256: the file is still kept when it has a valid signature from the
 publisher, and the log says so. The publisher is the one saved in the pack (read
 from the catalog), matched loosely (Google = Google LLC, Zoom = Zoom Video

@@ -68,25 +68,20 @@ try {
     Assert-Equal ((Find-AppTemplate -Name 'Dell-Command-Update' -Templates $templates).name) 'Dell-Command-Update' 'template found by imported pack name'
     Assert-Equal ((Find-AppTemplate -Name 'Zoom-Latest' -Templates $templates).name) 'Zoom' 'template found by alias'
     Assert-Equal (Find-AppTemplate -Installer 'unknown.exe' -Templates $templates) $null 'no template for unknown installers'
-    # Dell 5521, 2026-11-04: OfficeSetup.exe /S exited 0 without installing, and Dell Command Update 5 exited 4 with no .NET 8.
-    Assert-Equal ((Find-AppTemplate -Name 'Microsoft-Office' -Templates $templates).name) 'Microsoft-365-Apps' 'an Office pack gets the Office Deployment Tool template'
-    Assert-Equal ((Find-AppTemplate -Name 'Microsoft-Office' -Templates $templates).command) '"{installer}" /configure configuration.xml' 'Office installs with setup.exe /configure'
-    Assert-Equal (Find-AppTemplate -Installer 'setup.exe' -Templates $templates) $null 'a plain setup.exe is not taken for Office'
+    # Dell 5521, 2026-11-04: Dell Command Update 5 exited 4 with no .NET 8.
     Assert-Equal ((Find-AppTemplate -Installer 'Dell-Command-Update-Windows-Universal-Application_9M35M_WIN64_5.7.2_A00.EXE' -Templates $templates).name) 'Dell-Command-Update' 'the Dell download name finds the Dell Command Update template'
     Assert-Equal ((Find-AppTemplate -Installer 'windowsdesktop-runtime-8.0.11-win-x64.exe' -Templates $templates).name) 'DotNet-Desktop-Runtime-8' 'the .NET 8 Desktop Runtime has a template'
     # Catalog templates make packs with no installer; the PC downloads it at first boot.
     $catalog = @($templates | Where-Object { $_.PSObject.Properties['download'] -and $_.download.url })
-    Assert-Equal (($catalog | ForEach-Object name | Sort-Object) -join ',') 'DotNet-Desktop-Runtime-8,Google-Chrome,Microsoft-365-Apps,Mozilla-Firefox,Teams,Zoom' 'the catalog lists the downloadable applications'
+    Assert-Equal (($catalog | ForEach-Object name | Sort-Object) -join ',') 'DotNet-Desktop-Runtime-8,Google-Chrome,Mozilla-Firefox,Teams,Zoom' 'the catalog lists the downloadable applications'
     $catRoot = Join-Path $tmp 'CatalogApps'
     foreach ($t in $catalog) {
         # What the application pack builder saves for a template with no installer picked.
         $dest = Save-AppPack -AppRoot $catRoot -Definition (New-AppDefinitionFromTemplate -Template $t -Name $t.name -Online)
-        Copy-AppTemplateFiles -Template $t -Destination $dest
         $cd = Read-AppPack -AppRoot $catRoot -Name $t.name
         $errs = @(Test-AppPack -Definition $cd -Folder $dest | Where-Object { $_ -notlike 'Warning:*' })
         Assert-Equal "$($cd.downloadUrl -like 'https://*')|$($errs -join '; ')" 'True|' "catalog $($t.name): a valid pack with a download address and no installer"
     }
-    Assert-Equal (Test-Path (Join-Path $catRoot 'Microsoft-365-Apps/configuration.xml')) $true 'the Office pack gets configuration.xml'
     Assert-Equal (Read-AppPack -AppRoot $catRoot -Name 'Teams').command '"teamsbootstrapper.exe" -p' 'Teams from the internet uses the online bootstrapper command'
     Assert-Equal (Read-AppPack -AppRoot $catRoot -Name 'DotNet-Desktop-Runtime-8').command '"windowsdesktop-runtime-8-win-x64.exe" /install /quiet /norestart' '.NET 8 installs silently from the downloaded file'
     Assert-Throws { Save-AppPack -AppRoot $catRoot -Definition (New-AppDefinitionFromTemplate -Template ($catalog | Where-Object name -eq 'Zoom') -Name 'Zoom' -Online) } '*already exists*' 'adding the same application twice is refused'
@@ -371,8 +366,6 @@ Installers:
     $null = Get-MediaAppDownloads -Plan $mPlan -CacheRoot $mCache -Log { param($m) } -WaitSeconds 0 -Downloader $mDl
     Assert-Equal (@($script:mUrls | Where-Object { $_ -notlike '*b.exe' } | Sort-Object) -join '|') 'https://x.example/h.exe|https://x.example/o.exe' 'stick build: a week-old download or one with the wrong SHA256 is downloaded again'
 
-    [xml]$odt = Get-Content -Raw (Join-Path $repo 'config/office-configuration.xml')
-    Assert-Equal "$($odt.Configuration.Display.Level)|$($odt.Configuration.Display.AcceptEULA)" 'None|TRUE' 'the sample Office configuration installs silently'
     $vlc = New-AppDefinitionFromTemplate -Template (Find-AppTemplate -Installer 'vlc-3.0.21-win64.exe' -Templates $templates) -Installer 'vlc-3.0.21-win64.exe'
     Assert-Equal "$($vlc.name)|$($vlc.command)|$($vlc.installer)|$($vlc.detection.rules[0].type)" 'VLC|"vlc-3.0.21-win64.exe" /L=1036 /S|vlc-3.0.21-win64.exe|file'.Replace('1036', '1033') 'template fills in the installer name'
     foreach ($t in $templates) {

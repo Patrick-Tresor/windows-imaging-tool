@@ -191,7 +191,7 @@ function Show-AppPackEditor {
         # No installer picked and the template has a download: the PC downloads it at first boot.
         $online = -not $e.TxtSource.Text.Trim() -and -not $e.CmbInstaller.Text.Trim() -and $t.PSObject.Properties['download'] -and $t.download.url
         $d = New-AppDefinitionFromTemplate -Template $t -Installer $e.CmbInstaller.Text.Trim() -Name $name -Online:$online
-        $state.Template = $t    # its extra files (Office's configuration.xml) are copied when the application is saved
+        $state.Template = $t
         if (-not $d.version) { $d.version = $e.TxtVersion.Text.Trim() }
         if (-not $d.command -and $e.CmbInstaller.Text) {
             # Templates without known switches: use the inspected installer type.
@@ -243,7 +243,6 @@ function Show-AppPackEditor {
             try {
                 $dest = if ($isNew) { New-Application -ContentRoot $ContentRoot -Name $d.name -Source $src -Definition $d }
                         else { Save-Application -ContentRoot $ContentRoot -Definition $d -Source $src }
-                if ($state.Template) { Copy-AppTemplateFiles -Template $state.Template -Destination "$(@($dest)[-1])" }
             } finally { $win.Cursor = $null }
             $state.Saved = $d.name
             $win.Close()
