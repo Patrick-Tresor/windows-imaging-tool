@@ -61,17 +61,6 @@
       </DockPanel>
     </Border>
 
-    <!-- Shown when a USB stick plugged into this PC was built with an older version of the tool. -->
-    <Border x:Name="BdrStickOld" DockPanel.Dock="Top" Visibility="Collapsed" Padding="18,8" Background="{DynamicResource WarningSoftBrush}" BorderBrush="{DynamicResource WarningLineBrush}" BorderThickness="0,0,0,1">
-      <DockPanel>
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button x:Name="BtnStickOldUpdate" Content="Update the stick" Margin="12,0,0,0"/>
-          <Button x:Name="BtnStickOldHide" Content="Not now" Margin="8,0,0,0"/>
-        </StackPanel>
-        <TextBlock x:Name="TxtStickOld" TextWrapping="Wrap" VerticalAlignment="Center"/>
-      </DockPanel>
-    </Border>
-
     <!-- Status bar: one quiet line under the page. -->
     <Border DockPanel.Dock="Bottom" Padding="20,0,20,8">
       <TextBlock x:Name="TxtStatus" Text="Ready" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis"/>
@@ -161,28 +150,6 @@
                   <Button x:Name="BtnDriverUpdateAll" DockPanel.Dock="Right" Content="Update" Margin="10,0,0,0" VerticalAlignment="Center" Style="{StaticResource Primary}"
                           ToolTip="Downloads the newer packs from their makers. The old drivers stay until the new ones are extracted."/>
                   <TextBlock x:Name="TxtDriverUpdates" TextWrapping="Wrap" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                </DockPanel>
-              </Border>
-              <!-- Models deployed without their driver pack (from the Dashboard's status records). Hidden when there are none. -->
-              <Border x:Name="BdrUnknown" Visibility="Collapsed" Margin="0,0,0,10" Padding="12,8" Background="{DynamicResource WarningSoftBrush}" BorderBrush="{DynamicResource WarningLineBrush}" BorderThickness="1" CornerRadius="8">
-                <DockPanel>
-                  <TextBlock x:Name="TxtUnknown" DockPanel.Dock="Top" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                  <StackPanel DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Top">
-                    <Button x:Name="BtnUnknownFind" Content="Find its pack" Margin="0,0,0,6"
-                            ToolTip="Looks up the selected model's pack in its maker's catalog (by SKU or machine type first) and puts it in the box above, ready to Download"/>
-                    <Button x:Name="BtnUnknownInbox" Content="No pack needed" Margin="0"
-                            ToolTip="For the selected models (a VM, say): a catalog entry with no folder, so they leave this list and deploy with Windows inbox drivers without a warning"/>
-                  </StackPanel>
-                  <DataGrid x:Name="GridUnknown" IsReadOnly="True" MaxHeight="150" SelectionMode="Extended">
-                    <DataGrid.Columns>
-                      <DataGridTextColumn Header="Maker" Binding="{Binding Maker}" Width="80"/>
-                      <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="2*"/>
-                      <DataGridTextColumn Header="SKU / type" Binding="{Binding Ids}" Width="90"/>
-                      <DataGridTextColumn Header="PCs" Binding="{Binding PCs}" Width="45"/>
-                      <DataGridTextColumn Header="Computers" Binding="{Binding Computers}" Width="*"/>
-                      <DataGridTextColumn Header="Got" Binding="{Binding Drivers}" Width="110"/>
-                    </DataGrid.Columns>
-                  </DataGrid>
                 </DockPanel>
               </Border>
             </StackPanel>
@@ -302,7 +269,6 @@
             <DockPanel>
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button x:Name="BtnAdkDownload" Content="Download ADK" Margin="8,0,0,0"/>
-                <Button x:Name="BtnAdkCheck" Content="Check again" Margin="8,0,0,0"/>
               </StackPanel>
               <TextBlock x:Name="TxtAdk" TextWrapping="Wrap" VerticalAlignment="Center"/>
             </DockPanel>
@@ -315,9 +281,8 @@
             <Label Content="USB disk"/>
             <ComboBox x:Name="CmbUsb" Grid.Column="1" DisplayMemberPath="Label"/>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
-              <Button x:Name="BtnUsbRefresh" Content="Refresh" Margin="8,0,0,0"/>
-              <Button x:Name="BtnStickCheck" Content="Check the stick" Margin="8,0,0,0"
-                      ToolTip="Compares a plugged-in stick built by this tool with the content root: lists the files missing, older or no longer needed on it."/>
+              <Button x:Name="BtnStickCheck" Content="Check / Update the stick" Margin="8,0,0,0"
+                      ToolTip="Compares a plugged-in stick built by this tool with the content root (files missing, older or no longer needed), and offers to update it. Blue when a plugged-in stick is out of date: a click updates it."/>
             </StackPanel>
 
             <Label Grid.Row="2" Content="What goes on the stick" VerticalAlignment="Top"/>
@@ -431,25 +396,10 @@
                     <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding AgentDetail}"/></Style>
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
-                <DataGridTextColumn Header="Health" Binding="{Binding Health}" Width="110">
+                <DataGridTextColumn Header="Health" Binding="{Binding Health}" Width="150">
                   <DataGridTextColumn.ElementStyle>
                     <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding HealthDetail}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
                       <Style.Triggers><DataTrigger Binding="{Binding HealthWarn}" Value="True"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger></Style.Triggers>
-                    </Style>
-                  </DataGridTextColumn.ElementStyle>
-                </DataGridTextColumn>
-                <DataGridTextColumn Header="Updates" Binding="{Binding Updates}" Width="130">
-                  <DataGridTextColumn.ElementStyle>
-                    <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding UpdatesDetail}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-                      <Style.Triggers><DataTrigger Binding="{Binding UpdatesWarn}" Value="True"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger></Style.Triggers>
-                    </Style>
-                  </DataGridTextColumn.ElementStyle>
-                </DataGridTextColumn>
-                <!-- Warranty is off for now (Patrick, 2026-12-04): $script:warrantyFeature in ImagingConsole.ps1 turns it back on. -->
-                <DataGridTextColumn Header="Warranty" Binding="{Binding Warranty}" Width="110" Visibility="Collapsed">
-                  <DataGridTextColumn.ElementStyle>
-                    <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding WarrantyDetail}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-                      <Style.Triggers><DataTrigger Binding="{Binding WarrantyWarn}" Value="True"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger></Style.Triggers>
                     </Style>
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
@@ -501,17 +451,17 @@
                 <Border x:Name="CardDashWarning" Tag="Warning" ToolTip="Show only the PCs that are ready, with warnings"><StackPanel><TextBlock x:Name="TxtDashWarning" Text="0" FontSize="26" FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}"/><TextBlock Text="With warnings" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
                 <Border x:Name="CardDashFailed" Tag="Attention" ToolTip="Show only the PCs that failed, stalled, or finished but are not ready"><StackPanel><TextBlock x:Name="TxtDashFailed" Text="0" FontSize="26" FontWeight="SemiBold" Foreground="{DynamicResource ErrorBrush}"/><TextBlock Text="Need attention" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
                 <Border x:Name="CardDashTotal" Tag="All" Margin="0" ToolTip="Show every PC on the Dashboard"><StackPanel><TextBlock x:Name="TxtDashTotal" Text="0" FontSize="26" FontWeight="SemiBold"/><TextBlock Text="PCs listed" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
+                <Border x:Name="CardDashHistory" Tag="History" Margin="8,0,0,0" ToolTip="Deployments removed or cleared from the Dashboard, with their final log"><StackPanel><TextBlock x:Name="TxtDashHistory" Text="0" FontSize="26" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"/><TextBlock Text="History" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
               </UniformGrid>
             </StackPanel>
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
               <TextBlock x:Name="TxtDashShowing" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
               <Button x:Name="BtnDashOpen" DockPanel.Dock="Right" Content="Open folder" Margin="8,0,0,0"/>
               <Button x:Name="BtnDashExport" DockPanel.Dock="Right" Content="Export..." Margin="8,0,0,0" ToolTip="Save every deployment (on the Dashboard and in History) to a CSV file that opens in Excel: computer, serial, model, result, answer file, image, date."/>
-              <Button x:Name="BtnDashHistory" DockPanel.Dock="Right" Content="History" Margin="8,0,0,0" ToolTip="Deployments removed or cleared from the Dashboard, with their final log. Click a count box to go back."/>
               <TextBlock/>
             </DockPanel>
             <TextBlock x:Name="TxtDashAgents" DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource WarningBrush}"
-                       ToolTip="Agents that checked in before but not in the last day (up to two weeks). The PC is off, off the network, or its agent stopped: a reimage or Retry failed apps would not reach it."/>
+                       ToolTip="Agents that checked in before but not in the last day (up to two weeks). The PC is off, off the network, or its agent stopped: a reimage or an app install would not reach it."/>
             <Grid>
               <Grid.RowDefinitions><RowDefinition Height="2*" MinHeight="120"/><RowDefinition Height="8"/><RowDefinition Height="Auto"/><RowDefinition Height="*" MinHeight="90"/></Grid.RowDefinitions>
               <DataGrid x:Name="GridDash" IsReadOnly="True">
@@ -623,6 +573,10 @@
                 <Setter Property="FontWeight" Value="SemiBold"/>
                 <Setter Property="Margin" Value="0"/>
               </Style>
+              <Style x:Key="SubHead" TargetType="TextBlock">
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Margin" Value="0,14,0,6"/>
+              </Style>
               <!-- Each section folds away with its title (Patrick, 2026-12-01); the ones not in use start folded. -->
               <Style x:Key="SettingsSection" TargetType="Expander" BasedOn="{StaticResource CardExpander}">
                 <Setter Property="Margin" Value="0,12,0,0"/>
@@ -642,22 +596,7 @@
                   <Label Content="Share"/>
                   <TextBox x:Name="TxtSharePath" Grid.Column="1" ToolTip="For example \\SERVER01\Deploy."/>
                 </Grid>
-                <!-- At most this many PCs copy the image from the share at once; the others wait their turn in WinPE. -->
-                <Grid Margin="0,8,0,0">
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                  <Label Content="PCs at once"/>
-                  <TextBox x:Name="TxtMaxAtOnce" Grid.Column="1" Width="60" HorizontalAlignment="Left"
-                           ToolTip="How many PCs may copy the image from the share at the same time. The others wait their turn in WinPE, so a big batch does not overload the network. Empty: no limit."/>
-                  <TextBlock Grid.Column="2" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0" Text="copy the image from the share at the same time; the others wait their turn. Empty: no limit."/>
-                </Grid>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0" Text="After the restart, Windows reports as the computer account: give Domain Computers Modify on the share's Status folder, or the PC shows Stalled after first boot."/>
-                <!-- The content service: WinPE loads over HTTP when a network drops file sharing (ContentService.psm1). -->
-                <Grid Margin="0,10,0,0">
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                  <Label Content="Content service"/>
-                  <TextBox x:Name="TxtContentUrl" Grid.Column="1" ToolTip="For example http://SERVER01:8080. Empty: WinPE maps the share."/>
-                </Grid>
-                <TextBlock x:Name="TxtContentHint" Style="{StaticResource Hint}" Margin="0,6,0,0" Text="Optional, for networks that let PCs reach the server but drop file sharing (WinPE says System error 53 while ping works). WinPE-only sticks and network boot then load the answer files, images, drivers and apps over HTTP from this address first, and from the share when it does not answer. Set it up once on the server: run Install-ContentService.cmd from the ContentService folder of this content root as administrator."/>
               </StackPanel>
             </Expander>
 
@@ -682,8 +621,6 @@
                       <TextBlock x:Name="TxtShareTest" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="560"/>
                     </StackPanel>
                   </Grid>
-                  <CheckBox x:Name="ChkNetworkSignIn" Margin="160,10,0,0" Content="Sign in to the wired network with this account (802.1X)"/>
-                  <TextBlock Style="{StaticResource Hint}" Margin="160,4,0,0" Text="Turn on when PCs in WinPE get a restricted address and can't reach the share, but work in Windows. WinPE signs in to the switch like Windows does (PEAP, user name and password). Rebuild the sticks after changing it."/>
                 </StackPanel>
               </StackPanel>
             </Expander>
@@ -701,10 +638,26 @@
               </StackPanel>
             </Expander>
 
-            <!-- 4. Checks -->
-            <Expander x:Name="ExpSettingsChecks" Style="{StaticResource SettingsSection}">
-              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="4. Checks after deploy"/></Expander.Header>
+
+
+            <!-- 4. Settings few people change, together and folded (Patrick, 2026-12-06). -->
+            <Expander x:Name="ExpSettingsMore" Style="{StaticResource SettingsSection}" IsExpanded="False">
+              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="4. More settings"/></Expander.Header>
               <StackPanel>
+                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,4" Text="Settings most sites never change: how many PCs copy the image at once, wired network sign-in, the driver check, and messages when a deploy ends."/>
+                <TextBlock Style="{StaticResource SubHead}" Text="PCs at once"/>
+                <!-- At most this many PCs copy the image from the share at once; the others wait their turn in WinPE. -->
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Label Content="PCs at once"/>
+                  <TextBox x:Name="TxtMaxAtOnce" Grid.Column="1" Width="60" HorizontalAlignment="Left"
+                           ToolTip="How many PCs may copy the image from the share at the same time. The others wait their turn in WinPE, so a big batch does not overload the network. Empty: no limit."/>
+                  <TextBlock Grid.Column="2" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0" Text="copy the image from the share at the same time; the others wait their turn. Empty: no limit."/>
+                </Grid>
+                <TextBlock Style="{StaticResource SubHead}" Text="Wired network sign-in"/>
+                <CheckBox x:Name="ChkNetworkSignIn" Margin="0" Content="Sign in to the wired network with this account (802.1X)"/>
+                <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Turn on when PCs in WinPE get a restricted address and can't reach the share, but work in Windows. WinPE signs in to the switch like Windows does (PEAP, user name and password). Rebuild the sticks after changing it."/>
+                <TextBlock Style="{StaticResource SubHead}" Text="Checks after deploy"/>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,8"
                            Text="At the end of first boot, every PC checks its name, domain join, applications, device drivers and BitLocker, and the result shows on the Dashboard (BitLocker and driver problems are warnings)."/>
                 <Grid>
@@ -713,18 +666,22 @@
                   <TextBox x:Name="TxtCheckIgnore" Grid.Column="1"
                            ToolTip="Device names or ids to leave out of the driver check, separated by semicolons. Wildcards work, for example *Smart Card*; PCI\VEN_8086&amp;DEV_9D3A*"/>
                 </Grid>
-              </StackPanel>
-            </Expander>
-
-            <!-- 5. A message when a deploy ends (Patrick, 2026-11-30) -->
-            <Expander x:Name="ExpSettingsNotify" Style="{StaticResource SettingsSection}">
-              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="5. Message when a deploy ends"/></Expander.Header>
-              <StackPanel>
+                <TextBlock Style="{StaticResource SubHead}" Text="Message when a deploy ends"/>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
-                           Text="Each PC sends one line to a Teams channel and/or by mail when its deployment ends, so nobody has to watch the Dashboard. Leave it empty to send nothing."/>
-                <Grid>
+                           Text="One setting for every message about a finished deploy, so nobody has to watch the Dashboard."/>
+                <Grid Margin="0,0,0,8">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                  <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
+                  <Label Content="Tell me"/>
+                  <ComboBox x:Name="CmbNotifyWhere" Grid.Column="1" Width="420" HorizontalAlignment="Left"
+                            ToolTip="On this PC: a Windows notification and a flashing taskbar button while the console is open and not showing the Dashboard. Teams or mail: each PC also sends one message when its deploy ends.">
+                    <ComboBoxItem Content="On this PC (notification and flashing taskbar button)" Tag="pc"/>
+                    <ComboBoxItem Content="On this PC, and in Teams or by mail" Tag="all"/>
+                    <ComboBoxItem Content="Nowhere" Tag="off"/>
+                  </ComboBox>
+                </Grid>
+                <Grid x:Name="GrdNotifyRemote">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
                   <Label Content="Send for"/>
                   <ComboBox x:Name="CmbNotifyOnly" Grid.Column="1" Width="320" HorizontalAlignment="Left">
                     <ComboBoxItem Content="Problems only (failed, not ready, warnings)" Tag="problems"/>
@@ -740,41 +697,14 @@
                            ToolTip="A mail relay that accepts mail from your PCs without a password, for example smtp.boreal.local (port 25), or smtp.boreal.local:587 for TLS."/>
                   <Label Grid.Row="8" Content="From"/>
                   <TextBox x:Name="TxtNotifyFrom" Grid.Row="8" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="The sender address, for example imaging@boreal.example"/>
-                  <CheckBox x:Name="ChkNotifyWeekly" Grid.Row="10" Grid.Column="1" Content="Also send a weekly summary, Mondays at 8:00, from this PC"
-                            ToolTip="How many PCs were deployed, failed or are not ready in the last 7 days, to the same Teams channel and mail. A scheduled task on this PC sends it while you are signed in (or at your next sign-in)."/>
-                  <StackPanel Grid.Row="12" Grid.Column="1" Orientation="Horizontal">
+                  <StackPanel Grid.Row="10" Grid.Column="1" Orientation="Horizontal">
                     <Button x:Name="BtnNotifyTest" Content="Send a test"/>
-                    <Button x:Name="BtnNotifyWeeklyNow" Content="Send the summary now" Margin="8,0,0,0"/>
                     <TextBlock x:Name="TxtNotifyTest" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="480"/>
                   </StackPanel>
                 </Grid>
               </StackPanel>
             </Expander>
 
-            <!-- 6. Warranty lookup (Patrick, 2026-12-01): keys stay on this PC, encrypted for your Windows account.
-                 Hidden for now (Patrick, 2026-12-04): $script:warrantyFeature in ImagingConsole.ps1 shows it again. -->
-            <Expander x:Name="ExpSettingsWarranty" Style="{StaticResource SettingsSection}" Visibility="Collapsed">
-              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="6. Warranty"/></Expander.Header>
-              <StackPanel>
-                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
-                           Text="The Computers tab shows each PC's warranty end date, asked from its maker once a week. Each maker needs your own API key: Dell from TechDirect (Warranty API), HP from the HP Developer Portal (Warranty API), Lenovo from your Lenovo rep. The keys stay on this PC, encrypted for your Windows account. Leave a maker empty to skip it."/>
-                <Grid>
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                  <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
-                  <Label Content="Dell client id"/>
-                  <TextBox x:Name="TxtWarrantyDellId" Grid.Column="1" Width="320" HorizontalAlignment="Left"/>
-                  <Label Grid.Row="2" Content="Dell client secret"/>
-                  <PasswordBox x:Name="PwdWarrantyDellSecret" Grid.Row="2" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="Empty keeps the saved secret."/>
-                  <Label Grid.Row="4" Content="HP API key"/>
-                  <TextBox x:Name="TxtWarrantyHpKey" Grid.Row="4" Grid.Column="1" Width="320" HorizontalAlignment="Left"/>
-                  <Label Grid.Row="6" Content="HP API secret"/>
-                  <PasswordBox x:Name="PwdWarrantyHpSecret" Grid.Row="6" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="Empty keeps the saved secret."/>
-                  <Label Grid.Row="8" Content="Lenovo client id"/>
-                  <TextBox x:Name="TxtWarrantyLenovoId" Grid.Row="8" Grid.Column="1" Width="320" HorizontalAlignment="Left"/>
-                  <TextBlock x:Name="TxtWarrantyState" Grid.Row="10" Grid.Column="1" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
-                </Grid>
-              </StackPanel>
-            </Expander>
           </StackPanel>
         </ScrollViewer>
         </DockPanel>

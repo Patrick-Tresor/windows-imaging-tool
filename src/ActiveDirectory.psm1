@@ -129,29 +129,6 @@ function ConvertFrom-AdComputerProperties {
         Enabled           = -not ($uac -and (([int64]$uac -band 2) -ne 0))
         Description       = "$(Get-AdValue $Properties 'description')"
         DistinguishedName = $dn
-        NotInDomain       = $false
-    }
-}
-
-function New-LocalComputerRow {
-    # A grid row for a PC found by IP that is not in Active Directory (a workgroup laptop on the same network). It is
-    # has no agent, so it is reimaged from the USB stick; it has no OU to join back into.
-    param([Parameter(Mandatory)][string]$Ip, [string]$Name)
-    $shown = if ("$Name".Trim()) { "$Name".Trim().ToUpperInvariant() } else { $Ip }
-    [pscustomobject]@{
-        Name              = $shown
-        DnsName           = ''
-        Address           = $Ip
-        OperatingSystem   = ''
-        OSVersion         = ''
-        LastLogon         = $null
-        LastLogonText     = ''
-        OUPath            = '(not in the domain)'
-        JoinOU            = ''
-        Enabled           = $true
-        Description       = 'Not in Active Directory: reimage it from the USB stick'
-        DistinguishedName = ''
-        NotInDomain       = $true
     }
 }
 
@@ -364,4 +341,4 @@ function Resolve-AdComputerNameFromIp {
 Export-ModuleMember -Function ConvertTo-DomainDN, Split-AdDN, Get-AdParentDN, ConvertTo-AdFriendlyPath, Get-AdJoinOU,
     ConvertTo-LdapFilterValue, Get-AdComputerFilter, Get-AdLdapPath, ConvertFrom-AdFileTime, ConvertFrom-AdComputerProperties,
     Get-AdDomainFromAccount, Resolve-AdDomain, Get-AdDefaultDomain, Get-AdComputers,
-    ConvertFrom-AdSearchText, Remove-AdComputerAccount, ConvertFrom-BitLockerKeyProperties, Get-AdBitLockerKeys, ConvertFrom-LapsProperties, Get-AdLapsPassword, ConvertFrom-NbtstatOutput, Resolve-AdComputerNameFromIp, New-LocalComputerRow
+    ConvertFrom-AdSearchText, Remove-AdComputerAccount, ConvertFrom-BitLockerKeyProperties, Get-AdBitLockerKeys, ConvertFrom-LapsProperties, Get-AdLapsPassword, ConvertFrom-NbtstatOutput, Resolve-AdComputerNameFromIp

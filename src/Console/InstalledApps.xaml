@@ -24,8 +24,6 @@
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
         <Button x:Name="BtnInstallApp" Content="Install an app..." Margin="0,0,10,0"
                 ToolTip="Installs an application pack on this PC through its agent, without reimaging. Whoever is signed in can keep working."/>
-        <Button x:Name="BtnRefresh" Content="Read from the PC now" Margin="0,0,10,0"
-                ToolTip="Reads the list from the PC now over the network (PowerShell remoting, file sharing or WMI, with the Deploy Settings account). The PC must be on."/>
         <Button x:Name="BtnCopy" Content="Copy list" Margin="0,0,10,0" ToolTip="Copies the apps shown (name, version, publisher; tab separated, pastes into Excel)."/>
         <Button x:Name="BtnClose" Content="Close" Style="{StaticResource Primary}" Margin="0" IsCancel="True"/>
       </StackPanel>

@@ -66,30 +66,28 @@ try {
     $templates = Get-AppTemplates
     Assert-Equal ((Find-AppTemplate -Installer 'system_update_5.08.03.59.exe' -Templates $templates).name) 'Lenovo-System-Update' 'template found by installer file name'
     Assert-Equal ((Find-AppTemplate -Name 'Dell-Command-Update' -Templates $templates).name) 'Dell-Command-Update' 'template found by imported pack name'
-    Assert-Equal ((Find-AppTemplate -Name 'Zoom-Latest' -Templates $templates).name) 'Zoom' 'template found by alias'
     Assert-Equal (Find-AppTemplate -Installer 'unknown.exe' -Templates $templates) $null 'no template for unknown installers'
-    # Dell 5521, 2026-11-04: OfficeSetup.exe /S exited 0 without installing, and Dell Command Update 5 exited 4 with no .NET 8.
-    Assert-Equal ((Find-AppTemplate -Name 'Microsoft-Office' -Templates $templates).name) 'Microsoft-365-Apps' 'an Office pack gets the Office Deployment Tool template'
-    Assert-Equal ((Find-AppTemplate -Name 'Microsoft-Office' -Templates $templates).command) '"{installer}" /configure configuration.xml' 'Office installs with setup.exe /configure'
-    Assert-Equal (Find-AppTemplate -Installer 'setup.exe' -Templates $templates) $null 'a plain setup.exe is not taken for Office'
+    # Dell 5521, 2026-11-04: Dell Command Update 5 exited 4 with no .NET 8.
     Assert-Equal ((Find-AppTemplate -Installer 'Dell-Command-Update-Windows-Universal-Application_9M35M_WIN64_5.7.2_A00.EXE' -Templates $templates).name) 'Dell-Command-Update' 'the Dell download name finds the Dell Command Update template'
     Assert-Equal ((Find-AppTemplate -Installer 'windowsdesktop-runtime-8.0.11-win-x64.exe' -Templates $templates).name) 'DotNet-Desktop-Runtime-8' 'the .NET 8 Desktop Runtime has a template'
     # Catalog templates make packs with no installer; the PC downloads it at first boot.
     $catalog = @($templates | Where-Object { $_.PSObject.Properties['download'] -and $_.download.url })
-    Assert-Equal (($catalog | ForEach-Object name | Sort-Object) -join ',') 'DotNet-Desktop-Runtime-8,Google-Chrome,Microsoft-365-Apps,Mozilla-Firefox,Teams,Zoom' 'the catalog lists the downloadable applications'
+    Assert-Equal (($catalog | ForEach-Object name | Sort-Object) -join ',') 'DotNet-Desktop-Runtime-8' 'the catalog lists the downloadable applications (the rest come from Find an app online)'
     $catRoot = Join-Path $tmp 'CatalogApps'
     foreach ($t in $catalog) {
         # What the application pack builder saves for a template with no installer picked.
         $dest = Save-AppPack -AppRoot $catRoot -Definition (New-AppDefinitionFromTemplate -Template $t -Name $t.name -Online)
-        Copy-AppTemplateFiles -Template $t -Destination $dest
         $cd = Read-AppPack -AppRoot $catRoot -Name $t.name
         $errs = @(Test-AppPack -Definition $cd -Folder $dest | Where-Object { $_ -notlike 'Warning:*' })
         Assert-Equal "$($cd.downloadUrl -like 'https://*')|$($errs -join '; ')" 'True|' "catalog $($t.name): a valid pack with a download address and no installer"
     }
-    Assert-Equal (Test-Path (Join-Path $catRoot 'Microsoft-365-Apps/configuration.xml')) $true 'the Office pack gets configuration.xml'
-    Assert-Equal (Read-AppPack -AppRoot $catRoot -Name 'Teams').command '"teamsbootstrapper.exe" -p' 'Teams from the internet uses the online bootstrapper command'
     Assert-Equal (Read-AppPack -AppRoot $catRoot -Name 'DotNet-Desktop-Runtime-8').command '"windowsdesktop-runtime-8-win-x64.exe" /install /quiet /norestart' '.NET 8 installs silently from the downloaded file'
-    Assert-Throws { Save-AppPack -AppRoot $catRoot -Definition (New-AppDefinitionFromTemplate -Template ($catalog | Where-Object name -eq 'Zoom') -Name 'Zoom' -Online) } '*already exists*' 'adding the same application twice is refused'
+    Assert-Throws { Save-AppPack -AppRoot $catRoot -Definition (New-AppDefinitionFromTemplate -Template ($catalog | Where-Object name -eq 'DotNet-Desktop-Runtime-8') -Name 'DotNet-Desktop-Runtime-8' -Online) } '*already exists*' 'adding the same application twice is refused'
+    # Packs that download at first boot, as Find an app online saves them.
+    foreach ($o in @(@{ Name = 'Zoom'; File = 'ZoomInstallerFull.msi'; Url = 'https://zoom.us/client/latest/ZoomInstallerFull.msi' },
+                     @{ Name = 'Google-Chrome'; File = 'googlechromestandaloneenterprise64.msi'; Url = 'https://dl.google.com/edgedl/chrome/install/GoogleChromeStandaloneEnterprise64.msi' })) {
+        $null = Save-AppPack -AppRoot $catRoot -Definition (ConvertTo-AppDefinition -Name $o.Name -Json @{ installer = $o.File; command = "msiexec /i $($o.File) /qn"; downloadUrl = $o.Url })
+    }
     Assert-Throws { New-AppDefinitionFromTemplate -Template (Find-AppTemplate -Name 'VLC' -Templates $templates) -Online } '*no download*' 'a template without a download address cannot be online'
     $bad = ConvertTo-AppDefinition -Name 'Bad' -Json @{ command = 'x.exe'; downloadUrl = 'ftp://x/y.exe' }
     Assert-Equal @(@(Test-AppPack -Definition $bad) -like '*must start with https*').Count 1 'a download address must be http(s)'
@@ -371,8 +369,6 @@ Installers:
     $null = Get-MediaAppDownloads -Plan $mPlan -CacheRoot $mCache -Log { param($m) } -WaitSeconds 0 -Downloader $mDl
     Assert-Equal (@($script:mUrls | Where-Object { $_ -notlike '*b.exe' } | Sort-Object) -join '|') 'https://x.example/h.exe|https://x.example/o.exe' 'stick build: a week-old download or one with the wrong SHA256 is downloaded again'
 
-    [xml]$odt = Get-Content -Raw (Join-Path $repo 'config/office-configuration.xml')
-    Assert-Equal "$($odt.Configuration.Display.Level)|$($odt.Configuration.Display.AcceptEULA)" 'None|TRUE' 'the sample Office configuration installs silently'
     $vlc = New-AppDefinitionFromTemplate -Template (Find-AppTemplate -Installer 'vlc-3.0.21-win64.exe' -Templates $templates) -Installer 'vlc-3.0.21-win64.exe'
     Assert-Equal "$($vlc.name)|$($vlc.command)|$($vlc.installer)|$($vlc.detection.rules[0].type)" 'VLC|"vlc-3.0.21-win64.exe" /L=1036 /S|vlc-3.0.21-win64.exe|file'.Replace('1036', '1033') 'template fills in the installer name'
     foreach ($t in $templates) {
@@ -450,37 +446,34 @@ Installers:
     $again = ConvertTo-AppDefinition -Name $plan.applications[0].name -Json $plan.applications[0]
     Assert-Equal "$($again.detection.rules[0].type)|$($again.detection.rules[0].target)|$($again.timeoutMinutes)" "file|$($vlc.detection.rules[0].target)|15" 'definition survives the first boot plan JSON'
 
-    # The agent's Retry failed apps takes what it installed out of the logon retry; with nothing left, the task and folder go.
+    # The agent's install apps job takes what it installed out of the hourly retry; with nothing left, the folder goes.
     $rdir = Join-Path $tmp 'RetryApps'
     New-Item -ItemType Directory -Path $rdir -Force | Out-Null
     [pscustomobject]@{ apps = @([pscustomobject]@{ name = 'Chrome'; command = 'c.cmd' }, [pscustomobject]@{ name = 'Zoom'; command = 'z.cmd' }); attempts = 1; maxAttempts = 3 } |
         ConvertTo-Json -Depth 5 | Set-Content (Join-Path $rdir 'retry.json')
-    $script:taskGone = $false
-    $noTask = { $script:taskGone = $true }
-    Assert-Equal ((Remove-AppRetry -Names @('Teams') -Dir $rdir -RemoveTask $noTask) -join ',') 'Chrome,Zoom' 'an app the retry does not hold changes nothing'
-    Assert-Equal ((Remove-AppRetry -Names @('Chrome') -Dir $rdir -RemoveTask $noTask) -join ',') 'Zoom' 'Chrome installed by the agent: only Zoom is left'
+    Assert-Equal ((Remove-AppRetry -Names @('Teams') -Dir $rdir) -join ',') 'Chrome,Zoom' 'an app the retry does not hold changes nothing'
+    Assert-Equal ((Remove-AppRetry -Names @('Chrome') -Dir $rdir) -join ',') 'Zoom' 'Chrome installed by the agent: only Zoom is left'
     Assert-Equal ((@((Get-Content -Raw (Join-Path $rdir 'retry.json') | ConvertFrom-Json).apps) | ForEach-Object name) -join ',') 'Zoom' 'retry.json holds Zoom only'
-    Assert-Equal (@(Remove-AppRetry -Names @('Zoom') -Dir $rdir -RemoveTask $noTask).Count) 0 'nothing left'
-    Assert-Equal "$script:taskGone|$(Test-Path $rdir)" 'True|False' 'the logon task and its folder go'
-    Assert-Equal (@(Remove-AppRetry -Names @('Zoom') -Dir $rdir -RemoveTask $noTask).Count) 0 'no logon retry on this PC: nothing to do'
+    Assert-Equal (@(Remove-AppRetry -Names @('Zoom') -Dir $rdir).Count) 0 'nothing left'
+    Assert-Equal "$(Test-Path $rdir)" 'False' 'the folder goes'
+    Assert-Equal (@(Remove-AppRetry -Names @('Zoom') -Dir $rdir).Count) 0 'no retry on this PC: nothing to do'
 
-    # One retry for the apps that failed at first boot (Invoke-AppRetryPlan): the agent hourly, the logon task without it.
+    # One retry for the apps that failed at first boot (Invoke-AppRetryPlan): the agent, hourly.
     $rdir = Join-Path $tmp 'RetryPlan'
     New-Item -ItemType Directory -Path (Join-Path $rdir 'Apps\Bad') -Force | Out-Null
     $created = (Get-Date).AddMinutes(-10).ToUniversalTime().ToString('o')
     [pscustomobject]@{ apps = @([pscustomobject]@{ name = 'Bad'; command = 'exit 1' }); attempts = 0; maxAttempts = 2; created = $created } |
         ConvertTo-Json -Depth 5 | Set-Content (Join-Path $rdir 'retry.json')
-    $r = Invoke-AppRetryPlan -Dir $rdir -By 'the agent' -WaitMinutes 0 -MinMinutes 60 -RemoveTask { }
+    $r = Invoke-AppRetryPlan -Dir $rdir -By 'the agent' -WaitMinutes 0 -MinMinutes 60
     Assert-Equal "$($r.Ran)|$($r.Left -join ',')" 'False|Bad' 'the agent waits an hour after first boot before the first retry'
-    Assert-Equal "$((Invoke-AppRetryPlan -Dir (Join-Path $tmp 'none') -RemoveTask { }).Ran)" 'False' 'no retry.json: nothing to do'
+    Assert-Equal "$((Invoke-AppRetryPlan -Dir (Join-Path $tmp 'none')).Ran)" 'False' 'no retry.json: nothing to do'
     if ($env:OS -eq 'Windows_NT') {
         $script:reported = $null
-        $r = Invoke-AppRetryPlan -Dir $rdir -By 'the logon retry' -WaitMinutes 0 -RemoveTask { } -OnResults { param($p, $res) $script:reported = "$($p.attempts):$(@($res)[0].name)=$(@($res)[0].ok)" }
+        $r = Invoke-AppRetryPlan -Dir $rdir -By 'the agent' -WaitMinutes 0 -OnResults { param($p, $res) $script:reported = "$($p.attempts):$(@($res)[0].name)=$(@($res)[0].ok)" }
         Assert-Equal "$($r.Ran)|$($r.Left -join ',')|$script:reported" 'True|Bad|1:Bad=False' 'a failed install stays in the plan and is reported'
-        Assert-Equal "$((Invoke-AppRetryPlan -Dir $rdir -WaitMinutes 0 -MinMinutes 60 -RemoveTask { }).Ran)" 'False' 'tried just now: the agent waits an hour'
-        $script:taskGone = $false
-        $r = Invoke-AppRetryPlan -Dir $rdir -WaitMinutes 0 -RemoveTask { $script:taskGone = $true }
-        Assert-Equal "$($r.Ran)|$script:taskGone|$(Test-Path $rdir)" 'True|True|False' 'out of tries: the logon task and the folder go'
+        Assert-Equal "$((Invoke-AppRetryPlan -Dir $rdir -WaitMinutes 0 -MinMinutes 60).Ran)" 'False' 'tried just now: the agent waits an hour'
+        $r = Invoke-AppRetryPlan -Dir $rdir -WaitMinutes 0
+        Assert-Equal "$($r.Ran)|$(Test-Path $rdir)" 'True|False' 'out of tries: the folder goes'
     }
 }
 finally {

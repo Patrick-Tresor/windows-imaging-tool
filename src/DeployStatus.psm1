@@ -9,7 +9,6 @@ $script:LogPaths = @()     # logs concatenated into Status\<id>.log
 $script:Warned   = $false
 $script:LocalPath = $null  # this PC's own copy for the progress window in WinPE (DeployProgress.psm1), kept even without a dashboard
 $script:Local     = $null
-$script:Publisher = $null  # WinPE from the content service: sends each status write on to the server
 
 #region Writing (WinPE and first boot)
 
@@ -242,15 +241,7 @@ function Save-DeployStatus {
         }
         $logFile = Join-Path $script:Folder "$($script:Record.id).log"
         if ($text) { Set-Content -Path $logFile -Value ($text -join "`r`n") -Encoding utf8 -ErrorAction Stop }
-        if ($script:Publisher) { & $script:Publisher @($path, $(if ($text) { $logFile })) }
     } catch { Write-StatusWarning $_ }
-}
-
-function Set-DeployStatusPublisher {
-    # WinPE from the content service: Publish gets the status and log files after each write, to send them to the
-    # server's Status folder (Deploy-Image.ps1, Connect-StatusFolder). $null stops it.
-    param([scriptblock]$Publish)
-    $script:Publisher = $Publish
 }
 
 function Write-StatusWarning($ErrorRecord) {
@@ -650,7 +641,7 @@ function Save-LocalDeployResult {
     <#
     .SYNOPSIS
         A deployed PC's one result file (deploy-result.json), changed in place: what DeployResult.txt is made from
-        (-Deploy: what WinPE recorded; -Checks: every check, apps and tasks too) and what Test-Deployment.ps1 needs to
+        (-Deploy: what WinPE recorded; -Checks: every check, apps and tasks too) and what the agent needs to
         check again (-Fields plan, status, appResults, taskResults). Only what is given changes. Replaces the old
         checks.json, last-check.json, FirstBoot-apps.json and FirstBoot-tasks.json.
     #>
@@ -670,9 +661,9 @@ function Update-LocalDeployResult {
     .SYNOPSIS
         PC: new check results (an app installed again, BitLocker checked again) into C:\Windows\Temp\DeployResult.txt,
         the result the agent reports. Each one replaces the check of the same name in deploy-result.json and the whole
-        result is made again, so the logon retry, the agent's Retry failed apps and its BitLocker check never undo one
+        result is made again, so the agent's hourly retry, its install apps jobs and its BitLocker check never undo one
         another. A PC deployed before deploy-result.json existed gets each line changed in place (apps excepted).
-        -AppResults: the installs behind App: results ({ name, ok, status, message }), so Test-Deployment.ps1 checks
+        -AppResults: the installs behind App: results ({ name, ok, status, message }), so the agent's daily check runs
         those apps again from their new install, not first boot's. Returns the new first line, or $null when there
         was nothing to update.
     #>
@@ -783,14 +774,6 @@ function Get-DeployChecklist {
             [pscustomobject]@{ Item = $l.Item; Result = $l.Result; Detail = "$($l.Detail)" }
         }
     }
-}
-
-function Get-FailedApps {
-    # The applications whose post-deploy check did not pass: what Retry failed apps installs again.
-    param([Parameter(Mandatory)]$Row)
-    @(if ($Row.PSObject.Properties['CheckResults']) {
-        @($Row.CheckResults) | Where-Object { $_ -and "$($_.name)".StartsWith('App: ') -and $_.result -ne 'Passed' } | ForEach-Object { "$($_.name)".Substring(5) }
-    })
 }
 
 function Get-DeployNotices {
@@ -976,39 +959,11 @@ function Get-PcDeployHistory {
     })
 }
 
-function New-WeeklySummary {
-    <#
-    .SYNOPSIS
-        The Monday message (Patrick, 2026-12-01): the deployments that started in the last -Days days, counted by how
-        they ended, with the PCs that failed or are not ready named. -Rows are Dashboard and History rows
-        (Get-DeploymentStatus, Get-DeploymentHistoryRows). Returns { Subject, Body, Count }.
-    #>
-    param([object[]]$Rows = @(), [int]$Days = 7, [datetime]$Now = (Get-Date))
-    $since = $Now.AddDays(-$Days)
-    $recent = @($Rows | Where-Object { $_ -and $_.Started -is [datetime] -and $_.Started -ge $since })
-    # One row per deployment: History keeps the final log of a row that was on the Dashboard too.
-    $recent = @($recent | Group-Object { "$($_.Serial)|$(([datetime]$_.Started).ToString('yyyyMMddHHmm'))" } | ForEach-Object { @($_.Group | Sort-Object { [bool]$_.PSObject.Properties['IsHistory'] })[0] })
-    $groups = [ordered]@{ Ready = @(); Warning = @(); 'Not ready' = @(); Failed = @(); Erased = @(); Running = @() }
-    foreach ($r in $recent) {
-        $k = switch -Regex ("$($r.State)") { '^Succeeded$' { 'Ready' } '^Warning$' { 'Warning' } '^Not ready$' { 'Not ready' } '^(Failed|Stalled)$' { 'Failed' } '^Erased$' { 'Erased' } default { 'Running' } }
-        $groups[$k] += $r
-    }
-    $name = { param($r) $n = if ($r.PSObject.Properties['ComputerName'] -and $r.ComputerName) { "$($r.ComputerName)" } else { "$($r.Serial)" }; if ($r.PSObject.Properties['Model'] -and $r.Model) { "$n ($($r.Model))" } else { $n } }
-    $counts = @(foreach ($k in $groups.Keys) { if ($groups[$k].Count) { "$($groups[$k].Count) $($k.ToLowerInvariant())" } })
-    $subject = if ($recent.Count) { "Imaging, last $Days days: $($recent.Count) deployment$(if ($recent.Count -ne 1) { 's' }) ($($counts -join ', '))" } else { "Imaging, last $Days days: no deployment" }
-    $lines = @("From $($since.ToString('yyyy-MM-dd')) to $($Now.ToString('yyyy-MM-dd')).")
-    foreach ($k in 'Failed', 'Not ready', 'Warning') {
-        if (-not $groups[$k].Count) { continue }
-        $lines += "${k}: " + (@($groups[$k] | ForEach-Object { & $name $_ }) -join ', ')
-    }
-    if ($groups['Ready'].Count) { $lines += "Ready: $($groups['Ready'].Count) PC$(if ($groups['Ready'].Count -ne 1) { 's' })." }
-    [pscustomobject]@{ Subject = $subject; Body = ($lines -join [Environment]::NewLine); Count = $recent.Count }
-}
 
-Export-ModuleMember -Function Get-PcDeployHistory, New-WeeklySummary, Get-StatusId, Resolve-StatusTarget, Start-DeployStatus, Resume-DeployStatus, Set-DeployStatus, Set-DeployStatusPublisher, Set-DeployCheckResult,
+Export-ModuleMember -Function Get-PcDeployHistory, Get-StatusId, Resolve-StatusTarget, Start-DeployStatus, Resume-DeployStatus, Set-DeployStatus, Set-DeployCheckResult,
     Start-LocalProgress, Get-ProgressCancelPath, Receive-ProgressCancel,
     Get-DeployStatusRecord, Get-PrimaryNetworkAddress, Get-StatusFolder, Get-DeploymentStatus, Get-DeploymentSummary,
-    Get-DeployChecklist, Get-FailedApps, Get-DeployNotices, Update-DeployAppResults, Update-DeployCheckResults, Update-DeployResultText,
+    Get-DeployChecklist, Get-DeployNotices, Update-DeployAppResults, Update-DeployCheckResults, Update-DeployResultText,
     Merge-CheckResults, ConvertTo-AppChecks, Get-LocalDeployResultPath, Read-LocalDeployResult, Save-LocalDeployResult, Update-LocalDeployResult, Publish-AppRetryResults,
     Remove-DeploymentStatus, Get-ExpiredDeployments, Import-StickDeployStatus, Get-DeployStickRoots, Format-Duration, Get-DeployResultSummary,
     ConvertTo-DeploymentReportRows, Get-DeployNotifySettings, Test-DeployNotifyWanted, New-DeployNotice, ConvertTo-TeamsMessage, Send-DeployNotice

@@ -93,7 +93,7 @@ $disks = @(
 $listed = @($disks | Where-Object { -not (Get-UsbDiskProblem -Disk $_) } | ForEach-Object Number)
 Assert-Equal ($listed -join ',') '2,4' 'only USB sticks under 150 GB with media are listed'
 
-$console = Get-Content -Raw (Join-Path $repo 'src/Console/ImagingConsole.ps1')
+$console = (Get-ConsoleCode)
 Assert-Equal ($console -match 'Get-Disk \| Where-Object \{ -not \(Get-UsbDiskProblem -Disk \$_\) \}') $true 'the Media tab lists disks through Get-UsbDiskProblem'
 Assert-Equal ($console -match 'Import-Module \(Join-Path \$srcDir ''UsbDisk\.psm1''\)') $true 'the console imports UsbDisk.psm1'
 

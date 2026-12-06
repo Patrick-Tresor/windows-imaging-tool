@@ -104,15 +104,13 @@ try {
     $sum = Get-DeploymentSummary -Rows $agreeRows
     Assert-Equal "$($sum.Warning)|$($sum.Failed)" '1|1' 'Not ready counts with failed and stalled'
 
-    # The details: one line per app, failed ones first, with the reason; Retry failed apps takes the failed ones.
+    # The details: one line per app, failed ones first, with the reason.
     $list = @(Get-DeployChecklist -Row $nr)
     $apps = @($list | Where-Object { $_.Item -in 'Google Chrome', 'Zoom' })
     Assert-Equal (($apps | ForEach-Object { "$($_.Item)=$($_.Result)" }) -join ',') 'Google Chrome=Failed,Zoom=OK' 'one line per app, the failed one first'
     Assert-Equal ($apps[0].Detail) 'Failed: exit 1603' 'the line gives the reason'
     Assert-Equal (@($list | Where-Object Item -eq 'Applications').Count) 0 'no Applications total line when each app has its own'
     Assert-Equal ((@($list | ForEach-Object Item))[0]) 'Windows' 'the other parts keep their order'
-    Assert-Equal ((Get-FailedApps -Row $nr) -join ',') 'Google Chrome' 'the failed apps'
-    Assert-Equal (@(Get-FailedApps -Row ($agreeRows | Where-Object Id -eq 'OK1')).Count) 0 'none on a PC whose apps passed'
 
     # Notices: only for a PC that finished or failed since the last read; nothing on the first read.
     $prev = @{ NR1 = 'Running'; OK1 = 'Warning' }
@@ -151,7 +149,7 @@ try {
     Assert-Equal (Get-StatusFolder -ContentRoot $root -Settings ([pscustomobject]@{ share = @{} })) (Join-Path $root 'Status') 'console defaults to the content root Status folder'
     Assert-Equal (Get-StatusFolder -ContentRoot $root -Settings ([pscustomobject]@{ share = [pscustomobject]@{ path = '\\srv\Deploy\' } })) '\\srv\Deploy\Status' 'console reads the share Status folder when a share is set'
 
-    # The result on the PC after first boot: the logon retry, the agent's Retry failed apps and its BitLocker check
+    # The result on the PC after first boot: the logon retry, the agent's install apps jobs and its BitLocker check
     # each change deploy-result.json, and DeployResult.txt is made again whole, so none undoes another.
     $data = Join-Path $root 'deploy-result.json'
     $txt = Join-Path $root 'DeployResult.txt'
@@ -179,7 +177,7 @@ try {
         -AppResults @([pscustomobject]@{ name = 'Chrome'; ok = $true; status = 'Installed' }) -DataPath $one -ResultPath (Join-Path $root 'one.txt')
     $o = Read-LocalDeployResult -Path $one
     Assert-Equal "$($o.plan.bitLocker)|$($o.deploy.computerName)|$(@($o.checks)[0].result)" 'Report|PC9|Passed' 'plan, deploy and checks live in one file'
-    Assert-Equal ((@($o.appResults) | ForEach-Object { "$($_.name)=$($_.ok)" }) -join ',') 'Zoom=True,Chrome=True' 'Test-Deployment sees the new install of Chrome'
+    Assert-Equal ((@($o.appResults) | ForEach-Object { "$($_.name)=$($_.ok)" }) -join ',') 'Zoom=True,Chrome=True' 'the agent''s daily check sees the new install of Chrome'
 }
 finally {
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
@@ -212,7 +210,7 @@ $rep = @(ConvertTo-DeploymentReportRows -Rows @(
 Assert-Equal "$($rep.Count)|$($rep[0].Computer)|$($rep[1].Started)|$($rep[1].Log)|$($rep[0].Model)" '2|PC2|2026-11-01 09:05|S1.log|' 'export: newest first, dates and log names'
 Assert-Equal (($rep[0].PSObject.Properties | ForEach-Object Name) -join ',') 'Computer,Serial,Model,State,Result,Answer file,Image,Driver pack,Started,Duration,IP address,MAC address,Tool version,Log' 'export: the columns'
 
-# Weekly summary and a PC's deploy history (Patrick, 2026-12-01).
+# A PC's deploy history (Patrick, 2026-12-01).
 $now = [datetime]'2026-11-30T08:00:00'
 $hist = @(
     [pscustomobject]@{ ComputerName = 'GWHZLG3'; Serial = 'GWHZLG3'; Model = 'Dell Latitude 5521'; State = 'Succeeded'; Result = 'Ready'; AnswerFile = 'Win11-Test'; Image = 'Win11.wim'; Duration = '42 min'; Started = [datetime]'2026-11-28T10:00:00' },
@@ -220,10 +218,6 @@ $hist = @(
     [pscustomobject]@{ ComputerName = 'GWHZLG3'; Serial = 'GWHZLG3'; State = 'Not ready'; Result = 'Not ready: Chrome failed'; Started = [datetime]'2026-11-20T09:00:00' },
     [pscustomobject]@{ Serial = 'GWHZLG3'; State = 'Succeeded'; Started = [datetime]'2026-11-28T10:00:00'; IsHistory = $true },
     [pscustomobject]@{ Serial = 'OLD1'; State = 'Succeeded'; Started = [datetime]'2026-10-01T10:00:00'; IsHistory = $true })
-$w = New-WeeklySummary -Rows $hist -Now $now
-Assert-Equal $w.Subject 'Imaging, last 7 days: 2 deployments (1 ready, 1 failed)' 'weekly: counted once each, last 7 days only'
-Assert-Equal ($w.Body -match 'Failed: PF5VT945 \(Lenovo T14\)') $true 'weekly: the failed PCs are named'
-Assert-Equal (New-WeeklySummary -Rows @() -Now $now).Subject 'Imaging, last 7 days: no deployment' 'weekly: a quiet week'
 $h = @(Get-PcDeployHistory -Rows $hist -Serial 'gwhzlg3')
 Assert-Equal "$($h.Count)|$($h[0])" '2|2026-11-28 10:00  Ready  Win11-Test, Win11.wim (42 min)' 'history: one line per deploy of this PC, newest first'
 Assert-Equal (@(Get-PcDeployHistory -Rows $hist -ComputerName 'PF5VT945').Count) 1 'history: by name when the serial is not known'

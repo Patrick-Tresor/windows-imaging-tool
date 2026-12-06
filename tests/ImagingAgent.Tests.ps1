@@ -85,7 +85,7 @@ try {
     Assert-Equal (Get-AgentCheckInSeconds ([pscustomobject]@{ agent = [pscustomobject]@{ checkInSeconds = 3 } })) 10 'checkInSeconds: at least 10'
     $agentScript = [IO.File]::ReadAllText((Join-Path $repo 'src/ImagingAgent.ps1'))
     Assert-Equal ($agentScript -match 'Start-Sleep -Seconds 5\b' -and $agentScript -notmatch "config\.checkInMinutes") $true 'the agent looks for a job every 5 s and ignores the old 5-minute setting'
-    $consoleScript = [IO.File]::ReadAllText((Join-Path $repo 'src/Console/ImagingConsole.ps1'))
+    $consoleScript = (Get-ConsoleCode)
     Assert-Equal ($consoleScript -match 'Test-AgentFolderChanged' -and $consoleScript -match 'GridAd\.Items\.Refresh\(\)') $true 'the console refreshes the Computers tab when an agent checks in'
     Assert-Equal (Format-AgentLastSeen -LastSeen $now -Now $now.AddSeconds(30)) 'Just now' 'just now'
     Assert-Equal (Format-AgentLastSeen -LastSeen $now -Now $now.AddSeconds(90)) '1 min ago' 'a minute ago'
@@ -115,7 +115,7 @@ try {
     Assert-Equal $view.Agent 'v1.35 other key, seen 4 min ago' 'the Agent column says the agent has another console key'
     Assert-Equal ($view.AgentDetail -match 'another console key') $true 'and the tooltip says what to do'
     Assert-Equal (Get-AgentRowView -Check $null -Agent $pcKey -Name 'PC01' -CurrentCode 'c1' -KeyId 'aaaaaaaaaaaa').Agent 'v1.35, seen 4 min ago' 'an agent with this console key'
-    $consoleText = [IO.File]::ReadAllText((Join-Path $repo 'src/Console/ImagingConsole.ps1'))
+    $consoleText = (Get-ConsoleCode)
     Assert-Equal ($consoleText -match '\$noAgent = @\(\$rows \| Where-Object \{ -not \$_.HasAgent \}\) \+ \$otherKey') $true 'Reimage installs the agent again first on a PC with another console key'
     Assert-Equal ($console -match 'Test-AgentKeyMismatch -Agent \$agent') $true 'the reimage stops with a clear reason on a PC with another console key'
     $pc1v.agentVersion = 'abc1234 (2026-11-26 10:00)'
@@ -133,18 +133,18 @@ try {
     # GWHZLG3: DNS gave 10.10.64.51, its agent reported 10.10.2.1. The network fallback tries the agent's first.
     $known = Get-AgentKnownAddresses -CheckIns $rows -Targets @([pscustomobject]@{ Name = 'PC01'; Address = 'pc01.corp.local' }, [pscustomobject]@{ Name = 'PC09'; Address = 'PC09' })
     Assert-Equal "$($known.Keys -join ',')|$($known['pc01.corp.local'] -join ',')" 'pc01.corp.local|10.1.2.34,192.168.56.1' 'the addresses its agent reported, by the address the console uses'
-    Assert-Equal ($(Get-Content -Raw (Join-Path $repo 'src/Console/ImagingConsole.ps1')) -match 'Get-RemoteOnlineState[^\r\n]*-KnownAddress') $true 'the Computers tab checks the network with them'
+    Assert-Equal ($((Get-ConsoleCode)) -match 'Get-RemoteOnlineState[^\r\n]*-KnownAddress') $true 'the Computers tab checks the network with them'
     # Only PCs without an agent checking in get the network check: PC01 checks in, PC02's agent stopped, PC09 has none.
     $toCheck = @(Select-RowsWithoutAgent -Rows @([pscustomobject]@{ Name = 'PC01'; Address = 'pc01' }, [pscustomobject]@{ Name = 'PC02'; Address = 'pc02' }, [pscustomobject]@{ Name = 'PC09'; Address = 'pc09' }) -CheckIns $rows)
     Assert-Equal ($toCheck.Name -join ',') 'PC02,PC09' 'the network check skips PCs whose agent checks in'
     Assert-Equal (@(Select-RowsWithoutAgent -Rows @() -CheckIns $rows).Count) 0 'no rows, nothing to check'
-    Assert-Equal ($(Get-Content -Raw (Join-Path $repo 'src/Console/ImagingConsole.ps1')) -match 'Select-RowsWithoutAgent -Rows \$script:adRows') $true 'the Computers tab checks only those'
+    Assert-Equal ($((Get-ConsoleCode)) -match 'Select-RowsWithoutAgent -Rows \$script:adRows') $true 'the Computers tab checks only those'
 
     # A PC the console can't reach installs the agent itself from <share>\Agent.
     $pub = Join-Path $root 'share/Agent'
     $cfg = New-AgentConfig -StatusFolder '\\srv\Deploy\Status' -PublicKeys @($public) -CheckInSeconds 30
     Assert-Equal (Publish-AgentInstaller -Folder $pub -SourceDir (Join-Path $repo 'src') -Config $cfg) $pub 'the installer folder is made'
-    foreach ($f in @(Get-AgentFileNames) + 'Install-AgentHere.ps1', 'Install-Agent.cmd', 'agent.json') { Assert-Equal (Test-Path (Join-Path $pub $f)) $true "$f is in it" }
+    foreach ($f in @(Get-AgentFileNames) + 'Install-RemoteAgent.ps1', 'Install-Agent.cmd', 'agent.json') { Assert-Equal (Test-Path (Join-Path $pub $f)) $true "$f is in it" }
     Assert-Equal (([IO.File]::ReadAllText((Join-Path $pub 'agent.json')) | ConvertFrom-Json).statusFolder) '\\srv\Deploy\Status' 'agent.json says where to check in'
     Assert-Equal ((Get-ChildItem $pub -Recurse | Where-Object Name -match 'agent-key') -eq $null) $true 'never the private key'
     Assert-Equal (Publish-AgentInstaller -Folder $pub -SourceDir (Join-Path $repo 'src') -Config $cfg) $pub 'publishing again changes nothing and does not fail'
@@ -238,7 +238,7 @@ try {
     Assert-Equal (Test-Path $jobDir) $false 'the console removes the job and its boot image'
     Assert-Equal ($null -eq (Get-AgentJob -StatusFolder $status -Serial 'To be filled by O.E.M.')) $true 'a shared serial never has a job'
 
-    # The Dashboard's Retry failed apps: an install apps job with the packs next to it and one signed hash of them.
+    # Install an app (Computers tab): an install apps job with the packs next to it and one signed hash of them.
     $appRoot = Join-Path $root 'Applications'
     New-Item -ItemType Directory -Path (Join-Path $appRoot 'Google Chrome/files') -Force | Out-Null
     Set-Content (Join-Path $appRoot 'Google Chrome/app.json') '{ "command": "msiexec /i chrome.msi /qn" }'
@@ -374,6 +374,26 @@ try {
     Assert-Equal ((Get-Content -Raw $txt2) -like 'GWHZLG3 (Dell Inc. Latitude 5521) - Ready*') $true 'DeployResult.txt made again: Ready'
     Assert-Equal ($null -eq (Sync-AgentBitLockerCheck -ToolDir $tool2 -ResultPath $txt2 -BitLocker $on -Now $now)) $true 'passed in deploy-result.json: not checked again'
 
+    # Every check again once a day while one did not pass (Test-Deployment.ps1 by hand before 2026-12-06).
+    $tool3 = Join-Path $root 'ToolDir3'; New-Item -ItemType Directory -Path $tool3 -Force | Out-Null
+    $txt3 = Join-Path $root 'DeployResult3.txt'
+    $drvChecks = @(@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, @{ name = 'Device drivers'; result = 'Warning'; detail = '1 device without a driver' })
+    Save-LocalDeployResult -Deploy $dep2 -Checks $drvChecks -Fields @{ plan = @{ drivers = $true } } -Path (Join-Path $tool3 'deploy-result.json')
+    [ordered]@{ id = 'GWHZLG3'; serial = 'GWHZLG3'; state = 'Warning'; warnings = @('Post-deploy checks: Warning 1/2: Device drivers'); checks = $drvChecks } |
+        ConvertTo-Json -Depth 5 | Set-Content (Join-Path $status 'GWHZLG3.json')
+    $same = [pscustomobject]@{ Results = @([pscustomobject]@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, [pscustomobject]@{ name = 'Device drivers'; result = 'Warning'; detail = '1 device without a driver' }) }
+    $fixed = [pscustomobject]@{ Results = @([pscustomobject]@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, [pscustomobject]@{ name = 'Device drivers'; result = 'Passed'; detail = 'Every device has a driver' }) }
+    $re = @{ ToolDir = $tool3; ResultPath = $txt3; StatusFolder = $status; Serial = 'GWHZLG3'; Now = $now }
+    Assert-Equal @(Sync-AgentDeployChecks @re -Run $same).Count 0 'nothing changed: nothing written'
+    $ch = @(Sync-AgentDeployChecks @re -Run $fixed)
+    Assert-Equal "$($ch.Count)|$($ch[0].name)|$($ch[0].result)" '1|Device drivers|Passed' 'only the check that changed'
+    $saved = Get-Content -Raw (Join-Path $status 'GWHZLG3.json') | ConvertFrom-Json
+    Assert-Equal "$($saved.state)|$(@($saved.warnings).Count)" 'Succeeded|0' 'the Dashboard row is Ready again'
+    Assert-Equal ((Get-Content -Raw $txt3) -like 'GWHZLG3 (Dell Inc. Latitude 5521) - Ready*') $true 'DeployResult.txt says Ready'
+    Assert-Equal @(Sync-AgentDeployChecks @re -Run $fixed).Count 0 'everything passes: not run again'
+    $agentScript = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/ImagingAgent.ps1')
+    Assert-Equal ($agentScript -match '(?s)nextRecheck = \(Get-Date\)\.AddHours\(24\).{0,80}Sync-AgentDeployChecks') $true 'the agent runs them once a day'
+
     # Where a new PC's agent checks in: the folder WinPE reported to, or for a USB deploy that could not reach the
     # share (status kept on the stick), the share's Status folder from the settings.
     $shareSettings = [pscustomobject]@{ share = [pscustomobject]@{ path = '\\srv\Deploy\' } }
@@ -387,7 +407,7 @@ try {
     Assert-Equal "$($cfg.checkInSeconds)|$(@($cfg.publicKeys).Count)" '10|1' 'agent.json: at least 10 seconds, empty keys left out'
 
     $agentScript = [IO.File]::ReadAllText((Join-Path $repo 'src/ImagingAgent.ps1'))
-    $consoleText = [IO.File]::ReadAllText((Join-Path $repo 'src/Console/ImagingConsole.ps1'))
+    $consoleText = (Get-ConsoleCode)
     Assert-Equal ($consoleText -notmatch 'mstsc|RemoteSupport|MeshCentral|BtnAdSupport|BtnDashSupport') $true 'no remote access code in the console'
     $module = [IO.File]::ReadAllText((Join-Path $repo 'src/ImagingAgent.psm1'))
     Assert-Equal ($module -match 'fDenyTSConnections -Value 0|-Name Shadow -Value') $false 'the agent never turns Remote Desktop on'
@@ -424,8 +444,9 @@ $install = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Install-RemoteAge
 Assert-Equal ($install -match 'Grant-StatusFolderAccess -StatusFolder \$StatusFolder') $true 'Install agent gives Domain Computers their rights on the Status folder first'
 Assert-Equal ($install -match 'Get-RemoteAgentProblem') $true 'and reads the agent''s log when it does not check in'
 Assert-Equal (Get-AgentLogProblem -State ([pscustomobject]@{ Lines = @(); State = 'Ready'; Result = '0x1' })) 'The agent never started (task Ready, last result 0x1)' 'the state read on the PC gives the same reason'
-$here = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Install-AgentHere.ps1')
-Assert-Equal "$($install -match '-ScriptBlock \(Get-AgentStateScript\)')|$($here -match 'Get-AgentLocalState')" 'True|True' 'both installs read the agent''s log and task the same way'
+Assert-Equal "$($install -match '-ScriptBlock \(Get-AgentStateScript\)')|$($install -match 'Get-AgentLocalState')" 'True|True' 'both installs (over the network and -Here) read the agent''s log and task the same way'
+$cmd = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Install-Agent.cmd')
+Assert-Equal ($cmd -match 'Install-RemoteAgent\.ps1" -Here') $true 'Install-Agent.cmd runs the one installer with -Here'
 Assert-Equal ((Get-AgentStateScript).ToString() -match 'ImagingAgent\.log' -and (Get-AgentStateScript).ToString() -notmatch 'Get-Agent') $true 'the state script uses nothing from the module (it runs on the PC)'
 
 # The local channel: the agent restarts its own PC into WinPE with the console's steps.
@@ -456,11 +477,11 @@ Assert-Equal ($media -match 'agent-public-key\.xml') $true 'the build puts the c
 $start = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Start-RemoteReimage.ps1')
 Assert-Equal ($start -match 'New-AgentJob' -and $start -notmatch 'Invoke-LocalDiskBoot|Get-RemoteComputerInfo|Start-PcOverNetwork') $true 'reimage goes through the agent only, never over WinRM or the admin share'
 Assert-Equal ($start -match "Not reimaged: it has no agent") $true 'a PC without an agent is skipped, with nothing changed on it'
-$console = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Console/ImagingConsole.ps1')
+$console = (Get-ConsoleCode)
 Assert-Equal ($console -match 'Start-AgentInstall -Rows \$noAgent') $true 'Reimage installs the agent first on a PC without one'
 Assert-Equal ($console -match 'if \(\$script:bootBuilding -or \$p\.WaitingAgent\) \{ return \}') $true 'and starts the reimage only once the agent install and the boot image build are both done'
 Assert-Equal ($console -match 'Find-AgentCheckIn -CheckIns \$checkIns -ComputerName \$_\.Name; \$a -and \$a\.Online') $true 'only the PCs whose agent checks in then are reimaged'
-Assert-Equal ($console -match "not in the domain, so it can't have the agent") $true 'a PC outside the domain is refused (USB stick)'
+Assert-Equal ($console -match "is not a computer in Active Directory: reimage it from the USB stick") $true 'a PC outside the domain is not listed (USB stick)'
 Assert-Equal ($console -match "'-StatusFolder'.*'-KeyRoot'") $true 'the console tells the reimage where the agents check in and which key signs'
 Assert-Equal ($console -match 'Install-RemoteAgent\.ps1') $true 'Install agent puts it on PCs imaged before'
 $xaml = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Console/MainWindow.xaml')
@@ -475,8 +496,7 @@ foreach ($m in Get-ChildItem (Join-Path $repo 'src') -Filter *.psm1) {
     foreach ($x in [regex]::Matches([IO.File]::ReadAllText($m.FullName), '(?m)^function\s+([\w-]+)')) { $toolFunctions[$x.Groups[1].Value] = $m.Name }
 }
 foreach ($s in @(@{ File = 'src/ImagingAgent.ps1'; Modules = @('ScriptLog.psm1', 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1', 'PcHealth.psm1', 'TaskPack.psm1') },
-                 @{ File = 'src/Install-AgentHere.ps1'; Modules = @('RemoteReimage.psm1', 'ImagingAgent.psm1') },
-                 @{ File = 'src/Retry-FailedApps.ps1'; Modules = @('ScriptLog.psm1', 'AppPack.psm1', 'DeployStatus.psm1') })) {
+                 @{ File = 'src/Install-RemoteAgent.ps1'; Modules = @('RemoteReimage.psm1', 'ImagingAgent.psm1', 'BuildSteps.psm1') })) {
     $text = [IO.File]::ReadAllText((Join-Path $repo $s.File))
     foreach ($m in $s.Modules) { Assert-Equal ($text -match [regex]::Escape("'$m'")) $true "$($s.File) imports $m" }
     $ast = [Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$null)
@@ -503,7 +523,7 @@ foreach ($f in 'src/ImagingAgent.psm1', 'src/RemoteReimage.psm1') {
 }
 
 # WinPE and Windows PowerShell 5.1 read these files: ASCII only.
-foreach ($f in 'src/ImagingAgent.psm1', 'src/ImagingAgent.ps1', 'src/Install-RemoteAgent.ps1', 'src/Install-AgentHere.ps1', 'src/Install-Agent.cmd') {
+foreach ($f in 'src/ImagingAgent.psm1', 'src/ImagingAgent.ps1', 'src/Install-RemoteAgent.ps1', 'src/Install-Agent.cmd') {
     $bytes = [IO.File]::ReadAllBytes((Join-Path $repo $f))
     Assert-Equal (@($bytes | Where-Object { $_ -gt 127 }).Count) 0 "$f is ASCII"
 }

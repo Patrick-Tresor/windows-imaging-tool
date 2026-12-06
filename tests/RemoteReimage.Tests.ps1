@@ -111,13 +111,6 @@ try {
     $two = @(Read-ReimageTargets -Path $tf)
     Assert-Equal $two.Count 2 'two PCs are two targets'
     Assert-Equal $two[1].address 'PC2' 'a PC with no DNS name is reached by its name'
-    Assert-Equal $two[0].local $false 'a PC from Active Directory is not local'
-    # A PC outside the domain, found by IP: its own account file, and no OU to join back into.
-    ConvertTo-Json -InputObject @([ordered]@{ name = '10.1.2.40'; address = '10.1.2.40'; ou = 'OU=X,DC=corp,DC=local'; local = $true; credentialFile = 'C:\Temp\c.xml' }) | Set-Content -Path $tf
-    $loc = @(Read-ReimageTargets -Path $tf)
-    Assert-Equal $loc[0].local $true 'a PC outside the domain is local'
-    Assert-Equal $loc[0].credentialFile 'C:\Temp\c.xml' 'it keeps its own account file'
-    Assert-Equal $loc[0].ou '' 'it has no OU to join back into'
     # Both runs (Install agent, Reimage): the console's file, deleted once read, plus names typed as one string.
     ConvertTo-Json -InputObject @([ordered]@{ name = 'PC1'; address = 'pc1.corp.local' }) | Set-Content -Path $tf
     $list = @(Get-ReimageTargetList -TargetsFile $tf -Computers 'pc2.corp.local, PC3')
@@ -132,7 +125,6 @@ foreach ($f in 'src/Install-RemoteAgent.ps1', 'src/Start-RemoteReimage.ps1') {
 }
 
 # Remoting errors become one line saying what to do
-Assert-Equal ((Get-RemotingProblemText -Message 'Access is denied to \\10.1.2.40\ADMIN$' -Account '10.1.2.40\Pat' -Local) -like '*built-in Administrator*') $true 'a local account refused admin rights points to the built-in Administrator'
 Assert-Equal ((Get-RemotingProblemText -Message 'Connecting to remote server PC1 failed: The WinRM client cannot process the request. ... add the destination computer to the TrustedHosts configuration setting.' -Account 'CORP\svc') -like '*not in the domain*') $true 'a TrustedHosts error says the console PC is not in the domain'
 Assert-Equal ((Get-RemotingProblemText -Message 'Connecting to remote server PC1 failed with the following error message : Access is denied.' -Account 'CORP\svc') -like 'CORP\svc is not an administrator*') $true 'access denied names the account'
 Assert-Equal ((Get-RemotingProblemText -Message "first line`nsecond line" -Account 'x')) 'first line' 'another error keeps its first line'
@@ -225,14 +217,6 @@ try {
     $s = Get-RemoteOnlineState -ComputerName '127.0.0.1' -Port $closedPort -SmbPort $closedPort -OtherPorts $sp -TimeoutMs 2000
     Assert-Equal $s['127.0.0.1'].State 'No access' 'a PC that answers on another port only is on, with both ways blocked'
     Assert-Equal $s['127.0.0.1'].Online $false 'no way in is not online'
-    # DPF5VT945 (Patrick, 2026-11-27): only the RPC port 135 answers, so the agent goes in over WMI.
-    $s = Get-RemoteOnlineState -ComputerName '127.0.0.1' -Port $closedPort -SmbPort $closedPort -OtherPorts $sp -RpcPort $sp -TimeoutMs 2000
-    Assert-Equal $s['127.0.0.1'].State 'Yes (WMI)' 'a PC that answers on the RPC port only is reached over WMI'
-    Assert-Equal $s['127.0.0.1'].Method 'Wmi' 'WMI is the last way in'
-    Assert-Equal $s['127.0.0.1'].Online $true 'WMI counts as online'
-    Assert-Equal $s['127.0.0.1'].Rpc $true 'the check says the RPC port answered'
-    $s = Get-RemoteOnlineState -ComputerName '127.0.0.1' -Port $closedPort -SmbPort $sp -OtherPorts $sp -RpcPort $sp -TimeoutMs 2000
-    Assert-Equal $s['127.0.0.1'].Method 'Smb' 'the admin share before WMI when both answer'
     $s = Get-RemoteOnlineState -ComputerName '127.0.0.1' -Port $closedPort -SmbPort $closedPort -OtherPorts $closedPort -TimeoutMs 2000
     Assert-Equal $s['127.0.0.1'].State 'No answer' 'a PC that answers on no port says No answer'
     $s = Get-RemoteOnlineState -ComputerName 'localhost.pc-that-does-not-exist.invalid' -Port $wp -SmbPort $sp -OtherPorts $closedPort -TimeoutMs 2000
@@ -274,47 +258,6 @@ Assert-Equal ($clock.ElapsedMilliseconds -ge 500) $true 'QuietMs 0 waits the who
 $clock.Restart()
 Wait-PortProbes -Task @($quick) -TimeoutMs 10000 -QuietMs 5000
 Assert-Equal ($clock.ElapsedMilliseconds -lt 1000) $true 'all done: no waiting at all'
-# Name and IP agree: DNS can give an old address where another PC answers now (Patrick, 2026-11-23).
-function New-TestNbstatAnswer([string]$Name) {
-    $b = [Collections.Generic.List[byte]]::new()
-    $b.AddRange([byte[]]@(0x49, 0x54, 0x84, 0x00, 0, 0, 0, 1, 0, 0, 0, 0, 0x20))
-    $b.AddRange([byte[]](@(0x43, 0x4B) + @(0x41) * 30)); $b.Add(0)
-    $b.AddRange([byte[]]@(0, 0x21, 0, 1, 0, 0, 0, 0, 0, 37, 2))
-    foreach ($e in @(@('CORP', 0x84), @($Name, 0x04))) {
-        $b.AddRange([Text.Encoding]::ASCII.GetBytes($e[0].PadRight(15))); $b.Add(0); $b.Add([byte]$e[1]); $b.Add(0)
-    }
-    , $b.ToArray()
-}
-$req = New-NbstatRequest
-Assert-Equal $req.Length 50 'the node status request is 50 bytes'
-Assert-Equal ([Text.Encoding]::ASCII.GetString($req, 13, 4)) 'CKAA' 'the request asks for the * name'
-Assert-Equal (ConvertFrom-NbstatResponse (New-TestNbstatAnswer 'GWHZLG3')) 'GWHZLG3' 'the computer name is the unique <00> name, not the domain group'
-Assert-Equal (ConvertFrom-NbstatResponse ([byte[]]@(1, 2, 3))) '' 'a short answer names nobody'
-$pick = Select-ComputerAddress -Name 'gwhzlg3.corp.local' -Candidates '10.1.2.33', '10.1.2.34' -Names @{ '10.1.2.33' = 'LAB-07'; '10.1.2.34' = 'GWHZLG3' }
-Assert-Equal $pick.Ip '10.1.2.34' 'the address that answers with the name wins over the first DNS address'
-Assert-Equal "$($pick.OldIp) $($pick.OtherName)" '10.1.2.33 LAB-07' 'the old address and who has it now are kept for the detail'
-$pick = Select-ComputerAddress -Name 'GWHZLG3' -Candidates '10.1.2.33' -Names @{ '10.1.2.33' = 'LAB-07' }
-Assert-Equal "$($pick.Ip)" '' 'an address where another PC answers is never used'
-$pick = Select-ComputerAddress -Name 'GWHZLG3' -Candidates '10.1.2.33', '10.1.2.40' -Names @{ '10.1.2.33' = 'LAB-07' }
-Assert-Equal $pick.Ip '10.1.2.40' 'an address that does not say its name is kept when the other is someone else'
-$pick = Select-ComputerAddress -Name 'GWHZLG3' -Candidates '10.1.2.33' -Names @{}
-Assert-Equal $pick.Ip '10.1.2.33' 'no NetBIOS answer (firewall): the DNS address is kept'
-Assert-Equal (Select-ComputerAddress -Name 'A-VERY-LONG-PC-NAME' -Candidates '10.0.0.1' -Names @{ '10.0.0.1' = 'A-VERY-LONG-PC-' }).OtherName '' 'NetBIOS names are compared on 15 characters'
-# A local UDP listener stands in for the PC's port 137.
-$nbUdp = [Net.Sockets.UdpClient]::new([Net.IPEndPoint]::new([Net.IPAddress]::Loopback, 0))
-try {
-    $nbPort = $nbUdp.Client.LocalEndPoint.Port
-    $recv = $nbUdp.ReceiveAsync()
-    $ask = [powershell]::Create().AddScript({ param($m, $p) Import-Module $m; (Get-NetBiosComputerNames -Address '127.0.0.1' -Port $p -TimeoutMs 3000)['127.0.0.1'] }).AddArgument((Join-Path $repo 'src/RemoteReimage.psm1')).AddArgument($nbPort)
-    $run = $ask.BeginInvoke()
-    Assert-Equal ($recv.Wait(3000)) $true 'the node status request reaches the PC'
-    $answer = New-TestNbstatAnswer 'PC-42'
-    [void]$nbUdp.Send($answer, $answer.Length, $recv.Result.RemoteEndPoint)
-    $got = @($ask.EndInvoke($run))[0]
-    Assert-Equal $got 'PC-42' 'each address is asked for its name over UDP'
-    $ask.Dispose()
-} finally { $nbUdp.Close() }
-Assert-Equal (Get-OnlineSummaryText -Rows @([pscustomobject]@{ Name = 'GWHZLG3'; State = 'Old DNS'; HasAgent = $false })) '0 of 1 can be reimaged now. GWHZLG3: DNS gives an old address, where another PC answers now. Search it by its IP address.' 'the status line says the DNS address is old'
 
 $t = Get-OnlineSummaryText -Rows @([pscustomobject]@{ Name = 'PC1'; State = 'Yes'; HasAgent = $true }, [pscustomobject]@{ Name = '2J14HL3'; State = ''; HasAgent = $true }, [pscustomobject]@{ Name = 'PC3'; State = 'No access'; HasAgent = $false })
 Assert-Equal ($t -like '2 of 3 can be reimaged now. PC3: on, but its firewall blocks*Install agent*') $true 'the status line counts PCs whose agent checks in and names a blocked PC'
@@ -359,34 +302,6 @@ try {
     Assert-Equal $out[0] '4:/set {r} ramdisksdidevice partition=C:' 'each bcdedit step keeps its own arguments over the admin share'
     Assert-Equal $out[-1] '60' 'the arguments after the steps arrive too'
 } finally { Remove-Item $run -Recurse -Force -ErrorAction SilentlyContinue }
-# Without WinRM and file sharing: WMI, the files carried in a registry key.
-Assert-Equal (@(Split-WmiText -Text ('x' * 10) -Size 4) -join '|') 'xxxx|xxxx|xx' 'long text is cut for registry values'
-Assert-Equal @(Split-WmiText -Text '').Count 0 'no text, no value'
-$boot = Get-WmiBootstrapScript -Key 'SOFTWARE\ImagingTool\Remote\ab12' -Folder 'C:\Windows\Temp\ImagingTool-ab12'
-$errors = $null; [void][Management.Automation.Language.Parser]::ParseInput($boot, [ref]$null, [ref]$errors)
-Assert-Equal @($errors).Count 0 'the WMI bootstrap script parses'
-Assert-Equal ($boot -match "'Registry::HKEY_LOCAL_MACHINE\\SOFTWARE\\ImagingTool\\Remote\\ab12'") $true 'the bootstrap reads its own key'
-Assert-Equal ($boot -match '(?s)finally \{\s*Set-ItemProperty -LiteralPath \$k -Name ''done''') $true 'the bootstrap always says when it is done'
-Assert-Equal ([Text.Encoding]::Unicode.GetBytes($boot).Length * 4 / 3 -lt 8000) $true 'the bootstrap fits on a command line'
-Assert-Equal ((Get-WmiProblemText -Message 'WMI on 10.10.2.115: The RPC server is unavailable. (Exception from HRESULT: 0x800706BA)') -like '*WMI-In*') $true 'blocked WMI ports say which firewall rule to allow'
-Assert-Equal ((Get-WmiProblemText -Message 'Access is denied.') -like '*not an administrator*') $true 'access denied over WMI says the account is not an admin'
-$isAdmin = $false
-if ([Environment]::OSVersion.Platform -eq 'Win32NT') { $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
-if ($isAdmin) {
-    # The whole WMI way, on this PC: DCOM to itself, the registry key, Win32_Process, the result back.
-    $ch = Open-RemoteChannel -ComputerName 'localhost' -Method Wmi
-    $dir = Join-Path ([IO.Path]::GetTempPath()) ("wmi-" + [guid]::NewGuid())
-    try {
-        $out = @(Invoke-RemoteChannel -Channel $ch -ArgumentList 'a b', 3, @('x', 'y') -ScriptBlock { param($Text, $N, $List) "$Text|$($N * 2)|$($List -join '+')"; 'second' } -TimeoutSeconds 120)
-        Assert-Equal ($out -join ',') 'a b|6|x+y,second' 'over WMI the arguments arrive and every output comes back'
-        Assert-Throws { Invoke-RemoteChannel -Channel $ch -ScriptBlock { throw 'it broke' } -TimeoutSeconds 120 } 'an error on the PC is thrown over WMI'
-        New-Item -ItemType Directory -Path $dir | Out-Null
-        $src = Join-Path $dir 'src.bin'; $bytes = [byte[]](0..255) * 2000; [IO.File]::WriteAllBytes($src, $bytes)
-        Copy-ToRemoteChannel -Channel $ch -Path $src -Destination (Join-Path $dir 'dst.bin')
-        Assert-Equal ((Get-FileHash (Join-Path $dir 'dst.bin')).Hash) ((Get-FileHash $src).Hash) 'a file copied over WMI arrives whole'
-        Assert-Equal (Test-Path 'HKLM:\SOFTWARE\ImagingTool\Remote\*') $false 'the registry key is removed after each run'
-    } finally { Close-RemoteChannel $ch; Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
-} else { Write-Host 'Skipped the WMI channel run: needs Windows and an administrator' }
 $mod = Get-Content -Raw (Join-Path $repo 'src/RemoteReimage.psm1')
 Assert-Equal ($mod -match 'GetNetworkCredential\(\)\.Password, \$Credential\.UserName') $true 'the share password goes to WNetAddConnection2, never on a command line'
 foreach ($f in 'Invoke-LocalDiskBoot') {
@@ -407,7 +322,7 @@ foreach ($f in 'src/RemoteReimage.psm1', 'src/Start-RemoteReimage.ps1') {
 # The Computers tab shows each PC's IP address: the one the online check reached, or the IP a PC was found by.
 $mainXaml = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../src/Console/MainWindow.xaml')
 Assert-Equal ($mainXaml -match 'Header="IP address" Binding="\{Binding IpAddress\}"') $true 'the Computers grid has an IP address column'
-$consoleText = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../src/Console/ImagingConsole.ps1')
+$consoleText = (Get-ConsoleCode)
 Assert-Equal ($consoleText -match '\$row\.IpAddress = \$ip') $true 'each Computers row gets its IP address'
 Assert-Equal ($consoleText -match 'Get-RemoteOnlineState -ComputerName \$Names -KnownAddress \$Known') $true 'the online check tries the addresses the agents reported'
 # The list shows before the online check is done: the check runs in its own runspace (Patrick, 2026-11-25).

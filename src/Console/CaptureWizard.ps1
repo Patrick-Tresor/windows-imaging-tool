@@ -89,7 +89,7 @@ function Show-CaptureWizard {
     $w.TxtDiskFileStatus.Visibility = if (Find-QemuImg) { 'Collapsed' } else { 'Visible' }
     $w.BtnDiskFileBrowse.Add_Click({
         $dlg = [Windows.Forms.OpenFileDialog]::new()
-        $dlg.Filter = 'VM disk files (*.vmdk;*.vhdx;*.vhd;*.vdi;*.qcow2)|*.vmdk;*.vhdx;*.vhd;*.vdi;*.qcow2|All files (*.*)|*.*'
+        $dlg.Filter = 'VM disk files (*.vmdk;*.vhdx;*.vhd)|*.vmdk;*.vhdx;*.vhd'
         if ($w.TxtDiskFile.Text -and (Test-Path -LiteralPath (Split-Path -Parent $w.TxtDiskFile.Text))) { $dlg.InitialDirectory = Split-Path -Parent $w.TxtDiskFile.Text }
         if ($dlg.ShowDialog() -eq 'OK') { $w.TxtDiskFile.Text = $dlg.FileName }
     })
@@ -159,7 +159,7 @@ function Show-CaptureWizard {
         & $stopCheck
         $c = & $getChoice
         $state.CheckedDisk = $c.DiskFile
-        $state.Checklist = Get-CaptureDiskChecklist -DiskPath $c.DiskFile -QemuImg (Find-QemuImg) -VBoxManage (Find-VBoxManage)
+        $state.Checklist = Get-CaptureDiskChecklist -DiskPath $c.DiskFile -QemuImg (Find-QemuImg)
         if ($state.Checklist.Passed) {
             $id = [guid]::NewGuid().ToString('N')
             $state.ResultPath = Join-Path $env:TEMP "capture-check-$id.json"

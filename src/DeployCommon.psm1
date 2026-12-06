@@ -568,8 +568,8 @@ function New-DeployedMarker {
 function Find-UnstartedDeployment {
     <#
     .SYNOPSIS
-        Looks on this PC's volumes for a Windows this tool deployed that has never started (\Temp\deployed.json, or \Deploy\deployed.json from older versions,
-        with this PC's serial). Found means the PC restarted into WinPE again, usually from a USB stick left in,
+        Looks on this PC's volumes for a Windows this tool deployed that has never started (\Temp\deployed.json with this PC's
+        serial). Found means the PC restarted into WinPE again, usually from a USB stick left in,
         so an Unattended countdown must not wipe it a second time. Returns the marker or $null.
     #>
     param(
@@ -583,16 +583,14 @@ function Find-UnstartedDeployment {
         # .NET calls, not Join-Path/Test-Path/Get-Content: a volume PowerShell has no drive for (the old Windows
         # partition at C: on a BitLocker or not-yet-ready disk) makes those throw "A drive with the name 'C' does
         # not exist", which stopped the deploy before the wizard opened.
-        foreach ($folder in 'Temp', 'Deploy') {
-            try {
-                $path = [IO.Path]::Combine($r, $folder, 'deployed.json')
-                if (-not [IO.File]::Exists($path)) { continue }
-                $m = [IO.File]::ReadAllText($path) | ConvertFrom-Json
-            } catch { continue }
-            if ("$($m.serial)" -eq $Serial) {
-                $m | Add-Member -NotePropertyName path -NotePropertyValue $path -Force
-                return $m
-            }
+        try {
+            $path = [IO.Path]::Combine($r, 'Temp', 'deployed.json')
+            if (-not [IO.File]::Exists($path)) { continue }
+            $m = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+        } catch { continue }
+        if ("$($m.serial)" -eq $Serial) {
+            $m | Add-Member -NotePropertyName path -NotePropertyValue $path -Force
+            return $m
         }
     }
     $null
@@ -776,12 +774,9 @@ function Resolve-DriverPack {
 }
 
 function Find-ContentRoot {
-    # USB first: any volume labelled DEPLOY that holds an Images folder. Otherwise the content service when the settings
-    # name one and it answers (HTTP, for networks that drop file sharing), else map the share from settings.
+    # USB first: any volume labelled DEPLOY that holds an Images folder. Otherwise map the share from settings.
     # Decrypt: turns the share password the console encrypted in the settings into text (Get-ShareCredential).
-    # ContentService: Deploy-Image's scriptblock that tries the content service at each address it gets and returns the
-    # content root it made (X:\HttpContent\), or $null to go on to the share.
-    param([string]$SettingsPath, [scriptblock]$Decrypt, [scriptblock]$ContentService)
+    param([string]$SettingsPath, [scriptblock]$Decrypt)
     $networkStick = $null
     foreach ($vol in Get-Volume | Where-Object { $_.DriveLetter -and $_.FileSystemLabel -eq 'DEPLOY' }) {
         $root = "$($vol.DriveLetter):\"
@@ -794,10 +789,9 @@ function Find-ContentRoot {
 
     if (-not $SettingsPath -or -not (Test-Path $SettingsPath)) { throw 'No DEPLOY volume found and no settings file to locate a network share.' }
     $settings = Get-Content -Raw $SettingsPath | ConvertFrom-Json
-    $serviceUrl = Get-ContentServiceUrl $settings
-    if (-not $settings.share.path -and -not $serviceUrl) { throw 'No DEPLOY volume found and no share configured.' }
+    if (-not $settings.share.path) { throw 'No DEPLOY volume found and no share configured.' }
 
-    Write-DeployLog "Waiting for network to reach $(@($serviceUrl, $settings.share.path | Where-Object { $_ }) -join ' or ')"
+    Write-DeployLog "Waiting for network to reach $($settings.share.path)"
     Invoke-Native -FilePath 'wpeutil.exe' -ArgumentList @('WaitForNetwork')
     # WaitForNetwork returns at once even with no cable (GWHZLG3, on Wi-Fi in Windows: "System error 53" 20 s later).
     $net = Wait-DeployNetwork
@@ -822,79 +816,9 @@ function Find-ContentRoot {
     # where the server's full name was not known.
     if ($settings.share.path) { $hosts += @(Get-ShareDomainHost -SharePath $settings.share.path -User $cred.User) }
 
-    # The share first: DISM applies straight from it. When it can't be reached and a content service is set, the content
-    # service (HTTP) instead. A quick port 445 check skips a share that is blocked, instead of waiting on net use.
-    $shareServer = if ("$($settings.share.path)" -match '^\\\\([^\\]+)') { $Matches[1] } else { '' }
-    $useService = $serviceUrl -and $ContentService
-    if ($settings.share.path) {
-        $smbOpen = (-not $useService) -or (Test-SmbReachable -Hosts (@($shareServer) + $hosts))
-        if ($smbOpen) {
-            try {
-                $used = Connect-DeployShare -LocalName 'Z:' -SharePath $settings.share.path -OtherHosts $hosts -User $cred.User -Password $cred.Password
-                Write-DeployLog "Using network content at Z:\ ($used)"
-                return 'Z:\'
-            } catch {
-                if (-not $useService) { throw }
-                Write-DeployLog "The share $($settings.share.path) did not connect ($($_.Exception.Message)): trying the content service" -Level WARN
-            }
-        } else {
-            Write-DeployLog "Port 445 (file sharing) on $shareServer does not answer: trying the content service" -Level WARN
-        }
-    }
-    if (-not $useService) { throw 'No share configured and no content service to load the deployment from.' }
-    $urls = @(Get-ContentServiceCandidates -Url $serviceUrl -ShareServer $shareServer -OtherHosts $hosts -User $cred.User)
-    $root = & $ContentService $urls
-    if ($root) { return $root }
-    $shareNote = if ($settings.share.path) { "; the share $($settings.share.path) did not connect either" } else { '' }
-    throw "The content service did not answer at $($urls -join ', ')$shareNote."
-}
-
-function Test-SmbReachable {
-    <#
-    .SYNOPSIS
-        WinPE: whether any of these hosts takes a TCP connection on port 445 (file sharing) within a few seconds.
-    #>
-    param([string[]]$Hosts, [int]$TimeoutMs = 3000)
-    foreach ($h in @($Hosts | Where-Object { $_ } | Select-Object -Unique)) {
-        $tcp = New-Object Net.Sockets.TcpClient
-        try {
-            $wait = $tcp.BeginConnect($h, 445, $null, $null)
-            if ($wait.AsyncWaitHandle.WaitOne($TimeoutMs) -and $tcp.Connected) { return $true }
-        } catch { } finally { $tcp.Close() }
-    }
-    $false
-}
-
-function Get-ContentServiceUrl($Settings) {
-    # deploy-settings contentService.url (http://SERVER:8080), or '' when there is no content service.
-    if ($Settings -and $Settings.PSObject.Properties['contentService'] -and $Settings.contentService -and $Settings.contentService.PSObject.Properties['url']) {
-        return "$($Settings.contentService.url)".Trim().TrimEnd('/')
-    }
-    ''
-}
-
-function Get-ContentServiceCandidates {
-    # The content service's address, then the same port on the other names and addresses of its server when it is the
-    # share's server or a short name (full name, IPs from share-hosts.json, short name + the share account's domain).
-    param([Parameter(Mandatory)][string]$Url, [string]$ShareServer, [string[]]$OtherHosts, [string]$User)
-    $out = [Collections.Generic.List[string]]::new()
-    $out.Add($Url.TrimEnd('/'))
-    $u = $null
-    if (-not [Uri]::TryCreate($Url, [UriKind]::Absolute, [ref]$u)) { return @($out) }
-    $hostName = $u.Host
-    $short = $hostName -notmatch '\.'
-    $same = $ShareServer -and ($hostName -eq $ShareServer -or $hostName.Split('.')[0] -eq $ShareServer.Split('.')[0])
-    if (-not $same -and -not $short) { return @($out) }
-    $extra = @(if ($same) { $OtherHosts })
-    if ($short -and $hostName -notmatch '^\d+(\.\d+){3}$') {
-        $domain = if ("$User" -match '^([^\\]+)\\') { $Matches[1] } elseif ("$User" -match '@([^@]+)$') { $Matches[1] } else { '' }
-        if ($domain -match '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$') { $extra += "$hostName.$domain" }
-    }
-    foreach ($h in @($extra | Where-Object { "$_".Trim() })) {
-        $c = "http://$("$h".Trim()):$($u.Port)"
-        if (-not $out.Contains($c) -and "$h".Trim() -ne $hostName) { $out.Add($c) }
-    }
-    @($out)
+    $used = Connect-DeployShare -LocalName 'Z:' -SharePath $settings.share.path -OtherHosts $hosts -User $cred.User -Password $cred.Password
+    Write-DeployLog "Using network content at Z:\ ($used)"
+    'Z:\'
 }
 
 function Get-ShareDomainHost {
@@ -1117,21 +1041,18 @@ function Get-ShareCredential {
 }
 
 function Get-DiskConversionCommand {
-    # The command that converts a VM disk file to a VHD Windows can mount, or $null when it is a VHD or VHDX already.
-    # qemu-img converts qcow2, raw, vmdk and vdi. VirtualBox's VBoxManage converts vmdk and vdi.
+    # The command that converts a VMware disk (VMDK) to a VHD Windows can mount, with qemu-img, or $null when it is a
+    # VHD or VHDX already. Other disk formats are refused.
     param(
         [Parameter(Mandatory)][string]$SourcePath,
         [Parameter(Mandatory)][string]$DestinationPath,
-        [string]$QemuImg,
-        [string]$VBoxManage
+        [string]$QemuImg
     )
     $ext = [IO.Path]::GetExtension($SourcePath).ToLowerInvariant()
     if ($ext -in '.vhd', '.vhdx') { return $null }
+    if ($ext -ne '.vmdk') { throw "$(Split-Path $SourcePath -Leaf) is not a VMDK, VHD or VHDX disk: only those are captured." }
     if ($QemuImg) { return @{ FilePath = $QemuImg; ArgumentList = @('convert', '-p', '-O', 'vpc', $SourcePath, $DestinationPath) } }
-    if ($VBoxManage -and $ext -in '.vmdk', '.vdi') {
-        return @{ FilePath = $VBoxManage; ArgumentList = @('clonemedium', 'disk', $SourcePath, $DestinationPath, '--format', 'VHD') }
-    }
-    throw "Cannot convert $(Split-Path $SourcePath -Leaf) to VHD. Install qemu-img (for qcow2, raw, vmdk and vdi) or VirtualBox (for vmdk and vdi)."
+    throw "Cannot convert $(Split-Path $SourcePath -Leaf) to VHD: install qemu-img (QEMU for Windows)."
 }
 
 function Get-OfflineImageState {
@@ -1302,7 +1223,7 @@ function New-EraseReport {
 
 #endregion
 
-Export-ModuleMember -Function Test-GenericComputerName, Test-SmbReachable, Get-WinPEDriverPlan, New-WinPEDriverStaging, Get-WinPEDriverResults, Get-WinPEBuildKey, Get-WinPEBuildCacheDir, Find-WinPEBuildCache, Save-WinPEBuildCache, Get-WinPEPackCopyPlan, Format-ConsoleText, Set-DeployConsole, Test-WinPE, Set-DeployConsoleWindow, Get-NativeProgress, Get-NativeLogLines, Read-SharedText, Get-AddDriverArgs, Get-WinPEDriverInfs, Import-WinPEDrivers, Format-WinPEDriverReport, Write-WinPEDriverReport, Get-DevicesWithoutDriver, Set-DeployLogPath, Write-DeployLog, Invoke-Native, Invoke-NativeWithProgress, Get-HardwareIdentity, Test-UefiBoot, New-DiskpartScript, ConvertTo-CatalogIdentity, Find-DriverCatalogMatch, Find-WinPEFallbackPack, Resolve-DriverPack,
-    Find-ContentRoot, Mount-NetworkShare, Get-DeployNetworkState, Format-DeployNetwork, Wait-DeployNetwork, Get-NoNetworkMessage, Get-ShareCandidates, Connect-DeployShare, Get-ShareHosts, Get-ShareDomainHost, Get-ContentServiceUrl, Get-ContentServiceCandidates, Get-NetUseErrorCode, Get-JoinCheckResult, Test-JoinAccount, Get-ShareCredential, Get-DiskConversionCommand, Get-OfflineImageState,
+Export-ModuleMember -Function Test-GenericComputerName, Get-WinPEDriverPlan, New-WinPEDriverStaging, Get-WinPEDriverResults, Get-WinPEBuildKey, Get-WinPEBuildCacheDir, Find-WinPEBuildCache, Save-WinPEBuildCache, Get-WinPEPackCopyPlan, Format-ConsoleText, Set-DeployConsole, Test-WinPE, Set-DeployConsoleWindow, Get-NativeProgress, Get-NativeLogLines, Read-SharedText, Get-AddDriverArgs, Get-WinPEDriverInfs, Import-WinPEDrivers, Format-WinPEDriverReport, Write-WinPEDriverReport, Get-DevicesWithoutDriver, Set-DeployLogPath, Write-DeployLog, Invoke-Native, Invoke-NativeWithProgress, Get-HardwareIdentity, Test-UefiBoot, New-DiskpartScript, ConvertTo-CatalogIdentity, Find-DriverCatalogMatch, Find-WinPEFallbackPack, Resolve-DriverPack,
+    Find-ContentRoot, Mount-NetworkShare, Get-DeployNetworkState, Format-DeployNetwork, Wait-DeployNetwork, Get-NoNetworkMessage, Get-ShareCandidates, Connect-DeployShare, Get-ShareHosts, Get-ShareDomainHost, Get-NetUseErrorCode, Get-JoinCheckResult, Test-JoinAccount, Get-ShareCredential, Get-DiskConversionCommand, Get-OfflineImageState,
     Select-WindowsBootEntry, Get-WindowsBootNextArgs, Set-WindowsBootNext, New-DeployedMarker, Find-UnstartedDeployment,
     Get-EraseScript, Invoke-DiskErase, New-EraseReport, Get-MaxDeploysAtOnce, Enter-ImageCopySlot, Exit-ImageCopySlot, Get-DeployHardwareCheck, Get-ImageAppliedSize

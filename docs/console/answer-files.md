@@ -1,0 +1,139 @@
+# Answer Files tab
+
+[Back to the README](../../README.md)
+
+Create, edit and check deployment profiles.
+**New...** and double-click (or right-click, **Edit...**) open the answer file editor, where every
+setting is a form field: General, Image and disk, Applications (pick and order
+them, or add a new installer), Windows settings, Computer name (with a live example),
+Domain or workgroup, Tasks, BitLocker and Advanced (the product key, language packs and built-in
+Administrator, which most answer files leave empty). Passwords are typed into password
+boxes and saved in the answer file, encrypted (see Passwords below). Right-click **Preview a
+deploy...** and pick a model (from the driver catalog, or "another Dell/HP/Lenovo model") to see what a
+deploy would give that PC before you deploy: the image, the driver pack the deploy would pick (same
+matching), language packs, applications, tasks by phase, an example computer name, the join and BitLocker;
+anything missing from the content root is marked **Problem**. Right-click **Delete**
+(or the Delete key) deletes one after asking. A red box under the list shows only while the selected
+answer file has a problem.
+
+
+An answer file (`AnswerFiles\<name>.xml`) is one deployment profile. Edit it in
+the console; the format is documented in the commented
+[config/answer-files/Default.xml](../../config/answer-files/Default.xml). It sets:
+
+- **mode**: `Interactive` (the deploy wizard opens on the PC) or `Unattended`
+  (start after a 10 second countdown; a key pressed during it opens the wizard
+  instead).
+- **image** and index (the first internal disk is always erased and partitioned again; drivers come from `Drivers`).
+- **applications** installed in order at first boot (see below).
+- **product key**, **user information**, **regional** settings (time zone and
+  locales such as `fr-CA`), and **Add language packs** (`fr-CA; en-US`): WinPE adds each language's `.cab`
+  files from `LanguagePacks\<tag>\` (the language pack and its Features on Demand, for the image's Windows
+  build, from Microsoft's Languages and Optional Features ISO) to Windows before first boot; the stick gets
+  those folders. A language with no files there is a warning, not a failed deploy.
+- **computer naming**: a WMI query (for example the serial from
+  `Win32_SystemEnclosure`) with a prefix, a custom scheme like `A########`
+  (`#` = random digit, `{SERIAL}` = BIOS serial), or ask the technician (the
+  deploy wizard asks for the name; an unattended deploy uses the WMI value).
+  The editor shows the name this PC would get as you type, with a note when it
+  is cut to 15 characters, gets `PC-` added or the query returns nothing.
+  When the query gives nothing or a maker's filler text (HP Pavilion laptops answer
+  `Chassis Serial Number` for the case serial), the serial is found by itself: the first real one
+  from the BIOS, the case, the product or the motherboard.
+- **domain or workgroup**, with OU and join account.
+- **tasks** by phase: `POSTIMAGE` (in WinPE, `%OSDRIVE%` is the new Windows
+  drive, `%DEPLOYROOT%` the content root), `FIRSTBOOT` (as SYSTEM after the
+  applications), `FIRSTLOGON` (when the first user logs on). A task is a
+  command or a script from the task library (`<task script="name">`).
+- extra **shares** to map in WinPE, **options** (enable
+  the built-in Administrator). The PC restarts into Windows when the deploy is
+  done; the result screen in WinPE still has **Shut down**. (An older answer file
+  with `<shutdown>` or `<reboot>false` keeps doing that until it is saved again.)
+- **BitLocker** on the Windows drive at first boot (TPM only, XTS-AES 256, used
+  space only), with the recovery key backed up to AD and/or a share first.
+
+**BitLocker** needs a TPM that is on and ready, or it is skipped (see
+`C:\Windows\Temp\FirstBoot.log`). Backing the recovery key up to Active
+Directory needs a domain join; on most domains the computer can write its own
+key without extra setup. A recovery key folder (`\\server\share\BitLocker`)
+needs write access for Domain Computers and tight read access. BitLocker always
+stays off when no backup worked, so no PC is encrypted without a saved key.
+There is no startup PIN: the TPM unlocks the drive.
+
+#### Windows on any PC, and the target disk
+
+There is no Windows 11 hardware check: Windows is installed on any PC, whatever
+its processor, TPM or Secure Boot state (DISM does not enforce the
+requirements). Before anything is erased, the deploy checks only that the target disk can hold the
+image (its size once applied, the boot and recovery partitions and 4 GB for Windows to start): a disk too
+small stops the deploy with nothing erased. A disk that leaves less than 20 GB free, or less than 4 GB of
+memory, is a warning in the summary and the log. Microsoft does not support Windows 11 on older PCs (Intel 7th
+gen and earlier, such as a ThinkPad X1 Yoga 1st gen) and may not offer them
+feature updates through Windows Update.
+
+The target disk is the first internal disk (NVMe, then SATA), never the USB
+stick or the disk holding the content (WinPE often numbers the stick disk 0).
+Answer files have no disk number; the technician can pick another internal disk
+in the deploy wizard (its **Name and disk** step; a PC with one internal disk shows it as text, with nothing to pick). The Disk line in
+the log names the disk it measured. When WinPE sees no internal disk at all
+(Intel RST/VMD, on by default on Dell 11th gen and later and many other
+laptops, hides the SSD from plain WinPE), the wizard says so in one line and
+the log has the details.
+
+To avoid that, every media build adds the vendors' WinPE driver packs (storage
+such as Intel RST/VMD, and network) to boot.wim: Dell's (WinPE 11, from its
+catalog) and HP's (WinPE 10/11, one pack for its business PCs). Each is
+downloaded once into the console's cache
+(`%LOCALAPPDATA%\ImagingConsole\VendorCatalogs\WinPE`) and reused; the same
+driver in two packs goes in once. Lenovo publishes no single WinPE pack, but the
+Intel storage drivers in Dell's pack match the controller, so they cover Lenovo
+and other PCs with VMD too. The console always adds both; from the command
+line `-WinPEDriverVendors Dell` picks one and `-NoVendorWinPEDrivers` skips
+them. Each pack makes boot.wim bigger. Adding the components and drivers
+takes many minutes, so the result is kept in
+`%LOCALAPPDATA%\ImagingConsole\WinPEBuilds` (the last two builds) and the next
+build reuses it while the ADK, the components and every driver .inf stay the
+same; `-NoWinPECache` adds them again. Only the packs' x64 drivers are copied
+to the stick, and an update copies only the files that changed.
+Drivers in `<content root>\Drivers\_WinPE` are also added to boot.wim and, from
+the stick or share, loaded with drvload when WinPE starts, so a new storage
+driver can be added without rebuilding WinPE.
+
+## Passwords and the join account
+
+**Passwords are kept in the answer file, encrypted.** The join account, share
+and local Administrator passwords typed in the answer file editor
+are saved in the XML as `aes256:<key id>:<base64>` (AES-256-CBC with an
+HMAC-SHA256, next to each `passwordFile`, which now only names the password). The
+key is random, made once in `config\secrets\answer-key.txt` on the content root,
+and never copied to the stick. Each media build puts it inside the boot image,
+so WinPE decrypts the passwords itself and **the deploy asks for nothing**.
+Plain password files are not used: a password that only sits in a text file
+under `config\secrets` is not read, so type it once in the editor. Use a join account that can only join computers to one OU, and
+restrict who can read `config\secrets`.
+
+How far that protects them, honestly: the answer files on the stick, or a copy
+mailed or left on a share, give nothing away without the key. Every USB stick
+the console builds needs a **WinPE password** (Media tab, 8 characters or
+more; the console remembers it for your Windows account on this PC, encrypted
+with DPAPI in `%LOCALAPPDATA%\ImagingConsole\winpe-password.dat`): the key goes
+inside the boot image encrypted with it (AES-256, key from PBKDF2-SHA256); WinPE
+asks for that one password before it does anything and shuts down after 5 wrong
+tries or **Shut down**. (The network boot image has no WinPE password, since
+nobody is at the PC to type it; its key sits in `Boot\boot.wim` on the share, so
+keep that folder readable only by the share account.)
+
+If a password can't be found or decrypted (an answer file copied from another
+content root with another key), the deploy wizard shows a **Passwords** page
+right after the answer file, with one box for each missing password. An
+unattended answer file that needs one opens the wizard instead of counting
+down, and a reimage from the console stops with the name of the missing
+password. That page is the only place a password is typed. Nothing under
+`config\secrets` is ever copied to the stick.
+
+**The join account is checked before the disk is wiped.** When WinPE can reach
+the domain, it signs in once with the join account (`net use \\<domain>\IPC$`).
+A wrong password, or a locked, disabled or expired account, stops the deploy
+with the reason; otherwise Windows would retry it for 15 minutes after the
+restart and the PC would stay out of the domain. If WinPE can't reach the
+domain, the check is skipped and noted in `Deploy.log`.

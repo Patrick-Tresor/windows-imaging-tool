@@ -25,7 +25,7 @@ Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'RemoteReimage.psm1')   # ConvertTo-SerialKey, Invoke-LocalDiskBoot
 Import-Module (Join-Path $PSScriptRoot 'DeployStatus.psm1')     # Update-DeployAppResults, Update-DeployCheckResults, Update-LocalDeployResult
 Import-Module (Join-Path $PSScriptRoot 'PostDeployChecks.psm1') # Get-BitLockerCheck (BitLocker checked again)
-Import-Module (Join-Path $PSScriptRoot 'PcHealth.psm1')         # Get-PcHealth, Get-PatchLevel (Health and Updates columns)
+Import-Module (Join-Path $PSScriptRoot 'PcHealth.psm1')         # Get-PcHealth, Get-PatchLevel (Health column)
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')       # Test-UnattendComputerName (rename jobs)
 
 $script:AgentDir = 'C:\ProgramData\ImagingTool\Agent'
@@ -34,7 +34,7 @@ $script:AgentTaskName = 'ImagingTool\Agent'
 $script:AgentFiles = @('ImagingAgent.ps1', 'ImagingAgent.psm1', 'RemoteReimage.psm1', 'JsonFile.psm1', 'AnswerFile.psm1', 'AppPack.psm1',
     'LibraryPack.psm1', 'ScriptLog.psm1', 'DeployStatus.psm1', 'PostDeployChecks.psm1', 'PcHealth.psm1', 'TaskPack.psm1')
 # What a PC needs to install the agent by itself (Publish-AgentInstaller puts them in <share>\Agent).
-$script:AgentInstallerFiles = @('Install-AgentHere.ps1', 'Install-Agent.cmd')
+$script:AgentInstallerFiles = @('Install-RemoteAgent.ps1', 'Install-Agent.cmd')
 $script:KeyFile = 'config\secrets\agent-key.xml'
 $script:PublicKeyFile = 'config\agent-public-key.xml'
 
@@ -613,6 +613,47 @@ function Sync-AgentBitLockerCheck {
     $check
 }
 
+function Sync-AgentDeployChecks {
+    <#
+    .SYNOPSIS
+        PC: once a day, while a check in the deploy result did not pass, runs every post-deploy check again (Patrick,
+        2026-12-06: replaces running Test-Deployment.ps1 by hand). A driver added later, a domain join fixed or an
+        app installed by hand then shows on the Dashboard without anyone on the PC. Only checks whose result
+        changed are written: deploy-result.json, C:\Windows\Temp\DeployResult.txt and this PC's Dashboard row.
+        Returns those checks (empty when nothing changed or nothing is left to check). -Run: Start-PostDeployCheck's
+        answer, read from the PC when not given (tests give it).
+    #>
+    param(
+        [string]$ToolDir = "$env:ProgramData\ImagingTool",
+        [string]$ResultPath = "$env:WINDIR\Temp\DeployResult.txt",
+        [string]$StatusFolder,
+        [string]$Serial,
+        $Run,
+        [datetime]$Now = (Get-Date)
+    )
+    $dataPath = [IO.Path]::Combine($ToolDir, 'deploy-result.json')
+    $data = Read-LocalDeployResult -Path $dataPath
+    if (-not $data -or -not $data.PSObject.Properties['plan'] -or -not $data.plan) { return @() }
+    $old = @(if ($data.PSObject.Properties['checks']) { @($data.checks) | Where-Object { $_ } })
+    if (-not @($old | Where-Object { "$($_.result)" -in 'Failed', 'Warning' })) { return @() }
+    if (-not $PSBoundParameters.ContainsKey('Run')) {
+        $Run = Start-PostDeployCheck -Plan $data.plan -AppResults @(if ($data.PSObject.Properties['appResults']) { $data.appResults }) `
+            -TaskResults @(if ($data.PSObject.Properties['taskResults']) { $data.taskResults })
+    }
+    $changed = @(foreach ($r in @($Run.Results | Where-Object { $_ })) {
+        $was = @($old | Where-Object { "$($_.name)" -eq "$($r.name)" }) | Select-Object -First 1
+        if (-not $was -or "$($was.result)" -ne "$($r.result)") { $r }
+    })
+    if (-not $changed) { return @() }
+    # The Dashboard first: when the share is down, nothing is saved and the next day tries again.
+    if ($StatusFolder -and $Serial) {
+        $null = Update-DeployCheckResults -StatusFolder $StatusFolder -Id (Get-StatusId -Serial $Serial) -Results $changed -By 'the agent' -Now $Now `
+            -CheckWarning { param($all) ConvertTo-CheckWarning (Get-PostDeployCheckSummary -Results @($all)) }
+    }
+    $null = Update-LocalDeployResult -Results $changed -DataPath $dataPath -ResultPath $ResultPath
+    $changed
+}
+
 #endregion
 
 #region Check-ins
@@ -687,7 +728,7 @@ function New-AgentCheckIn {
         features       = @($script:AgentFeatures)
         # Files kept only on this PC (Get-UserFilesSummary): the console warns before a reimage erases them.
         userFiles      = $UserFiles
-        # Disk wear, battery and the last Windows update (PcHealth.psm1): the Health and Updates columns.
+        # Disk wear, battery and the last Windows update (PcHealth.psm1): the Health column.
         health         = $Health
         patch          = $Patch
     }
@@ -847,10 +888,8 @@ function Get-AgentRowView {
             switch ($state) {
                 'Yes'       { 'None, PC online' }
                 'Yes (SMB)' { 'None, PC online' }
-                'Yes (WMI)' { 'None, PC online' }
                 'No access' { 'None, PC blocked' }
                 'Not found' { 'None, name not found' }
-                'Old DNS'   { 'None, old DNS' }
                 'No answer' { 'None, PC off' }
                 default     { 'None' }
             }
@@ -991,7 +1030,7 @@ $script:AgentStateScript = {
 function Get-AgentStateScript { $script:AgentStateScript }
 
 function Get-AgentLocalState {
-    # This PC's agent: { Lines; State; Result } (Install-AgentHere.ps1). Over the network: Get-AgentStateScript.
+    # This PC's agent: { Lines; State; Result } (Install-RemoteAgent.ps1 -Here). Over the network: Get-AgentStateScript.
     param([int]$Tail = 15)
     & $script:AgentStateScript $Tail
 }
@@ -1121,6 +1160,9 @@ function Publish-AgentInstaller {
         if ($di.Exists -and $di.Length -eq $si.Length -and $di.LastWriteTimeUtc -eq $si.LastWriteTimeUtc) { continue }
         [IO.File]::Copy($src, $dst, $true)
     }
+    # The old separate installer (before 2026-12-06): Install-Agent.cmd now runs Install-RemoteAgent.ps1 -Here.
+    $old = Join-AgentPath $Folder 'Install-AgentHere.ps1'
+    if ([IO.File]::Exists($old)) { try { [IO.File]::Delete($old) } catch { } }
     $json = ConvertTo-Json -InputObject $Config -Depth 6
     $cfg = Join-AgentPath $Folder 'agent.json'
     $old = try { [IO.File]::ReadAllText($cfg) } catch { $null }
@@ -1132,6 +1174,6 @@ function Publish-AgentInstaller {
 
 Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
-    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentBitLockerCheck, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature, Get-UserFilesSummary, Get-UserFilesWarning,
+    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentBitLockerCheck, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature, Get-UserFilesSummary, Get-UserFilesWarning,
     New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Find-AgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, Get-AgentKnownAddresses, Select-RowsWithoutAgent, Get-AgentRowView,
     Get-AgentCheckInSeconds, New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem

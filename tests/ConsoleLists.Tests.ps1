@@ -46,7 +46,7 @@ finally {
 
 # Guard: no console script assigns an if/switch whose branch is a bare @(...); that @() is undone by the statement.
 $bad = @()
-foreach ($f in Get-ChildItem (Join-Path $repo 'src/Console') -Include *.ps1, *.psm1 -Recurse) {
+foreach ($f in Get-ChildItem (Join-Path $repo 'src/Console') -Include *.ps1, *.psm1 -Recurse -File) {
     $ast = [Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$null)
     $assigns = $ast.FindAll({ $args[0] -is [Management.Automation.Language.AssignmentStatementAst] }, $true)
     foreach ($a in $assigns) {

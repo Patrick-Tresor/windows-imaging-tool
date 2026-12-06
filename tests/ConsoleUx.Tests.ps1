@@ -11,7 +11,7 @@ $console = Join-Path $repo 'src/Console'
 
 $xamlText = Get-Content -Raw -LiteralPath (Join-Path $console 'MainWindow.xaml')
 [xml]$xaml = $xamlText
-$code = Get-Content -Raw -LiteralPath (Join-Path $console 'ImagingConsole.ps1')
+$code = (Get-ConsoleCode)
 $byName = @{}
 foreach ($n in $xaml.SelectNodes('//*[@*[local-name()="Name"]]')) { $byName[$n.GetAttribute('Name', 'http://schemas.microsoft.com/winfx/2006/xaml')] = $n }
 
@@ -34,7 +34,7 @@ foreach ($g in 'GridAnswers', 'GridLibrary', 'GridDash', 'GridDrivers') {
 Assert-Equal ($code -match "Header = 'Update image\.\.\.'" -and $code -match "Header = 'Versions\.\.\.'") $true 'images: Update image and Versions in the right-click menu'
 Assert-Equal ($code -match "Header = 'Install agent'" -and $code -match "Header = 'Reimage\.\.\.'; Click = \{ Start-AdReimage \}") $true 'computers: Reimage and Install agent in the right-click menu'
 Assert-Equal ($code -match "Header = 'Remove row'; Click = \{ Remove-DriverRow \}") $true 'driver library: Remove row in the right-click menu'
-Assert-Equal ($code -match "Header = 'Retry failed apps'" -and $code -match "Header = 'Open log'" -and $code -match "Header = 'Remove from the Dashboard'") $true 'dashboard: the PC''s actions in the right-click menu'
+Assert-Equal ($code -notmatch "Header = 'Retry failed apps'" -and $code -match "Header = 'Open log'" -and $code -match "Header = 'Remove from the Dashboard'") $true 'dashboard: the PC''s actions in the right-click menu'
 $rowSrc = Get-Content -Raw -LiteralPath (Join-Path $console 'RowProgress.ps1')
 Assert-Equal ($rowSrc -match 'GetNewClosure') $false 'menu entries are no closures (they would not see the console''s functions)'
 # Windows PowerShell 5.1 has no try inside plain parentheses: (try { }) stops with 'The term try is not recognized'.
@@ -97,28 +97,27 @@ Assert-Equal ($rowSrc -match 'if \(\$Item\.Items\)' -and $rowSrc -match 'Add-Row
 Assert-Equal ($code -match "Header = 'On the PC'; When = \`$adHasAgent" -and $code -match "Header = 'Look up'; Items = @\(") $true 'computers: agent jobs under On the PC, lookups under Look up'
 Assert-Equal ($rowSrc -match 'function Add-ColumnChooser' -and $rowSrc -match 'hiddenColumns') $true 'a column chooser keeps hidden columns in console.json'
 Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridAd -Key 'ad'") $true 'computers: right-click a column header to hide or show columns'
-foreach ($f in 'Show-DeployPreview', 'Show-AdBitLockerKey', 'Show-AdLapsPassword', 'Show-AdDeployHistory') {
+foreach ($f in 'Show-DeployPreview', 'Show-AdBitLockerKey', 'Show-AdLapsPassword', 'Show-PcDeployHistory') {
     $body = [regex]::Match($code, "(?s)function $f \{.*?\n\}").Value
     Assert-Equal ($body -match 'Show-DetailsWindow' -and $body -notmatch 'MessageBox') $true "${f}: its result opens in the Details window (selectable, Copy all)"
 }
+# One deploy history window, from the Computers tab and the Dashboard (Patrick, 2026-12-06).
+foreach ($f in 'Show-AdDeployHistory', 'Show-DashDeployHistory') {
+    Assert-Equal ([regex]::Match($code, "(?s)function $f \{.*?\n\}").Value -match 'Show-PcDeployHistory') $true "${f}: opens the one deploy history window"
+}
+Assert-Equal ($code -match "Header = 'Deploy history'; Click = \{ Show-DashDeployHistory \}") $true 'Dashboard right-click has Deploy history'
 $detailsXaml = Get-Content -Raw -LiteralPath (Join-Path $console 'DetailsWindow.xaml')
 Assert-Equal ($detailsXaml -match 'x:Name="TxtDetails"[^>]*IsReadOnly="True"' -and $detailsXaml -match 'x:Name="BtnCopy"') $true 'Details window: read-only selectable text and Copy all'
-foreach ($e in 'ExpSettingsShare', 'ExpSettingsAccount', 'ExpSettingsAd', 'ExpSettingsChecks', 'ExpSettingsNotify', 'ExpSettingsWarranty') {
+foreach ($e in 'ExpSettingsShare', 'ExpSettingsAccount', 'ExpSettingsAd', 'ExpSettingsMore') {
     Assert-Equal ($byName.ContainsKey($e) -and $byName[$e].LocalName -eq 'Expander') $true "Deploy Settings: $e folds"
 }
-Assert-Equal ($code -match '\$ui\.ExpSettingsNotify\.IsExpanded = \[bool\]' -and $code -match '\$ui\.ExpSettingsWarranty\.IsExpanded = \[bool\]') $true 'Messages and Warranty start folded while empty'
+Assert-Equal ($code -match '\$ui\.ExpSettingsMore\.IsExpanded = \$false') $true 'More settings starts folded'
+foreach ($n in 'TxtMaxAtOnce', 'ChkNetworkSignIn', 'TxtCheckIgnore', 'TxtNotifyTeams') {
+    Assert-Equal ($byName[$n] -and $byName['ExpSettingsMore'].OuterXml.Contains("x:Name=`"$n`"")) $true "Deploy Settings: $n is under More settings"
+}
 
-# Warranty is off for now (Patrick, 2026-12-04): section 6 and the Computers column hidden, no lookups, code kept.
-Assert-Equal ($code -match '(?m)^\$script:warrantyFeature = \$false') $true 'warranty: the feature switch is off'
-Assert-Equal ($byName['ExpSettingsWarranty'].GetAttribute('Visibility')) 'Collapsed' 'warranty: Deploy Settings section 6 hidden'
-$warrantyCol = @($xaml.SelectNodes('//*[local-name()="DataGridTextColumn"]') | Where-Object { $_.GetAttribute('Header') -eq 'Warranty' })
-Assert-Equal ($warrantyCol.Count -eq 1 -and $warrantyCol[0].GetAttribute('Visibility') -eq 'Collapsed') $true 'warranty: Computers column hidden in the XAML'
-Assert-Equal ($code -match '\$ui\.GridAd\.Columns\.Remove\(') $true 'warranty: column taken out so the column chooser does not offer it'
-$wStart = [regex]::Match($code, '(?s)function Start-WarrantyCheck \{.*?\n\}').Value
-$wSave = [regex]::Match($code, '(?s)function Save-WarrantyPage \{.*?\n\}').Value
-Assert-Equal ($wStart -match '-not \$script:warrantyFeature' -and $wSave -match '-not \$script:warrantyFeature') $true 'warranty: no lookup and no key save while off'
-$iSwitch = $code.IndexOf('$script:warrantyFeature = $false'); $iChooser = $code.IndexOf("Add-ColumnChooser -DataGrid `$ui.GridAd")
-Assert-Equal ($iSwitch -gt 0 -and $iSwitch -lt $iChooser) $true 'warranty: column removed before the column chooser reads the columns'
+# Warranty removed (Patrick, 2026-12-06): no module, no column, no Deploy Settings section.
+Assert-Equal ((Test-Path (Join-Path $repo 'src/Warranty.psm1')) -or $code -match '(?i)warranty' -or ($xaml.OuterXml -match '(?i)warranty')) $false 'warranty: gone from the console'
 Assert-Equal ($code -match "Show-Error '(Select |Choose the )") $false 'no pop-up only to say to select something first: the status line says it'
 $wizSrc = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/DeployWizard.psm1')
 Assert-Equal ($wizSrc -match "\`$eraseBtn\.ForeColor = Get-ThemeColor 'Bad'" -and $wizSrc -match 'Set-ButtonRow -Buttons @\(\$w\.EraseButton\)') $true 'WinPE: Erase this PC in red, apart from Command prompt and Copy logs'
@@ -134,6 +133,11 @@ Assert-Equal ($prompt -match 'Add_TextChanged' -and $prompt -match 'Test-Unatten
 Assert-Equal $byName.ContainsKey('BtnAdInstalledApps') $false 'Computers tab: no Installed apps button (double-click or Look up)'
 Assert-Equal ($code -match "Header = 'Installed apps'; Click = \{ Show-AdInstalledApps \}" -and $code -match 'GridAd\.Add_MouseDoubleClick') $true 'Installed apps opens from Look up and by double-click'
 
+# One Check / Update the stick button (Patrick, 2026-12-06): no banner; an old stick turns the button into the update.
+Assert-Equal ($byName.ContainsKey('BdrStickOld') -or $byName.ContainsKey('BtnStickOldUpdate')) $false 'no old-stick banner'
+Assert-Equal ($byName['BtnStickCheck'].GetAttribute('Content')) 'Check / Update the stick' 'Media tab: one Check / Update the stick button'
+$fused = [regex]::Match($code, '(?s)function Invoke-StickCheckOrUpdate \{.*?\n\}').Value
+Assert-Equal ($fused -match 'Select-StickForUpdate' -and $fused -match 'Show-StickCheck') $true 'the button updates an old stick, else checks it'
 # Check the stick and Compare with current: their results in the Details window, not Notepad.
 $stickCheck = [regex]::Match($code, "(?s)function Show-StickCheck \{.*?\n\}").Value
 Assert-Equal ($stickCheck -match 'Show-DetailsWindow' -and $stickCheck -notmatch '(?i)notepad|MessageBox') $true 'Check the stick: its list in the Details window, WinPE-only stick in the status line'

@@ -319,13 +319,13 @@ function Show-AnswerEditor {
             # key box stopped a deploy there (specialize, Microsoft-Windows-Shell-Setup).
             $settingProblem = @((Test-ProductKeyValue $a.ProductKey), (Test-TimeZoneId $a.TimeZone)) | Where-Object { $_ } | Select-Object -First 1
             if ($settingProblem) {
-                $e.LstSections.SelectedIndex = 3
+                $e.LstSections.SelectedIndex = $(if (Test-ProductKeyValue $a.ProductKey) { 8 } else { 3 })
                 $win.UpdateLayout()
                 if (Test-ProductKeyValue $a.ProductKey) { [void]$e.TxtProductKey.Focus() } else { [void]$e.CmbTimeZone.Focus() }
                 throw $settingProblem
             }
             if ($a.EnableAdministrator -and -not $e.PwdAdmin.Password -and -not (Test-SavedPassword -ContentRoot $ContentRoot -RelativePath $a.AdminPasswordFile -Encrypted $a.AdminPasswordEncrypted)) {
-                throw 'Enter the Administrator password (Windows settings).'
+                throw 'Enter the Administrator password (Advanced).'
             }
             Save-AnswerFromEditor -ContentRoot $ContentRoot -Answer $a -JoinPassword $e.PwdJoin.Password `
                 -AdminPassword $e.PwdAdmin.Password -IsNew:$isNew | Out-Null

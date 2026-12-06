@@ -247,7 +247,7 @@ function Get-PostDeployCheckSummary {
 }
 
 function Start-PostDeployCheck {
-    # Reads the PC and runs the checks. Used by FirstBoot.ps1 and Test-Deployment.ps1, which keep the results in the
+    # Reads the PC and runs the checks. Used by FirstBoot.ps1 and the agent (Sync-AgentDeployChecks), which keep the results in the
     # PC's one result file (deploy-result.json, DeployStatus.psm1).
     param([Parameter(Mandatory)]$Plan, [object[]]$AppResults = @(), [object[]]$TaskResults = @())
     $results = Invoke-PostDeployCheck -Plan $Plan -Facts (Get-PostDeployFacts) -AppResults $AppResults -TaskResults $TaskResults

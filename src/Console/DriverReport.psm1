@@ -196,14 +196,21 @@ function Get-MissingDriverPacks {
         2026-12-05: when the files are missing, the console finds them online and downloads them by itself).
         Reads each Dell, HP and Lenovo catalog once (cached for a day). Returns Packs (one per download link),
         NotFound (rows whose model is not in its maker's catalog, or another maker) and Errors (catalogs that could
-        not be read). -Rows: the library rows (tests); by default read from the content root.
+        not be read). -Rows: the library rows (tests); by default read from the content root. -UnknownModels
+        (Get-UnknownModels): models PCs were deployed with but the library has no pack for get theirs too (Patrick,
+        2026-12-06: the Unknown models panel became "Not in library" rows that download by themselves).
     #>
-    param([Parameter(Mandatory)][string]$ContentRoot, [object[]]$Rows, [hashtable]$CatalogPaths = @{})
+    param([Parameter(Mandatory)][string]$ContentRoot, [object[]]$Rows, [hashtable]$CatalogPaths = @{}, [object[]]$UnknownModels = @())
     if (-not $PSBoundParameters.ContainsKey('Rows')) { $Rows = @(Get-DriverCatalogRows -ContentRoot $ContentRoot) }
     $want = @(foreach ($r in @($Rows)) {
         if ("$($r.Status)" -notin 'Missing folder', 'No .inf files' -or -not $r.Path) { continue }
         if (Test-VirtualMachineModel -Maker $r.Maker -Model $r.Model) { continue }
         [pscustomobject]@{ Maker = "$($r.Maker)"; Model = "$($r.Model)"; Sku = "$($r.Sku)"; MachineType = "$($r.MachineType)"; Path = "$($r.Path)" }
+    })
+    # A model whose library row has a missing folder is already in $want through that row.
+    $want += @(foreach ($u in @($UnknownModels | Where-Object { $_ -and "$($_.Drivers)" -ne 'Folder missing' })) {
+        if (Test-VirtualMachineModel -Maker $u.Maker -Model $u.Model) { continue }
+        [pscustomobject]@{ Maker = "$($u.Maker)"; Model = "$($u.Model)"; Sku = "$($u.Sku)"; MachineType = "$($u.MachineType)"; Path = '' }
     })
     # A List, not an ordered hashtable: Windows PowerShell 5.1 kept @($dict.Values) as ONE item, so three packs
     # went to the downloader as a single pack with list properties (2026-12-05).

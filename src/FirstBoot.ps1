@@ -5,7 +5,7 @@
     Deploy-Image.ps1 copies this to C:\Temp with firstboot.json and the answer file's applications.
     Installs the applications in order, applies options, runs FIRSTBOOT tasks, turns on BitLocker, runs the post-deploy checks
     (PostDeployChecks.psm1), then removes what it staged in C:\Temp. The checks and their state stay in C:\ProgramData\ImagingTool,
-    where Test-Deployment.ps1 can run them again later.
+    where the agent runs them again once a day while one did not pass.
     Each step is recorded in C:\Temp\firstboot-progress.json (FirstBootState.psm1). When the PC restarts in the middle
     (an installer or a task that restarts it), the startup task starts this again and it carries on after the last
     finished step; the step the restart cut short is not run again. It gives up after 5 starts.
@@ -213,8 +213,6 @@ foreach ($t in @($plan.tasks)) {
     $step = "task:$k"
     $state = Get-FirstBootStepState -Progress $progress -Step $step
     if ($state -eq 'Done' -or $giveUp) { continue }
-    if ($t -is [string]) { $t = [pscustomobject]@{ name = $t; command = $t; task = $null; arguments = '' } }
-    # A plan from an older stick has no definition for a plain command.
     $def = if ($t.task) { ConvertTo-TaskDefinition -Name $t.name -Json $t.task } else { New-CommandTaskDefinition "$($t.command)" }
     $label = $def.name
     if ($state -eq 'Interrupted') {
@@ -247,15 +245,15 @@ if ($plan.bitlocker -and -not $giveUp -and (Get-FirstBootStepState -Progress $pr
 }
 if ($plan.bitlocker -and $giveUp -and (Get-FirstBootStepState -Progress $progress -Step 'bitlocker') -ne 'Done') { Write-Log 'BitLocker NOT enabled: first boot gave up after too many restarts' }
 
-# Post-deploy checks. Their files move to C:\ProgramData\ImagingTool so Test-Deployment.ps1 can re-run them
-# after C:\Temp is cleared, for example once a missing driver is added.
+# Post-deploy checks. Their result stays in C:\ProgramData\ImagingTool (deploy-result.json) after C:\Temp is cleared:
+# the agent runs them again from it once a day while one did not pass (a missing driver added later, say).
 if ($plan.PSObject.Properties['checks'] -and $plan.checks) {
     Set-Progress 'Running post-deploy checks' 99
     try {
         $toolDir = "$env:ProgramData\ImagingTool"
         New-Item -ItemType Directory -Path $toolDir -Force | Out-Null
-        Copy-Item (Join-Path $deployDir 'PostDeployChecks.psm1'), (Join-Path $deployDir 'DeployStatus.psm1'), (Join-Path $deployDir 'Test-Deployment.ps1') $toolDir -Force
-        # One file for this PC's result (deploy-result.json): what Test-Deployment.ps1 needs to check again, and later
+        Copy-Item (Join-Path $deployDir 'PostDeployChecks.psm1'), (Join-Path $deployDir 'DeployStatus.psm1') $toolDir -Force
+        # One file for this PC's result (deploy-result.json): what the agent needs to check again, and later
         # what DeployResult.txt is made from.
         if (-not (Get-Command Save-LocalDeployResult -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $deployDir 'DeployStatus.psm1') }
         Save-LocalDeployResult -Fields @{ plan = $plan.checks; status = $(if ($plan.PSObject.Properties['status']) { $plan.status } else { $null })
@@ -324,7 +322,7 @@ try {
     $summary = Get-DeployResultSummary -Deploy $deployInfo -Checks $checkResults
     Set-Content -Path "$env:WINDIR\Temp\DeployResult.txt" -Value $summary.Text -Encoding utf8
     Write-Log ('Deployment result:' + [Environment]::NewLine + $summary.Text)
-    # What it was made from: an app installed again later (logon retry, the agent) or BitLocker turned on makes it again whole.
+    # What it was made from: an app installed again later (by the agent) or BitLocker turned on makes it again whole.
     try { Save-LocalDeployResult -Deploy $deployInfo -Checks $checkResults } catch { Write-Log "Could not keep the deployment result's checks: $($_.Exception.Message)" }
     # A Teams or mail message with this result (deploy-settings "notify", copied into firstboot.json): every deploy,
     # or only the ones that are not plain Ready.
@@ -339,32 +337,28 @@ try {
     } catch { Write-Log "Deployment message not sent: $($_.Exception.Message)" }
 } catch { Write-Log "Could not write the deployment result: $($_.Exception.Message)" }
 
-# Applications that failed are installed again later, silently as SYSTEM (Invoke-AppRetryPlan): by the agent at its
-# check-ins (an hour from now, then hourly), or on a PC without the agent by the logon task ImagingTool\RetryApps
-# (Retry-FailedApps.ps1). Their packs move to C:\ProgramData\ImagingTool\RetryApps before C:\Temp is cleared.
+# Applications that failed are installed again later, silently as SYSTEM, by the agent at its check-ins (an hour from
+# now, then hourly: Invoke-AppRetryPlan). Their packs move to C:\ProgramData\ImagingTool\RetryApps before C:\Temp is
+# cleared. A PC without the agent (deployed with no network share) gets no retry: the result says which app failed.
 try {
     $retry = New-AppRetryPlan -Applications @($plan.applications) -AppResults @($appResults) -Deploy $deployInfo -Checks @($checkResults) `
         -Status $(if ($plan.PSObject.Properties['status']) { $plan.status } else { $null })
-    if ($retry -and (Test-Path (Join-Path $deployDir 'Retry-FailedApps.ps1'))) {
+    $agentHere = Test-Path "$env:ProgramData\ImagingTool\Agent\ImagingAgent.ps1"
+    if ($retry -and -not $agentHere) { Write-Log "$(@($retry.apps | ForEach-Object name) -join ', ') failed: no agent on this PC to install them again" }
+    elseif ($retry) {
         $retryDir = "$env:ProgramData\ImagingTool\RetryApps"
         if (Test-Path $retryDir) { Remove-Item $retryDir -Recurse -Force -ErrorAction SilentlyContinue }
         New-Item -ItemType Directory -Path "$retryDir\Apps" -Force | Out-Null
         $acl = Get-AdminOnlyAclArgs -Path $retryDir -Folder
         & icacls.exe @acl 2>&1 | Out-Null
-        foreach ($f in 'Retry-FailedApps.ps1', 'AppPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1', 'DeployStatus.psm1') { Copy-Item (Join-Path $deployDir $f) $retryDir -Force }
         foreach ($a in @($retry.apps)) {
             $src = Join-Path $deployDir "Apps\$($a.name)"
             if (Test-Path $src) { Copy-Item $src "$retryDir\Apps\" -Recurse -Force }
         }
         $retry | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $retryDir 'retry.json') -Encoding utf8
-        if (Test-Path "$env:ProgramData\ImagingTool\Agent\ImagingAgent.ps1") {
-            Write-Log "$(@($retry.apps | ForEach-Object name) -join ', ') failed: the agent installs them again (in an hour, then hourly, up to $($retry.maxAttempts) tries)"
-        } else {
-            & schtasks.exe /Create /F /TN 'ImagingTool\RetryApps' /SC ONLOGON /DELAY 0002:00 /RU SYSTEM /RL HIGHEST /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$retryDir\Retry-FailedApps.ps1`"" 2>&1 | Out-Null
-            Write-Log "$(@($retry.apps | ForEach-Object name) -join ', ') failed: installed again at the next logon (no agent on this PC; task ImagingTool\RetryApps, up to $($retry.maxAttempts) logons): exit $LASTEXITCODE"
-        }
+        Write-Log "$(@($retry.apps | ForEach-Object name) -join ', ') failed: the agent installs them again (in an hour, then hourly, up to $($retry.maxAttempts) tries)"
     }
-} catch { Write-Log "Could not set up the logon retry of the failed applications: $($_.Exception.Message)" }
+} catch { Write-Log "Could not set up the retry of the failed applications: $($_.Exception.Message)" }
 Write-Log "First boot finished; removing what deploy staged in $deployDir"
 if (-not $reporting) { $script:nextStatusTry = Get-Date; Set-Progress 'Finishing first boot' 99 }   # a last try at the status share
 if ($reporting) { Set-DeployStatus -Step 'Deployment complete' -Percent 100 -State Succeeded -Fields @{ computerName = $env:COMPUTERNAME } }

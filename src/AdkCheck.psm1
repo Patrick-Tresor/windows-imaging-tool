@@ -60,9 +60,6 @@ function Get-AdkStatus {
 
     $checks = @(
         [pscustomobject]@{ Part = 'ADK Deployment Tools'; Path = 'DandISetEnv.bat'; Ok = & $has $deploy 'DandISetEnv.bat' }
-        [pscustomobject]@{ Part = 'ADK Deployment Tools'; Path = 'amd64\Oscdimg\oscdimg.exe'; Ok = & $has $deploy 'amd64\Oscdimg\oscdimg.exe' }
-        [pscustomobject]@{ Part = 'ADK Deployment Tools'; Path = 'amd64\Oscdimg\etfsboot.com'; Ok = & $has $deploy 'amd64\Oscdimg\etfsboot.com' }
-        [pscustomobject]@{ Part = 'ADK Deployment Tools'; Path = 'amd64\Oscdimg\efisys.bin'; Ok = & $has $deploy 'amd64\Oscdimg\efisys.bin' }
         [pscustomobject]@{ Part = 'WinPE add-on'; Path = 'copype.cmd'; Ok = & $has $pe 'copype.cmd' }
         [pscustomobject]@{ Part = 'WinPE add-on'; Path = 'MakeWinPEMedia.cmd'; Ok = & $has $pe 'MakeWinPEMedia.cmd' }
         [pscustomobject]@{ Part = 'WinPE add-on'; Path = 'amd64\en-us\winpe.wim'; Ok = & $has $pe 'amd64\en-us\winpe.wim' }
@@ -108,29 +105,4 @@ function Get-AdkStatus {
     }
 }
 
-function Get-IsoBootFiles {
-    <#
-    .SYNOPSIS
-        Finds the BIOS (etfsboot.com) and UEFI (efisys.bin) boot sector files oscdimg needs for a WinPE ISO.
-    .DESCRIPTION
-        Looks in the ADK's Deployment Tools\<arch>\Oscdimg folder, which every ADK version installs them to (newer
-        copype versions no longer copy them to a fwfiles folder). Throws a message naming the folder when a file is missing.
-    #>
-    param([Parameter(Mandatory)][string]$AdkRoot, [string]$Arch = 'amd64')
-    $folder = Join-Path (Join-Path (Join-Path $AdkRoot 'Deployment Tools') $Arch) 'Oscdimg'
-    $efiName = 'efisys.bin'
-
-    $found = [ordered]@{}
-    $missing = @()
-    foreach ($name in 'etfsboot.com', $efiName) {
-        $path = Join-Path $folder $name
-        if (Test-Path -LiteralPath $path) { $found[$name] = $path } else { $missing += $name }
-    }
-    if ($missing) {
-        throw ("Can't build the ISO: the boot file(s) $($missing -join ', ') were not found. Looked in: $folder. " +
-            'Run the ADK installer again and tick Deployment Tools.')
-    }
-    [pscustomobject]@{ BiosBoot = $found['etfsboot.com']; UefiBoot = $found[$efiName] }
-}
-
-Export-ModuleMember -Function Get-AdkDownloadUrl, Get-WinPEComponentNames, Get-AdkRoot, Get-AdkInstalledVersions, Get-AdkStatus, Get-IsoBootFiles
+Export-ModuleMember -Function Get-AdkDownloadUrl, Get-WinPEComponentNames, Get-AdkRoot, Get-AdkInstalledVersions, Get-AdkStatus

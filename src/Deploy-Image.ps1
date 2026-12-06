@@ -39,8 +39,6 @@ Import-Module (Join-Path $PSScriptRoot 'RemoteReimage.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImagingAgent.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'FirstBootState.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ToolVersion.psm1') -Force
-# Loaded once, here only: it keeps the connection to the content service for the whole deploy.
-Import-Module (Join-Path $PSScriptRoot 'ContentService.psm1') -Force
 
 # Passwords: encrypted in the answer file (decrypted with the answer file key in boot.wim or the vault), else typed
 # by the operator (kept in memory only). Plain password files are never read.
@@ -56,31 +54,6 @@ $script:DecryptShare = {
     if (-not $script:AnswerKey) { $script:AnswerKey = Find-AnswerKey -Vault $script:Vault -ScriptRoot $PSScriptRoot }
     if (-not $script:AnswerKey) { throw 'this boot image has no answer file key' }
     Unprotect-AnswerPassword -Value $Value -Key $script:AnswerKey
-}
-
-# The content service (Deploy Settings, section 1; ContentService.psm1): WinPE loads the content over HTTP from the
-# server when it answers, for networks that drop file sharing (TCP 445) from PCs not in Windows yet. Requests are
-# signed with the answer file key the boot image has. Find-ContentRoot hands this the service's addresses; it returns
-# the content root it made in X:\HttpContent (small files copied, empty stand-ins for the rest), or $null for the share.
-# What the deploy then uses (image, driver pack, apps, tasks, language packs) downloads to ContentStage on the new
-# Windows partition once the disk is partitioned, and is deleted before the restart.
-$script:ContentStage = 'W:\_ImagingContent'
-$script:TryContentService = {
-    param([string[]]$Urls)
-    if (-not $script:AnswerKey) { $script:AnswerKey = Find-AnswerKey -Vault $script:Vault -ScriptRoot $PSScriptRoot }
-    if (-not $script:AnswerKey) { Write-DeployLog 'This boot image has no answer file key, so the content service cannot be used' -Level WARN; return $null }
-    foreach ($u in @($Urls)) {
-        Write-DeployLog "Trying the content service at $u"
-        $c = Connect-ContentService -Url $u -Key $script:AnswerKey
-        if ($c.Ok) {
-            Write-DeployLog "Using the $($c.Message)"
-            return (Sync-ContentServiceMirror -OnNote { param($m) Write-DeployLog $m })
-        }
-        Write-DeployLog "Content service at ${u}: $($c.Message)" -Level WARN
-        # It answered but turned the key down: another name for the same server would too.
-        if ($c.Message -match 'HTTP 401') { break }
-    }
-    $null
 }
 
 function Resolve-ContentPath([string]$Root, [string]$Path) {
@@ -130,9 +103,7 @@ $script:PeDriversLoaded = $false
 $script:NoDiskLogged = $false
 
 function Get-ContentDiskNumber([string]$Root) {
-    # The disk the content root is on (the USB stick's DEPLOY partition), or nothing for a network share or the
-    # content service (its content root is on WinPE's own X:).
-    if (Test-ContentServiceMode) { return }
+    # The disk the content root is on (the USB stick's DEPLOY partition), or nothing for a network share.
     if ($Root -notmatch '^([A-Za-z]):') { return }
     try { (Get-Partition -DriveLetter $Matches[1] -ErrorAction Stop).DiskNumber } catch { }
 }
@@ -177,9 +148,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware) {
     if (-not $target.Disk -and -not $script:PeDriversLoaded) {
         # No internal disk: load the storage drivers on the stick or share (Drivers\_WinPE) and look again, once.
         $script:PeDriversLoaded = $true
-        # From the content service, Drivers\_WinPE holds only empty stand-ins: the boot image's own drivers are all there is.
-        if (Test-ContentServiceMode) { Write-DeployLog 'No internal disk; from the content service the storage drivers in Drivers\_WinPE are not loaded in WinPE (they must be in the boot image)' -Level WARN }
-        elseif (Import-WinPEDrivers -Folder (Join-Path $Root 'Drivers\_WinPE')) {
+        if (Import-WinPEDrivers -Folder (Join-Path $Root 'Drivers\_WinPE')) {
             $target = Resolve-TargetDisk -Disks @(Get-Disk) -Requested $Answer.DiskNumber -Exclude $exclude
         }
     }
@@ -206,9 +175,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware) {
     if ($null -eq $script:RamBytes) { $script:RamBytes = try { [int64](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory } catch { [int64]0 } }
     $sizeKey = "$imagePath|$($Answer.ImageIndex)"
     if (-not $script:ImageSizes.ContainsKey($sizeKey)) {
-        # From the content service the image is still on the server: the server reads its size.
-        $script:ImageSizes[$sizeKey] = if (Test-ContentServiceLazy $imagePath) { Get-ContentServiceImageSize -Path $imagePath -Index $Answer.ImageIndex }
-                                       else { Get-ImageAppliedSize -ImagePath $imagePath -Index $Answer.ImageIndex }
+        $script:ImageSizes[$sizeKey] = Get-ImageAppliedSize -ImagePath $imagePath -Index $Answer.ImageIndex
     }
     $hwCheck = Get-DeployHardwareCheck -DiskBytes ([int64]$target.Disk.Size) -ImageBytes $script:ImageSizes[$sizeKey] -RamBytes $script:RamBytes
     if ($hwCheck.Stop) { Write-DeployLog $hwCheck.Stop -Level ERROR; throw $hwCheck.Stop }
@@ -394,28 +361,6 @@ function Start-ProgressWindow([string]$ProgressPath) {
 }
 
 $script:LastDashboardWrite = [datetime]::MinValue
-function Remove-StagedContent {
-    # rd, not Remove-Item: W: was made by diskpart after PowerShell started, so it has no PowerShell drive.
-    if ([IO.Directory]::Exists($script:ContentStage)) { try { & cmd.exe /c "rd /s /q `"$($script:ContentStage)`"" 2>&1 | Out-Null } catch { } }
-}
-
-function Update-DownloadStatus([string]$What, [int64]$Done, [int64]$Total, [int]$From, [int]$To) {
-    # Progress of a download from the content service, mapped to From-To % overall.
-    $pct = if ($Total -gt 0) { [int][Math]::Floor(100 * $Done / $Total) } else { 0 }
-    Update-NativeStepStatus -Step ('{0}: {1} % ({2:N0} of {3:N0} MB)' -f $What, $pct, ($Done / 1MB), ($Total / 1MB)) -Percent ($From + [int](($To - $From) * $pct / 100))
-}
-
-function Get-StagedContent([string]$Path, [string]$What, [int]$From, [int]$To) {
-    # A content file or folder to read from: downloaded from the content service onto the new Windows partition, or
-    # the path itself (USB stick, share).
-    if (-not (Test-ContentServiceMode) -or -not $Path) { return $Path }
-    $script:Download = @{ What = $What; From = $From; To = $To }
-    Get-ContentServiceItem -Path $Path -StageRoot $script:ContentStage -OnProgress {
-        param($d, $t)
-        Update-DownloadStatus $script:Download.What $d $t $script:Download.From $script:Download.To
-    }
-}
-
 function Update-NativeStepStatus([string]$Step, [Nullable[int]]$Percent) {
     # Progress of a running DISM step. The local window gets every update; the dashboard (a file on a share)
     # every 15 s, which is also its heartbeat.
@@ -430,15 +375,6 @@ function Update-NativeStepStatus([string]$Step, [Nullable[int]]$Percent) {
 
 function Connect-StatusFolder([string]$Root, $Settings) {
     # Where this PC reports progress for the console's dashboard (see Resolve-StatusTarget). $null if unreachable.
-    if (Test-ContentServiceMode) {
-        # From the content service: written in X:\HttpContent\Status and sent to the server's Status folder after each
-        # write. The new Windows still reports to the share at first boot, as the computer account.
-        $local = [IO.Path]::Combine($Root, 'Status')
-        [void][IO.Directory]::CreateDirectory($local)
-        Set-DeployStatusPublisher -Publish { param($Paths) foreach ($p in @($Paths)) { [void](Send-ContentServiceFile -Path $p) } }
-        $share = "$($Settings.share.path)".Trim().TrimEnd('\')
-        return [pscustomobject]@{ Local = $local; Map = $null; Unc = $(if ($share -and $share -notmatch '^\\\\(deploy-server|server|yourserver)\\') { "$share\Status" } else { $null }) }
-    }
     $report = if ($Settings.PSObject.Properties['reporting']) { $Settings.reporting.path } else { $null }
     $target = Resolve-StatusTarget -ContentRoot $Root -SharePath $Settings.share.path -ReportPath $report
     if (-not $target.Map) { return $target }
@@ -555,7 +491,7 @@ try {
     $progressWindow = Start-ProgressWindow -ProgressPath $progressPath
 
     Set-DeployStatus -LocalOnly -Step 'Looking for the deployment content (USB DEPLOY volume or network share)' -Percent 1
-    $root = Find-ContentRoot -SettingsPath $SettingsPath -Decrypt $script:DecryptShare -ContentService $script:TryContentService
+    $root = Find-ContentRoot -SettingsPath $SettingsPath -Decrypt $script:DecryptShare
     # Which WinPE drivers this boot image was built with, so "no internal disk" can be explained from the log.
     Write-WinPEDriverReport -Path (Join-Path $PSScriptRoot 'config\winpe-drivers.json')
     Set-DeployStatus -LocalOnly -Step 'Reading the answer files' -Percent 3
@@ -580,13 +516,7 @@ try {
 
     # A reimage from the console's Computers tab: a job for this PC's serial on the share. Taking it moves it to
     # Reimage\Started, so WinPE starting again on this PC does not reimage it a second time.
-    if (Test-ContentServiceMode) {
-        # The server takes the job (Receive-ReimageJob runs there), so it moves to Reimage\Started as from the share.
-        try {
-            $uuid = "$((Get-CimInstance Win32_ComputerSystemProduct).UUID)".Trim()
-            $job = Receive-ContentServiceReimageJob -Serial "$($hw.Serial)" -Uuid $uuid -OnNote { param($m) Write-DeployLog $m -Level WARN }
-        } catch { Write-DeployLog "Could not ask the content service for a reimage job: $($_.Exception.Message)" -Level WARN }
-    } elseif ($null -eq (Get-ContentDiskNumber $root)) {
+    if ($null -eq (Get-ContentDiskNumber $root)) {
         try {
             $uuid = "$((Get-CimInstance Win32_ComputerSystemProduct).UUID)".Trim()
             $job = Receive-ReimageJob -ContentRoot $root -Serial "$($hw.Serial)" -Uuid $uuid -OnNote { param($m) Write-DeployLog $m -Level WARN }
@@ -683,7 +613,6 @@ try {
                 $eraseFile = [IO.Path]::Combine($eraseDir, ('Erase_{0}_{1:yyyyMMdd-HHmm}.txt' -f $hw.Serial, (Get-Date)))
                 [IO.File]::WriteAllText($eraseFile, $eraseReport.Text)
                 Write-DeployLog "Erase report saved: $eraseFile"
-                if (Test-ContentServiceMode) { [void](Send-ContentServiceFile -Path $eraseFile) }
             } catch { Write-DeployLog "Could not save the erase report: $($_.Exception.Message). It is in Deploy.log." -Level WARN }
             if (-not $eraseReport.Ok) { throw "Erase not complete: $(@($eraseResults | Where-Object Result -ne 'Erased' | ForEach-Object { "disk $($_.Number): $($_.Result)" }) -join '; ')" }
             Write-DeployLog 'Every disk is erased. No Windows was installed: turn the PC off.'
@@ -752,19 +681,6 @@ try {
     New-DiskpartScript -DiskNumber $answer.DiskNumber | Set-Content -Path $dp -Encoding ascii
     Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
 
-    # 1b. From the content service: the image comes down onto the new Windows partition first (10-40 %), then DISM
-    # applies it from there (40-70 %), the way Configuration Manager downloads content before it applies it.
-    $applyFrom = 10; $applySpan = 0.6
-    if (Test-ContentServiceMode) {
-        Set-DeployStatus -Step 'Downloading the image' -Percent 10
-        $started = Get-Date
-        $imagePath = Get-StagedContent -Path $imagePath -What 'Downloading the image' -From 10 -To 40
-        $mb = (New-Object IO.FileInfo $imagePath).Length / 1MB
-        $secs = [Math]::Max(1, ((Get-Date) - $started).TotalSeconds)
-        Write-DeployLog ('Image downloaded from the content service: {0:N0} MB in {1:N0} s ({2:N1} MB/s)' -f $mb, $secs, ($mb / $secs))
-        $applyFrom = 40; $applySpan = 0.3
-    }
-
     # 2. Apply the image.
     $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\')
     # The longest step: DISM's percentage maps to 10-70 % overall. The window on this PC follows every few seconds;
@@ -773,7 +689,7 @@ try {
     # others wait their turn here, so a big batch does not overload the network. Never from a USB stick.
     $copySlot = $null
     $maxAtOnce = Get-MaxDeploysAtOnce $settings
-    if ($maxAtOnce -and $statusTarget -and $statusTarget.Local -and $null -eq (Get-ContentDiskNumber $root) -and -not (Test-ContentServiceMode)) {
+    if ($maxAtOnce -and $statusTarget -and $statusTarget.Local -and $null -eq (Get-ContentDiskNumber $root)) {
         try {
             $copySlot = Enter-ImageCopySlot -Folder ([IO.Path]::Combine($statusTarget.Local, 'Slots')) -Max $maxAtOnce -Id "$($hw.Serial)" -OnWait {
                 param($Busy)
@@ -782,23 +698,17 @@ try {
             Write-DeployLog "Copying the image now (at most $maxAtOnce PCs at once): $copySlot"
         } catch { Write-DeployLog "Could not wait for a turn to copy the image, copying now: $($_.Exception.Message)" -Level WARN }
     }
-    Set-DeployStatus -Step 'Applying the image' -Percent $applyFrom
+    Set-DeployStatus -Step 'Applying the image' -Percent 10
     try {
         Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList $applyArgs -OnProgress {
             param($pct)
-            if ($null -ne $pct) { Update-NativeStepStatus -Step "Applying the image: $pct %" -Percent ($applyFrom + [int]($pct * $applySpan)) }
+            if ($null -ne $pct) { Update-NativeStepStatus -Step "Applying the image: $pct %" -Percent (10 + [int]($pct * 0.6)) }
             else { Update-NativeStepStatus }
         }
     } finally { Exit-ImageCopySlot $copySlot }
-    # The downloaded copy is not needed any more: room for Windows.
-    if ((Test-ContentServiceMode) -and $imagePath.StartsWith($script:ContentStage, [StringComparison]::OrdinalIgnoreCase)) { try { [IO.File]::Delete($imagePath) } catch { } }
 
     # 3. Inject the OEM driver pack offline.
     if ($driverPack) {
-        if (Test-ContentServiceMode) {
-            Set-DeployStatus -Step 'Downloading drivers' -Percent 70
-            $driverPack = Get-StagedContent -Path $driverPack -What 'Downloading drivers' -From 70 -To 72
-        }
         # 72-79 % overall, by the count of drivers DISM has installed.
         Set-DeployStatus -Step 'Injecting drivers' -Percent 72
         $injectDrivers = {
@@ -859,7 +769,7 @@ try {
         foreach ($lpPack in $lpPlan.Packs) {
             $added = 0
             foreach ($lpCab in $lpPack.Cabs) {
-                $cab = Get-StagedContent -Path $lpCab -What "Downloading $($lpPack.Language)" -From 79 -To 79
+                $cab = $lpCab
                 Write-DeployLog "Adding $($lpPack.Language): $([IO.Path]::GetFileName($cab))"
                 & dism.exe /Image:W:\ /Add-Package "/PackagePath:$cab" /English /Quiet /NoRestart | Out-Null
                 # 3010: added, needs a restart (Windows setup does it).
@@ -896,11 +806,9 @@ try {
     }
     foreach ($app in $apps) {
         Write-DeployLog "Staging application $($app.name)"
-        $appSource = Get-StagedContent -Path (Join-Path $appRoot $app.name) -What "Downloading $($app.name)" -From 82 -To 82
+        $appSource = Join-Path $appRoot $app.name
         Copy-Item -Path $appSource -Destination 'W:\Temp\Apps\' -Recurse -Force
     }
-    # Task folders too, so POSTIMAGE tasks run from a full copy (from the content service).
-    foreach ($t in $libraryTasks) { $t.Folder = Get-StagedContent -Path $t.Folder -What "Downloading task $($t.Name)" -From 82 -To 82 }
     # Library tasks: FIRSTBOOT ones next to the applications, FIRSTLOGON ones where the first user's logon finds them.
     foreach ($t in @($libraryTasks | Where-Object Phase -in 'FIRSTBOOT', 'FIRSTLOGON')) {
         $dest = if ($t.Phase -eq 'FIRSTBOOT') { 'W:\Temp\Tasks' } else { 'W:\ProgramData\ImagingTool\Tasks' }
@@ -961,8 +869,6 @@ try {
     # 6. POSTIMAGE tasks, then boot files.
     Set-DeployStatus -Step 'Running post-image tasks' -Percent 86
     Invoke-Phase -Phase 'POSTIMAGE' -Tasks $deployTasks -Root $root
-    # What came from the content service is staged in Windows now (or applied): its copy goes.
-    if (Test-ContentServiceMode) { Remove-StagedContent }
     Set-DeployStatus -Step 'Writing boot files' -Percent 88
     Invoke-Native -FilePath 'W:\Windows\System32\bcdboot.exe' -ArgumentList @('W:\Windows', '/s', 'S:', '/f', 'UEFI')
     # bcdboot adds Windows Boot Manager, but many PCs keep the USB stick or the network first in their own boot order
@@ -981,18 +887,12 @@ catch {
 }
 finally {
     # Keep the log on the deployed disk and, when available, on the content root for central review.
-    if (Test-ContentServiceMode) { Remove-StagedContent }
     if (Test-Path 'W:\Windows') { Copy-Item 'X:\Windows\Temp\Deploy.log' 'W:\Windows\Temp\' -ErrorAction SilentlyContinue }
     if ($root -and $hw -and $status -ne 'CANCELLED') {
         $logDir = Join-Path $root 'Logs'
         New-Item -ItemType Directory -Path $logDir -Force -ErrorAction SilentlyContinue | Out-Null
         $logName = "{0}_{1:yyyyMMdd-HHmm}_{2}.log" -f $hw.Serial, (Get-Date), $status
         Copy-Item 'X:\Windows\Temp\Deploy.log' (Join-Path $logDir $logName) -ErrorAction SilentlyContinue
-        # From the content service, the log goes to the server's Logs folder.
-        if (Test-ContentServiceMode) {
-            try { [void](Send-ContentServiceFile -Path (Join-Path $logDir $logName)) }
-            catch { Write-Warning "The log did not reach the content service: $($_.Exception.Message)" }
-        }
     }
     $final = @{ logFile = $logName }
     switch ($status) {

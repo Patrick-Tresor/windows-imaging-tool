@@ -78,7 +78,7 @@ Assert-Equal (@(Get-AddDriverArgs -ImageRoot 'W:\' -DriverPath 'E:\Drivers\Dell\
 Assert-Equal (@(Get-AddDriverArgs -ImageRoot 'W:\' -DriverPath 'E:\' -ForceUnsigned) -join '|') '/Image:W:\|/Add-Driver|/Driver:E:\|/Recurse|/ForceUnsigned' 'add-driver: drive root keeps its backslash; -ForceUnsigned is bare'
 
 # No DISM call anywhere passes a value to a flag-only switch.
-foreach ($f in Get-ChildItem (Join-Path $repo 'src') -Recurse -Include *.ps1, *.psm1) {
+foreach ($f in Get-ChildItem (Join-Path $repo 'src') -Recurse -Include *.ps1, *.psm1 -File) {
     $bad = @(Select-String -Path $f.FullName -Pattern "'/(ForceUnsigned|Recurse|CheckIntegrity|Verify|Commit|Discard|ResetBase):" -SimpleMatch:$false)
     Assert-Equal $bad.Count 0 "$($f.Name): no value on a flag-only DISM switch"
 }
@@ -113,7 +113,7 @@ if ($env:OS -eq 'Windows_NT') {
 } else { Write-Host 'SKIP WinForms sidebar (not Windows)' }
 
 # Every script and module still parses (the wizard is only exercised on Windows).
-foreach ($f in Get-ChildItem (Join-Path $repo 'src') -Recurse -Include *.ps1, *.psm1) {
+foreach ($f in Get-ChildItem (Join-Path $repo 'src') -Recurse -Include *.ps1, *.psm1 -File) {
     $errors = $null
     [void][Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors)
     Assert-Equal (@($errors).Count) 0 "$($f.Name) parses"

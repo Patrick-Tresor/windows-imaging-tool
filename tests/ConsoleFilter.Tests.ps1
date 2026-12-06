@@ -34,7 +34,7 @@ Assert-Equal @(Filter-ConsoleRows -Rows @() -Text '').Count 0 'no rows give an e
 # Every filter box in the window exists and is wired to its grid (a box added to the XAML but not wired, or the
 # other way round, fails here).
 $xaml = Get-Content -Raw (Join-Path $repo 'src/Console/MainWindow.xaml')
-$code = Get-Content -Raw (Join-Path $repo 'src/Console/ImagingConsole.ps1')
+$code = (Get-ConsoleCode)
 # Only the long lists have one (Patrick, 2026-12-04): Images and Answer Files hold a few rows each.
 foreach ($box in @('TxtFilterDrivers', 'TxtFilterLibrary', 'TxtFilterAd', 'TxtFilterDash')) {
     Assert-Equal ($xaml -match [regex]::Escape("x:Name=`"$box`"")) $true "$box is in MainWindow.xaml"

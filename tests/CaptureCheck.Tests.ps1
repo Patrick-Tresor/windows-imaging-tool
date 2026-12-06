@@ -56,7 +56,7 @@ try {
     Set-Content -LiteralPath $delta -Value "# Disk DescriptorFile`nversion=1`nparentFileNameHint=`"Ref.vmdk`"`ncreateType=`"monolithicSparse`"" -Encoding Ascii
 
     $noReader = Get-CaptureDiskChecklist -DiskPath $base
-    Assert-Equal $noReader.Passed $false 'a VMDK without qemu-img or VirtualBox does not pass'
+    Assert-Equal $noReader.Passed $false 'a VMDK without qemu-img does not pass'
     Assert-Equal (Get-Row $noReader 'reader').Ok $false 'the disk reader line has a cross'
     Assert-Equal ((Get-Row $noReader 'snapshots').Detail -like '*Ref-000001.vmdk*') $true 'the snapshot line names the newest delta'
     Assert-Equal (Split-Path -Leaf $noReader.ReadPath) 'Ref-000001.vmdk' 'the newest delta is read'
@@ -156,7 +156,7 @@ $touching = @(Get-ChildItem -LiteralPath $src -Recurse -File -Include *.ps1, *.p
 Assert-Equal ($touching -join ', ') 'Add-ScanExclusions.ps1' 'only Add-ScanExclusions.ps1 changes Defender exclusions'
 $scanText = Get-Content -Raw -LiteralPath (Join-Path $src 'Add-ScanExclusions.ps1')
 Assert-Equal ($scanText -match '(?i)\b(Set|Remove)-MpPreference\b|-Exclusion(Process|Extension)\b|Disable') $false 'Defender exclusions: folders only, never a program or file type, never removed or turned off'
-$consoleText = Get-Content -Raw -LiteralPath (Join-Path $src 'Console\ImagingConsole.ps1')
+$consoleText = (Get-ConsoleCode)
 Assert-Equal ($consoleText -match "Start-Process powershell\.exe[^\r\n]*-WindowStyle Hidden" -and $consoleText -match "'Add-ScanExclusions\.ps1'") $true 'Defender exclusions run in their own hidden process, so a Defender block cannot stop the console'
 
 Complete-Tests 'All capture check tests passed.'

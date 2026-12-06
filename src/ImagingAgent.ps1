@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     The agent on an imaged PC: checks in with the imaging console and takes the jobs it signed (reimage, and
-    install apps: the Dashboard's Retry failed apps).
+    install apps: Install an app on the Computers tab).
 .DESCRIPTION
     Runs as SYSTEM from the scheduled task ImagingTool\Agent (at startup, and every 15 minutes in case it stopped),
     from C:\ProgramData\ImagingTool\Agent (administrators and SYSTEM only). Deploy-Image.ps1 puts it there with
@@ -63,7 +63,7 @@ Write-Log "Agent starting: PowerShell $($PSVersionTable.PSVersion) as $([Securit
 # script could not see Invoke-LocalDiskBoot (GWHZLG3's reimage job: "Invoke-LocalDiskBoot is not recognized").
 # DeployStatus.psm1 the same way, before ImagingAgent.psm1 (which then reuses it): Update-LocalDeployResult.
 # AppPack.psm1: install apps jobs run the same app pack code first boot runs (Invoke-AppReinstall).
-# PcHealth.psm1: the Health and Updates columns (Get-PcHealth, Get-PatchLevel).
+# PcHealth.psm1: the Health column (Get-PcHealth, Get-PatchLevel).
 # TaskPack.psm1: run task jobs run a task library script as first boot does (Invoke-TaskPack).
 # AnswerFile.psm1: Test-UsableSerial (the check-in refuses a serial many PCs share).
 # Each one stops the agent with its reason in the log (an antivirus blocking a module says so here).
@@ -227,9 +227,9 @@ function Invoke-RestartJob($Job) {
 }
 
 function Invoke-AppsJob($Job, [string]$JobDir) {
-    # The Dashboard's Retry failed apps: copy the packs the console put next to the job, check them against the
+    # Install an app (Computers tab): copy the packs the console put next to the job, check them against the
     # signed hash, install each one as first boot does, and put the results on the Dashboard row, in
-    # DeployResult.txt, and out of the logon retry (so they are not installed again at the next logon).
+    # DeployResult.txt, and out of the hourly retry (so they are not installed again).
     $names = @(Get-AgentJobApps $Job)
     Set-JobState $Job 'Running' "Copying $($names -join ', ')"
     $work = [IO.Path]::Combine($dir, 'Work\Apps')
@@ -237,7 +237,7 @@ function Invoke-AppsJob($Job, [string]$JobDir) {
     try {
         if ([IO.Directory]::Exists($work)) { [IO.Directory]::Delete($work, $true) }
         Copy-JobPayload $Job $JobDir 'Apps' $work "the application packs'"
-        # Not while the logon retry installs (two installers at once fail with 1618).
+        # Not while the hourly retry installs (two installers at once fail with 1618).
         Set-JobState $Job 'Running' 'Waiting for another install to end'
         $lock = Enter-AppInstallLock -Minutes 30
         if (-not $lock) { throw 'another application install on this PC did not end within 30 minutes' }
@@ -248,8 +248,8 @@ function Invoke-AppsJob($Job, [string]$JobDir) {
         catch { Write-Log "Could not update DeployResult.txt: $($_.Exception.Message)" }
         try {
             $ok = @($results | Where-Object ok | ForEach-Object name)
-            if ($ok) { $waiting = @(Remove-AppRetry -Names $ok); Write-Log "Logon retry: $(if ($waiting) { "still to install $($waiting -join ', ')" } else { 'nothing left' })" }
-        } catch { Write-Log "Could not update the logon retry: $($_.Exception.Message)" }
+            if ($ok) { $waiting = @(Remove-AppRetry -Names $ok); Write-Log "Hourly retry: $(if ($waiting) { "still to install $($waiting -join ', ')" } else { 'nothing left' })" }
+        } catch { Write-Log "Could not update the hourly retry: $($_.Exception.Message)" }
         $bad = @($results | Where-Object { -not $_.ok })
         $text = if ($bad) { (($bad | ForEach-Object { "$($_.name) failed ($($_.status))" }) -join '; ') } else { "Installed $($names -join ', ')" }
         Set-JobState $Job $(if ($bad) { 'Failed' } else { 'Done' }) $text
@@ -315,6 +315,9 @@ function Invoke-UpdateJob($Job, [string]$JobDir) {
 }
 
 $script:lastSlowRound = [datetime]::MinValue
+# Every post-deploy check again once a day while one did not pass: the first an hour after the agent starts (first
+# boot runs them itself), then every 24 hours.
+$script:nextRecheck = (Get-Date).AddHours(1)
 function Invoke-SlowRound {
     # Every 5 minutes, not at each check-in (every 30 s): the BitLocker check and the failed apps.
     if (((Get-Date) - $script:lastSlowRound).TotalMinutes -lt 5) { return }
@@ -329,6 +332,13 @@ function Invoke-SlowRound {
         $script:lastBitLockerError = $m
     }
     Invoke-FailedAppsRetry
+    if ((Get-Date) -ge $script:nextRecheck) {
+        $script:nextRecheck = (Get-Date).AddHours(24)
+        try {
+            $fixed = @(Sync-AgentDeployChecks -StatusFolder $statusFolder -Serial $identity.serial)
+            if ($fixed) { Write-Log "Checks run again: $(@($fixed | ForEach-Object { "$($_.name) $($_.result)" }) -join ', '): deploy result and Dashboard updated"; Send-CheckIn }
+        } catch { Write-Log "Could not run the checks again: $($_.Exception.Message)" }
+    }
     # The files people keep only on this PC, counted about once an hour (the Reimage confirmation warns about them).
     if (((Get-Date) - $script:lastUserFiles).TotalMinutes -ge 55) {
         $script:lastUserFiles = Get-Date

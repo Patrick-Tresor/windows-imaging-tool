@@ -240,13 +240,10 @@ try {
 
     $vhdxConv = Get-DiskConversionCommand -SourcePath 'D:\VMs\a.vhdx' -DestinationPath 'T\b.vhd' -QemuImg 'C:\qemu\qemu-img.exe'
     Assert-Equal $vhdxConv $null 'a VHDX needs no conversion'
-    $qcowConv = Get-DiskConversionCommand -SourcePath 'D:\VMs\a.qcow2' -DestinationPath 'T\b.vhd' -QemuImg 'C:\qemu\qemu-img.exe' -VBoxManage 'C:\VBox\VBoxManage.exe'
-    Assert-Equal ($qcowConv.ArgumentList -join ' ') 'convert -p -O vpc D:\VMs\a.qcow2 T\b.vhd' 'qcow2 converts with qemu-img when it is installed'
-    $vmdkConv = Get-DiskConversionCommand -SourcePath 'D:\VMs\a.vmdk' -DestinationPath 'T\b.vhd' -VBoxManage 'C:\VBox\VBoxManage.exe'
-    Assert-Equal ($vmdkConv.ArgumentList -join ' ') 'clonemedium disk D:\VMs\a.vmdk T\b.vhd --format VHD' 'VMDK converts with VirtualBox when qemu-img is missing'
-    $threwConv = $false
-    try { Get-DiskConversionCommand -SourcePath 'D:\VMs\a.qcow2' -DestinationPath 'T\b.vhd' -VBoxManage 'C:\VBox\VBoxManage.exe' | Out-Null } catch { $threwConv = $true }
-    Assert-Equal $threwConv $true 'qcow2 without qemu-img is rejected'
+    $vmdkConv = Get-DiskConversionCommand -SourcePath 'D:\VMs\a.vmdk' -DestinationPath 'T\b.vhd' -QemuImg 'C:\qemu\qemu-img.exe'
+    Assert-Equal ($vmdkConv.ArgumentList -join ' ') 'convert -p -O vpc D:\VMs\a.vmdk T\b.vhd' 'a VMDK converts with qemu-img'
+    Assert-Throws { Get-DiskConversionCommand -SourcePath 'D:\VMs\a.vmdk' -DestinationPath 'T\b.vhd' } '*install qemu-img*' 'a VMDK without qemu-img is refused'
+    Assert-Throws { Get-DiskConversionCommand -SourcePath 'D:\VMs\a.qcow2' -DestinationPath 'T\b.vhd' -QemuImg 'C:\qemu\qemu-img.exe' } '*not a VMDK, VHD or VHDX*' 'other disk formats are refused'
 
     Set-Content (Join-Path $root 'Logs/SERVICE-Win11_20261023-1000_OK.log') 'x'
     Assert-Equal ((Get-DeploymentLogs -ContentRoot $root | Where-Object Serial -like 'SERVICE-*').Status) 'OK' 'update log is parsed'
@@ -275,23 +272,11 @@ finally {
     Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-# The example driver rows (Patrick, 2026-11-11: "remove all the demo driver"): a new content root has none, and
-# an old one loses them unless a pack was put in their folder.
+# The example driver rows (Patrick, 2026-11-11: "remove all the demo driver"): a new content root has none.
 $root = Join-Path ([IO.Path]::GetTempPath()) ("sample-drivers-" + [guid]::NewGuid())
 try {
     Initialize-ContentRoot -Path $root
     Assert-Equal @((Get-DriverCatalog -ContentRoot $root).entries).Count 0 'new content root: no example driver rows, no Virtual Machine row'
-    Assert-Equal (Remove-SampleDriverEntries -ContentRoot $root) 0 'new content root: nothing to remove'
-    Copy-Item (Join-Path $PSScriptRoot 'fixtures/driver-catalog-sample.json') (Join-Path $root 'config/driver-catalog.json') -Force
-    $cat = Get-DriverCatalog -ContentRoot $root
-    $cat.entries = @($cat.entries) + @([pscustomobject]@{ maker = 'Dell'; model = 'Latitude 5521'; path = 'Dell\Latitude 5521' })
-    $cat | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $root 'config/driver-catalog.json')
-    New-Item -ItemType Directory -Path (Join-Path $root 'Drivers/HP/EliteBook 840 G9') -Force | Out-Null
-    Set-Content (Join-Path $root 'Drivers/HP/EliteBook 840 G9/a.inf') '[Version]'
-    Assert-Equal (Remove-SampleDriverEntries -ContentRoot $root) 6 'old content root: the empty example rows and the Virtual Machine row are removed'
-    $left = @((Get-DriverCatalog -ContentRoot $root).entries | ForEach-Object { "$($_.maker) $($_.model)$($_.sku)" })
-    Assert-Equal ($left -join ',') 'HP 8A86,HP HP EliteBook 840 14 inch G9 Notebook PC,Dell Latitude 5521' 'old content root: rows with drivers and own rows stay'
-    Assert-Equal ((Get-DriverCatalog -ContentRoot $root).fallbacks.Dell) 'Dell\_Generic WinPE-Storage-Net' 'old content root: fallbacks stay'
 } finally { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
 
 # Faster builds: the folders the console adds to Defender's exclusions itself; the Media tab lists them only on failure.

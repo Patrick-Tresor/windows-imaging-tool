@@ -14,7 +14,7 @@ Assert-Equal ($launcher[0] -match '(?i)^\s*start ""\s') $true 'ImagingConsole.cm
 Assert-Equal ($launcher[0] -match '(?i)-WindowStyle Hidden') $true 'PowerShell starts with its window hidden'
 Assert-Equal ($launcher[0] -match '(?i)-HideConsole\s*$') $true 'the console is told to hide its console window'
 
-$text = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Console/ImagingConsole.ps1')
+$text = (Get-ConsoleCode)
 $relaunch = [regex]::Match($text, "(?s)Start-Process powershell\.exe -Verb RunAs.*?return").Value
 Assert-Equal ($relaunch -match "-WindowStyle Hidden -ArgumentList") $true 'the elevated relaunch opens no visible window'
 Assert-Equal ($relaunch -match "'-HideConsole'") $true 'the elevated relaunch hides its console window too'

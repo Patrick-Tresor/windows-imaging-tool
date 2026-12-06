@@ -1,4 +1,4 @@
-# Plain-PowerShell tests for the Computers tab's Health and Updates columns (PcHealth.psm1): disk wear, battery and the
+# Plain-PowerShell tests for the Computers tab's Health column (PcHealth.psm1): disk wear, battery and the
 # last Windows update, as the agent reports them. Run: pwsh -File tests/PcHealth.Tests.ps1
 
 $ErrorActionPreference = 'Stop'
@@ -39,6 +39,16 @@ $u = Format-PatchLevel $p -Now $now
 Assert-Equal "$($u.Text)|$($u.Warn)" '2026-11-12 (19 days)|False' 'updates: days since the last update'
 $late = Format-PatchLevel ([pscustomobject]@{ build = '26100.1'; lastUpdate = '2026-09-01'; lastKb = 'KB1' }) -Now $now
 Assert-Equal "$($late.Text)|$($late.Warn)" '2026-09-01 (91 days), behind|True' 'updates: behind after 45 days'
+
+# One Health column (Patrick, 2026-12-06): the worst problem shows, both details in the tooltip.
+$ok = [pscustomobject]@{ Text = 'OK, battery 90%'; Detail = 'Battery: holds 90%'; Warn = $false }
+$bad = [pscustomobject]@{ Text = 'Disk worn 85%'; Detail = 'Disk X: Healthy, 85% worn'; Warn = $true }
+$v = Join-PcHealthView -Health $ok -Patch $u
+Assert-Equal "$($v.Text)|$($v.Warn)|$($v.Detail -match 'Battery' -and $v.Detail -match 'Last update')" 'OK, battery 90%|False|True' 'health view: all fine shows the health text, both details'
+Assert-Equal "$((Join-PcHealthView -Health $ok -Patch $late).Text)|$((Join-PcHealthView -Health $ok -Patch $late).Warn)" 'Updates behind|True' 'health view: updates behind alone'
+Assert-Equal "$((Join-PcHealthView -Health $bad -Patch $late).Text)" 'Disk worn 85%, updates behind' 'health view: both problems'
+Assert-Equal "$((Join-PcHealthView -Health $bad -Patch $u).Text)" 'Disk worn 85%' 'health view: the disk problem'
+Assert-Equal "$((Join-PcHealthView -Health ([pscustomobject]@{ Text = ''; Detail = ''; Warn = $false }) -Patch ([pscustomobject]@{ Text = ''; Detail = ''; Warn = $false })).Text)" '' 'health view: nothing reported yet'
 
 # Software inventory: the agent's program list, and the Computers tab's Installed apps window.
 $rows = @(

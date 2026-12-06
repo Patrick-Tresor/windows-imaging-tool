@@ -1,11 +1,10 @@
 <#
 .SYNOPSIS
     Builds the WinPE boot image with the deploy tool inside, then a USB stick, or the network boot image: boot.wim
-    in a folder (what the Computers tab starts on PCs) plus Deploy-WinPE.iso of the same WinPE (for a VM or a PC
-    without a stick; it loads everything from the share).
+    in a folder (what the Computers tab starts on PCs; it loads everything from the share).
 .DESCRIPTION
     Run as admin on a workstation with the Windows ADK and the WinPE add-on installed.
-    Both targets boot both UEFI and legacy BIOS PCs.
+    UEFI only: deploys need UEFI, so the stick carries no legacy BIOS boot code.
 .EXAMPLE
     .\New-DeploymentMedia.ps1 -Target Usb -UsbDiskNumber 2 -ContentSource D:\DeployShare
     Copies every answer file, the images they deploy, drivers, applications and config to the stick.
@@ -29,8 +28,7 @@
     every answer file there, like the network boot image. Needs a network cable at deploy; quick to build anywhere.
 .EXAMPLE
     .\New-DeploymentMedia.ps1 -Target Wim -OutputPath D:\DeployShare\Boot -SettingsPath D:\DeployShare\config\deploy-settings.json
-    Writes boot.wim, boot.json and Deploy-WinPE.iso to the folder (the console's Computers tab starts boot.wim on PCs
-    over the network; the ISO boots a VM or a PC from the same share).
+    Writes boot.wim and boot.json to the folder (the console's Computers tab starts boot.wim on PCs over the network).
 #>
 [CmdletBinding()]
 param(
@@ -49,7 +47,6 @@ param(
     [string]$SettingsPath,           # deploy-settings.json to bake in; defaults to the repo copy
     [string]$WinPEPasswordFile,      # file holding the WinPE password (read, then deleted when it is in %TEMP%): WinPE asks for it at start
     [switch]$NoAppDownloads,         # with -ContentSource: don't download online applications onto the stick (each PC downloads them at first boot)
-    [switch]$LooseDriverFiles,       # with -ContentSource: copy driver packs as plain files, not one .wim each (much slower to copy to a stick)
     [switch]$UpdateOnly,             # with -Target Usb: update a stick this tool built (WINPE + DEPLOY) without erasing it
     [switch]$ContentFromShare,       # with -Target Usb: WinPE only on the stick; at deploy it loads everything from the share in the settings
     [string]$ProgressFile,           # JSON file the console's Build progress window reads: each step, its percent and time
@@ -70,7 +67,7 @@ if ($LogPath) {
 $appDownloads = $Target -eq 'Usb' -and $ContentSource -and -not $NoAppDownloads
 $steps = @(, @('check', 'Checking the ADK and the content'))
 if ($appDownloads) { $steps += , @('apps', 'Downloading online applications') }
-$packDrivers = $Target -eq 'Usb' -and $ContentSource -and -not $LooseDriverFiles
+$packDrivers = $Target -eq 'Usb' -and $ContentSource
 if ($packDrivers) { $steps += , @('packdrivers', 'Packing each driver pack into one file') }
 $steps += , @('copype', 'Copying WinPE files')
 if (-not $NoVendorWinPEDrivers) { $steps += , @('pedrivers', 'Getting the WinPE driver packs') }
@@ -91,11 +88,11 @@ switch ($Target) {
         if ($ContentSource) { $steps += , @('content', $(if ($UpdateOnly) { 'Copying changed images and content' } else { 'Copying images and content' })) }
         if (-not $NoVendorWinPEDrivers -and -not $ContentFromShare) { $steps += , @('packs', 'Copying WinPE driver packs to the stick') }
     }
-    'Wim' { $steps += @(@('wim', 'Writing boot.wim'), @('iso', 'Making the ISO')) }
+    'Wim' { $steps += , @('wim', 'Writing boot.wim') }
 }
 $title = switch ($Target) {
     'Usb' { if ($UpdateOnly) { "Updating USB stick (disk $UsbDiskNumber)" } else { "Creating USB stick (disk $UsbDiskNumber)" } }
-    'Wim' { 'Creating the network boot image and ISO' }
+    'Wim' { 'Creating the network boot image' }
 }
 Start-BuildProgress -Path $ProgressFile -Title $title -Steps $steps -LogPath $LogPath
 # Any error from here on: the progress window shows the step that failed and one line, this window and the log the rest.
@@ -201,27 +198,11 @@ if ($appDownloads -and $copyPlan) {
     Start-BuildStep 'apps'
     $appCache = [IO.Path]::Combine($(if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { $env:TEMP }), 'ImagingConsole', 'AppDownloads')
     $onApp = { param($name, $i, $count) Set-BuildStepProgress 'apps' -Percent ([int](100 * ($i - 1) / [Math]::Max(1, $count))) -Detail $name }
-    # Microsoft 365 Apps (Office Deployment Tool packs): the Office files go into the pack's folder in the content
-    # root, so each PC installs Office from the stick or the share instead of downloading 2-3 GB at first boot.
-    $appFolders = @($copyPlan.Items | Where-Object { $_.Relative -match '\\app\.json$' } | ForEach-Object { [IO.Path]::GetDirectoryName($_.Source) })
-    $officeRows = @(foreach ($root in @($appFolders | ForEach-Object { [IO.Path]::GetDirectoryName($_) } | Sort-Object -Unique)) {
-        $names = @($appFolders | Where-Object { [IO.Path]::GetDirectoryName($_) -eq $root } | ForEach-Object { [IO.Path]::GetFileName($_) })
-        Update-OfficeSources -AppRoot $root -Names $names -OnApp { param($name, $i, $count) Set-BuildStepProgress 'apps' -Percent -1 -Detail "$name`: Office files" }
-    })
-    foreach ($o in @($officeRows | Where-Object Status -eq 'Failed')) { Write-Warning "$($o.Name): the Office files are not on the stick ($($o.Message)). The PC downloads Office at first boot, so it needs internet." }
-    if (@($officeRows | Where-Object Status -eq 'Downloaded')) {
-        # New files in the content root: list the content again so they go on the stick.
-        $copyPlan = Get-MediaCopyPlan -ContentRoot $ContentSource -Folders $content.Folders -Files $content.Files -Exclude $content.Exclude
-        Write-Host ('Content to copy with the Office files: {0} files, {1}' -f $copyPlan.FileCount, (Format-ByteSize $copyPlan.TotalBytes))
-    }
     $dl = Get-MediaAppDownloads -Plan $copyPlan -CacheRoot $appCache -OnApp $onApp
     $copyPlan = Add-MediaCopyItems -Plan $copyPlan -Items $dl.Items
     foreach ($f in $dl.Failed) { Write-Warning "$f was not downloaded onto the stick: the PC downloads it at first boot, so it needs internet." }
     $appDetail = if (-not $dl.Items -and -not $dl.Failed) { 'No online applications' }
                  else { '{0} on the stick{1}' -f @($dl.Items).Count, $(if ($dl.Failed) { ", not downloaded: $($dl.Failed -join ', ')" }) }
-    $officeOk = @($officeRows | Where-Object { $_.Status -in 'Downloaded', 'Fresh' })
-    if ($officeOk) { $appDetail += "; Office $($officeOk[0].Version) offline" }
-    if (@($officeRows | Where-Object Status -eq 'Failed')) { $appDetail += '; Office files not downloaded' }
     Complete-BuildStep 'apps' -Detail $appDetail
 } elseif ($appDownloads) { Start-BuildStep 'apps'; Complete-BuildStep 'apps' -Detail 'No content to copy' }
 
@@ -491,21 +472,6 @@ switch ($Target) {
         Save-JsonFile -Path (Join-Path $OutputPath 'tool-version.json') -InputObject $versionRecord
         Complete-BuildStep 'wim'
         Write-Host "boot.wim written to $OutputPath."
-        # The same WinPE as an ISO, for a VM or a PC without a stick: it maps the share like the network boot image.
-        $iso = Join-Path $OutputPath 'Deploy-WinPE.iso'
-        Start-BuildStep 'iso' -Detail $iso
-        if (Test-Path $iso) { Remove-Item $iso }
-        # The boot files come from the ADK's Oscdimg folder: newer copype versions no longer create fwfiles.
-        $bootFiles = Get-IsoBootFiles -AdkRoot $adk
-        $bootData = "2#p0,e,b`"$($bootFiles.BiosBoot)`"#pEF,e,b`"$($bootFiles.UefiBoot)`""
-        & cmd /c "oscdimg -m -o -u2 -udfver102 -bootdata:$bootData `"$WorkDir\media`" `"$iso`""
-        if ($LASTEXITCODE -ne 0) {
-            throw ("oscdimg could not build $iso (exit code $LASTEXITCODE). Its own message above says why. " +
-                "It used $WorkDir\media with the boot files $($bootFiles.BiosBoot) and $($bootFiles.UefiBoot). " +
-                'Check that the folder has free space and the ISO is not open or attached to a VM.')
-        }
-        Complete-BuildStep 'iso'
-        Write-Host "ISO written to $iso"
     }
     'Usb' {
         function Disable-ShortNames([string]$Letter) {
@@ -563,7 +529,7 @@ switch ($Target) {
             Write-Host "Erasing and partitioning USB disk $UsbDiskNumber..."
             Start-BuildStep 'stick' -Detail "$($disk.FriendlyName): WINPE (FAT32) and DEPLOY (NTFS)"
 
-            # Two partitions on MBR: an active FAT32 one that boots both UEFI and BIOS, NTFS for images larger than 4 GB.
+            # Two partitions on MBR: FAT32 that UEFI boots from, NTFS for images larger than 4 GB.
             Reset-UsbDisk -DiskNumber $UsbDiskNumber
             $boot = New-Partition -DiskNumber $UsbDiskNumber -Size 2GB -IsActive -AssignDriveLetter
             Format-Volume -Partition $boot -FileSystem FAT32 -NewFileSystemLabel 'WINPE' -Confirm:$false | Out-Null
@@ -578,10 +544,6 @@ switch ($Target) {
             Start-BuildStep 'bootfiles' -Detail "${bootLetter}:"
             robocopy "$WorkDir\media" "${bootLetter}:\" /E /NFL /NDL /NJH /NJS | Out-Null
             if ($LASTEXITCODE -ge 8) { throw "Copying the WinPE boot files to ${bootLetter}: failed (robocopy exit code $LASTEXITCODE)." }
-            # Legacy BIOS boot code in the MBR and the partition boot sector, as MakeWinPEMedia writes it.
-            $bootsect = "$adk\Deployment Tools\amd64\BCDBoot\bootsect.exe"
-            & $bootsect /nt60 "${bootLetter}:" /force /mbr | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw 'bootsect failed' }
             Complete-BuildStep 'bootfiles'
             # Find-ContentRoot recognizes the stick by its Images folder (a WinPE-only stick has none: it maps the share).
             if (-not $ContentFromShare) { New-Item -ItemType Directory -Path "${dataLetter}:\Images" -Force | Out-Null }
