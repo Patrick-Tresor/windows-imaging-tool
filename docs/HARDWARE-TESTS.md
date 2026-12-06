@@ -47,7 +47,7 @@ Test PC used so far: Dell Latitude 5521 (Intel VMD on). Add a second maker (HP o
 | 2.8a | Search `NAME 10.1.2.34` for a PC whose DNS record is old | The IP column shows where the PC really answers; with only the old address, the Agent column says **None, old DNS** and Install agent refuses it |
 | 2.8c | Search the whole domain (no name) | The list shows at once with **None, checking...** for PCs with no agent; that and the IP fill in a few seconds later; a PC with two addresses in DNS (`Resolve-DnsName NAME`) shows the one that answers, the same on every Search |
 
-| 2.9 | Search the IP of a laptop that is not in the domain, Reimage | Reimage refuses it in one line (no agent checking in); it is reimaged from the USB stick |
+| 2.9 | Search the IP of a laptop that is not in the domain | No row; the status line says it is not a computer in Active Directory, reimage it from the USB stick |
 | 2.10 | Reimage notice on a PC with someone signed in | A window shows the countdown with **Reboot now** and **Close**; Reboot now restarts at once |
 | 2.11 | Deploy a PC from the share (new stick or network boot image), wait 5 min | Task `ImagingTool\Agent` is running; `Status\Agents\<serial>.json` appears; the Computers tab's Agent column says "v1.x, seen just now" or "seen x min ago", the Dashboard's Last seen too |
 | 2.12 | Block WinRM and file sharing on that PC (firewall), Search, Reimage; then stop its agent task and Reimage again | First the reimage goes through the agent: notice, restart into WinPE, deploy, back on the Dashboard. Then Reimage refuses it: no agent checking in |

@@ -23,7 +23,7 @@ param(
     [Parameter(Mandatory)][string]$ContentRoot,     # the deployment share WinPE maps (jobs go there)
     [Parameter(Mandatory)][string]$BootWim,         # the network boot image to start on each PC
     [Parameter(Mandatory)][string]$AnswerFile,
-    [string]$TargetsFile,           # JSON from the console: [{ name, address, ou, local, credentialFile }]; deleted once read
+    [string]$TargetsFile,           # JSON from the console: [{ name, address, ou }]; deleted once read
     [string[]]$Computers,           # or names/addresses (the answer file's OU and the PC's own name are kept)
     [switch]$KeepNames,             # each PC keeps its name (else the answer file names it)
     [switch]$KeepOU,                # each PC joins back into the OU it is in now (from TargetsFile)

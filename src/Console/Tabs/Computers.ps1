@@ -181,7 +181,8 @@ function Update-AgentInstaller {
 }
 
 function Search-AdComputers {
-    # The whole domain: no OU choice (Patrick, 2026-11-23). A PC typed by IP can still be found without Active Directory.
+    # The whole domain: no OU choice (Patrick, 2026-11-23). Only PCs in Active Directory are listed: the agent checks in
+    # as the computer account (a PC outside the domain is reimaged from the USB stick).
     # Active Directory (and the name of a PC typed by IP) is asked in its own runspace, so the tab shows at once and the
     # window stays free while it answers (Patrick, 2026-12-01: the Computers tab took long to load); Complete-AdSearch
     # shows the list, then the online check runs in the background (Start-AdOnlineCheck).
@@ -191,49 +192,33 @@ function Search-AdComputers {
     # The Name box takes a name or pattern, an IP address, or both (GWHZLG3 10.1.2.34). With an IP, the PC is
     # reached at that address, so an old DNS record doesn't matter.
     $find = ConvertFrom-AdSearchText $ui.TxtAdName.Text
-    $cred = $null; $skipAd = $false
     $ad = Get-AdSettings
-    $share = $null
-    try { $cred = Get-AdCredential; $share = Get-ShareAccount }
-    catch {
-        # A PC typed by IP can still be reimaged without Active Directory (a laptop outside the domain).
-        if (-not $find.Ip) { throw }
-        $skipAd = $true
-    }
+    $cred = Get-AdCredential; $share = Get-ShareAccount
     $ps = [powershell]::Create()
     [void]$ps.AddScript({
-        param($Module, $Name, $Ip, $SkipAd, $Server, $Account, $Saved, $Cred)
+        param($Module, $Name, $Ip, $Server, $Account, $Saved, $Cred)
         try {
             Import-Module $Module -Force
             $note = ''
             if ($Ip -and -not $Name) { $Name = Resolve-AdComputerNameFromIp -Ip $Ip }
             $found = @()
-            if (-not $SkipAd -and ($Name -or -not $Ip)) {
-                try {
-                    # This PC's own domain is only asked when the domain controller and the account don't name one:
-                    # asking it can take long on a PC outside the domain.
-                    $domain = Resolve-AdDomain -Server $Server -Account $Account -Saved $Saved -Default ''
-                    if (-not $domain) { $domain = Get-AdDefaultDomain }
-                    $found = @(Get-AdComputers -Domain $domain -Server $Server -Name $Name -Credential $Cred)
-                } catch {
-                    if (-not $Ip) { throw }
-                    $found = @()
-                }
+            if ($Name -or -not $Ip) {
+                # This PC's own domain is only asked when the domain controller and the account don't name one:
+                # asking it can take long on a PC outside the domain.
+                $domain = Resolve-AdDomain -Server $Server -Account $Account -Saved $Saved -Default ''
+                if (-not $domain) { $domain = Get-AdDefaultDomain }
+                $found = @(Get-AdComputers -Domain $domain -Server $Server -Name $Name -Credential $Cred)
             }
             if ($Ip) {
                 $found = @($found | Where-Object { $Name -and $_.Name -eq $Name.ToUpperInvariant() })
-                if (-not $found) {
-                    # Not in Active Directory (or no name answered): a PC outside the domain. It has no agent, so it is
-                    # reimaged from the USB stick.
-                    $found = @(New-LocalComputerRow -Ip $Ip -Name $Name)
-                    $note = " $Ip is not in Active Directory: reimage it from the USB stick."
-                }
+                # Not in Active Directory (or no name answered): a PC outside the domain can't have the agent.
+                if (-not $found) { $note = " $Ip is not a computer in Active Directory: reimage it from the USB stick." }
                 foreach ($r in $found) { $r.Address = $Ip }
             }
             [pscustomobject]@{ Rows = $found; Note = $note; Error = '' }
         } catch { [pscustomobject]@{ Rows = @(); Note = ''; Error = $_.Exception.Message } }
     })
-    $argList = @((Join-Path $srcDir 'ActiveDirectory.psm1'), "$($find.Name)", "$($find.Ip)", $skipAd, "$($ad.server)".Trim(),
+    $argList = @((Join-Path $srcDir 'ActiveDirectory.psm1'), "$($find.Name)", "$($find.Ip)", "$($ad.server)".Trim(),
         $(if ($share) { "$($share.ShareUser)" } else { '' }), "$($ad.domain)", $cred)
     foreach ($a in $argList) { [void]$ps.AddArgument($a) }
     $script:adSearch = [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke(); Select = $Select; Quiet = [bool]$Quiet }
@@ -438,14 +423,12 @@ function Start-AgentInstall {
     if (-not (Get-ReimageShare) -or -not $statusFolder -or $statusFolder -notlike '\\*') {
         Show-Error 'Set Network share on the Deploy Settings tab first: the agents check in to its Status folder.'; return $false
     }
-    $local = @($Rows | Where-Object { $_.PSObject.Properties['NotInDomain'] -and $_.NotInDomain })
-    if ($local) { Show-Error "$($local[0].Name) is not in the domain: the agent checks in as the computer account, so it only works on domain PCs. Reimage it from the USB stick."; return $false }
     # The key pair is made the first time: the PCs get the public key, the jobs are signed with the private one.
     $null = Get-AgentPublicKey -ContentRoot $script:root -Create
     $stamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
     $tag = [guid]::NewGuid().ToString('N').Substring(0, 8)
     $targetsFile = Join-Path $env:TEMP "agent-$stamp-$tag-targets.json"
-    Save-JsonFile -Path $targetsFile -InputObject @($Rows | ForEach-Object { [ordered]@{ name = $_.Name; address = $_.Address; ou = ''; local = $false; credentialFile = '' } })
+    Save-JsonFile -Path $targetsFile -InputObject @($Rows | ForEach-Object { [ordered]@{ name = $_.Name; address = $_.Address; ou = '' } })
     $runArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', (ConvertTo-Arg "$srcDir\Install-RemoteAgent.ps1"),
         '-ContentRoot', (ConvertTo-Arg $script:root), '-StatusFolder', (ConvertTo-Arg $statusFolder), '-TargetsFile', (ConvertTo-Arg $targetsFile))
     $cred = Get-AdCredential
@@ -696,9 +679,7 @@ function Start-AdReimage {
         Show-Error "Answer file $answer is not on $share, where the PCs read it. Use the share as the content root, or copy the answer file and its image there."; return
     }
     # Reimage goes through each PC's agent only: a PC without one gets it first (Install agent), then is reimaged
-    # once it checks in. A PC outside the domain can't run the agent.
-    $local = @($rows | Where-Object { -not $_.HasAgent -and $_.PSObject.Properties['NotInDomain'] -and $_.NotInDomain })
-    if ($local) { Show-Error "$($local[0].Name) is not in the domain, so it can't have the agent: reimage it from the USB stick."; return }
+    # once it checks in.
     # A PC whose agent trusts another console key (TES: "Refused, it is not signed by the console") gets the agent
     # again too: Install agent gives it this console's key.
     $otherKey = @($rows | Where-Object { $_.HasAgent -and $_.PSObject.Properties['AgentOtherKey'] -and $_.AgentOtherKey })

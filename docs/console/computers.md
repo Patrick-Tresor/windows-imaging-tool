@@ -45,7 +45,7 @@ on the ones you pick, with nobody at the PCs.
    column then says **None, old DNS** and Install agent never goes there). A PC with several
    addresses (a second adapter, a dock, a VPN) is tried at each, and the one that
    answers best is shown; an agent's reported address is tried first. A PC typed by IP that is
-   not in Active Directory (a laptop outside the domain) is listed too (it can't
+   not in Active Directory (a laptop outside the domain) is not listed: the status line says so (it can't
    have the agent, so reimage it from the USB stick). The **Agent** column says
    what each PC's agent last reported, for example **v1.35, seen 2 min ago**
    (**updating** while the console sends it the new agent, **old** when it needs
