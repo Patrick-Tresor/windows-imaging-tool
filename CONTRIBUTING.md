@@ -14,6 +14,11 @@ PowerShell 7. Locally:
 
 CI additionally parses every script and loads every XAML window, so a syntax
 error or a broken window fails the pull request without running anything else.
+It also fails on a function that is defined but never called: when you remove a
+feature, remove the helpers it leaves behind too.
+
+Some suites need Windows (paths, WPF, CIM) and fail on Linux PowerShell 7 even
+when the code is right. Treat the Windows CI run, in both shells, as the result.
 
 ## Code rules
 
