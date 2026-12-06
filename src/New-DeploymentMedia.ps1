@@ -47,7 +47,6 @@ param(
     [string]$SettingsPath,           # deploy-settings.json to bake in; defaults to the repo copy
     [string]$WinPEPasswordFile,      # file holding the WinPE password (read, then deleted when it is in %TEMP%): WinPE asks for it at start
     [switch]$NoAppDownloads,         # with -ContentSource: don't download online applications onto the stick (each PC downloads them at first boot)
-    [switch]$LooseDriverFiles,       # with -ContentSource: copy driver packs as plain files, not one .wim each (much slower to copy to a stick)
     [switch]$UpdateOnly,             # with -Target Usb: update a stick this tool built (WINPE + DEPLOY) without erasing it
     [switch]$ContentFromShare,       # with -Target Usb: WinPE only on the stick; at deploy it loads everything from the share in the settings
     [string]$ProgressFile,           # JSON file the console's Build progress window reads: each step, its percent and time
@@ -68,7 +67,7 @@ if ($LogPath) {
 $appDownloads = $Target -eq 'Usb' -and $ContentSource -and -not $NoAppDownloads
 $steps = @(, @('check', 'Checking the ADK and the content'))
 if ($appDownloads) { $steps += , @('apps', 'Downloading online applications') }
-$packDrivers = $Target -eq 'Usb' -and $ContentSource -and -not $LooseDriverFiles
+$packDrivers = $Target -eq 'Usb' -and $ContentSource
 if ($packDrivers) { $steps += , @('packdrivers', 'Packing each driver pack into one file') }
 $steps += , @('copype', 'Copying WinPE files')
 if (-not $NoVendorWinPEDrivers) { $steps += , @('pedrivers', 'Getting the WinPE driver packs') }
