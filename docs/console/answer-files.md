@@ -6,7 +6,8 @@ Create, edit and check deployment profiles.
 **New...** and double-click (or right-click, **Edit...**) open the answer file editor, where every
 setting is a form field: General, Image and disk, Applications (pick and order
 them, or add a new installer), Windows settings, Computer name (with a live example),
-Domain or workgroup, Tasks and BitLocker. Passwords are typed into password
+Domain or workgroup, Tasks, BitLocker and Advanced (the product key, language packs and built-in
+Administrator, which most answer files leave empty). Passwords are typed into password
 boxes and saved in the answer file, encrypted (see Passwords below). Right-click **Preview a
 deploy...** and pick a model (from the driver catalog, or "another Dell/HP/Lenovo model") to see what a
 deploy would give that PC before you deploy: the image, the driver pack the deploy would pick (same
