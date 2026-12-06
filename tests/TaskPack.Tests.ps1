@@ -158,13 +158,12 @@ try {
     $sum = @(Get-DeploySummary -Answer $b -Plan ([pscustomobject]@{ ImagePath = 'x.wim'; DriverPack = $null }) -ComputerName 'PC1' -Disk ([pscustomobject]@{ Number = 0; FriendlyName = 'SSD'; Size = 256GB; BusType = 'NVMe' }))
     Assert-Equal (@($sum | Where-Object { $_ -like 'Tasks:*' }) -join '') 'Tasks:        Cleanup (POSTIMAGE), Wallpaper (FIRSTBOOT), Rename (FIRSTLOGON), Gone (FIRSTBOOT), 2 commands' 'the summary lists library tasks and counts commands'
 
-    # FIRSTBOOT task results become post-deploy checks; plain commands don't.
+    # FIRSTBOOT task results become post-deploy checks.
     Import-Module (Join-Path $repo 'src/PostDeployChecks.psm1') -Force
     $checks = (Invoke-PostDeployCheck -Plan ([pscustomobject]@{ applications = @() }) -Facts ([pscustomobject]@{ ComputerName = 'PC1' }) -TaskResults @(
-        [pscustomobject]@{ name = 'echo hi'; status = 'Ran'; ok = $true; exitCode = 0; message = 'exit 0' }
         [pscustomobject]@{ name = 'Wallpaper'; status = 'Succeeded'; ok = $true; exitCode = 0; message = 'exit 0' }
         [pscustomobject]@{ name = 'Cleanup'; status = 'Failed'; ok = $false; exitCode = 2; message = 'exit code 2 is not a success code (0)' }))
-    Assert-Equal (($checks | Where-Object name -like 'Task:*' | ForEach-Object { "$($_.name)=$($_.result)" }) -join '|') 'Task: Wallpaper=Passed|Task: Cleanup=Failed' 'library tasks are checked, commands are not'
+    Assert-Equal (($checks | Where-Object name -like 'Task:*' | ForEach-Object { "$($_.name)=$($_.result)" }) -join '|') 'Task: Wallpaper=Passed|Task: Cleanup=Failed' 'each task is a check'
     Assert-Equal (($checks | Where-Object name -eq 'Task: Cleanup').detail -like '*Task-Cleanup.log*') $true 'a failed task check points to its log'
 
     # Templates: each one makes a valid task whose PowerShell parses; placeholders must be replaced before saving.

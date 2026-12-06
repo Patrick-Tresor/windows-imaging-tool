@@ -317,7 +317,7 @@ try {
     # Without post-deploy checks, the install and task results alone.
     $checkResults = if ((Get-Variable run -ErrorAction SilentlyContinue) -and $run) { @($run.Results) } else {
         @(@($appResults) | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ name = "App: $($_.name)"; result = $(if ($_.ok) { 'Passed' } else { 'Failed' }); detail = "$($_.status): $($_.message)" } }) +
-        @(@($taskResults) | Where-Object { $_ -and $_.status -ne 'Ran' } | ForEach-Object { [pscustomobject]@{ name = "Task: $($_.name)"; result = $(if ($_.ok) { 'Passed' } else { 'Failed' }); detail = "$($_.message)" } })
+        @(@($taskResults) | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ name = "Task: $($_.name)"; result = $(if ($_.ok) { 'Passed' } else { 'Failed' }); detail = "$($_.message)" } })
     }
     $summary = Get-DeployResultSummary -Deploy $deployInfo -Checks $checkResults
     Set-Content -Path "$env:WINDIR\Temp\DeployResult.txt" -Value $summary.Text -Encoding utf8
