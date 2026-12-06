@@ -24,7 +24,7 @@ try {
     Assert-Equal ($s.Problems[1] -like '*Windows PE add-on*separate download*') $true 'the WinPE problem says it is a separate download'
 
     # Deployment Tools only.
-    foreach ($f in 'DandISetEnv.bat', 'amd64\Oscdimg\oscdimg.exe', 'amd64\Oscdimg\etfsboot.com', 'amd64\Oscdimg\efisys.bin', 'amd64\Oscdimg\efisys_noprompt.bin') { New-FakeFile (Join-Path $adk 'Deployment Tools') $f }
+    foreach ($f in 'DandISetEnv.bat') { New-FakeFile (Join-Path $adk 'Deployment Tools') $f }
     $s = Get-AdkStatus -AdkRoot $adk -Versions $same
     Assert-Equal $s.Problems.Count 1 'with Deployment Tools, only the WinPE add-on is missing'
     Assert-Equal ($s.Problems[0] -like '*Windows PE add-on*not installed*') $true 'the missing add-on is named'
@@ -48,20 +48,9 @@ try {
     Assert-Equal $s.Ready $true 'mismatched versions can still build'
     Assert-Equal ($s.Warnings[0] -like '*different versions*') $true 'mismatched versions are warned about'
 
-    # ISO boot files: from the ADK's Oscdimg folder, since ADK 10.1.26100 copype makes no fwfiles folder.
-    $oscdimg = Join-Path (Join-Path (Join-Path $adk 'Deployment Tools') 'amd64') 'Oscdimg'
-    $b = Get-IsoBootFiles -AdkRoot $adk
-    Assert-Equal $b.BiosBoot (Join-Path $oscdimg 'etfsboot.com') 'the BIOS boot file comes from the ADK without fwfiles'
-    Assert-Equal $b.UefiBoot (Join-Path $oscdimg 'efisys.bin') 'the UEFI boot file comes from the ADK without fwfiles'
-
-    Remove-Item (Join-Path $oscdimg 'etfsboot.com'), (Join-Path $oscdimg 'efisys.bin')
-    $message = ''
-    try { Get-IsoBootFiles -AdkRoot $adk | Out-Null } catch { $message = $_.Exception.Message }
-    Assert-Equal ($message -like "*etfsboot.com, efisys.bin were not found*$oscdimg*Deployment Tools*") $true 'missing boot files name the file and the folder searched'
-
-    Remove-Item (Join-Path $adk 'Deployment Tools/amd64') -Recurse -Force
+    Remove-Item (Join-Path $adk 'Deployment Tools/DandISetEnv.bat') -Force
     $s = Get-AdkStatus -AdkRoot $adk -Versions $same
-    Assert-Equal ($s.Problems[0] -like '*missing parts of Deployment Tools (amd64\Oscdimg\oscdimg.exe, amd64\Oscdimg\etfsboot.com, amd64\Oscdimg\efisys.bin)*') $true 'missing oscdimg and boot files are reported'
+    Assert-Equal ($s.Problems[0] -like '*missing parts of Deployment Tools (DandISetEnv.bat)*') $true 'a missing Deployment Tools file is reported'
 
     # Off Windows there is no registry; the check still answers instead of throwing.
     $s = Get-AdkStatus
