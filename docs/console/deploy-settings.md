@@ -45,8 +45,7 @@ Folded by default: settings most sites never change.
   without a password, `server` or `server:587`), for **Problems only** (failed, not ready, warnings) or
   **Every deploy**. The message is the first lines of `DeployResult.txt`: the PC, the verdict and one line per
   part. First boot sends it; a deploy that fails in WinPE sends its error from there. **Send a test** sends
-  one from the console PC. A message that can't be sent is a line in the log, never a failed deploy. (The
-  weekly summary was removed; Save deletes its old `ImagingTool\WeeklySummary` task from the console PC.)
+  one from the console PC. A message that can't be sent is a line in the log, never a failed deploy.
 
 ## The content root
 
