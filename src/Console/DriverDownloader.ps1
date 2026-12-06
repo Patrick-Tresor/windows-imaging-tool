@@ -32,6 +32,9 @@ namespace ImagingTool {
         public object DownloadJob { get; set; }
         public int DownloadIndex { get; set; }
         public string LibraryStatus { get; set; }
+        // A model PCs were deployed with (or check in with) that has no driver pack in the library (Get-UnknownModels):
+        // shown as a "Not in library" row until its pack is downloaded or it is marked No pack needed.
+        public object UnknownModel { get; set; }
     }
 }
 '@

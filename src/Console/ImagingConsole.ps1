@@ -340,6 +340,9 @@ function Update-Drivers {
             foreach ($p in 'Maker', 'Model', 'Sku', 'MachineType', 'ModelPattern', 'Path', 'Status') { $row.$p = $r.$p }
             $script:drivers.Add($row)
         }
+        # Models PCs were deployed with (or check in with) that have no pack: "Not in library" rows on top, before the
+        # downloads, so a download for one of them shows on its row (Patrick, 2026-12-06: no Unknown models panel).
+        Add-UnknownModelRows
         Show-DriverPackUpdates
         Start-DriverUpdateCheck
     }
@@ -349,14 +352,34 @@ function Update-Drivers {
     Set-ListFilter -Grid $ui.GridDrivers -Rows $script:rowsDrivers -Box $ui.TxtFilterDrivers
     Show-DriverUpdateBanner   # after the download rows: a pack downloading now is not offered again
     Update-MediaPacks
-    # Models deployed (or checking in through the agent) without their driver pack, above the library; hidden when
-    # every PC has its pack.
-    $unknown = @()
-    if (Test-ContentRoot $script:root) { try { $unknown = @(Get-UnknownModels -ContentRoot $script:root) } catch { } }
-    $ui.GridUnknown.ItemsSource = $unknown
-    $pcs = ($unknown | Measure-Object PCs -Sum).Sum
-    $ui.TxtUnknown.Text = "$($unknown.Count) model(s) on $pcs PC(s) without their driver pack (deployed, or checking in through the agent). Select one and click Find its pack, then Download."
-    $ui.BdrUnknown.Visibility = if ($unknown) { 'Visible' } else { 'Collapsed' }
+}
+
+function Add-UnknownModelRows {
+    # One row per model deployed (or checking in through the agent) without its driver pack: Status "Not in library".
+    # Not saved in the catalog (IsDownloadEntry); the background check finds each one's pack and downloads it once a
+    # day at most (Start-MissingDriverDownloads), then the library refresh shows the real row. Right-click:
+    # No pack needed, for a model that deploys fine with Windows inbox drivers.
+    $unknown = @(try { Get-UnknownModels -ContentRoot $script:root } catch { })
+    foreach ($m in @($unknown | Where-Object { "$($_.Drivers)" -ne 'Folder missing' })) {
+        $row = New-Object ImagingTool.DriverRow
+        $row.Maker = "$($m.Maker)"; $row.Model = "$($m.Model)"; $row.Sku = "$($m.Sku)"; $row.MachineType = "$($m.MachineType)"
+        $row.Status = "Not in library ($($m.PCs) PC$(if ($m.PCs -ne 1) { 's' }))"
+        $row.StatusTip = "Deployed without its driver pack ($($m.Drivers)): $($m.Computers). The console looks for its pack at the maker and downloads it by itself. Right-click: No pack needed, when Windows inbox drivers are enough."
+        $row.IsDownloadEntry = $true
+        $row.UnknownModel = $m
+        $script:drivers.Insert(0, $row)
+    }
+}
+
+function Set-UnknownRowsInbox {
+    # Right-click a "Not in library" row: No pack needed. The model deploys with Windows inbox drivers, without a warning.
+    if (-not (Test-RootReady)) { return }
+    $rows = @($ui.GridDrivers.SelectedItems | Where-Object { $_ -is [ImagingTool.DriverRow] -and $_.UnknownModel })
+    if (-not $rows) { return }
+    if (-not (Confirm-Action ("Deploy these with Windows inbox drivers only, without a warning?`n`n" + (($rows | ForEach-Object { "$($_.Maker) $($_.Model)" }) -join "`n")))) { return }
+    foreach ($r in $rows) { Set-UnknownModelInbox -ContentRoot $script:root -Model $r.UnknownModel }
+    Update-Drivers
+    Set-Status "$($rows.Count) model(s) set to Windows inbox drivers"
 }
 
 function Update-Settings {
@@ -1121,33 +1144,6 @@ function Show-DriverPacksFound([object[]]$Packs) {
     foreach ($p in $script:driverFound) { [void]$ui.CmbDriverFound.Items.Add((Format-VendorDriverPack $p)) }
     $ui.CmbDriverFound.SelectedIndex = 0; $ui.CmbDriverFound.IsEnabled = $true; $ui.BtnDriverFoundDownload.IsEnabled = $true
 }
-$ui.BtnUnknownFind.Add_Click({ Invoke-Safely {
-    $m = $ui.GridUnknown.SelectedItem
-    if (-not $m) { Set-Status 'Select a model in the list first.'; return }
-    # Its maker's catalog by SKU or machine type first (exact), then a search by name.
-    Set-Status "Looking up the $($m.Maker) $($m.Model) pack..."
-    $window.Cursor = [Windows.Input.Cursors]::Wait
-    $window.Dispatcher.Invoke([action]{}, 'Background')
-    try { $hit = @(Add-UnknownModelPacks -Models @($m.PSObject.Copy()) 3>$null)[0] } finally { $window.Cursor = $null }
-    $ui.TxtDriverFind.Text = if ($m.Sku) { $m.Sku } elseif ($m.MachineType) { $m.MachineType } else { $m.Model }
-    if ($hit.Pack) {
-        Show-DriverPacksFound @($hit.Pack)
-        Set-Status "Found $($hit.PackText). Click Download."
-    } else {
-        $ui.TxtDriverFind.Text = $m.Model
-        Find-DriverPackOnline
-    }
-} })
-$ui.BtnUnknownInbox.Add_Click({ Invoke-Safely {
-    if (-not (Test-RootReady)) { return }
-    $rows = @($ui.GridUnknown.SelectedItems)
-    if (-not $rows) { Set-Status 'Select the models that need no driver pack first.'; return }
-    if (-not (Confirm-Action ("Deploy these with Windows inbox drivers only, without a warning?`n`n" + (($rows | ForEach-Object { "$($_.Maker) $($_.Model)" }) -join "`n")))) { return }
-    foreach ($r in $rows) { Set-UnknownModelInbox -ContentRoot $script:root -Model $r }
-    Update-Drivers
-    Set-Status "$($rows.Count) model(s) set to Windows inbox drivers"
-} })
-
 function Remove-DriverRow {
     $row = $ui.GridDrivers.SelectedItem
     if ($row -isnot [ImagingTool.DriverRow]) { return }
@@ -1204,7 +1200,8 @@ function Start-DriverUpdateCheck {
         Import-Module $Module -Force
         Import-Module $Report -Force
         $u = Get-DriverPackUpdates -ContentRoot $Root
-        $missing = try { Get-MissingDriverPacks -ContentRoot $Root } catch { [pscustomobject]@{ Packs = @(); NotFound = @(); Errors = @("$($_.Exception.Message)") } }
+        $unknown = @(try { Get-UnknownModels -ContentRoot $Root } catch { })
+        $missing = try { Get-MissingDriverPacks -ContentRoot $Root -UnknownModels $unknown } catch { [pscustomobject]@{ Packs = @(); NotFound = @(); Errors = @("$($_.Exception.Message)") } }
         [pscustomobject]@{ Updates = @($u.Updates); Errors = @($u.Errors); Missing = $missing }
     }).AddArgument((Join-Path $PSScriptRoot 'DriverPacks.psm1')).AddArgument((Join-Path $PSScriptRoot 'DriverReport.psm1')).AddArgument($script:root)
     $script:driverUpdateCheck = [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke(); Root = $script:root }
@@ -1238,7 +1235,7 @@ function Start-MissingDriverDownloads {
     param($Missing)
     if (-not $Missing -or -not (Test-ContentRoot $script:root)) { return $false }
     foreach ($m in @($Missing.NotFound)) {
-        $row = @($script:drivers | Where-Object { $_.Path -eq $m.Path -and -not $_.DownloadJob })[0]
+        $row = @($script:drivers | Where-Object { -not $_.DownloadJob -and $(if ($m.Path) { $_.Path -eq $m.Path } else { $_.UnknownModel -and $_.Maker -eq $m.Maker -and $_.Model -eq $m.Model }) })[0]
         if ($row) { $row.StatusTip = "$($row.Status): $($m.PackText). Import the pack by hand (Import...)." }
     }
     $busy = @($script:WindowlessJobs | Where-Object { $_.Packs -and -not ($_.View -and $_.View.Finished) } | ForEach-Object { @($_.Packs) } | ForEach-Object { "$($_.Url)" })
@@ -1308,6 +1305,8 @@ function Start-DriverPackUpdate {
 Add-RowJobMenu -DataGrid $ui.GridDrivers -Grid 'drivers' -Items @(
     @{ Header = 'Download the newer pack'; Click = { Start-DriverPackUpdate }
        When = { param($row) [bool]($row -and $row.Path -and $script:driverUpdates.ContainsKey("$($row.Path)") -and -not $row.DownloadJob) } }
+    @{ Header = 'No pack needed'; Click = { Set-UnknownRowsInbox }; When = { param($row) [bool]($row -and $row.UnknownModel -and -not $row.DownloadJob) }
+       ToolTip = 'For a model that deploys fine with Windows inbox drivers (a VM, say): a catalog entry with no folder, so it is not looked for any more and deploys without a warning.' }
     @{ Header = 'Remove row'; Click = { Remove-DriverRow } })
 Add-RowDeleteKey -DataGrid $ui.GridDrivers -Action { Remove-DriverRow }
 

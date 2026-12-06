@@ -152,28 +152,6 @@
                   <TextBlock x:Name="TxtDriverUpdates" TextWrapping="Wrap" VerticalAlignment="Center" FontWeight="SemiBold"/>
                 </DockPanel>
               </Border>
-              <!-- Models deployed without their driver pack (from the Dashboard's status records). Hidden when there are none. -->
-              <Border x:Name="BdrUnknown" Visibility="Collapsed" Margin="0,0,0,10" Padding="12,8" Background="{DynamicResource WarningSoftBrush}" BorderBrush="{DynamicResource WarningLineBrush}" BorderThickness="1" CornerRadius="8">
-                <DockPanel>
-                  <TextBlock x:Name="TxtUnknown" DockPanel.Dock="Top" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                  <StackPanel DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Top">
-                    <Button x:Name="BtnUnknownFind" Content="Find its pack" Margin="0,0,0,6"
-                            ToolTip="Looks up the selected model's pack in its maker's catalog (by SKU or machine type first) and puts it in the box above, ready to Download"/>
-                    <Button x:Name="BtnUnknownInbox" Content="No pack needed" Margin="0"
-                            ToolTip="For the selected models (a VM, say): a catalog entry with no folder, so they leave this list and deploy with Windows inbox drivers without a warning"/>
-                  </StackPanel>
-                  <DataGrid x:Name="GridUnknown" IsReadOnly="True" MaxHeight="150" SelectionMode="Extended">
-                    <DataGrid.Columns>
-                      <DataGridTextColumn Header="Maker" Binding="{Binding Maker}" Width="80"/>
-                      <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="2*"/>
-                      <DataGridTextColumn Header="SKU / type" Binding="{Binding Ids}" Width="90"/>
-                      <DataGridTextColumn Header="PCs" Binding="{Binding PCs}" Width="45"/>
-                      <DataGridTextColumn Header="Computers" Binding="{Binding Computers}" Width="*"/>
-                      <DataGridTextColumn Header="Got" Binding="{Binding Drivers}" Width="110"/>
-                    </DataGrid.Columns>
-                  </DataGrid>
-                </DockPanel>
-              </Border>
             </StackPanel>
 
             <DataGrid x:Name="GridDrivers" CanUserAddRows="True" CanUserDeleteRows="False">
