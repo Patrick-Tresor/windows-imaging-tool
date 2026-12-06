@@ -1020,7 +1020,7 @@ function Invoke-AppReinstall {
     <#
     .SYNOPSIS
         PC: installs applications again after first boot, each the way first boot does (Invoke-AppInstall): the agent's
-        hourly retry and its Retry failed apps job. -AppRoot holds a folder per app; -Definitions
+        hourly retry and its install apps job. -AppRoot holds a folder per app; -Definitions
         (name -> app.json fields) when the packs' app.json is not there. -OnApp runs before each one.
         Returns { name, ok, status, message } per app.
     #>
@@ -1041,7 +1041,7 @@ function Invoke-AppReinstall {
 function Enter-AppInstallLock {
     <#
     .SYNOPSIS
-        PC: one install at a time between the agent's hourly retry and its Retry failed apps job (two installers at
+        PC: one install at a time between the agent's hourly retry and its install apps job (two installers at
         once fail with 1618). Waits up to -Minutes; returns the mutex to release, or $null when the other one still runs.
     #>
     param([int]$Minutes = 30)
@@ -1120,7 +1120,7 @@ function Invoke-AppRetryPlan {
 function Remove-AppRetry {
     <#
     .SYNOPSIS
-        PC: takes applications that are installed now (the agent's Retry failed apps) out of the hourly retry
+        PC: takes applications that are installed now (the agent's install apps job) out of the hourly retry
         (C:\ProgramData\ImagingTool\RetryApps\retry.json), so they are not installed again. With none left, the
         folder goes. Returns the apps still waiting there.
     #>

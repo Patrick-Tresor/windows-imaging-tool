@@ -581,7 +581,7 @@ function Update-Dashboard {
     # otherwise that report; and the address the agent has now.
     $checkIns = Get-ConsoleAgentCheckIns
     Send-AgentUpdates $checkIns
-    # Agents gone quiet for over a day: a reimage or Retry failed apps would not reach those PCs.
+    # Agents gone quiet for over a day: a reimage or an app install would not reach those PCs.
     $silent = @(Get-SilentAgents -CheckIns @($checkIns))
     $ui.TxtDashAgents.Text = if ($silent) {
         $names = @($silent | Select-Object -First 6 | ForEach-Object { "$($_.computerName) ($("$($_.LastSeenText)".ToLowerInvariant()))" })

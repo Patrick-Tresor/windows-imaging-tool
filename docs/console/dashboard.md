@@ -6,7 +6,7 @@ Every PC being deployed, live: computer name, model, IP,
 when it was last heard from, a progress bar with the current step, the result,
 start time and duration. The selected PC's details (one line per application,
 task and check) show underneath. Right-click a PC for **Open log** (its whole log in Notepad), **Deploy history**
-(every deployment of that PC, the same window as on the Computers tab), **Retry failed apps**, **Reimage...** and **Remove from the Dashboard** (or the Delete key); an entry
+(every deployment of that PC, the same window as on the Computers tab), **Reimage...** and **Remove from the Dashboard** (or the Delete key); an entry
 that does not apply to that PC is greyed out. At the end, the **Result**
 column says whether the PC is ready (see [Deployment dashboard](#deployment-dashboard)). Refreshes every 10 seconds while it is open.
 The counters at the top (Deploying, Succeeded, With warnings, Need attention, PCs
@@ -41,8 +41,8 @@ BitLocker, total time and tool version. The Dashboard's Result column and the
 PC's details show it, and the PC keeps it in `C:\Windows\Temp\DeployResult.txt`
 (and `FirstBoot.log`). An application that failed at first boot is installed again silently by the
 PC's agent an hour later, then hourly (up to 3 tries); a PC without the agent (deployed with no network
-share) is not retried. **Retry failed apps** in
-the Dashboard's right-click menu does it at once. Either way, and when a first-logon task turns
+share) is not retried. To install one again at once, right-click the PC on the Computers
+tab, **On the PC** > **Install an app...**. Either way, and when a first-logon task turns
 BitLocker on, the result, the Dashboard and the Computers tab are updated together.
 
 After WinPE the PC restarts into Windows, and `FirstBoot.ps1` carries on from

@@ -661,7 +661,7 @@ function Update-LocalDeployResult {
     .SYNOPSIS
         PC: new check results (an app installed again, BitLocker checked again) into C:\Windows\Temp\DeployResult.txt,
         the result the agent reports. Each one replaces the check of the same name in deploy-result.json and the whole
-        result is made again, so the agent's hourly retry, its Retry failed apps and its BitLocker check never undo one
+        result is made again, so the agent's hourly retry, its install apps jobs and its BitLocker check never undo one
         another. A PC deployed before deploy-result.json existed gets each line changed in place (apps excepted).
         -AppResults: the installs behind App: results ({ name, ok, status, message }), so Test-Deployment.ps1 checks
         those apps again from their new install, not first boot's. Returns the new first line, or $null when there
@@ -774,14 +774,6 @@ function Get-DeployChecklist {
             [pscustomobject]@{ Item = $l.Item; Result = $l.Result; Detail = "$($l.Detail)" }
         }
     }
-}
-
-function Get-FailedApps {
-    # The applications whose post-deploy check did not pass: what Retry failed apps installs again.
-    param([Parameter(Mandatory)]$Row)
-    @(if ($Row.PSObject.Properties['CheckResults']) {
-        @($Row.CheckResults) | Where-Object { $_ -and "$($_.name)".StartsWith('App: ') -and $_.result -ne 'Passed' } | ForEach-Object { "$($_.name)".Substring(5) }
-    })
 }
 
 function Get-DeployNotices {
@@ -971,7 +963,7 @@ function Get-PcDeployHistory {
 Export-ModuleMember -Function Get-PcDeployHistory, Get-StatusId, Resolve-StatusTarget, Start-DeployStatus, Resume-DeployStatus, Set-DeployStatus, Set-DeployCheckResult,
     Start-LocalProgress, Get-ProgressCancelPath, Receive-ProgressCancel,
     Get-DeployStatusRecord, Get-PrimaryNetworkAddress, Get-StatusFolder, Get-DeploymentStatus, Get-DeploymentSummary,
-    Get-DeployChecklist, Get-FailedApps, Get-DeployNotices, Update-DeployAppResults, Update-DeployCheckResults, Update-DeployResultText,
+    Get-DeployChecklist, Get-DeployNotices, Update-DeployAppResults, Update-DeployCheckResults, Update-DeployResultText,
     Merge-CheckResults, ConvertTo-AppChecks, Get-LocalDeployResultPath, Read-LocalDeployResult, Save-LocalDeployResult, Update-LocalDeployResult, Publish-AppRetryResults,
     Remove-DeploymentStatus, Get-ExpiredDeployments, Import-StickDeployStatus, Get-DeployStickRoots, Format-Duration, Get-DeployResultSummary,
     ConvertTo-DeploymentReportRows, Get-DeployNotifySettings, Test-DeployNotifyWanted, New-DeployNotice, ConvertTo-TeamsMessage, Send-DeployNotice

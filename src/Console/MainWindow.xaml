@@ -461,7 +461,7 @@
               <TextBlock/>
             </DockPanel>
             <TextBlock x:Name="TxtDashAgents" DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource WarningBrush}"
-                       ToolTip="Agents that checked in before but not in the last day (up to two weeks). The PC is off, off the network, or its agent stopped: a reimage or Retry failed apps would not reach it."/>
+                       ToolTip="Agents that checked in before but not in the last day (up to two weeks). The PC is off, off the network, or its agent stopped: a reimage or an app install would not reach it."/>
             <Grid>
               <Grid.RowDefinitions><RowDefinition Height="2*" MinHeight="120"/><RowDefinition Height="8"/><RowDefinition Height="Auto"/><RowDefinition Height="*" MinHeight="90"/></Grid.RowDefinitions>
               <DataGrid x:Name="GridDash" IsReadOnly="True">

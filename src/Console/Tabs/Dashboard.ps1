@@ -40,27 +40,6 @@ function Show-DashPcOnComputers {
     Search-AdComputers -Select $name
 }
 
-function Start-DashRetry {
-    if (-not (Test-RootReady)) { return }
-    $r = $ui.GridDash.SelectedItem
-    if (-not $r -or $r.PSObject.Properties['IsHistory']) { return }
-    $apps = @(Get-FailedApps -Row $r)
-    if (-not $apps) { Set-Status 'No application failed on this PC.'; return }
-    $statusFolder = Get-DashboardFolder
-    $agent = if ($r.Agent) { $r.Agent } else { Find-AgentCheckIn -CheckIns (Get-ConsoleAgentCheckIns) -Serial "$($r.Serial)" }
-    if (-not $agent) { Show-Error "$($r.ComputerName) has no agent checking in. Install it from the Computers tab (Install agent), then try again."; return }
-    if (-not $agent.Online) { Show-Error "$($r.ComputerName)'s agent last checked in $("$($agent.LastSeenText)".ToLowerInvariant()). Turn the PC on (and connect it to the network), then try again."; return }
-    $appRoot = Join-Path $script:root 'Applications'
-    $missing = @($apps | Where-Object { -not (Test-Path -LiteralPath (Join-Path $appRoot $_)) })
-    if ($missing) { Show-Error "The application pack $($missing -join ', ') is not in $appRoot."; return }
-    if (-not (Confirm-Action "Install $($apps -join ', ') again on $($r.ComputerName)?`n`nIts agent takes the job within a minute and installs in the background; whoever is signed in can keep working. The result shows here when it is done.")) { return }
-    $key = Get-AgentSigningKey -ContentRoot $script:root
-    if (-not $key) { Show-Error 'This content root has no agent key (config\secrets\agent-key.xml): the PCs would not trust the job.'; return }
-    $job = New-AgentJob -StatusFolder $statusFolder -PrivateKey $key -CheckIn $agent -Action installapps -Apps $apps -AppRoot $appRoot `
-        -Message "IT is installing $($apps -join ', ') on this PC."
-    $script:agentCache = $null
-    Set-Status "Sent $($r.ComputerName) a job to install $($apps -join ', ') (job $($job.id.Substring(0, 8))). Agent job shows its progress under the list."
-}
 $ui.GridDash.Add_SelectionChanged({ Invoke-Safely { Update-DashboardDetail } })
 
 function Remove-DashRow {
@@ -72,17 +51,13 @@ function Remove-DashRow {
     Update-Dashboard
     Set-Status "Removed $($r.Serial) from the dashboard. History has its final log."
 }
-# Right-click a PC: Open log, Deploy history, Retry failed apps, Reimage..., Remove (also the Delete key). Each is greyed out when it
+# Right-click a PC: Open log, Deploy history, Reimage..., Remove (also the Delete key). Each is greyed out when it
 # does not apply to that PC.
 $dashLive = { param($r) [bool]($r -and -not $r.PSObject.Properties['IsHistory']) }
 [void](Add-RowMenu -DataGrid $ui.GridDash -Items @(
     @{ Header = 'Open log'; Click = { Open-DashLog }; When = { param($r) [bool]($r -and $r.LogPath) } }
     @{ Header = 'Deploy history'; Click = { Show-DashDeployHistory }; When = { param($r) [bool]($r -and ($r.Serial -or $r.ComputerName)) }
        ToolTip = 'Every deployment of this PC: date, result, answer file, image and time. The same window as Look up > Deploy history on the Computers tab.' }
-    @{ Header = 'Retry failed apps'; Click = { Start-DashRetry }; Data = $dashLive
-       ToolTip = 'Sends this PC''s agent a signed job to install again only the applications that failed, without reimaging. The PC must be on with its agent checking in.'
-       When = { param($r, $live) $failed = @(if (& $live $r) { Get-FailedApps -Row $r }); [bool]($failed -and $r.State -notin 'Running', 'Stalled') }
-       Text = { param($r, $live) $failed = @(if (& $live $r) { Get-FailedApps -Row $r }); if ($failed.Count -eq 1) { "Retry $($failed[0])" } else { 'Retry failed apps' } } }
     @{ Header = 'Reimage...'; Click = { Show-DashPcOnComputers }; Data = $dashLive
        ToolTip = 'Opens this PC on the Computers tab, where you choose the answer file and reimage it.'
        When = { param($r, $live) [bool]((& $live $r) -and $r.ComputerName -and $r.State -ne 'Running') } }

@@ -238,7 +238,7 @@ try {
     Assert-Equal (Test-Path $jobDir) $false 'the console removes the job and its boot image'
     Assert-Equal ($null -eq (Get-AgentJob -StatusFolder $status -Serial 'To be filled by O.E.M.')) $true 'a shared serial never has a job'
 
-    # The Dashboard's Retry failed apps: an install apps job with the packs next to it and one signed hash of them.
+    # Install an app (Computers tab): an install apps job with the packs next to it and one signed hash of them.
     $appRoot = Join-Path $root 'Applications'
     New-Item -ItemType Directory -Path (Join-Path $appRoot 'Google Chrome/files') -Force | Out-Null
     Set-Content (Join-Path $appRoot 'Google Chrome/app.json') '{ "command": "msiexec /i chrome.msi /qn" }'

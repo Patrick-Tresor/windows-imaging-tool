@@ -446,7 +446,7 @@ Installers:
     $again = ConvertTo-AppDefinition -Name $plan.applications[0].name -Json $plan.applications[0]
     Assert-Equal "$($again.detection.rules[0].type)|$($again.detection.rules[0].target)|$($again.timeoutMinutes)" "file|$($vlc.detection.rules[0].target)|15" 'definition survives the first boot plan JSON'
 
-    # The agent's Retry failed apps takes what it installed out of the hourly retry; with nothing left, the folder goes.
+    # The agent's install apps job takes what it installed out of the hourly retry; with nothing left, the folder goes.
     $rdir = Join-Path $tmp 'RetryApps'
     New-Item -ItemType Directory -Path $rdir -Force | Out-Null
     [pscustomobject]@{ apps = @([pscustomobject]@{ name = 'Chrome'; command = 'c.cmd' }, [pscustomobject]@{ name = 'Zoom'; command = 'z.cmd' }); attempts = 1; maxAttempts = 3 } |

@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     The agent on an imaged PC: checks in with the imaging console and takes the jobs it signed (reimage, and
-    install apps: the Dashboard's Retry failed apps).
+    install apps: Install an app on the Computers tab).
 .DESCRIPTION
     Runs as SYSTEM from the scheduled task ImagingTool\Agent (at startup, and every 15 minutes in case it stopped),
     from C:\ProgramData\ImagingTool\Agent (administrators and SYSTEM only). Deploy-Image.ps1 puts it there with
@@ -227,7 +227,7 @@ function Invoke-RestartJob($Job) {
 }
 
 function Invoke-AppsJob($Job, [string]$JobDir) {
-    # The Dashboard's Retry failed apps: copy the packs the console put next to the job, check them against the
+    # Install an app (Computers tab): copy the packs the console put next to the job, check them against the
     # signed hash, install each one as first boot does, and put the results on the Dashboard row, in
     # DeployResult.txt, and out of the hourly retry (so they are not installed again).
     $names = @(Get-AgentJobApps $Job)

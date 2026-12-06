@@ -104,15 +104,13 @@ try {
     $sum = Get-DeploymentSummary -Rows $agreeRows
     Assert-Equal "$($sum.Warning)|$($sum.Failed)" '1|1' 'Not ready counts with failed and stalled'
 
-    # The details: one line per app, failed ones first, with the reason; Retry failed apps takes the failed ones.
+    # The details: one line per app, failed ones first, with the reason.
     $list = @(Get-DeployChecklist -Row $nr)
     $apps = @($list | Where-Object { $_.Item -in 'Google Chrome', 'Zoom' })
     Assert-Equal (($apps | ForEach-Object { "$($_.Item)=$($_.Result)" }) -join ',') 'Google Chrome=Failed,Zoom=OK' 'one line per app, the failed one first'
     Assert-Equal ($apps[0].Detail) 'Failed: exit 1603' 'the line gives the reason'
     Assert-Equal (@($list | Where-Object Item -eq 'Applications').Count) 0 'no Applications total line when each app has its own'
     Assert-Equal ((@($list | ForEach-Object Item))[0]) 'Windows' 'the other parts keep their order'
-    Assert-Equal ((Get-FailedApps -Row $nr) -join ',') 'Google Chrome' 'the failed apps'
-    Assert-Equal (@(Get-FailedApps -Row ($agreeRows | Where-Object Id -eq 'OK1')).Count) 0 'none on a PC whose apps passed'
 
     # Notices: only for a PC that finished or failed since the last read; nothing on the first read.
     $prev = @{ NR1 = 'Running'; OK1 = 'Warning' }
@@ -151,7 +149,7 @@ try {
     Assert-Equal (Get-StatusFolder -ContentRoot $root -Settings ([pscustomobject]@{ share = @{} })) (Join-Path $root 'Status') 'console defaults to the content root Status folder'
     Assert-Equal (Get-StatusFolder -ContentRoot $root -Settings ([pscustomobject]@{ share = [pscustomobject]@{ path = '\\srv\Deploy\' } })) '\\srv\Deploy\Status' 'console reads the share Status folder when a share is set'
 
-    # The result on the PC after first boot: the logon retry, the agent's Retry failed apps and its BitLocker check
+    # The result on the PC after first boot: the logon retry, the agent's install apps jobs and its BitLocker check
     # each change deploy-result.json, and DeployResult.txt is made again whole, so none undoes another.
     $data = Join-Path $root 'deploy-result.json'
     $txt = Join-Path $root 'DeployResult.txt'
