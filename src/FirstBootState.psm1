@@ -9,7 +9,7 @@ $script:MaxRuns = 5   # the first run and 4 restarts; an installer that restarts
 # What Deploy-Image stages in <Windows>\Temp for first boot. One list for the copy, the admins-only lock and
 # FirstBoot.ps1's cleanup, so a file added here is copied, locked and deleted alike.
 $script:FirstBootScripts = @('FirstBoot.ps1', 'FirstBootState.psm1', 'DeployStatus.psm1', 'PostDeployChecks.psm1', 'Test-Deployment.ps1',
-    'Retry-FailedApps.ps1', 'AppPack.psm1', 'TaskPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1')
+    'AppPack.psm1', 'TaskPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1')
 $script:FirstBootDataFiles = @('firstboot.json', 'firstboot-progress.json', 'firstboot.lock', 'deployed.json')
 
 function Get-FirstBootFileNames {
@@ -121,8 +121,7 @@ function New-AppRetryPlan {
     <#
     .SYNOPSIS
         First boot: what the retry needs for the applications that failed to install, or $null when none did.
-        Invoke-AppRetryPlan installs them again, silently as SYSTEM (the agent hourly, or the logon task on a PC
-        without it), up to -MaxAttempts tries, and puts the results on the Dashboard and in DeployResult.txt.
+        Invoke-AppRetryPlan installs them again, silently as SYSTEM (the agent hourly), up to -MaxAttempts tries, and puts the results on the Dashboard and in DeployResult.txt.
         -Applications: firstboot.json's applications (name + app.json fields). -AppResults: { name, ok, status, message }.
         -Deploy and -Checks: what DeployResult.txt was made from. -Status: { folder, id } when the PC reports.
     #>

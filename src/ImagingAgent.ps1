@@ -229,7 +229,7 @@ function Invoke-RestartJob($Job) {
 function Invoke-AppsJob($Job, [string]$JobDir) {
     # The Dashboard's Retry failed apps: copy the packs the console put next to the job, check them against the
     # signed hash, install each one as first boot does, and put the results on the Dashboard row, in
-    # DeployResult.txt, and out of the logon retry (so they are not installed again at the next logon).
+    # DeployResult.txt, and out of the hourly retry (so they are not installed again).
     $names = @(Get-AgentJobApps $Job)
     Set-JobState $Job 'Running' "Copying $($names -join ', ')"
     $work = [IO.Path]::Combine($dir, 'Work\Apps')
@@ -237,7 +237,7 @@ function Invoke-AppsJob($Job, [string]$JobDir) {
     try {
         if ([IO.Directory]::Exists($work)) { [IO.Directory]::Delete($work, $true) }
         Copy-JobPayload $Job $JobDir 'Apps' $work "the application packs'"
-        # Not while the logon retry installs (two installers at once fail with 1618).
+        # Not while the hourly retry installs (two installers at once fail with 1618).
         Set-JobState $Job 'Running' 'Waiting for another install to end'
         $lock = Enter-AppInstallLock -Minutes 30
         if (-not $lock) { throw 'another application install on this PC did not end within 30 minutes' }
@@ -248,8 +248,8 @@ function Invoke-AppsJob($Job, [string]$JobDir) {
         catch { Write-Log "Could not update DeployResult.txt: $($_.Exception.Message)" }
         try {
             $ok = @($results | Where-Object ok | ForEach-Object name)
-            if ($ok) { $waiting = @(Remove-AppRetry -Names $ok); Write-Log "Logon retry: $(if ($waiting) { "still to install $($waiting -join ', ')" } else { 'nothing left' })" }
-        } catch { Write-Log "Could not update the logon retry: $($_.Exception.Message)" }
+            if ($ok) { $waiting = @(Remove-AppRetry -Names $ok); Write-Log "Hourly retry: $(if ($waiting) { "still to install $($waiting -join ', ')" } else { 'nothing left' })" }
+        } catch { Write-Log "Could not update the hourly retry: $($_.Exception.Message)" }
         $bad = @($results | Where-Object { -not $_.ok })
         $text = if ($bad) { (($bad | ForEach-Object { "$($_.name) failed ($($_.status))" }) -join '; ') } else { "Installed $($names -join ', ')" }
         Set-JobState $Job $(if ($bad) { 'Failed' } else { 'Done' }) $text

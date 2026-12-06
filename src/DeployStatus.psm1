@@ -661,7 +661,7 @@ function Update-LocalDeployResult {
     .SYNOPSIS
         PC: new check results (an app installed again, BitLocker checked again) into C:\Windows\Temp\DeployResult.txt,
         the result the agent reports. Each one replaces the check of the same name in deploy-result.json and the whole
-        result is made again, so the logon retry, the agent's Retry failed apps and its BitLocker check never undo one
+        result is made again, so the agent's hourly retry, its Retry failed apps and its BitLocker check never undo one
         another. A PC deployed before deploy-result.json existed gets each line changed in place (apps excepted).
         -AppResults: the installs behind App: results ({ name, ok, status, message }), so Test-Deployment.ps1 checks
         those apps again from their new install, not first boot's. Returns the new first line, or $null when there

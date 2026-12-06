@@ -1019,8 +1019,8 @@ function Invoke-AppInstall {
 function Invoke-AppReinstall {
     <#
     .SYNOPSIS
-        PC: installs applications again after first boot, each the way first boot does (Invoke-AppInstall): the logon
-        retry (Retry-FailedApps.ps1) and the agent's Retry failed apps. -AppRoot holds a folder per app; -Definitions
+        PC: installs applications again after first boot, each the way first boot does (Invoke-AppInstall): the agent's
+        hourly retry and its Retry failed apps job. -AppRoot holds a folder per app; -Definitions
         (name -> app.json fields) when the packs' app.json is not there. -OnApp runs before each one.
         Returns { name, ok, status, message } per app.
     #>
@@ -1041,8 +1041,8 @@ function Invoke-AppReinstall {
 function Enter-AppInstallLock {
     <#
     .SYNOPSIS
-        PC: one install at a time between the logon retry and the agent's Retry failed apps (two installers at once
-        fail with 1618). Waits up to -Minutes; returns the mutex to release, or $null when the other one still runs.
+        PC: one install at a time between the agent's hourly retry and its Retry failed apps job (two installers at
+        once fail with 1618). Waits up to -Minutes; returns the mutex to release, or $null when the other one still runs.
     #>
     param([int]$Minutes = 30)
     $m = New-Object Threading.Mutex($false, 'Global\ImagingToolAppInstall')
@@ -1064,22 +1064,19 @@ function Invoke-AppRetryPlan {
     <#
     .SYNOPSIS
         PC: the one way the applications that failed at first boot are installed again, silently as SYSTEM. The agent
-        runs it at its check-ins (-MinMinutes 60: an hour after first boot, then hourly); a PC without the agent
-        (deployed without a network share) runs it from the logon task ImagingTool\RetryApps (Retry-FailedApps.ps1).
-        Each run is one attempt of retry.json's maxAttempts; once every app is in, or out of attempts, the logon task
-        and the folder go. -OnResults gets the plan and the results (DeployResult.txt and the Dashboard:
+        runs it at its check-ins (-MinMinutes 60: an hour after first boot, then hourly). Each run is one attempt of
+        retry.json's maxAttempts; once every app is in, or out of attempts, the folder goes. -OnResults gets the plan and the results (DeployResult.txt and the Dashboard:
         Publish-AppRetryResults). Never two installs at once (Enter-AppInstallLock). Returns
         { Ran, Left, Results, Message }.
     #>
     param(
         [string]$Dir = (Get-AppRetryFolder),
-        [string]$By = 'the logon retry',
+        [string]$By = 'the agent',
         [int]$WaitMinutes = 30,
         [int]$MinMinutes = 0,
         [scriptblock]$OnResults = { param($Plan, $Results) },
         [scriptblock]$Log = { param($m) },
-        [scriptblock]$RemoveTask = { & schtasks.exe /Delete /TN 'ImagingTool\RetryApps' /F 2>&1 | Out-Null },
-        [scriptblock]$RemoveFolder,     # default: delete it now (the logon script deletes itself a moment after it ends)
+        [scriptblock]$RemoveFolder,     # default: delete it now
         [datetime]$Now = (Get-Date)
     )
     $out = { param($ran, $left, $results, $msg) [pscustomobject]@{ Ran = $ran; Left = @($left); Results = @($results); Message = $msg } }
@@ -1114,7 +1111,6 @@ function Invoke-AppRetryPlan {
                else { "Trying $($leftNames -join ', ') again later" }
         & $Log $msg
         if (-not $left -or $plan.attempts -ge [int]$plan.maxAttempts) {
-            try { & $RemoveTask } catch { }
             if ($RemoveFolder) { & $RemoveFolder } else { try { [IO.Directory]::Delete($Dir, $true) } catch { } }
         }
         & $out $true $leftNames $results $msg
@@ -1124,19 +1120,17 @@ function Invoke-AppRetryPlan {
 function Remove-AppRetry {
     <#
     .SYNOPSIS
-        PC: takes applications that are installed now (the agent's Retry failed apps) out of the logon retry
-        (C:\ProgramData\ImagingTool\RetryApps\retry.json), so they are not installed again at the next logon. With
-        none left, the logon task ImagingTool\RetryApps and its folder go. Returns the apps still waiting there.
+        PC: takes applications that are installed now (the agent's Retry failed apps) out of the hourly retry
+        (C:\ProgramData\ImagingTool\RetryApps\retry.json), so they are not installed again. With none left, the
+        folder goes. Returns the apps still waiting there.
     #>
-    param([string[]]$Names = @(), [string]$Dir = (Get-AppRetryFolder),
-          [scriptblock]$RemoveTask = { & schtasks.exe /Delete /TN 'ImagingTool\RetryApps' /F 2>&1 | Out-Null })
+    param([string[]]$Names = @(), [string]$Dir = (Get-AppRetryFolder))
     $planPath = [IO.Path]::Combine($Dir, 'retry.json')
     if (-not [IO.File]::Exists($planPath)) { return @() }
     $plan = [IO.File]::ReadAllText($planPath) | ConvertFrom-Json
     $left = @(@($plan.apps) | Where-Object { $_ -and @($Names) -notcontains "$($_.name)" })
     if ($left.Count -eq @(@($plan.apps) | Where-Object { $_ }).Count) { return @($left | ForEach-Object { "$($_.name)" }) }
     if (-not $left) {
-        try { & $RemoveTask } catch { }
         try { [IO.Directory]::Delete($Dir, $true) } catch { }
         return @()
     }

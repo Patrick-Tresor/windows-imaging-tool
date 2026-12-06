@@ -39,9 +39,9 @@ Not ready or Failed, with one line each for the image, drivers (pack, drivers
 added, device errors), applications, tasks, computer name, domain join,
 BitLocker, total time and tool version. The Dashboard's Result column and the
 PC's details show it, and the PC keeps it in `C:\Windows\Temp\DeployResult.txt`
-(and `FirstBoot.log`). An application that failed at first boot is installed again silently: by the
-PC's agent an hour later, then hourly (up to 3 tries), or on a PC without the
-agent (no network share) 2 minutes after each logon. **Retry failed apps** in
+(and `FirstBoot.log`). An application that failed at first boot is installed again silently by the
+PC's agent an hour later, then hourly (up to 3 tries); a PC without the agent (deployed with no network
+share) is not retried. **Retry failed apps** in
 the Dashboard's right-click menu does it at once. Either way, and when a first-logon task turns
 BitLocker on, the result, the Dashboard and the Computers tab are updated together.
 
