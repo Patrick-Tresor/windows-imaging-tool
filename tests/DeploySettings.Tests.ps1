@@ -114,7 +114,7 @@ try {
 # Every control the console script uses is in MainWindow.xaml (a renamed box would be $null at startup).
 $xamlText = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Console/MainWindow.xaml')
 $names = @([regex]::Matches($xamlText, 'x:Name="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
-$consoleText = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Console/ImagingConsole.ps1')
+$consoleText = (Get-ConsoleCode)
 $used = @([regex]::Matches($consoleText, '\$ui\.([A-Za-z0-9_]+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
 Assert-Equal (@($used | Where-Object { $_ -notin $names }) -join ', ') '' 'every $ui control exists in MainWindow.xaml'
 foreach ($n in 'TxtSharePath', 'PwdShare', 'BtnShareTest') {

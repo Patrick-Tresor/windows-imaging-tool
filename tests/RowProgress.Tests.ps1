@@ -95,7 +95,7 @@ Assert-Equal (Clear-RowJobMessage -Grid 'ad' -Row $pc2) 1 'computers: Clear the 
 Assert-Equal $pc2.Agent 'No agent' 'computers: its Agent column is back'
 
 # The pages use it, and only the two builds still open the Progress window (Patrick, 2026-11-27).
-$console = Get-Content -Raw (Join-Path $repo 'src/Console/ImagingConsole.ps1')
+$console = (Get-ConsoleCode)
 Assert-Equal ($console -match "Start-RowJob -Job \`$job [^\n]*-Grid 'ad' -Column 'Reimage'") $true 'reimage: in the Reimage column'
 Assert-Equal ($console -match "Start-RowJob -Job \`$job [^\n]*-Grid 'ad' -Column 'Agent'") $true 'install agent: in the Agent column'
 Assert-Equal (@([regex]::Matches($console, 'Show-BuildProgress ')).Count) 2 'console: only the USB stick and network boot builds use the Progress window'

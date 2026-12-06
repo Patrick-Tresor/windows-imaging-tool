@@ -409,7 +409,7 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
     Assert-Equal (Clear-RowJobMessage -Grid 'drivers' -Row $vm) 1 'library: Clear the message clears the failed download'
     Assert-Equal "$($script:drivers.Count)|$($vm.Status)|$($vm.Failed)|$($script:removedJob -eq $job2)" '1|Inbox drivers only|False|True' 'library: the row gets its own Status back, the job is let go'
     Assert-Equal @(Get-RowJobsOn -Grid 'drivers' -Row $vm).Count 0 'library: a plain row has no download (Remove row removes the entry as usual)'
-    $consoleSrc = Get-Content -Raw (Join-Path $repo 'src/Console/ImagingConsole.ps1')
+    $consoleSrc = (Get-ConsoleCode)
     Assert-Equal ($consoleSrc -match 'Save-DriverCatalog [^\n]*-not \$_\.IsDownloadEntry') $true 'library: Save leaves out rows that only show a download'
     Assert-Equal ($consoleSrc -match 'Update-DriverDownloadRows\s+\$script:rowsDrivers = \$script:drivers\s+Set-ListFilter -Grid \$ui\.GridDrivers') $true 'library: a reload keeps showing the downloads'
     Assert-Equal ($consoleSrc -match 'Add-RowJobMenu -DataGrid \$ui\.GridDrivers -Grid ''drivers''') $true 'library: the same right-click menu as the Images and Computers tabs'

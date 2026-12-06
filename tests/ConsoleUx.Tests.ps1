@@ -11,7 +11,7 @@ $console = Join-Path $repo 'src/Console'
 
 $xamlText = Get-Content -Raw -LiteralPath (Join-Path $console 'MainWindow.xaml')
 [xml]$xaml = $xamlText
-$code = Get-Content -Raw -LiteralPath (Join-Path $console 'ImagingConsole.ps1')
+$code = (Get-ConsoleCode)
 $byName = @{}
 foreach ($n in $xaml.SelectNodes('//*[@*[local-name()="Name"]]')) { $byName[$n.GetAttribute('Name', 'http://schemas.microsoft.com/winfx/2006/xaml')] = $n }
 

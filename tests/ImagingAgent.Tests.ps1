@@ -85,7 +85,7 @@ try {
     Assert-Equal (Get-AgentCheckInSeconds ([pscustomobject]@{ agent = [pscustomobject]@{ checkInSeconds = 3 } })) 10 'checkInSeconds: at least 10'
     $agentScript = [IO.File]::ReadAllText((Join-Path $repo 'src/ImagingAgent.ps1'))
     Assert-Equal ($agentScript -match 'Start-Sleep -Seconds 5\b' -and $agentScript -notmatch "config\.checkInMinutes") $true 'the agent looks for a job every 5 s and ignores the old 5-minute setting'
-    $consoleScript = [IO.File]::ReadAllText((Join-Path $repo 'src/Console/ImagingConsole.ps1'))
+    $consoleScript = (Get-ConsoleCode)
     Assert-Equal ($consoleScript -match 'Test-AgentFolderChanged' -and $consoleScript -match 'GridAd\.Items\.Refresh\(\)') $true 'the console refreshes the Computers tab when an agent checks in'
     Assert-Equal (Format-AgentLastSeen -LastSeen $now -Now $now.AddSeconds(30)) 'Just now' 'just now'
     Assert-Equal (Format-AgentLastSeen -LastSeen $now -Now $now.AddSeconds(90)) '1 min ago' 'a minute ago'
@@ -115,7 +115,7 @@ try {
     Assert-Equal $view.Agent 'v1.35 other key, seen 4 min ago' 'the Agent column says the agent has another console key'
     Assert-Equal ($view.AgentDetail -match 'another console key') $true 'and the tooltip says what to do'
     Assert-Equal (Get-AgentRowView -Check $null -Agent $pcKey -Name 'PC01' -CurrentCode 'c1' -KeyId 'aaaaaaaaaaaa').Agent 'v1.35, seen 4 min ago' 'an agent with this console key'
-    $consoleText = [IO.File]::ReadAllText((Join-Path $repo 'src/Console/ImagingConsole.ps1'))
+    $consoleText = (Get-ConsoleCode)
     Assert-Equal ($consoleText -match '\$noAgent = @\(\$rows \| Where-Object \{ -not \$_.HasAgent \}\) \+ \$otherKey') $true 'Reimage installs the agent again first on a PC with another console key'
     Assert-Equal ($console -match 'Test-AgentKeyMismatch -Agent \$agent') $true 'the reimage stops with a clear reason on a PC with another console key'
     $pc1v.agentVersion = 'abc1234 (2026-11-26 10:00)'
@@ -133,12 +133,12 @@ try {
     # GWHZLG3: DNS gave 10.10.64.51, its agent reported 10.10.2.1. The network fallback tries the agent's first.
     $known = Get-AgentKnownAddresses -CheckIns $rows -Targets @([pscustomobject]@{ Name = 'PC01'; Address = 'pc01.corp.local' }, [pscustomobject]@{ Name = 'PC09'; Address = 'PC09' })
     Assert-Equal "$($known.Keys -join ',')|$($known['pc01.corp.local'] -join ',')" 'pc01.corp.local|10.1.2.34,192.168.56.1' 'the addresses its agent reported, by the address the console uses'
-    Assert-Equal ($(Get-Content -Raw (Join-Path $repo 'src/Console/ImagingConsole.ps1')) -match 'Get-RemoteOnlineState[^\r\n]*-KnownAddress') $true 'the Computers tab checks the network with them'
+    Assert-Equal ($((Get-ConsoleCode)) -match 'Get-RemoteOnlineState[^\r\n]*-KnownAddress') $true 'the Computers tab checks the network with them'
     # Only PCs without an agent checking in get the network check: PC01 checks in, PC02's agent stopped, PC09 has none.
     $toCheck = @(Select-RowsWithoutAgent -Rows @([pscustomobject]@{ Name = 'PC01'; Address = 'pc01' }, [pscustomobject]@{ Name = 'PC02'; Address = 'pc02' }, [pscustomobject]@{ Name = 'PC09'; Address = 'pc09' }) -CheckIns $rows)
     Assert-Equal ($toCheck.Name -join ',') 'PC02,PC09' 'the network check skips PCs whose agent checks in'
     Assert-Equal (@(Select-RowsWithoutAgent -Rows @() -CheckIns $rows).Count) 0 'no rows, nothing to check'
-    Assert-Equal ($(Get-Content -Raw (Join-Path $repo 'src/Console/ImagingConsole.ps1')) -match 'Select-RowsWithoutAgent -Rows \$script:adRows') $true 'the Computers tab checks only those'
+    Assert-Equal ($((Get-ConsoleCode)) -match 'Select-RowsWithoutAgent -Rows \$script:adRows') $true 'the Computers tab checks only those'
 
     # A PC the console can't reach installs the agent itself from <share>\Agent.
     $pub = Join-Path $root 'share/Agent'
@@ -387,7 +387,7 @@ try {
     Assert-Equal "$($cfg.checkInSeconds)|$(@($cfg.publicKeys).Count)" '10|1' 'agent.json: at least 10 seconds, empty keys left out'
 
     $agentScript = [IO.File]::ReadAllText((Join-Path $repo 'src/ImagingAgent.ps1'))
-    $consoleText = [IO.File]::ReadAllText((Join-Path $repo 'src/Console/ImagingConsole.ps1'))
+    $consoleText = (Get-ConsoleCode)
     Assert-Equal ($consoleText -notmatch 'mstsc|RemoteSupport|MeshCentral|BtnAdSupport|BtnDashSupport') $true 'no remote access code in the console'
     $module = [IO.File]::ReadAllText((Join-Path $repo 'src/ImagingAgent.psm1'))
     Assert-Equal ($module -match 'fDenyTSConnections -Value 0|-Name Shadow -Value') $false 'the agent never turns Remote Desktop on'
@@ -456,7 +456,7 @@ Assert-Equal ($media -match 'agent-public-key\.xml') $true 'the build puts the c
 $start = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Start-RemoteReimage.ps1')
 Assert-Equal ($start -match 'New-AgentJob' -and $start -notmatch 'Invoke-LocalDiskBoot|Get-RemoteComputerInfo|Start-PcOverNetwork') $true 'reimage goes through the agent only, never over WinRM or the admin share'
 Assert-Equal ($start -match "Not reimaged: it has no agent") $true 'a PC without an agent is skipped, with nothing changed on it'
-$console = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Console/ImagingConsole.ps1')
+$console = (Get-ConsoleCode)
 Assert-Equal ($console -match 'Start-AgentInstall -Rows \$noAgent') $true 'Reimage installs the agent first on a PC without one'
 Assert-Equal ($console -match 'if \(\$script:bootBuilding -or \$p\.WaitingAgent\) \{ return \}') $true 'and starts the reimage only once the agent install and the boot image build are both done'
 Assert-Equal ($console -match 'Find-AgentCheckIn -CheckIns \$checkIns -ComputerName \$_\.Name; \$a -and \$a\.Online') $true 'only the PCs whose agent checks in then are reimaged'

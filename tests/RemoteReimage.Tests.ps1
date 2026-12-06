@@ -371,7 +371,7 @@ foreach ($f in 'src/RemoteReimage.psm1', 'src/Start-RemoteReimage.ps1') {
 # The Computers tab shows each PC's IP address: the one the online check reached, or the IP a PC was found by.
 $mainXaml = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../src/Console/MainWindow.xaml')
 Assert-Equal ($mainXaml -match 'Header="IP address" Binding="\{Binding IpAddress\}"') $true 'the Computers grid has an IP address column'
-$consoleText = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../src/Console/ImagingConsole.ps1')
+$consoleText = (Get-ConsoleCode)
 Assert-Equal ($consoleText -match '\$row\.IpAddress = \$ip') $true 'each Computers row gets its IP address'
 Assert-Equal ($consoleText -match 'Get-RemoteOnlineState -ComputerName \$Names -KnownAddress \$Known') $true 'the online check tries the addresses the agents reported'
 # The list shows before the online check is done: the check runs in its own runspace (Patrick, 2026-11-25).
