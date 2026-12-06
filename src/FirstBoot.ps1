@@ -213,8 +213,6 @@ foreach ($t in @($plan.tasks)) {
     $step = "task:$k"
     $state = Get-FirstBootStepState -Progress $progress -Step $step
     if ($state -eq 'Done' -or $giveUp) { continue }
-    if ($t -is [string]) { $t = [pscustomobject]@{ name = $t; command = $t; task = $null; arguments = '' } }
-    # A plan from an older stick has no definition for a plain command.
     $def = if ($t.task) { ConvertTo-TaskDefinition -Name $t.name -Json $t.task } else { New-CommandTaskDefinition "$($t.command)" }
     $label = $def.name
     if ($state -eq 'Interrupted') {

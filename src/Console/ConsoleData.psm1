@@ -124,88 +124,6 @@ function Get-DriverCatalog {
     Get-Content -Raw (Join-ContentPath $ContentRoot 'config\driver-catalog.json') | ConvertFrom-Json
 }
 
-# The example rows the repo's driver-catalog.json used to seed every new content root with (Patrick, 2026-11-11:
-# "remove all the demo driver"). Remove-SampleDriverEntries takes them out of existing content roots. The
-# Microsoft Corporation Virtual Machine row (inbox drivers only) goes too (Patrick, 2026-12-05: don't show it).
-$script:SampleDriverEntries = @(
-    'Microsoft Corporation|model|Virtual Machine|',
-    'Dell|sku|0B0B|Dell\Latitude 5440', 'Dell|model|Latitude 5440|Dell\Latitude 5440',
-    'Dell|modelPattern|OptiPlex 70*0*|Dell\OptiPlex 7000 Series',
-    'HP|sku|8A86|HP\EliteBook 840 G9', 'HP|model|HP EliteBook 840 14 inch G9 Notebook PC|HP\EliteBook 840 G9',
-    'Lenovo|machineType|21HD|Lenovo\ThinkPad T14 Gen 4', 'Lenovo|model|ThinkPad T14 Gen 4|Lenovo\ThinkPad T14 Gen 4'
-)
-
-function Remove-SampleDriverEntries {
-    <#
-    .SYNOPSIS
-        Removes the example rows the content root was created with, only while their folder has no drivers (a pack
-        downloaded or imported into that folder keeps its rows). Returns how many were removed.
-    #>
-    param([Parameter(Mandatory)][string]$ContentRoot)
-    $path = Join-ContentPath $ContentRoot 'config\driver-catalog.json'
-    if (-not (Test-Path -LiteralPath $path)) { return 0 }
-    $catalog = Get-DriverCatalog -ContentRoot $ContentRoot
-    $keep = [Collections.Generic.List[object]]::new()
-    $removed = 0
-    foreach ($e in @($catalog.entries)) {
-        $sample = $false
-        foreach ($k in 'sku', 'machineType', 'model', 'modelPattern') {
-            $props = @($e.PSObject.Properties | Where-Object { $_.Value -and $_.Name -in 'sku', 'machineType', 'model', 'modelPattern' })
-            if ($props.Count -eq 1 -and $e.$k -and ("$($e.maker)|$k|$($e.$k)|$($e.path)" -in $script:SampleDriverEntries)) { $sample = $true }
-        }
-        if ($sample -and $e.path) {
-            $full = Join-ContentPath $ContentRoot "Drivers\$($e.path)"
-            if (@(Get-ChildItem -Path $full -Filter *.inf -Recurse -File -ErrorAction SilentlyContinue).Count) { $sample = $false }
-        }
-        if ($sample) { $removed++ } else { $keep.Add($e) }
-    }
-    if ($removed) {
-        $catalog.entries = @($keep)
-        Save-JsonFile -Path $path -InputObject $catalog -Depth 5
-    }
-    $removed
-}
-
-function Merge-LenovoSkuEntries {
-    <#
-    .SYNOPSIS
-        Fixes catalog entries keyed on a Lenovo's SystemSKU text (LENOVO_MT_20FR_BU_Think_FM_ThinkPad X1 Yoga 1st),
-        which older versions wrote from the Unknown models report: the SKU becomes the machine type (20FR). When
-        another Lenovo entry already covers that machine type, the old entry is removed, so one model is one row
-        (Patrick, 2026-11-23). Such an entry also won over the downloaded pack at deploy (SKU is matched first), so
-        the PC got inbox drivers only. Returns how many entries were changed or removed.
-    #>
-    param([Parameter(Mandatory)][string]$ContentRoot)
-    $path = Join-ContentPath $ContentRoot 'config\driver-catalog.json'
-    if (-not (Test-Path -LiteralPath $path)) { return 0 }
-    $catalog = Get-DriverCatalog -ContentRoot $ContentRoot
-    $entries = @($catalog.entries)
-    $split = { param($v) @("$v" -split '\s*[,;]\s*' | ForEach-Object { $_.Trim().ToUpperInvariant() } | Where-Object { $_ }) }
-    $isOld = { param($e) $e.maker -eq 'Lenovo' -and "$($e.sku)".Trim() -match '^LENOVO_MT_[0-9A-Za-z]{4}' }
-    if (-not @($entries | Where-Object { & $isOld $_ }).Count) { return 0 }
-    $keep = [Collections.Generic.List[object]]::new()
-    $changed = 0
-    for ($i = 0; $i -lt $entries.Count; $i++) {
-        $e = $entries[$i]
-        if (-not (& $isOld $e)) { $keep.Add($e); continue }
-        $changed++
-        $type = "$($e.sku)".Trim().Substring(10, 4).ToUpperInvariant()
-        # Covered by another Lenovo entry for that machine type (the downloaded pack): this one goes. An entry with
-        # a folder is only replaced by another entry with a folder.
-        $others = @(for ($j = 0; $j -lt $entries.Count; $j++) { if ($j -ne $i -and -not (& $isOld $entries[$j])) { $entries[$j] } }) + @($keep)
-        $covered = @($others | Where-Object {
-            $_.maker -eq 'Lenovo' -and (& $split $_.machineType) -contains $type -and ($_.path -or -not $e.path)
-        }).Count
-        if ($covered) { continue }
-        [void]$e.PSObject.Properties.Remove('sku')
-        if (-not "$($e.machineType)".Trim()) { $e | Add-Member -NotePropertyName machineType -NotePropertyValue $type -Force }
-        $keep.Add($e)
-    }
-    $catalog.entries = @($keep)
-    Save-JsonFile -Path $path -InputObject $catalog -Depth 5
-    $changed
-}
-
 function Get-DriverCatalogRows {
     # Flattens catalog entries into uniform rows for a grid, with a status column showing whether the folder is populated.
     param([Parameter(Mandatory)][string]$ContentRoot)
@@ -1365,7 +1283,7 @@ function Get-ListFilterSource {
     , $list.ToArray()
 }
 
-Export-ModuleMember -Function Get-ImageFreshness, Filter-ConsoleRows, Get-ListFilterSource, Get-WeeklySummaryAction, Test-WeeklySummaryTask, Set-WeeklySummaryTask, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot, Remove-SampleDriverEntries, Merge-LenovoSkuEntries,
+Export-ModuleMember -Function Get-ImageFreshness, Filter-ConsoleRows, Get-ListFilterSource, Get-WeeklySummaryAction, Test-WeeklySummaryTask, Set-WeeklySummaryTask, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot,
     Get-ImageList, Get-DriverCatalog, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
     Get-DeploySettings, Save-DeploySettings, Get-WinPEPasswordPath, Save-WinPEPassword, Read-WinPEPassword,
     Get-ScanExclusionFolders, Get-ScanExclusionTodo, Add-ScanExclusionsDone, Read-ScanExclusionResult, Get-ScanExclusionTip,

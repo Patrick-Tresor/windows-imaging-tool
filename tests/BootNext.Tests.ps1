@@ -127,11 +127,6 @@ exit 0
     Assert-Equal "$(Find-UnstartedDeployment -Serial 'ABC123' -Roots @($stick))" '' 'no marker: nothing found'
     Set-Content -LiteralPath (Join-Path $stick 'Temp\deployed.json') -Value 'not json'
     Assert-Equal "$(Find-UnstartedDeployment -Serial 'ABC123' -Roots @($stick))" '' 'a damaged marker is ignored'
-    # Deployed by an older version, which staged in \Deploy instead of \Temp.
-    $old = Join-Path $work 'E'
-    New-Item -ItemType Directory -Path (Join-Path $old 'Deploy') -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $disk 'Temp\deployed.json') -Destination (Join-Path $old 'Deploy\deployed.json')
-    Assert-Equal "$((Find-UnstartedDeployment -Serial 'ABC123' -Roots @($old)).serial)" 'ABC123' 'a marker in the old \Deploy folder is still found'
 
     # A volume PowerShell has no drive for (the old Windows at C: of a Dell Latitude 5521 in WinPE): Join-Path threw
     # "A drive with the name 'C' does not exist" and stopped the deploy. It must be skipped, and the next root read.

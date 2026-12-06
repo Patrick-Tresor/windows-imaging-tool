@@ -210,14 +210,6 @@ try {
     $m = Find-DriverCatalogMatch -Identity $x1 -Catalog $raw
     Assert-Equal "$($m.Status) $($m.MatchedBy)" 'Matched machineType' 'lenovo match: the SystemSKU is no longer matched before the machine type'
 
-    Assert-Equal (Merge-LenovoSkuEntries -ContentRoot $root) 2 'lenovo merge: two old rows handled'
-    $after = @((Get-DriverCatalog -ContentRoot $root).entries)
-    Assert-Equal (($after | ForEach-Object { "$($_.maker)|$($_.model)|$($_.sku)|$($_.machineType)|$($_.path)" }) -join ';') (
-        'Lenovo|ThinkPad X1 Yoga Type 20FQ 20FR||20FR, 20FQ|Lenovo\ThinkPad X1 Yoga Type 20FQ 20FR;' +
-        'Lenovo|ThinkPad X13 Yoga Gen 1||20SX, 20SY|Lenovo\ThinkPad X13 Yoga Gen 1;' +
-        'Lenovo|||21HD|;' +
-        'Dell|Latitude 5521|0A67||Dell\Latitude 5521') 'lenovo merge: X1 Yoga is one row, an uncovered inbox row keeps its machine type, others untouched'
-    Assert-Equal (Merge-LenovoSkuEntries -ContentRoot $root) 0 'lenovo merge: nothing left the second time'
 
     # The Unknown models report reads old status records with the SystemSKU as a machine type, so marking one
     # inbox only keys the row on the machine type.
