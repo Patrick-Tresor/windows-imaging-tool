@@ -94,7 +94,7 @@ Test PC used so far: Dell Latitude 5521 (Intel VMD on). Add a second maker (HP o
 |---|------|-----------|
 | 5.1 | Right-click a row on each tab (Images, Driver Library, Apps and Tasks, Answer Files, Computers, Dashboard) | The menu is about the row under the mouse; entries that do not apply are greyed out; Delete removes a row (after asking) on Driver Library, Apps and Tasks, Answer Files and Dashboard |
 | 5.2 | Driver Library: change a cell, press Enter, close and reopen the console | The change is still there (saved without a Save button) |
-| 5.3 | Driver Library: **Import...** with a folder, then with a .cab | The window checks the model and source in one red line; the pack appears in the library |
+| 5.3 | Driver Library: **Add a pack...**, From Dell, HP or Lenovo: type `Latitude 5521`, Search, Download; then One I already have, with a folder, then with a .cab | The pack downloads in its row; the import checks the model and source in one red line; both packs appear in the library |
 | 5.4 | Make the console window small on Media and Deploy Settings | **Build media** and **Save** stay visible at the bottom; the rest scrolls |
 | 5.5 | Point at each page's intro (the line ending in ⓘ) | The details show in a wrapped tooltip |
 | 5.6 | Computers tab with agents that checked in for 6 hours | **Health** shows the worst problem, or OK; on a PC whose last Windows update is over 45 days old it says "Updates behind" in orange; the tooltip has the disk, battery and last update |

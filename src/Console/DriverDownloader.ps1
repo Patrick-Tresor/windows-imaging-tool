@@ -44,7 +44,7 @@ function Start-DriverPackDownload {
     # Hands the packs to Get-DriverPacks.ps1 through a job file. It runs hidden, in its own process so the console
     # stays usable, and each pack's row in the Driver library shows it: download percent, time left, then checking,
     # extracting and adding it to the library (Patrick, 2026-11-11: no PowerShell window with the BITS bar).
-    # When it ends the driver library refreshes by itself. Used by Find a model online and the Unknown models window.
+    # When it ends the driver library refreshes by itself. Used by Add a pack..., the Update bar and the Not in library rows.
     param(
         [Parameter(Mandatory)][object[]]$Packs,
         [Parameter(Mandatory)][string]$ContentRoot,

@@ -861,7 +861,7 @@ function Install-VendorDriverPack {
 
 #endregion
 
-#region Find a model online
+#region Find a pack online (Add a pack...)
 
 function Find-VendorDriverPack {
     <#
@@ -893,7 +893,7 @@ function Find-VendorDriverPackOnline {
     <#
     .SYNOPSIS
         Searches the Dell, HP and Lenovo catalogs (downloaded once a day into the cache) for a model, for the
-        console's Find a model online box. A maker in the query (dell, hp, lenovo) reads only that catalog.
+        console's Add a pack... window. A maker in the query (dell, hp, lenovo) reads only that catalog.
         Returns Packs (with the library's Installed status) and Errors (one line per catalog that could not be read).
     #>
     param(
