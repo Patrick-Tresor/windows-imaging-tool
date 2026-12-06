@@ -29,6 +29,8 @@ try {
     $hp = $rows | Where-Object Sku -eq '8B41'
     Assert-Equal $hp.Status '1 drivers' 'catalog row shows the driver count'
     Assert-Equal (($rows | Where-Object Model -eq 'Latitude 5440').Status) 'Missing folder' 'catalog row flags a missing folder'
+    Assert-Equal @($rows | Where-Object Model -eq 'Virtual Machine').Count 0 'the Microsoft Corporation Virtual Machine row (no folder) is not listed'
+    Assert-Equal "$(Test-VirtualMachineModel -Maker 'VMware, Inc.' -Model 'VMware20,1')|$(Test-VirtualMachineModel -Maker 'Dell Inc.' -Model 'Latitude 5521')" 'True|False' 'virtual machine models are recognised'
 
     # The import reads the maker from the model or the pack's name.
     Assert-Equal (Get-DriverPackMaker -Model 'Latitude 5521') 'Dell' 'maker: Dell product line'

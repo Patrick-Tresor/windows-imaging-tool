@@ -128,13 +128,6 @@ function Get-FleetDriverPackPaths {
     @($paths | Sort-Object -Unique)
 }
 
-function Test-VirtualMachineModel {
-    # True for a virtual machine's maker/model (Hyper-V "Microsoft Corporation Virtual Machine", VMware, VirtualBox,
-    # KVM, QEMU): it needs no driver pack.
-    param([string]$Maker, [string]$Model)
-    "$Maker $Model" -match '(?i)Virtual Machine|VMware|VirtualBox|\bKVM\b|QEMU'
-}
-
 function Find-VendorPackForModel {
     # The vendor pack for a reported model: by SKU (Dell system ID, HP platform ID), Lenovo machine type, then model
     # name. A library row's SKU and machine type can be lists ("21QD, 21QC"): any of them matches.
@@ -324,6 +317,6 @@ function Get-DeployPreview {
     $lines
 }
 
-Export-ModuleMember -Function Get-DriverReportDir, Get-DriverReportRecords, Get-UnknownModels, Find-VendorPackForModel, Test-VirtualMachineModel, Get-MissingDriverPacks,
+Export-ModuleMember -Function Get-DriverReportDir, Get-DriverReportRecords, Get-UnknownModels, Find-VendorPackForModel, Get-MissingDriverPacks,
     ConvertFrom-AgentCheckInIdentity, Get-FleetDriverPackPaths,
     Add-UnknownModelPacks, Set-UnknownModelInbox, Get-DeployPreviewModels, Get-DeployPreview
