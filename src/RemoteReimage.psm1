@@ -537,7 +537,7 @@ function Get-OnlineSummaryText {
     $old = @($rest | Where-Object State -eq 'Old DNS')
     if ($ready) { $text += " $(& $names $ready): no agent yet. Select and click Install agent." }
     elseif ($old) { $text += " $(& $names $old): DNS gives an old address, where another PC answers now. Search it by its IP address." }
-    elseif ($blocked) { $text += " $(& $names $blocked): on, but its firewall blocks PowerShell remoting and file sharing, so Install agent can't reach it. Allow one of them, or run Agent\Install-Agent.cmd on it (README)." }
+    elseif ($blocked) { $text += " $(& $names $blocked): on, but its firewall blocks PowerShell remoting and file sharing, so Install agent can't reach it. Allow one of them, or run Agent\Install-Agent.cmd on it (docs\console\computers.md)." }
     elseif ($lost) { $text += " $(& $names $lost): name not found in this PC's DNS. Use a domain controller as this PC's DNS server." }
     elseif ($rest) { $text += ' No answer: off, asleep, or a firewall drops everything. Point at Agent for details.' }
     $text
