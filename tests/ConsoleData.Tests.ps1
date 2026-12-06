@@ -119,7 +119,7 @@ try {
     Assert-Equal (@(Get-AnswerFileIssues -ContentRoot $root -Answer $back | Where-Object { $_ -like '*password*' }).Count) 0 'encrypted passwords count as saved'
     $kept = Save-AnswerFromEditor -ContentRoot $root -Answer $back
     Assert-Equal "$((Read-AnswerFile -Path $kept).JoinPasswordEncrypted)" "$($back.JoinPasswordEncrypted)" 'saving again without typing keeps the encrypted password'
-    Assert-Equal (Test-SavedPassword -ContentRoot $root -RelativePath $back.JoinPasswordFile -Encrypted $back.JoinPasswordEncrypted) $true 'the editor shows the password as saved'
+    Assert-Equal (Test-SavedPassword -Encrypted $back.JoinPasswordEncrypted) $true 'the editor shows the password as saved'
     $threw = $false
     try { Save-AnswerFromEditor -ContentRoot $root -Answer $ed -IsNew | Out-Null } catch { $threw = $true }
     Assert-Equal $threw $true 'a new answer file cannot overwrite an existing one'

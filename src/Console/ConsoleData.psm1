@@ -317,9 +317,8 @@ function Get-NewAnswer {
 }
 
 function Test-SavedPassword {
-    # True when a password is saved for this field, encrypted in the answer file. ContentRoot and RelativePath are
-    # kept for the callers; plain password files are not read.
-    param([Parameter(Mandatory)][string]$ContentRoot, [string]$RelativePath, [string]$Encrypted)
+    # True when a password is saved for this field, encrypted in the answer file (plain password files are not read).
+    param([string]$Encrypted)
     [bool](Test-AnswerPasswordText $Encrypted)
 }
 
