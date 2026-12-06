@@ -22,7 +22,9 @@ WinPE, DISM, Sysprep) and driven by PowerShell. No third-party runtime.
 ## Admin console
 
 `ImagingConsole.ps1` is a WPF window loaded from `MainWindow.xaml`; all file
-work lives in `ConsoleData.psm1` so it is testable without a UI. The console
+work lives in `ConsoleData.psm1` (with its image upkeep and Deploy Settings parts in
+`ConsoleData\`) so it is testable without a UI. Each page is a file in `Tabs\` (the Computers
+tab in two: the list and network check, then reimage, agent and PC actions). The console
 edits the content root directly, so a USB stick or the share is managed the
 same way. Media builds run `New-DeploymentMedia.ps1` hidden in the background, with a
 card in the Progress window, and with `-Force` (the console already confirmed the erase) and bake in the

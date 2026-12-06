@@ -155,7 +155,7 @@ Assert-Equal ($consoleText -match 'Show-BuildProgress ') $true 'the console open
 # No PowerShell window for any job (Patrick 2026-11-26: the network boot build left one open).
 Assert-Equal ($progressText -match "Start-Process powershell\.exe -ArgumentList \(@\('-WindowStyle', 'Hidden'\) \+ \`$runArgs\) -WindowStyle Hidden") $true 'every console job runs hidden'
 Assert-Equal ($progressText -match "else { 'Minimized' }") $false 'no console job runs minimized'
-$jobCallers = @(Get-ConsoleCode) + @('src/Console/CaptureWizard.ps1', 'src/Console/ConsoleData.psm1' | ForEach-Object { Get-Content -Raw -LiteralPath (Join-Path $repo $_) })
+$jobCallers = @(Get-ConsoleCode) + @('src/Console/CaptureWizard.ps1', 'src/Console/ConsoleData.psm1', 'src/Console/ConsoleData/ImageUpkeep.ps1', 'src/Console/ConsoleData/DeploySettingsPage.ps1' | ForEach-Object { Get-Content -Raw -LiteralPath (Join-Path $repo $_) })
 Assert-Equal (($jobCallers -join "`n") -match "'-NoExit'") $false 'no console job keeps its PowerShell open (-NoExit)'
 foreach ($name in @('network-boot', 'media-build')) {
     Assert-Equal ($consoleText -match "Start-ConsoleJob -Name '$name' [^\n]*-Hidden") $true "$name starts hidden"

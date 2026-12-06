@@ -927,6 +927,7 @@ $ui.BtnBrowseRoot.Add_Click({ Invoke-Safely {
 . (Join-Path $PSScriptRoot 'Tabs\AppsAndTasks.ps1')
 . (Join-Path $PSScriptRoot 'Tabs\Drivers.ps1')
 . (Join-Path $PSScriptRoot 'Tabs\Computers.ps1')
+. (Join-Path $PSScriptRoot 'Tabs\ComputersActions.ps1')
 . (Join-Path $PSScriptRoot 'Tabs\Media.ps1')
 . (Join-Path $PSScriptRoot 'Tabs\Settings.ps1')
 . (Join-Path $PSScriptRoot 'Tabs\Dashboard.ps1')
