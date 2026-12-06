@@ -10,7 +10,7 @@ $console = Join-Path $repo 'src/Console'
 . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
 
 # Every window the console loads turns on wheel routing: New-ConsoleWindow does it, and nothing else loads a window.
-foreach ($f in Get-ChildItem -LiteralPath $console -Include '*.ps1', '*.psm1' -Recurse) {
+foreach ($f in Get-ChildItem -LiteralPath $console -Include '*.ps1', '*.psm1' -Recurse -File) {
     $text = Get-Content -Raw -LiteralPath $f.FullName
     foreach ($m in [regex]::Matches($text, '(\$\w+) = \[Windows\.Markup\.XamlReader\]::Load')) {
         $var = [regex]::Escape($m.Groups[1].Value)
