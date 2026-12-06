@@ -615,6 +615,10 @@
                 <Setter Property="FontWeight" Value="SemiBold"/>
                 <Setter Property="Margin" Value="0"/>
               </Style>
+              <Style x:Key="SubHead" TargetType="TextBlock">
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Margin" Value="0,14,0,6"/>
+              </Style>
               <!-- Each section folds away with its title (Patrick, 2026-12-01); the ones not in use start folded. -->
               <Style x:Key="SettingsSection" TargetType="Expander" BasedOn="{StaticResource CardExpander}">
                 <Setter Property="Margin" Value="0,12,0,0"/>
@@ -633,14 +637,6 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                   <Label Content="Share"/>
                   <TextBox x:Name="TxtSharePath" Grid.Column="1" ToolTip="For example \\SERVER01\Deploy."/>
-                </Grid>
-                <!-- At most this many PCs copy the image from the share at once; the others wait their turn in WinPE. -->
-                <Grid Margin="0,8,0,0">
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                  <Label Content="PCs at once"/>
-                  <TextBox x:Name="TxtMaxAtOnce" Grid.Column="1" Width="60" HorizontalAlignment="Left"
-                           ToolTip="How many PCs may copy the image from the share at the same time. The others wait their turn in WinPE, so a big batch does not overload the network. Empty: no limit."/>
-                  <TextBlock Grid.Column="2" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0" Text="copy the image from the share at the same time; the others wait their turn. Empty: no limit."/>
                 </Grid>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0" Text="After the restart, Windows reports as the computer account: give Domain Computers Modify on the share's Status folder, or the PC shows Stalled after first boot."/>
               </StackPanel>
@@ -667,8 +663,6 @@
                       <TextBlock x:Name="TxtShareTest" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="560"/>
                     </StackPanel>
                   </Grid>
-                  <CheckBox x:Name="ChkNetworkSignIn" Margin="160,10,0,0" Content="Sign in to the wired network with this account (802.1X)"/>
-                  <TextBlock Style="{StaticResource Hint}" Margin="160,4,0,0" Text="Turn on when PCs in WinPE get a restricted address and can't reach the share, but work in Windows. WinPE signs in to the switch like Windows does (PEAP, user name and password). Rebuild the sticks after changing it."/>
                 </StackPanel>
               </StackPanel>
             </Expander>
@@ -686,10 +680,26 @@
               </StackPanel>
             </Expander>
 
-            <!-- 4. Checks -->
-            <Expander x:Name="ExpSettingsChecks" Style="{StaticResource SettingsSection}">
-              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="4. Checks after deploy"/></Expander.Header>
+
+
+            <!-- 4. Settings few people change, together and folded (Patrick, 2026-12-06). -->
+            <Expander x:Name="ExpSettingsMore" Style="{StaticResource SettingsSection}" IsExpanded="False">
+              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="4. More settings"/></Expander.Header>
               <StackPanel>
+                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,4" Text="Settings most sites never change: how many PCs copy the image at once, wired network sign-in, the driver check, and messages when a deploy ends."/>
+                <TextBlock Style="{StaticResource SubHead}" Text="PCs at once"/>
+                <!-- At most this many PCs copy the image from the share at once; the others wait their turn in WinPE. -->
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Label Content="PCs at once"/>
+                  <TextBox x:Name="TxtMaxAtOnce" Grid.Column="1" Width="60" HorizontalAlignment="Left"
+                           ToolTip="How many PCs may copy the image from the share at the same time. The others wait their turn in WinPE, so a big batch does not overload the network. Empty: no limit."/>
+                  <TextBlock Grid.Column="2" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0" Text="copy the image from the share at the same time; the others wait their turn. Empty: no limit."/>
+                </Grid>
+                <TextBlock Style="{StaticResource SubHead}" Text="Wired network sign-in"/>
+                <CheckBox x:Name="ChkNetworkSignIn" Margin="0" Content="Sign in to the wired network with this account (802.1X)"/>
+                <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Turn on when PCs in WinPE get a restricted address and can't reach the share, but work in Windows. WinPE signs in to the switch like Windows does (PEAP, user name and password). Rebuild the sticks after changing it."/>
+                <TextBlock Style="{StaticResource SubHead}" Text="Checks after deploy"/>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,8"
                            Text="At the end of first boot, every PC checks its name, domain join, applications, device drivers and BitLocker, and the result shows on the Dashboard (BitLocker and driver problems are warnings)."/>
                 <Grid>
@@ -698,18 +708,12 @@
                   <TextBox x:Name="TxtCheckIgnore" Grid.Column="1"
                            ToolTip="Device names or ids to leave out of the driver check, separated by semicolons. Wildcards work, for example *Smart Card*; PCI\VEN_8086&amp;DEV_9D3A*"/>
                 </Grid>
-              </StackPanel>
-            </Expander>
-
-            <!-- 5. A message when a deploy ends (Patrick, 2026-11-30) -->
-            <Expander x:Name="ExpSettingsNotify" Style="{StaticResource SettingsSection}">
-              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="5. Message when a deploy ends"/></Expander.Header>
-              <StackPanel>
+                <TextBlock Style="{StaticResource SubHead}" Text="Message when a deploy ends"/>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
                            Text="Each PC sends one line to a Teams channel and/or by mail when its deployment ends, so nobody has to watch the Dashboard. Leave it empty to send nothing."/>
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                  <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
+                  <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
                   <Label Content="Send for"/>
                   <ComboBox x:Name="CmbNotifyOnly" Grid.Column="1" Width="320" HorizontalAlignment="Left">
                     <ComboBoxItem Content="Problems only (failed, not ready, warnings)" Tag="problems"/>

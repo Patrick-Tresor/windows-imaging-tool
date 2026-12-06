@@ -387,8 +387,8 @@ function Update-Settings {
     $ui.TxtNotifyFrom.Text = & $nget 'from'
     $ui.TxtNotifyTest.Text = ''
     $ui.ChkNotifyWeekly.IsChecked = Test-WeeklySummaryTask
-    # Section 5 starts folded while it is empty, so the page shows what is in use; a click on the title opens them.
-    $ui.ExpSettingsNotify.IsExpanded = [bool]($ui.TxtNotifyTeams.Text -or $ui.TxtNotifyTo.Text -or $ui.TxtNotifySmtp.Text -or $ui.TxtNotifyFrom.Text -or $ui.ChkNotifyWeekly.IsChecked)
+    # More settings (PCs at once, 802.1X, driver check, messages) starts folded: most sites never change them.
+    $ui.ExpSettingsMore.IsExpanded = $false
     Update-SettingsState
 }
 

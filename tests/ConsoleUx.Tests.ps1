@@ -103,10 +103,13 @@ foreach ($f in 'Show-DeployPreview', 'Show-AdBitLockerKey', 'Show-AdLapsPassword
 }
 $detailsXaml = Get-Content -Raw -LiteralPath (Join-Path $console 'DetailsWindow.xaml')
 Assert-Equal ($detailsXaml -match 'x:Name="TxtDetails"[^>]*IsReadOnly="True"' -and $detailsXaml -match 'x:Name="BtnCopy"') $true 'Details window: read-only selectable text and Copy all'
-foreach ($e in 'ExpSettingsShare', 'ExpSettingsAccount', 'ExpSettingsAd', 'ExpSettingsChecks', 'ExpSettingsNotify') {
+foreach ($e in 'ExpSettingsShare', 'ExpSettingsAccount', 'ExpSettingsAd', 'ExpSettingsMore') {
     Assert-Equal ($byName.ContainsKey($e) -and $byName[$e].LocalName -eq 'Expander') $true "Deploy Settings: $e folds"
 }
-Assert-Equal ($code -match '\$ui\.ExpSettingsNotify\.IsExpanded = \[bool\]') $true 'Messages start folded while empty'
+Assert-Equal ($code -match '\$ui\.ExpSettingsMore\.IsExpanded = \$false') $true 'More settings starts folded'
+foreach ($n in 'TxtMaxAtOnce', 'ChkNetworkSignIn', 'TxtCheckIgnore', 'TxtNotifyTeams', 'ChkNotifyWeekly') {
+    Assert-Equal ($byName[$n] -and $byName['ExpSettingsMore'].OuterXml.Contains("x:Name=`"$n`"")) $true "Deploy Settings: $n is under More settings"
+}
 
 # Warranty removed (Patrick, 2026-12-06): no module, no column, no Deploy Settings section.
 Assert-Equal ((Test-Path (Join-Path $repo 'src/Warranty.psm1')) -or $code -match '(?i)warranty' -or ($xaml.OuterXml -match '(?i)warranty')) $false 'warranty: gone from the console'
