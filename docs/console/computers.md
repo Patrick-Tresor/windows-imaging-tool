@@ -168,8 +168,8 @@ the share, written as the computer account, like first boot's status.
   PC, right-click `\\<server>\<share>\Agent\Install-Agent.cmd` and pick **Run as
   administrator**. The console keeps that folder up to date (the agent files and
   `agent.json` with the status folder and its public key, nothing secret) each
-  time the Computers tab opens. It installs the same way and waits for the
-  first check-in.
+  time the Computers tab opens. It runs the same installer as Install agent
+  (`Install-RemoteAgent.ps1 -Here`) and waits for the first check-in.
 
 Security: any domain PC can write in `Status`, so a job only counts when the
 console signed it (RSA 3072, SHA-256) with its private key,
