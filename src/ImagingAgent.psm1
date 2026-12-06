@@ -34,7 +34,7 @@ $script:AgentTaskName = 'ImagingTool\Agent'
 $script:AgentFiles = @('ImagingAgent.ps1', 'ImagingAgent.psm1', 'RemoteReimage.psm1', 'JsonFile.psm1', 'AnswerFile.psm1', 'AppPack.psm1',
     'LibraryPack.psm1', 'ScriptLog.psm1', 'DeployStatus.psm1', 'PostDeployChecks.psm1', 'PcHealth.psm1', 'TaskPack.psm1')
 # What a PC needs to install the agent by itself (Publish-AgentInstaller puts them in <share>\Agent).
-$script:AgentInstallerFiles = @('Install-AgentHere.ps1', 'Install-Agent.cmd')
+$script:AgentInstallerFiles = @('Install-RemoteAgent.ps1', 'Install-Agent.cmd')
 $script:KeyFile = 'config\secrets\agent-key.xml'
 $script:PublicKeyFile = 'config\agent-public-key.xml'
 
@@ -990,7 +990,7 @@ $script:AgentStateScript = {
 function Get-AgentStateScript { $script:AgentStateScript }
 
 function Get-AgentLocalState {
-    # This PC's agent: { Lines; State; Result } (Install-AgentHere.ps1). Over the network: Get-AgentStateScript.
+    # This PC's agent: { Lines; State; Result } (Install-RemoteAgent.ps1 -Here). Over the network: Get-AgentStateScript.
     param([int]$Tail = 15)
     & $script:AgentStateScript $Tail
 }
@@ -1120,6 +1120,9 @@ function Publish-AgentInstaller {
         if ($di.Exists -and $di.Length -eq $si.Length -and $di.LastWriteTimeUtc -eq $si.LastWriteTimeUtc) { continue }
         [IO.File]::Copy($src, $dst, $true)
     }
+    # The old separate installer (before 2026-12-06): Install-Agent.cmd now runs Install-RemoteAgent.ps1 -Here.
+    $old = Join-AgentPath $Folder 'Install-AgentHere.ps1'
+    if ([IO.File]::Exists($old)) { try { [IO.File]::Delete($old) } catch { } }
     $json = ConvertTo-Json -InputObject $Config -Depth 6
     $cfg = Join-AgentPath $Folder 'agent.json'
     $old = try { [IO.File]::ReadAllText($cfg) } catch { $null }

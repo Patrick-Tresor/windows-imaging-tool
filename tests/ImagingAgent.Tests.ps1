@@ -144,7 +144,7 @@ try {
     $pub = Join-Path $root 'share/Agent'
     $cfg = New-AgentConfig -StatusFolder '\\srv\Deploy\Status' -PublicKeys @($public) -CheckInSeconds 30
     Assert-Equal (Publish-AgentInstaller -Folder $pub -SourceDir (Join-Path $repo 'src') -Config $cfg) $pub 'the installer folder is made'
-    foreach ($f in @(Get-AgentFileNames) + 'Install-AgentHere.ps1', 'Install-Agent.cmd', 'agent.json') { Assert-Equal (Test-Path (Join-Path $pub $f)) $true "$f is in it" }
+    foreach ($f in @(Get-AgentFileNames) + 'Install-RemoteAgent.ps1', 'Install-Agent.cmd', 'agent.json') { Assert-Equal (Test-Path (Join-Path $pub $f)) $true "$f is in it" }
     Assert-Equal (([IO.File]::ReadAllText((Join-Path $pub 'agent.json')) | ConvertFrom-Json).statusFolder) '\\srv\Deploy\Status' 'agent.json says where to check in'
     Assert-Equal ((Get-ChildItem $pub -Recurse | Where-Object Name -match 'agent-key') -eq $null) $true 'never the private key'
     Assert-Equal (Publish-AgentInstaller -Folder $pub -SourceDir (Join-Path $repo 'src') -Config $cfg) $pub 'publishing again changes nothing and does not fail'
@@ -424,8 +424,9 @@ $install = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Install-RemoteAge
 Assert-Equal ($install -match 'Grant-StatusFolderAccess -StatusFolder \$StatusFolder') $true 'Install agent gives Domain Computers their rights on the Status folder first'
 Assert-Equal ($install -match 'Get-RemoteAgentProblem') $true 'and reads the agent''s log when it does not check in'
 Assert-Equal (Get-AgentLogProblem -State ([pscustomobject]@{ Lines = @(); State = 'Ready'; Result = '0x1' })) 'The agent never started (task Ready, last result 0x1)' 'the state read on the PC gives the same reason'
-$here = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Install-AgentHere.ps1')
-Assert-Equal "$($install -match '-ScriptBlock \(Get-AgentStateScript\)')|$($here -match 'Get-AgentLocalState')" 'True|True' 'both installs read the agent''s log and task the same way'
+Assert-Equal "$($install -match '-ScriptBlock \(Get-AgentStateScript\)')|$($install -match 'Get-AgentLocalState')" 'True|True' 'both installs (over the network and -Here) read the agent''s log and task the same way'
+$cmd = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Install-Agent.cmd')
+Assert-Equal ($cmd -match 'Install-RemoteAgent\.ps1" -Here') $true 'Install-Agent.cmd runs the one installer with -Here'
 Assert-Equal ((Get-AgentStateScript).ToString() -match 'ImagingAgent\.log' -and (Get-AgentStateScript).ToString() -notmatch 'Get-Agent') $true 'the state script uses nothing from the module (it runs on the PC)'
 
 # The local channel: the agent restarts its own PC into WinPE with the console's steps.
@@ -475,7 +476,7 @@ foreach ($m in Get-ChildItem (Join-Path $repo 'src') -Filter *.psm1) {
     foreach ($x in [regex]::Matches([IO.File]::ReadAllText($m.FullName), '(?m)^function\s+([\w-]+)')) { $toolFunctions[$x.Groups[1].Value] = $m.Name }
 }
 foreach ($s in @(@{ File = 'src/ImagingAgent.ps1'; Modules = @('ScriptLog.psm1', 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1', 'PcHealth.psm1', 'TaskPack.psm1') },
-                 @{ File = 'src/Install-AgentHere.ps1'; Modules = @('RemoteReimage.psm1', 'ImagingAgent.psm1') })) {
+                 @{ File = 'src/Install-RemoteAgent.ps1'; Modules = @('RemoteReimage.psm1', 'ImagingAgent.psm1', 'BuildSteps.psm1') })) {
     $text = [IO.File]::ReadAllText((Join-Path $repo $s.File))
     foreach ($m in $s.Modules) { Assert-Equal ($text -match [regex]::Escape("'$m'")) $true "$($s.File) imports $m" }
     $ast = [Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$null)
@@ -502,7 +503,7 @@ foreach ($f in 'src/ImagingAgent.psm1', 'src/RemoteReimage.psm1') {
 }
 
 # WinPE and Windows PowerShell 5.1 read these files: ASCII only.
-foreach ($f in 'src/ImagingAgent.psm1', 'src/ImagingAgent.ps1', 'src/Install-RemoteAgent.ps1', 'src/Install-AgentHere.ps1', 'src/Install-Agent.cmd') {
+foreach ($f in 'src/ImagingAgent.psm1', 'src/ImagingAgent.ps1', 'src/Install-RemoteAgent.ps1', 'src/Install-Agent.cmd') {
     $bytes = [IO.File]::ReadAllBytes((Join-Path $repo $f))
     Assert-Equal (@($bytes | Where-Object { $_ -gt 127 }).Count) 0 "$f is ASCII"
 }
