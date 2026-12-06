@@ -822,7 +822,7 @@ function Select-StickForUpdate {
     $ui.Tabs.SelectedItem = $ui.TabMedia
     Update-UsbDisks
     $changed = Get-SettingsChangedAt
-    $old = if ($StickRoot) { @($StickRoot) } else { @(Get-DeployStickRoots | Where-Object { Test-StickStale -Console $script:toolVersion -Stick (Get-StickToolVersion -StickRoot $_) -SettingsChanged $changed }) }
+    $old = @(if ($StickRoot) { $StickRoot } else { Get-DeployStickRoots | Where-Object { Test-StickStale -Console $script:toolVersion -Stick (Get-StickToolVersion -StickRoot $_) -SettingsChanged $changed } })
     $item = $null
     if ($old) {
         $disk = try { (Get-Partition -DriveLetter $old[0].Substring(0, 1) -ErrorAction Stop).DiskNumber } catch { $null }
