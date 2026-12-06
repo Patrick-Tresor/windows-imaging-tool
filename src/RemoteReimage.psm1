@@ -250,100 +250,6 @@ function Find-ReimageJobByName {
 
 #region Reaching the PCs
 
-function New-NbstatRequest {
-    # A NetBIOS node status request, what `nbtstat -A <ip>` sends to UDP port 137: asks a PC for its own names.
-    param([int]$Id = 0x4954)
-    $b = [Collections.Generic.List[byte]]::new()
-    $b.AddRange([byte[]]@((($Id -shr 8) -band 0xFF), ($Id -band 0xFF), 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x20))
-    foreach ($c in [byte[]](@(0x2A) + @(0) * 15)) { $b.Add([byte](0x41 + ($c -shr 4))); $b.Add([byte](0x41 + ($c -band 0x0F))) }
-    $b.AddRange([byte[]]@(0, 0, 0x21, 0, 1))
-    , $b.ToArray()
-}
-
-function ConvertFrom-NbstatResponse {
-    # The computer name in a node status answer: its first unique <00> name (a <00> GROUP name is the domain).
-    # Empty when the answer holds none.
-    param([byte[]]$Bytes)
-    try {
-        if (-not $Bytes -or $Bytes.Length -lt 57) { return '' }
-        $i = 12
-        if (($Bytes[$i] -band 0xC0) -eq 0xC0) { $i += 2 }
-        else { while ($i -lt $Bytes.Length -and $Bytes[$i] -ne 0) { $i += $Bytes[$i] + 1 }; $i++ }
-        $i += 10   # type, class, TTL, data length
-        $count = [int]$Bytes[$i]; $i++
-        for ($n = 0; $n -lt $count -and $i + 18 -le $Bytes.Length; $n++) {
-            if ($Bytes[$i + 15] -eq 0 -and -not ($Bytes[$i + 16] -band 0x80)) {
-                return [Text.Encoding]::ASCII.GetString($Bytes, $i, 15).Trim([char[]]@([char]' ', [char]0)).ToUpperInvariant()
-            }
-            $i += 18
-        }
-    } catch { }
-    ''
-}
-
-function Get-NetBiosComputerNames {
-    # Asks each IPv4 address for its computer name (NetBIOS node status, UDP 137), all at once. Hashtable
-    # ip -> NAME for those that answered; a PC whose firewall blocks file and printer sharing names itself to nobody.
-    param([AllowEmptyCollection()][string[]]$Address, [int]$TimeoutMs = 1500, [int]$Port = 137)
-    $names = @{}
-    $ips = @($Address | Where-Object { $_ -match '^\d{1,3}(\.\d{1,3}){3}$' } | Select-Object -Unique)
-    if (-not $ips) { return $names }
-    $udp = $null
-    try {
-        $udp = [Net.Sockets.UdpClient]::new(0)
-        # Windows: an ICMP 'port unreachable' from one PC would otherwise fail every receive after it.
-        try { [void]$udp.Client.IOControl(-1744830452, [byte[]]@(0, 0, 0, 0), $null) } catch { }
-        $req = New-NbstatRequest
-        foreach ($ip in $ips) { try { [void]$udp.Send($req, $req.Length, $ip, $Port) } catch { } }
-        $deadline = [DateTime]::UtcNow.AddMilliseconds($TimeoutMs)
-        while ($names.Count -lt $ips.Count) {
-            $left = [int]($deadline - [DateTime]::UtcNow).TotalMilliseconds
-            if ($left -le 0) { break }
-            try {
-                $t = $udp.ReceiveAsync()
-                if (-not $t.Wait($left)) { break }
-                $from = $t.Result.RemoteEndPoint.Address
-                if ($from.IsIPv4MappedToIPv6) { $from = $from.MapToIPv4() }
-                $from = "$from"
-                if ($ips -contains $from -and -not $names.ContainsKey($from)) {
-                    $n = ConvertFrom-NbstatResponse $t.Result.Buffer
-                    if ($n) { $names[$from] = $n }
-                }
-            } catch { }
-        }
-    } catch { } finally { if ($udp) { $udp.Close() } }
-    $names
-}
-
-function Select-ComputerAddress {
-    # Which of a name's DNS addresses is really that PC: the first that answers with that name. One that answers
-    # with another name is an old address (OldIp, OtherName); one that does not answer is kept, in DNS order.
-    # Ip is empty when every address named another PC.
-    param([string]$Name, [AllowEmptyCollection()][string[]]$Candidates, [hashtable]$Names)
-    $want = ("$Name" -split '\.')[0].ToUpperInvariant()
-    if ($want.Length -gt 15) { $want = $want.Substring(0, 15) }   # NetBIOS names are 15 characters at most
-    $oldIp = ''; $other = ''; $quiet = ''
-    foreach ($c in @($Candidates)) {
-        $n = if ($Names) { "$($Names[$c])" } else { '' }
-        if ($n -eq $want) { return [pscustomobject]@{ Ip = $c; OldIp = $oldIp; OtherName = $other; Want = $want } }
-        if ($n -and -not $other) { $oldIp = $c; $other = $n }
-        if (-not $n -and -not $quiet) { $quiet = $c }
-    }
-    [pscustomobject]@{ Ip = $quiet; OldIp = $oldIp; OtherName = $other; Want = $want }
-}
-
-function Find-ComputerOnLocalNetwork {
-    # A PC's IPv4 addresses as the PC itself gives them on the local network (LLMNR, then NetBIOS), skipping DNS.
-    # Empty when it does not answer (another subnet, off) or this is not Windows.
-    param([Parameter(Mandatory)][string]$Name)
-    if (-not (Get-Command Resolve-DnsName -ErrorAction SilentlyContinue)) { return @() }
-    try {
-        @(Resolve-DnsName -Name $Name -Type A -LlmnrNetbiosOnly -QuickTimeout -ErrorAction Stop |
-            Where-Object { $_.PSObject.Properties['IPAddress'] -and "$($_.IPAddress)" -match '^\d{1,3}(\.\d{1,3}){3}$' } |
-            ForEach-Object { "$($_.IPAddress)" } | Select-Object -Unique)
-    } catch { @() }
-}
-
 function Wait-PortProbes {
     # Waits for connection attempts until all are done, TimeoutMs passed, or (QuietMs > 0) none has finished for
     # QuietMs, counted from the start or the last one that finished. A PC that is off drops the attempt and it
@@ -372,10 +278,10 @@ function Get-RemoteOnlineState {
         Method: 'WinRM' (PowerShell remoting answers), 'Smb' (remoting is off but the admin share answers: the
         console copies its files there and runs them with a one-time service), or '' when neither answers.
         State: 'Yes', 'Yes (SMB)', 'No access' (on, but no way in answers), 'Not found' (the
-        name does not resolve from this PC), 'Old DNS' (DNS gives an address where another PC answers now, and the
-        PC was not found on the local network by its name) or 'No answer' (off, asleep, or a firewall drops everything).
-        Ip is the address where the PC answers with its own name (NetBIOS) when it says it; Address is that IP when
-        the name would lead to another, old address.
+        name does not resolve from this PC) or 'No answer' (off, asleep, or a firewall drops everything).
+        Ip is the address that answered best; Address is that IP when the name would lead to another one.
+        Only PCs with no agent are checked (a PC whose agent checks in is reached through it), so the check is kept
+        small: no NetBIOS name check of old DNS addresses (removed 2026-12-06, Patrick's list).
         A name can have several addresses in DNS (a second network adapter, Wi-Fi and cable, a VPN), and a DNS server
         hands them out in turn: each is knocked on, and the one that answers best is shown and used (Patrick,
         2026-11-25: the same PC showed 10.10.64.51 Yes (SMB), then 10.10.2.1 No access). KnownAddress: name ->
@@ -384,7 +290,7 @@ function Get-RemoteOnlineState {
         is on answers in milliseconds, so the PCs that are off don't hold everyone up to TimeoutMs. 0 waits TimeoutMs.
     #>
     param([Parameter(Mandatory)][AllowEmptyCollection()][string[]]$ComputerName, [int]$TimeoutMs = 3000, [int]$Port = 5985,
-        [int]$SmbPort = 445, [int[]]$OtherPorts = @(135, 3389), [switch]$NoNameCheck, [hashtable]$KnownAddress = @{}, [int]$QuietMs = 1000)
+        [int]$SmbPort = 445, [int[]]$OtherPorts = @(135, 3389), [hashtable]$KnownAddress = @{}, [int]$QuietMs = 1000)
     $result = @{}
     $names = @($ComputerName | Where-Object { $_ } | Select-Object -Unique)
     $allPorts = @(@($Port, $SmbPort) + $OtherPorts | Where-Object { $_ -gt 0 } | Select-Object -Unique)
@@ -420,53 +326,14 @@ function Get-RemoteOnlineState {
                     $cands.Insert(0, $own)
                 }
             }
-            [pscustomobject]@{ Name = $l.Name; Ip = $(if ($cands.Count) { $cands[0] } else { $null }); Used = $used; Candidates = @($cands); Moved = ''; OldDns = $null
-                DnsFirst = $dnsFirst; Confirmed = $false; Want = ''; Try = @() }
+            [pscustomobject]@{ Name = $l.Name; Ip = $(if ($cands.Count) { $cands[0] } else { $null }); Used = $used; DnsFirst = $dnsFirst
+                # 2. Which addresses to knock on: every IPv4 address the name has (the PC's own report first), up to 4:
+                # the first one may be a second adapter (a VPN, a docking station) the console can't reach.
+                Try = @($cands | Where-Object { $_.AddressFamily -eq 'InterNetwork' } | ForEach-Object { "$_" } | Select-Object -Unique -First 4) }
         }
+        foreach ($r in @($resolved | Where-Object { $_.Ip -and -not $_.Try })) { $r.Try = @("$($r.Ip)") }
 
-        # 2. Which address is really that PC. DNS can still hold an old address (DHCP gave the PC a new one and its
-        # record was not updated yet), and another PC may have that address now: searching by name then showed the
-        # wrong IP while searching by IP found the right PC (Patrick, 2026-11-23). Each address is asked for its
-        # computer name (NetBIOS, as nbtstat -A does). One that names another PC is dropped, and the PC is looked
-        # for on the local network by its name (LLMNR/NetBIOS, answered by the PC itself).
-        $byName = @($resolved | Where-Object { $_.Candidates.Count -and $_.Name -notmatch '^\d+(\.\d+){3}$' })
-        $nb = @{}
-        if (-not $NoNameCheck -and $byName) {
-            $v4 = @($byName | ForEach-Object { $_.Candidates } | Where-Object { $_.AddressFamily -eq 'InterNetwork' -and -not [Net.IPAddress]::IsLoopback($_) } | ForEach-Object { "$_" })
-            $nb = Get-NetBiosComputerNames -Address $v4 -TimeoutMs ([Math]::Min($TimeoutMs, 1500))
-            foreach ($r in $byName) {
-                $more = $null
-                $pick = Select-ComputerAddress -Name $r.Used -Candidates @($r.Candidates | ForEach-Object { "$_" }) -Names $nb
-                if ($pick.OtherName) {
-                    $local = @(Find-ComputerOnLocalNetwork -Name $pick.Want | Where-Object { $_ -ne $pick.OldIp })
-                    if ($local) {
-                        $more = Get-NetBiosComputerNames -Address $local -TimeoutMs ([Math]::Min($TimeoutMs, 1500))
-                        $ok = @($local | Where-Object { -not $more[$_] -or $more[$_] -eq $pick.Want })
-                        if ($ok) { $pick = [pscustomobject]@{ Ip = $ok[0]; OldIp = $pick.OldIp; OtherName = $pick.OtherName; Want = $pick.Want } }
-                    }
-                }
-                if (-not $pick.Ip) { $r.Ip = $null; $r.OldDns = $pick; continue }
-                if ($pick.OtherName) { $r.Moved = "DNS still gives the old address $($pick.OldIp), where $($pick.OtherName) answers now" }
-                $r.Want = $pick.Want
-                $r.Confirmed = ("$($nb[$pick.Ip])" -eq $pick.Want) -or ($more -and "$($more[$pick.Ip])" -eq $pick.Want)
-                # The name would lead to the old address: the PC is reached by its real one.
-                if ($pick.Ip -ne "$($r.Ip)") { $r.Ip = [Net.IPAddress]::Parse($pick.Ip) }
-            }
-        }
-
-        # 3. Which addresses to knock on. One that said the PC's name is the PC: only that one. Otherwise every IPv4
-        # address the name has, except those where another PC answers: the first one may be a second adapter (a
-        # VPN, a docking station, a virtual switch) the console can't reach while the PC answers on another.
-        foreach ($r in @($resolved | Where-Object Ip)) {
-            $try = @("$($r.Ip)")
-            if (-not $r.Confirmed) {
-                $try += @($r.Candidates | Where-Object { $_.AddressFamily -eq 'InterNetwork' } | ForEach-Object { "$_" } |
-                    Where-Object { -not ($nb[$_] -and $r.Want -and $nb[$_] -ne $r.Want) })
-            }
-            $r.Try = @($try | Select-Object -Unique | Select-Object -First 4)
-        }
-
-        # 4. WinRM, file sharing, and the ports any Windows PC that is on answers on, at each of those addresses.
+        # 3. WinRM, file sharing, and the ports any Windows PC that is on answers on, at each of those addresses.
         $probes = foreach ($r in @($resolved | Where-Object Ip)) {
             foreach ($ip in $r.Try) {
                 $addr = [Net.IPAddress]::Parse($ip)
@@ -503,16 +370,14 @@ function Get-RemoteOnlineState {
             $smb = [bool]($best -and $best.Smb)
             $other = @(if ($best) { $best.Other })
             $method = if ($winrm) { 'WinRM' } elseif ($smb) { 'Smb' } else { '' }
-            $state = if ($r.OldDns) { 'Old DNS' } elseif (-not $r.Ip) { 'Not found' } elseif ($winrm) { 'Yes' } elseif ($smb) { 'Yes (SMB)' } elseif ($other) { 'No access' } else { 'No answer' }
+            $state = if (-not $r.Ip) { 'Not found' } elseif ($winrm) { 'Yes' } elseif ($smb) { 'Yes (SMB)' } elseif ($other) { 'No access' } else { 'No answer' }
             $detail = switch ($state) {
-                'Old DNS'   { "is not at $($r.OldDns.OldIp), the address DNS gives for it: $($r.OldDns.OtherName) answers there now, so the DNS record is old, and $($r.Name) did not answer by name on this network. Search it by its IP address, or wait for DNS to update" }
                 'Not found' { "$($r.Name) does not resolve from this PC: it is not in the DNS this PC uses (this PC on another network, or the PC's DNS record is old)" }
                 'Yes'       { "answers on PowerShell remoting (WinRM, port $Port) at $($r.Ip)" }
                 'Yes (SMB)' { "is on at $($r.Ip): PowerShell remoting is off, so Install agent goes through its admin share (C$, port $SmbPort) and a one-time service" }
                 'No access' { "is on at $($r.Ip) (port $($other -join ', ') answers) but neither PowerShell remoting (port $Port), nor file sharing (port $SmbPort) answers: turn one on, or allow it in its firewall" }
                 default     { "resolves to $($r.Ip) but answers on none of ports $($allPorts -join ', '): it is off or asleep, the address is old, or a firewall drops everything" }
             }
-            if ($r.Moved -and $state -ne 'Old DNS') { $detail = "$detail ($($r.Moved))" }
             $rest = @($seen | Where-Object { $_.Ip -ne "$($r.Ip)" })
             if ($rest) { $detail = "$detail. Its other address$(if ($rest.Count -gt 1) { 'es' }): $(($rest | ForEach-Object { "$($_.Ip) $($_.State)" }) -join ', ')" }
             $result[$r.Name] = [pscustomobject]@{ Online = [bool]$method; Method = $method; Smb = $smb; State = $state; Address = $r.Used; Ip = "$($r.Ip)"; Detail = $detail
@@ -534,9 +399,7 @@ function Get-OnlineSummaryText {
     $ready = @($rest | Where-Object { "$($_.State)" -like 'Yes*' })
     $blocked = @($rest | Where-Object State -eq 'No access')
     $lost = @($rest | Where-Object State -eq 'Not found')
-    $old = @($rest | Where-Object State -eq 'Old DNS')
     if ($ready) { $text += " $(& $names $ready): no agent yet. Select and click Install agent." }
-    elseif ($old) { $text += " $(& $names $old): DNS gives an old address, where another PC answers now. Search it by its IP address." }
     elseif ($blocked) { $text += " $(& $names $blocked): on, but its firewall blocks PowerShell remoting and file sharing, so Install agent can't reach it. Allow one of them, or run Agent\Install-Agent.cmd on it (docs\console\computers.md)." }
     elseif ($lost) { $text += " $(& $names $lost): name not found in this PC's DNS. Use a domain controller as this PC's DNS server." }
     elseif ($rest) { $text += ' No answer: off, asleep, or a firewall drops everything. Point at Agent for details.' }
@@ -1171,6 +1034,6 @@ function Get-ReimageTargetList {
 }
 
 Export-ModuleMember -Function Get-ReimageTargetList, New-TaskXml, Get-ReimageNoticeScript, Get-ReimageNoticeTaskXml, Get-ReimageRestartTaskXml, Get-ReimageRestartCommand, Get-ReimageNoticeFolderAclArgs, Get-RemotingProblemText, Test-WinRMSignInError, Read-ReimageTargets, Test-UsableSerial, ConvertTo-SerialKey, New-ReimageJob, Get-ReimageKeptName, Test-JobExpired, Get-ReimageJob, Remove-ReimageJob, Get-ReimageStartTime, Format-ReimageStartTime,
-    Receive-ReimageJob, Get-StartedJob, Get-ReimageRenames, Get-ReimageStates, Find-ReimageJobByName, Get-RemoteOnlineState, Wait-PortProbes, Get-OnlineSummaryText, New-NbstatRequest, ConvertFrom-NbstatResponse, Get-NetBiosComputerNames,
-    Select-ComputerAddress, Find-ComputerOnLocalNetwork, ConvertTo-AdminSharePath, Get-RemoteRunnerScript, Get-RemoteServiceArgs, Open-RemoteChannel, Close-RemoteChannel, Invoke-RemoteChannel, Copy-ToRemoteChannel,
+    Receive-ReimageJob, Get-StartedJob, Get-ReimageRenames, Get-ReimageStates, Find-ReimageJobByName, Get-RemoteOnlineState, Wait-PortProbes, Get-OnlineSummaryText,
+    ConvertTo-AdminSharePath, Get-RemoteRunnerScript, Get-RemoteServiceArgs, Open-RemoteChannel, Close-RemoteChannel, Invoke-RemoteChannel, Copy-ToRemoteChannel,
     Test-RemoteTarget, Get-BcdGuid, Get-LocalBootCommands, Get-LocalBootFolderAclArgs, Get-LocalBootCleanupCommand, Invoke-LocalDiskBoot, Get-NetworkBootImage, Get-RemoteReimageProblems, Get-NetworkBootRebuildReason

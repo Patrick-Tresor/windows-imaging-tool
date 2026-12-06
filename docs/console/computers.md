@@ -40,9 +40,7 @@ on the ones you pick, with nobody at the PCs.
    every Search (Search again to check again); a PC whose agent checks in is not
    checked, since Reimage goes through the agent. The list shows right away; the **Agent** column of a PC with no agent says
    **None, checking...** while the network check runs in the background (a few seconds, however many PCs), then
-   fills in. The IP is where that PC really answers: each DNS address is
-   asked for its computer name, and one that names another PC is dropped (its Agent
-   column then says **None, old DNS** and Install agent never goes there). A PC with several
+   fills in. A PC with several
    addresses (a second adapter, a dock, a VPN) is tried at each, and the one that
    answers best is shown; an agent's reported address is tried first. A PC typed by IP that is
    not in Active Directory (a laptop outside the domain) is not listed: the status line says so (it can't

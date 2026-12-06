@@ -849,7 +849,6 @@ function Get-AgentRowView {
                 'Yes (SMB)' { 'None, PC online' }
                 'No access' { 'None, PC blocked' }
                 'Not found' { 'None, name not found' }
-                'Old DNS'   { 'None, old DNS' }
                 'No answer' { 'None, PC off' }
                 default     { 'None' }
             }

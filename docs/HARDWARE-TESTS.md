@@ -44,7 +44,7 @@ Test PC used so far: Dell Latitude 5521 (Intel VMD on). Add a second maker (HP o
 | 2.6 | Reimage with no network boot image yet | The confirmation says it is built first; a "Building the network boot image" card in the Progress window, then the reimage in each PC's Reimage column; `Boot\boot.wim`, `boot.json`, `tool-version.json` and `Deploy-WinPE.iso` on the content root; after updating the console or saving Deploy Settings, the next Reimage rebuilds it first |
 | 2.7 | Reimage one running PC (BitLocker on) | It restarts into WinPE with no recovery key prompt, deploys without questions, is named by the answer file, keeps its OU, restarts into Windows; the Dashboard shows it |
 | 2.8 | Reimage a PC that is on with no agent, and one that is off with no agent | The first gets the agent (its Agent column shows the install), checks in, then restarts into WinPE and deploys; the second is left as it was, with one line saying no agent checks in |
-| 2.8a | Search `NAME 10.1.2.34` for a PC whose DNS record is old | The IP column shows where the PC really answers; with only the old address, the Agent column says **None, old DNS** and Install agent refuses it |
+| 2.8a | Search `NAME 10.1.2.34` for a PC whose DNS record is old | The row shows the PC at the typed IP; Install agent reaches it there |
 | 2.8c | Search the whole domain (no name) | The list shows at once with **None, checking...** for PCs with no agent; that and the IP fill in a few seconds later; a PC with two addresses in DNS (`Resolve-DnsName NAME`) shows the one that answers, the same on every Search |
 
 | 2.9 | Search the IP of a laptop that is not in the domain | No row; the status line says it is not a computer in Active Directory, reimage it from the USB stick |
