@@ -45,8 +45,7 @@ function Get-AgentCheckInRecords {
 }
 
 function Get-DriverReportRecords {
-    # One record per deployed PC (its newest deployment), from the status records. Older tool versions wrote
-    # Reports\Drivers\<serial>.json instead; those are still read, and a newer status record of the same PC wins.
+    # One record per deployed PC (its newest deployment), from the status records.
     # Cancelled deployments and records without a driver match are left out. Unreadable files are skipped.
     # PCs that only an agent check-in knows (status record cleared, or imaged before the dashboard) are added from
     # it, so a model with no pack shows before it is reimaged.
@@ -61,9 +60,6 @@ function Get-DriverReportRecords {
                 serial = $s.serial; computerName = $s.computerName; maker = $s.maker; model = $s.model
                 sku = $s.sku; machineType = $s.machineType; driverStatus = $s.driverStatus; date = $when
             }
-        }
-        foreach ($f in Get-ChildItem -Path (Join-ContentPath $ContentRoot 'Reports\Drivers') -Filter *.json -File -ErrorAction SilentlyContinue) {
-            try { Get-Content -Raw $f.FullName | ConvertFrom-Json } catch { Write-Warning "Skipping $($f.Name): $($_.Exception.Message)" }
         }
     )
     $known = @{}

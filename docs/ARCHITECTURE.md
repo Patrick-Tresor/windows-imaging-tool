@@ -414,8 +414,7 @@ computer name, and `driverStatus`, the result from `Find-DriverCatalogMatch`
 (the same matching as the deploy): `Matched`, `InboxOnly` (a catalog entry
 with no folder), `Fallback` (maker fallback), `None`, or `MissingFolder`.
 One record per PC, so a reimage replaces it. Cancelled deployments are left
-out. Older versions wrote `Reports\Drivers\<serial>.json`; those files are
-still read, and a newer status record of the same PC wins.
+out.
 
 Agent check-ins (`Status\Agents\<serial>.json`, maker and model from WMI, read as the deploy reads them: a
 Lenovo's model is its machine type) add the PCs that have no status record, so a model with no pack shows
