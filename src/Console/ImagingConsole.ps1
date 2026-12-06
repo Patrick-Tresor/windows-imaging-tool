@@ -411,13 +411,26 @@ function Update-Settings {
     $ui.TxtNotifyFrom.Text = & $nget 'from'
     $ui.TxtNotifyTest.Text = ''
     $ui.ChkNotifyWeekly.IsChecked = Test-WeeklySummaryTask
+    # One setting for every deploy-ended message (Patrick, 2026-12-06): Teams/mail when deploy-settings has a
+    # "notify"; otherwise this PC's notices, unless console.json says "off".
+    $ui.CmbNotifyWhere.SelectedIndex = if ($s.PSObject.Properties['notify'] -and $s.notify) { 1 } elseif ($script:deployNoticesOff) { 2 } else { 0 }
+    Update-NotifyWhere
     # More settings (PCs at once, 802.1X, driver check, messages) starts folded: most sites never change them.
     $ui.ExpSettingsMore.IsExpanded = $false
     Update-SettingsState
 }
 
+function Get-NotifyWhere { "$($ui.CmbNotifyWhere.SelectedItem.Tag)" }
+
+function Update-NotifyWhere {
+    # The Teams and mail boxes, the weekly summary and the test buttons only show for "in Teams or by mail".
+    $ui.GrdNotifyRemote.Visibility = if ((Get-NotifyWhere) -eq 'all') { 'Visible' } else { 'Collapsed' }
+}
+
 function Get-NotifyPage {
-    # The page's message boxes as deploy-settings "notify" (ConvertTo-NotifySettings): Settings and Problems.
+    # The page's message boxes as deploy-settings "notify" (ConvertTo-NotifySettings): Settings and Problems. Nothing
+    # unless Tell me is "in Teams or by mail": Save then drops "notify" and the weekly summary task.
+    if ((Get-NotifyWhere) -ne 'all') { return [pscustomobject]@{ Settings = $null; Problems = @() } }
     ConvertTo-NotifySettings -Only "$($ui.CmbNotifyOnly.SelectedItem.Tag)" -TeamsUrl $ui.TxtNotifyTeams.Text -To $ui.TxtNotifyTo.Text `
         -SmtpServer $ui.TxtNotifySmtp.Text -From $ui.TxtNotifyFrom.Text
 }
@@ -673,6 +686,8 @@ function Set-DashboardLogVisible([bool]$Show) {
 # finishes or fails, while the console is not in front on the Dashboard.
 $script:dashLastStates = $null
 $script:dashNotifyIcon = $null
+# Deploy Settings > Tell me > Nowhere (console.json deployNotices = off): no notification, no flashing button.
+$script:deployNoticesOff = $config.PSObject.Properties['deployNotices'] -and "$($config.deployNotices)" -eq 'off'
 Add-Type -Namespace ImagingTool -Name TaskbarFlash -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential)] public struct FLASHWINFO { public uint cbSize; public IntPtr hwnd; public uint dwFlags; public uint uCount; public uint dwTimeout; }
 [DllImport("user32.dll")] public static extern bool FlashWindowEx(ref FLASHWINFO pwfi);
@@ -686,7 +701,7 @@ function Show-DashboardNotices([object[]]$Rows) {
     $notices = @(Get-DeployNotices -Rows $Rows -Previous $script:dashLastStates)
     $script:dashLastStates = @{}
     foreach ($r in $Rows) { $script:dashLastStates["$($r.Id)"] = "$($r.State)" }
-    if (-not $notices) { return }
+    if (-not $notices -or $script:deployNoticesOff) { return }
     if ($window.IsActive -and $ui.Tabs.SelectedItem -eq $ui.TabDashboard) { return }
     try {
         if (-not $script:dashNotifyIcon) {

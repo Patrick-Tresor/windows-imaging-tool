@@ -74,6 +74,11 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     if ($signIn -ne (Test-WiredSignInEnabled $s)) { $r.MediaOutOfDate = $true }
     $s.PSObject.Properties.Remove('network')
     if ($signIn) { $s | Add-Member -NotePropertyName network -NotePropertyValue ([pscustomobject]@{ signIn = $true }) }
+    # Tell me: this PC's notices are a console.json choice (each console PC decides for itself).
+    $script:deployNoticesOff = (Get-NotifyWhere) -eq 'off'
+    $c = Get-ConsoleConfig
+    $c | Add-Member -NotePropertyName deployNotices -NotePropertyValue $(if ($script:deployNoticesOff) { 'off' } else { 'on' }) -Force
+    Save-ConsoleConfig $c
     $notifyBefore = if ($s.PSObject.Properties['notify']) { $s.notify | ConvertTo-Json -Compress } else { '' }
     $s.PSObject.Properties.Remove('notify')
     if ($notifyPage.Settings) { $s | Add-Member -NotePropertyName notify -NotePropertyValue $notifyPage.Settings }
@@ -96,6 +101,8 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     Update-StickButton
     Set-Status $(if ($r.MediaOutOfDate) { 'Deploy settings saved. WinPE reads them from the boot image: a stick built before now turns the Media tab''s Check / Update the stick button blue when it is plugged in (Reimage rebuilds the network boot image by itself).' } else { 'Deploy settings saved' })
 } })
+
+$ui.CmbNotifyWhere.Add_SelectionChanged({ Invoke-Safely { Update-NotifyWhere } })
 
 $ui.BtnNotifyTest.Add_Click({ Invoke-Safely {
     # Sends a sample from this PC, the same way the PCs will (Send-DeployNotice). The PCs send through the same

@@ -668,8 +668,18 @@
                 </Grid>
                 <TextBlock Style="{StaticResource SubHead}" Text="Message when a deploy ends"/>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
-                           Text="Each PC sends one line to a Teams channel and/or by mail when its deployment ends, so nobody has to watch the Dashboard. Leave it empty to send nothing."/>
-                <Grid>
+                           Text="One setting for every message about a finished deploy, so nobody has to watch the Dashboard."/>
+                <Grid Margin="0,0,0,8">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Label Content="Tell me"/>
+                  <ComboBox x:Name="CmbNotifyWhere" Grid.Column="1" Width="420" HorizontalAlignment="Left"
+                            ToolTip="On this PC: a Windows notification and a flashing taskbar button while the console is open and not showing the Dashboard. Teams or mail: each PC also sends one message when its deploy ends, and this PC can send a weekly summary.">
+                    <ComboBoxItem Content="On this PC (notification and flashing taskbar button)" Tag="pc"/>
+                    <ComboBoxItem Content="On this PC, and in Teams or by mail" Tag="all"/>
+                    <ComboBoxItem Content="Nowhere" Tag="off"/>
+                  </ComboBox>
+                </Grid>
+                <Grid x:Name="GrdNotifyRemote">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                   <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
                   <Label Content="Send for"/>

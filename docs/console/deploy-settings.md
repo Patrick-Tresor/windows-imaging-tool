@@ -36,7 +36,11 @@ Folded by default: settings most sites never change.
   has the sign-in lines. The account must be allowed on the wired network. Rebuild the sticks after changing it.
 - **Checks after deploy**: they always run; only the devices to ignore are set here (see
   [Post-deploy checks](dashboard.md#post-deploy-checks)).
-- **Message when a deploy ends**: each PC sends one message to a Teams channel (a Workflows "Post to a
+- **Message when a deploy ends**: one **Tell me** setting for every message about a finished deploy.
+  **On this PC** (the default): a Windows notification and a flashing taskbar button while the console is
+  open and not showing the Dashboard; click it to open the Dashboard on that PC. **Nowhere** turns that off
+  (a choice of this console PC only, kept in `console.json`). **On this PC, and in Teams or by mail** also
+  shows the boxes below: each PC sends one message to a Teams channel (a Workflows "Post to a
   channel when a webhook request is received" link) and/or by mail (a relay that takes mail from the PCs
   without a password, `server` or `server:587`), for **Problems only** (failed, not ready, warnings) or
   **Every deploy**. The message is the first lines of `DeployResult.txt`: the PC, the verdict and one line per
