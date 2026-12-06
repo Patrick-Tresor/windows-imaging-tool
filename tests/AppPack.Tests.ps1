@@ -66,14 +66,13 @@ try {
     $templates = Get-AppTemplates
     Assert-Equal ((Find-AppTemplate -Installer 'system_update_5.08.03.59.exe' -Templates $templates).name) 'Lenovo-System-Update' 'template found by installer file name'
     Assert-Equal ((Find-AppTemplate -Name 'Dell-Command-Update' -Templates $templates).name) 'Dell-Command-Update' 'template found by imported pack name'
-    Assert-Equal ((Find-AppTemplate -Name 'Zoom-Latest' -Templates $templates).name) 'Zoom' 'template found by alias'
     Assert-Equal (Find-AppTemplate -Installer 'unknown.exe' -Templates $templates) $null 'no template for unknown installers'
     # Dell 5521, 2026-11-04: Dell Command Update 5 exited 4 with no .NET 8.
     Assert-Equal ((Find-AppTemplate -Installer 'Dell-Command-Update-Windows-Universal-Application_9M35M_WIN64_5.7.2_A00.EXE' -Templates $templates).name) 'Dell-Command-Update' 'the Dell download name finds the Dell Command Update template'
     Assert-Equal ((Find-AppTemplate -Installer 'windowsdesktop-runtime-8.0.11-win-x64.exe' -Templates $templates).name) 'DotNet-Desktop-Runtime-8' 'the .NET 8 Desktop Runtime has a template'
     # Catalog templates make packs with no installer; the PC downloads it at first boot.
     $catalog = @($templates | Where-Object { $_.PSObject.Properties['download'] -and $_.download.url })
-    Assert-Equal (($catalog | ForEach-Object name | Sort-Object) -join ',') 'DotNet-Desktop-Runtime-8,Google-Chrome,Mozilla-Firefox,Teams,Zoom' 'the catalog lists the downloadable applications'
+    Assert-Equal (($catalog | ForEach-Object name | Sort-Object) -join ',') 'DotNet-Desktop-Runtime-8' 'the catalog lists the downloadable applications (the rest come from Find an app online)'
     $catRoot = Join-Path $tmp 'CatalogApps'
     foreach ($t in $catalog) {
         # What the application pack builder saves for a template with no installer picked.
@@ -82,9 +81,13 @@ try {
         $errs = @(Test-AppPack -Definition $cd -Folder $dest | Where-Object { $_ -notlike 'Warning:*' })
         Assert-Equal "$($cd.downloadUrl -like 'https://*')|$($errs -join '; ')" 'True|' "catalog $($t.name): a valid pack with a download address and no installer"
     }
-    Assert-Equal (Read-AppPack -AppRoot $catRoot -Name 'Teams').command '"teamsbootstrapper.exe" -p' 'Teams from the internet uses the online bootstrapper command'
     Assert-Equal (Read-AppPack -AppRoot $catRoot -Name 'DotNet-Desktop-Runtime-8').command '"windowsdesktop-runtime-8-win-x64.exe" /install /quiet /norestart' '.NET 8 installs silently from the downloaded file'
-    Assert-Throws { Save-AppPack -AppRoot $catRoot -Definition (New-AppDefinitionFromTemplate -Template ($catalog | Where-Object name -eq 'Zoom') -Name 'Zoom' -Online) } '*already exists*' 'adding the same application twice is refused'
+    Assert-Throws { Save-AppPack -AppRoot $catRoot -Definition (New-AppDefinitionFromTemplate -Template ($catalog | Where-Object name -eq 'DotNet-Desktop-Runtime-8') -Name 'DotNet-Desktop-Runtime-8' -Online) } '*already exists*' 'adding the same application twice is refused'
+    # Packs that download at first boot, as Find an app online saves them.
+    foreach ($o in @(@{ Name = 'Zoom'; File = 'ZoomInstallerFull.msi'; Url = 'https://zoom.us/client/latest/ZoomInstallerFull.msi' },
+                     @{ Name = 'Google-Chrome'; File = 'googlechromestandaloneenterprise64.msi'; Url = 'https://dl.google.com/edgedl/chrome/install/GoogleChromeStandaloneEnterprise64.msi' })) {
+        $null = Save-AppPack -AppRoot $catRoot -Definition (ConvertTo-AppDefinition -Name $o.Name -Json @{ installer = $o.File; command = "msiexec /i $($o.File) /qn"; downloadUrl = $o.Url })
+    }
     Assert-Throws { New-AppDefinitionFromTemplate -Template (Find-AppTemplate -Name 'VLC' -Templates $templates) -Online } '*no download*' 'a template without a download address cannot be online'
     $bad = ConvertTo-AppDefinition -Name 'Bad' -Json @{ command = 'x.exe'; downloadUrl = 'ftp://x/y.exe' }
     Assert-Equal @(@(Test-AppPack -Definition $bad) -like '*must start with https*').Count 1 'a download address must be http(s)'

@@ -23,9 +23,8 @@ tab, or with **New application...** in the answer file editor:
    version and publisher come from the installer and are shown, not typed.
 2. Or pick a **template** from `config\app-templates.json` (it fills the form in at once,
    and an installer that matches one picks it by itself). There are templates
-   for Lenovo System Update, Dell Command Update, Teams (new Teams, offline MSIX),
-   Zoom, VLC, Lansweeper LsAgent, MirrorOp and a generic softphone. The ones marked
-   *verify* are best guesses to test on a VM first.
+   for Lenovo System Update, Dell Command Update, the .NET 8 Desktop Runtime and VLC. For anything
+   else (Teams, Zoom, Chrome, Firefox...), use **Find an app online**.
 3. Check the **install command**, success exit codes and timeout (3010 and 1641
    always mean "installed, restart needed").
 4. Add **detection** rules: MSI product code, program name in Programs and
@@ -72,9 +71,8 @@ One installer needs more than a silent switch:
   without it. Add the `DotNet-Desktop-Runtime-8` application and list it
   before Dell Command | Update in the answer file.
 
-Some applications are ready to download with nothing to get first, because
-`config\app-templates.json` has a `download` address for them: .NET 8 Desktop
-Runtime, Teams, Zoom, Google Chrome and Firefox.
+Some applications are ready to download with nothing to get first: the .NET 8 Desktop Runtime
+template has a `download` address, and every application added with **Find an app online** keeps one.
 The PC needs internet at first boot; it tries 6 times, 20 seconds apart (about
 two minutes), and a failed download marks the application failed in
 `FirstBoot.log`. A link the server refuses (HTTP 403, 404...) is not tried
@@ -87,7 +85,7 @@ Tasks tab show where it downloads from, and the builder's **Download from**
 box takes any other address. When the installer file is
 in the pack folder anyway, it is used and nothing is downloaded.
 
-**Find an app online** (on the Apps and Tasks tab) is for any other
+**Find an app online** (on the Apps and Tasks tab) is for every other
 application: type its name (VLC, 7-Zip, Notepad++, Adobe Reader...), press
 Enter or click **Search**, pick the right result and click **Add**. The
 search uses Microsoft's winget catalog, so the console PC needs winget (App
