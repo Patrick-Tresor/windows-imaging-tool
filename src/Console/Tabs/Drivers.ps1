@@ -73,7 +73,7 @@ $window.Add_Closing({
 })
 # Newer driver packs: each time the Driver Library opens, the Dell, HP and Lenovo catalogs (read from the cache,
 # downloaded at most once a day) are checked in the background for packs newer than the downloaded ones in the
-# library. Their rows say "Newer pack: A12, 2026-11-02"; right-click > Download the newer pack (Patrick, 2026-11-30).
+# library. Their rows say "Newer pack: A12, 2026-11-02"; the blue bar's Update downloads them (Patrick, 2026-11-30, 2026-12-06).
 # The same check finds the pack of every row whose folder is missing or empty and downloads it by itself, each pack
 # at most once a day (Patrick, 2026-12-05: when the files are missing, look online and download them).
 $script:driverUpdates = @{}
@@ -175,26 +175,14 @@ function Show-DriverPackUpdates {
         $u = $script:driverUpdates["$($row.Path)"]
         if (-not $u) { continue }
         if ("$($row.Status)" -like 'Newer pack*') { continue }
-        $row.StatusTip = "$($row.Status) in the library ($($u.Have.version), $($u.Have.released)). $($u.Pack.Maker) has a newer pack: $($u.Pack.Version), $($u.Pack.Released), $($u.Pack.SizeMB) MB.`nRight-click the row: Download the newer pack."
+        $row.StatusTip = "$($row.Status) in the library ($($u.Have.version), $($u.Have.released)). $($u.Pack.Maker) has a newer pack: $($u.Pack.Version), $($u.Pack.Released), $($u.Pack.SizeMB) MB.`nClick Update in the blue bar above the library."
         $row.Status = Format-DriverPackUpdate $u
     }
 }
 
-function Start-DriverPackUpdate {
-    $u = $script:driverUpdates["$($ui.GridDrivers.SelectedItem.Path)"]
-    if (-not $u -or -not (Test-RootReady)) { return }
-    $p = $u.Pack
-    Start-DriverPackDownload -Packs @($p) -ContentRoot $script:root -SrcDir $srcDir -Owner $window
-    $script:driverUpdates.Remove("$($u.Path)")
-    Show-DriverUpdateBanner
-    Set-Status "Downloading the newer $(Format-DriverPackName $p) driver pack ($($p.SizeMB) MB). Its row shows the progress; the old drivers stay until the new ones are extracted."
-}
-
-# Right-click a row: Download the newer pack (when there is one), Remove row (also the Delete key), and for a
+# Right-click a row: No pack needed (a Not in library row), Remove row (also the Delete key), and for a
 # download Open the log, Clear the message (as on the Images and Computers tabs).
 Add-RowJobMenu -DataGrid $ui.GridDrivers -Grid 'drivers' -Items @(
-    @{ Header = 'Download the newer pack'; Click = { Start-DriverPackUpdate }
-       When = { param($row) [bool]($row -and $row.Path -and $script:driverUpdates.ContainsKey("$($row.Path)") -and -not $row.DownloadJob) } }
     @{ Header = 'No pack needed'; Click = { Set-UnknownRowsInbox }; When = { param($row) [bool]($row -and $row.UnknownModel -and -not $row.DownloadJob) }
        ToolTip = 'For a model that deploys fine with Windows inbox drivers (a VM, say): a catalog entry with no folder, so it is not looked for any more and deploys without a warning.' }
     @{ Header = 'Remove row'; Click = { Remove-DriverRow } })
