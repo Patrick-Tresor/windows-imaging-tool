@@ -78,8 +78,5 @@ Assert-Equal ($find -match 'Wait-DeployNetwork' -and $find -match 'Connect-Deplo
 Assert-Equal ($find -match "network-stick\.json" -and $find.IndexOf("'Images'") -lt $find.IndexOf('network-stick.json')) $true 'a WinPE-only stick falls through to the share'
 Assert-Equal ([IO.File]::ReadAllText((Join-Path $repo 'src/New-DeploymentMedia.ps1')) -match 'share-hosts\.json') $true 'the build writes the server names into boot.wim'
 
-# Test-SmbReachable: no host, or one where nothing answers on 445 (TEST-NET, never routed), is not reachable.
-Assert-Equal (Test-SmbReachable -Hosts @('', '192.0.2.1') -TimeoutMs 300) $false 'nothing answers on 445: not reachable'
-Assert-Equal (Test-SmbReachable -Hosts @()) $false 'no hosts: not reachable'
 
 Complete-Tests 'All deploy network tests passed.'

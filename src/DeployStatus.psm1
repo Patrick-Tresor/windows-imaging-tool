@@ -9,7 +9,6 @@ $script:LogPaths = @()     # logs concatenated into Status\<id>.log
 $script:Warned   = $false
 $script:LocalPath = $null  # this PC's own copy for the progress window in WinPE (DeployProgress.psm1), kept even without a dashboard
 $script:Local     = $null
-$script:Publisher = $null  # WinPE from the content service: sends each status write on to the server
 
 #region Writing (WinPE and first boot)
 
@@ -242,15 +241,7 @@ function Save-DeployStatus {
         }
         $logFile = Join-Path $script:Folder "$($script:Record.id).log"
         if ($text) { Set-Content -Path $logFile -Value ($text -join "`r`n") -Encoding utf8 -ErrorAction Stop }
-        if ($script:Publisher) { & $script:Publisher @($path, $(if ($text) { $logFile })) }
     } catch { Write-StatusWarning $_ }
-}
-
-function Set-DeployStatusPublisher {
-    # WinPE from the content service: Publish gets the status and log files after each write, to send them to the
-    # server's Status folder (Deploy-Image.ps1, Connect-StatusFolder). $null stops it.
-    param([scriptblock]$Publish)
-    $script:Publisher = $Publish
 }
 
 function Write-StatusWarning($ErrorRecord) {
@@ -1005,7 +996,7 @@ function New-WeeklySummary {
     [pscustomobject]@{ Subject = $subject; Body = ($lines -join [Environment]::NewLine); Count = $recent.Count }
 }
 
-Export-ModuleMember -Function Get-PcDeployHistory, New-WeeklySummary, Get-StatusId, Resolve-StatusTarget, Start-DeployStatus, Resume-DeployStatus, Set-DeployStatus, Set-DeployStatusPublisher, Set-DeployCheckResult,
+Export-ModuleMember -Function Get-PcDeployHistory, New-WeeklySummary, Get-StatusId, Resolve-StatusTarget, Start-DeployStatus, Resume-DeployStatus, Set-DeployStatus, Set-DeployCheckResult,
     Start-LocalProgress, Get-ProgressCancelPath, Receive-ProgressCancel,
     Get-DeployStatusRecord, Get-PrimaryNetworkAddress, Get-StatusFolder, Get-DeploymentStatus, Get-DeploymentSummary,
     Get-DeployChecklist, Get-FailedApps, Get-DeployNotices, Update-DeployAppResults, Update-DeployCheckResults, Update-DeployResultText,
