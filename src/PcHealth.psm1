@@ -221,14 +221,14 @@ function Select-Programs {
 function Read-RemotePrograms {
     <#
     .SYNOPSIS
-        Console: the program list of a PC read now over the network (PowerShell remoting, else its admin share, else
-        WMI: Open-RemoteChannel in RemoteReimage.psm1, which the caller imports). -ComputerName: its name, then other
+        Console: the program list of a PC read now over the network (PowerShell remoting, else its admin share:
+        Open-RemoteChannel in RemoteReimage.psm1, which the caller imports). -ComputerName: its name, then other
         addresses (the IP the Computers tab reached; DNS can be old). Throws one line saying why on failure.
     #>
     param([Parameter(Mandatory)][string[]]$ComputerName, [pscredential]$Credential)
     $why = @()
     foreach ($pc in @($ComputerName | Where-Object { "$_".Trim() } | Select-Object -Unique)) {
-        foreach ($method in 'WinRM', 'Smb', 'Wmi') {
+        foreach ($method in 'WinRM', 'Smb') {
             $ch = $null
             try {
                 $ch = Open-RemoteChannel -ComputerName $pc -Credential $Credential -Method $method

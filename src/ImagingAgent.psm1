@@ -847,7 +847,6 @@ function Get-AgentRowView {
             switch ($state) {
                 'Yes'       { 'None, PC online' }
                 'Yes (SMB)' { 'None, PC online' }
-                'Yes (WMI)' { 'None, PC online' }
                 'No access' { 'None, PC blocked' }
                 'Not found' { 'None, name not found' }
                 'Old DNS'   { 'None, old DNS' }
