@@ -1151,9 +1151,6 @@ function Publish-AgentInstaller {
         if ($di.Exists -and $di.Length -eq $si.Length -and $di.LastWriteTimeUtc -eq $si.LastWriteTimeUtc) { continue }
         [IO.File]::Copy($src, $dst, $true)
     }
-    # The old separate installer (before 2026-12-06): Install-Agent.cmd now runs Install-RemoteAgent.ps1 -Here.
-    $old = Join-AgentPath $Folder 'Install-AgentHere.ps1'
-    if ([IO.File]::Exists($old)) { try { [IO.File]::Delete($old) } catch { } }
     $json = ConvertTo-Json -InputObject $Config -Depth 6
     $cfg = Join-AgentPath $Folder 'agent.json'
     $old = try { [IO.File]::ReadAllText($cfg) } catch { $null }
