@@ -25,24 +25,38 @@ function Get-DeploySettingsView {
     $share = if ($s.PSObject.Properties['share'] -and $s.share) { $s.share } else { [pscustomobject]@{} }
     $get = { param($o, $n) if ($o.PSObject.Properties[$n]) { "$($o.$n)".Trim() } else { '' } }
     $path = & $get $share 'path'
+    $pwState = Get-SharePasswordState -ContentRoot $ContentRoot -Encrypted (& $get $share 'encryptedPassword')
     [pscustomobject]@{
-        Mode           = if ($path) { 'Share' } else { 'Usb' }
-        SharePath      = $path
-        ShareUser      = & $get $share 'user'
-        PasswordSaved  = [bool](Test-AnswerPasswordText (& $get $share 'encryptedPassword'))
+        Mode              = if ($path) { 'Share' } else { 'Usb' }
+        SharePath         = $path
+        ShareUser         = & $get $share 'user'
+        # A password saved with another content root's key (the content root moved, 2026-12-07) can't be read here or
+        # in WinPE, so it does not count as saved: the page asks for it again.
+        PasswordSaved     = $pwState -eq 'Saved'
+        PasswordOtherKey  = $pwState -eq 'OtherKey'
     }
 }
 
+function Get-SharePasswordState {
+    # 'Saved' when the share password can be read with this content root's key, 'OtherKey' when it was encrypted with
+    # another key (deploy-settings.json copied from an older content root), else 'None'.
+    param([Parameter(Mandatory)][string]$ContentRoot, [AllowEmptyString()][string]$Encrypted)
+    if (-not (Test-AnswerPasswordText $Encrypted)) { return 'None' }
+    $key = Get-AnswerKey -ContentRoot $ContentRoot
+    if ($key -and ($Encrypted -split ':')[1] -eq (Get-AnswerKeyId $key)) { return 'Saved' }
+    'OtherKey'
+}
+
 function Get-SharePassword {
-    # The share account's password as text, for the console's connection test: decrypted from deploy-settings.json.
-    # $null when none is saved.
+    # The share account's password as text, for the console's connection test and the Computers tab: decrypted from
+    # deploy-settings.json. $null when none is saved, or when it was saved with another content root's key (it can't
+    # be read: Get-DeploySettingsView says PasswordOtherKey and the page asks for it again).
     param([Parameter(Mandatory)][string]$ContentRoot)
     $s = Get-DeploySettings -ContentRoot $ContentRoot
     if (-not ($s.PSObject.Properties['share'] -and $s.share)) { return $null }
     $enc = if ($s.share.PSObject.Properties['encryptedPassword']) { "$($s.share.encryptedPassword)" } else { '' }
-    if (Test-AnswerPasswordText $enc) {
-        $key = Get-AnswerKey -ContentRoot $ContentRoot
-        if ($key) { return Unprotect-AnswerPassword -Value $enc -Key $key }
+    if ((Get-SharePasswordState -ContentRoot $ContentRoot -Encrypted $enc) -eq 'Saved') {
+        return Unprotect-AnswerPassword -Value $enc -Key (Get-AnswerKey -ContentRoot $ContentRoot)
     }
     $null
 }
