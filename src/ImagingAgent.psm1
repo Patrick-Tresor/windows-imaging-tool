@@ -1055,15 +1055,6 @@ function Get-AgentLogProblem {
 
 #region Installing it
 
-function Get-AgentCheckInSeconds {
-    # deploy-settings.json agent.checkInSeconds: how often the agents check in (30 by default, at least 10). The old
-    # checkInMinutes setting is not read: at 5 minutes the console could not show the PCs close to real time.
-    param($Settings)
-    $cfg = if ($Settings -and $Settings.PSObject.Properties['agent']) { $Settings.agent } else { $null }
-    if ($cfg -and $cfg.PSObject.Properties['checkInSeconds'] -and $cfg.checkInSeconds) { return [Math]::Max(10, [int]$cfg.checkInSeconds) }
-    30
-}
-
 
 function New-AgentConfig {
     # agent.json next to the agent: where to check in, the console keys it trusts, and what this deploy was.
@@ -1151,9 +1142,6 @@ function Publish-AgentInstaller {
         if ($di.Exists -and $di.Length -eq $si.Length -and $di.LastWriteTimeUtc -eq $si.LastWriteTimeUtc) { continue }
         [IO.File]::Copy($src, $dst, $true)
     }
-    # The old separate installer (before 2026-12-06): Install-Agent.cmd now runs Install-RemoteAgent.ps1 -Here.
-    $old = Join-AgentPath $Folder 'Install-AgentHere.ps1'
-    if ([IO.File]::Exists($old)) { try { [IO.File]::Delete($old) } catch { } }
     $json = ConvertTo-Json -InputObject $Config -Depth 6
     $cfg = Join-AgentPath $Folder 'agent.json'
     $old = try { [IO.File]::ReadAllText($cfg) } catch { $null }
@@ -1167,4 +1155,4 @@ Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-Age
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
     Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentBitLockerCheck, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature, Get-UserFilesSummary, Get-UserFilesWarning,
     New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Find-AgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, Get-AgentKnownAddresses, Select-RowsWithoutAgent, Get-AgentRowView,
-    Get-AgentCheckInSeconds, New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem
+    New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem

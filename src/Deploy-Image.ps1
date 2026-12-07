@@ -293,11 +293,9 @@ function Protect-StagedItem([string]$Path, [switch]$Folder) {
     if ($LASTEXITCODE -ne 0) { Write-DeployLog "Could not limit $Path to administrators (icacls exit $LASTEXITCODE): $(@($out) -join ' ')" -Level WARN }
 }
 
-function Copy-AgentToImage([string]$StatusFolder, $Settings, [string]$Root, $Deploy) {
+function Copy-AgentToImage([string]$StatusFolder, [string]$Root, $Deploy) {
     # ImagingAgent.ps1 and what it needs into C:\ProgramData\ImagingTool\Agent (administrators and SYSTEM only: it
-    # runs as SYSTEM), with agent.json and its task's XML. deploy-settings agent.enabled false leaves it out.
-    $cfg = if ($Settings -and $Settings.PSObject.Properties['agent']) { $Settings.agent } else { $null }
-    if ($cfg -and $cfg.PSObject.Properties['enabled'] -and -not $cfg.enabled) { Write-DeployLog 'Agent turned off in deploy-settings.json (agent.enabled): not put on this PC'; return }
+    # runs as SYSTEM), with agent.json and its task's XML.
     # The console's public key: baked into boot.wim by the build, or on the content root.
     $keys = @(foreach ($p in [IO.Path]::Combine($PSScriptRoot, 'config', 'agent-public-key.xml'), [IO.Path]::Combine($Root, 'config', 'agent-public-key.xml')) {
         if ([IO.File]::Exists($p)) { [IO.File]::ReadAllText($p).Trim() }
@@ -307,9 +305,9 @@ function Copy-AgentToImage([string]$StatusFolder, $Settings, [string]$Root, $Dep
     Protect-StagedItem -Path $dir -Folder
     foreach ($f in Get-AgentFileNames) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $dir -Force -ErrorAction Stop }
     $info = [pscustomobject]@{ answerFile = "$($Deploy.answerFile)"; image = "$($Deploy.image)"; toolVersion = "$($Deploy.toolVersion)"; deployedAt = (Get-Date).ToString('o') }
-    Save-JsonFile -Path "$dir\agent.json" -InputObject (New-AgentConfig -StatusFolder $StatusFolder -PublicKeys $keys -CheckInSeconds (Get-AgentCheckInSeconds $Settings) -Deploy $info) -Depth 4
+    Save-JsonFile -Path "$dir\agent.json" -InputObject (New-AgentConfig -StatusFolder $StatusFolder -PublicKeys $keys -Deploy $info) -Depth 4
     [IO.File]::WriteAllText("$dir\agent-task.xml", (Get-AgentTaskXml), [Text.Encoding]::Unicode)
-    Write-DeployLog ("Agent staged: checks in to $StatusFolder every $(Get-AgentCheckInSeconds $Settings) s; " +
+    Write-DeployLog ("Agent staged: checks in to $StatusFolder every 30 s; " +
         $(if ($keys) { "takes jobs signed by console key $(@($keys | ForEach-Object { Get-AgentKeyId $_ }) -join ', ')" } else { 'no console key found (config\agent-public-key.xml), so it takes no jobs' }))
 }
 
@@ -840,7 +838,7 @@ try {
     # the share's Status folder from the settings and checks in once Windows reaches it.
     $agentStatus = Get-AgentStatusFolder -StatusTarget $statusTarget -Settings $settings
     if ($agentStatus) {
-        try { Copy-AgentToImage -StatusFolder $agentStatus -Settings $settings -Root $root -Deploy $plan.deploy }
+        try { Copy-AgentToImage -StatusFolder $agentStatus -Root $root -Deploy $plan.deploy }
         catch { Write-DeployLog "The agent was not put on this PC: $($_.Exception.Message)" -Level WARN }
     } else { Write-DeployLog 'No network share in the settings: the agent is not put on this PC (it would have nowhere to check in)' }
     Save-JsonFile -Path 'W:\Temp\firstboot.json' -InputObject $plan -Depth 8

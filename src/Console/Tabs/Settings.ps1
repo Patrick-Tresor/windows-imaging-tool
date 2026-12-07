@@ -67,8 +67,6 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
         if ($maxAtOnce -gt 0) { $s.share | Add-Member -NotePropertyName maxDeploysAtOnce -NotePropertyValue $maxAtOnce }
         if ($oldMax -ne $maxAtOnce) { $r.MediaOutOfDate = $true }
     }
-    # The HTTP content service was removed (Patrick, 2026-12-06): an old contentService entry goes on the next Save.
-    if ($s.PSObject.Properties['contentService']) { $s.PSObject.Properties.Remove('contentService'); $r.MediaOutOfDate = $true }
     # Wired network sign-in (802.1X) in WinPE: network.signIn, read by Find-ContentRoot.
     $signIn = [bool]$ui.ChkNetworkSignIn.IsChecked
     if ($signIn -ne (Test-WiredSignInEnabled $s)) { $r.MediaOutOfDate = $true }
@@ -85,8 +83,6 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     $notifyChanged = $notifyBefore -ne $(if ($notifyPage.Settings) { $notifyPage.Settings | ConvertTo-Json -Compress } else { '' })
     if ($notifyChanged) { $r.MediaOutOfDate = $true }
     Save-DeploySettings -ContentRoot $script:root -Settings $s
-    # The weekly summary was removed (Patrick, 2026-12-06): an old ImagingTool\WeeklySummary task on this PC goes.
-    try { Unregister-ScheduledTask -TaskPath '\ImagingTool\' -TaskName 'WeeklySummary' -Confirm:$false -ErrorAction Stop } catch { }
     Update-MediaKind   # the Media tab names the share a WinPE-only stick loads from
     # The domain controller is this console's own (console.json). The Computers tab's next Search uses this account
     # and domain controller.
