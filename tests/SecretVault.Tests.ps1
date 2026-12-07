@@ -173,6 +173,15 @@ try {
     $c = Read-AnswerFile -Path $out -SkipValidation
     $vals = foreach ($v in $c.JoinPasswordEncrypted, $c.AdminPasswordEncrypted) { Unprotect-AnswerPassword -Value $v -Key $k1 }
     Assert-Equal ($vals -join '|') 'N3w pw|Adm' 'export: every encrypted password survives export and read'
+    # Answer files copied from another console: their passwords were saved with another key, so WinPE would ask
+    # for them (2026-12-07, content root moved from IMAGER to CBSUDEPLOY: the wizard asked for every password).
+    $a.EnableAdministrator = $true
+    Assert-Equal @(Get-AnswerKeyMismatch -Answer $a -Key $k1).Count 0 'key mismatch: none with the key that saved them'
+    $m = @(Get-AnswerKeyMismatch -Answer $a -Key $other)
+    Assert-Equal $m.Count 2 'key mismatch: both passwords with another key'
+    Assert-Equal $m[0].KeyId (Get-AnswerKeyId $k1) 'key mismatch: names the key they were saved with'
+    Assert-Equal @(Get-AnswerKeyMismatch -Answer $a -Key '').Count 2 'key mismatch: no key here at all'
+    Assert-Equal (@(Get-AnswerKeyMismatch -Answer $c -Key $other).Count -ge 1) $true 'key mismatch: read back from the saved file'
     $plain = Join-Path $root 'AnswerFiles/Plain.xml'
     $c.JoinPasswordEncrypted = ''; $c.AdminPasswordEncrypted = ''
     Export-AnswerFile -Answer $c -Path $plain
@@ -187,6 +196,9 @@ Assert-Equal ($build -match 'deployDir\\config\\answer-key\.txt') $true 'build: 
 Assert-Equal ($build.IndexOf('$answerKey = Get-AnswerKey') -lt $build.IndexOf('New-SecretVault -Password $winPEPassword')) $true 'build: key known before the vault (which then holds it)'
 $readAt = $deploy.IndexOf('function Read-DeployAnswer(')
 Assert-Equal ($deploy.IndexOf('Add-AnswerPasswords -Root $Root -Answer $a', $readAt) -gt $readAt) $true 'deploy: answer file passwords decrypted when it is read'
+Assert-Equal ($build.IndexOf('Get-AnswerKeyMismatch') -gt $build.IndexOf('$answerKey = Get-AnswerKey')) $true 'build: warns about answer file passwords saved with another key'
+$consoleData = [IO.File]::ReadAllText((Join-Path $repo 'src/Console/ConsoleData.psm1'))
+Assert-Equal ($consoleData.Contains('Get-AnswerKeyMismatch -Answer $a -Key')) $true 'console: Answer Files tab lists passwords saved with another key'
 Assert-Equal ([regex]::Matches($deploy, 'Get-DeploySecret -Root \$\w+ -RelativePath \S+ -Label').Count) 0 'deploy: every Get-DeploySecret is given the answer'
 
 Complete-Tests 'All secret vault checks passed'

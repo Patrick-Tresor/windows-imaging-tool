@@ -205,6 +205,21 @@ function Unprotect-AnswerPassword {
     } finally { $aes.Dispose() }
 }
 
+function Get-AnswerKeyMismatch {
+    <#
+    .SYNOPSIS
+        The passwords in an answer file that this key cannot decrypt: saved with another answer file key (an answer
+        file copied from another content root or console) or with no key here at all. WinPE would ask for each one on
+        its Passwords page, so the deploy no longer runs on its own. Wrap the call in @().
+    #>
+    param([Parameter(Mandatory)]$Answer, [string]$Key)
+    $id = if ($Key) { Get-AnswerKeyId $Key } else { '' }
+    foreach ($s in @(Get-AnswerSecrets -Answer $Answer | Where-Object { Test-AnswerPasswordText $_.Encrypted })) {
+        $made = ($s.Encrypted -split ':')[1]
+        if ($made -ne $id) { [pscustomobject]@{ Label = $s.Label; KeyId = $made; ThisKeyId = $id } }
+    }
+}
+
 function Get-AnswerKey {
     <#
     .SYNOPSIS
@@ -241,4 +256,4 @@ function Find-AnswerKey {
 
 Export-ModuleMember -Function ConvertTo-SecretKey, New-SecretVault, Unlock-SecretVault, Get-AnswerSecrets,
     New-AnswerKey, Get-AnswerKeyId, Test-AnswerPasswordText, Protect-AnswerPassword,
-    Unprotect-AnswerPassword, Get-AnswerKey, Find-AnswerKey
+    Unprotect-AnswerPassword, Get-AnswerKey, Find-AnswerKey, Get-AnswerKeyMismatch

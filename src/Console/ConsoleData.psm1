@@ -257,6 +257,12 @@ function Get-AnswerFileIssues {
     param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)]$Answer)
     $a = $Answer
     @(Test-AnswerFile $a)
+    # Passwords saved with another console's answer file key (answer files copied from another content root): the
+    # stick cannot decrypt them, so WinPE asks for them and the deploy stops waiting for someone at the PC.
+    $key = Get-AnswerKey -ContentRoot $ContentRoot
+    foreach ($m in @(Get-AnswerKeyMismatch -Answer $a -Key $key)) {
+        "$($m.Label) was saved with another console's key ($($m.KeyId)), so the stick cannot read it: type it again in the editor and Save."
+    }
     $local = { param($p) $p -and -not [IO.Path]::IsPathRooted($p) -and -not $p.StartsWith('\\') -and $p -notmatch '^[A-Za-z]:' }
     if ((& $local $a.ImageFile) -and $a.ImageVersion -and (Test-ImageVersionName $a.ImageVersion)) {
         try { Get-ImageVersionPath -ImagePath (Join-ContentPath $ContentRoot $a.ImageFile) -Version $a.ImageVersion | Out-Null }
