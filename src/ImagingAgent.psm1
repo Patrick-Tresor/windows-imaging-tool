@@ -604,6 +604,74 @@ function Sync-AgentBitLockerCheck {
     $check
 }
 
+function Sync-AgentFirstBootReport {
+    <#
+    .SYNOPSIS
+        PC: sends first boot's result to this PC's Dashboard row when first boot could not. A PC that has just joined
+        the domain often can't write to the share until it restarts (GWHZLG3, 2026-12-07: "Status folder ...
+        unreachable; not reporting"), so first boot finished but the row stayed on 'Waiting for first boot in
+        Windows'. While the row is still Running and deploy-result.json says first boot finished after the row
+        started, the row gets first boot's checks, warnings and finish time, and its live log gets Deploy.log and
+        FirstBoot.log. Returns 'Sent', 'Done' (nothing to send) or 'NoRow'; throws when the share can't be read.
+    #>
+    param(
+        [string]$ToolDir = "$env:ProgramData\ImagingTool",
+        [Parameter(Mandatory)][string]$StatusFolder,
+        [Parameter(Mandatory)][string]$Serial,
+        [string[]]$LogPath = @("$env:WINDIR\Temp\Deploy.log", "$env:WINDIR\Temp\FirstBoot.log"),
+        [datetime]$Now = (Get-Date)
+    )
+    $data = Read-LocalDeployResult -Path ([IO.Path]::Combine($ToolDir, 'deploy-result.json'))
+    $deploy = if ($data -and $data.PSObject.Properties['deploy']) { $data.deploy }
+    $finished = if ($deploy -and $deploy.PSObject.Properties['finished']) { ConvertFrom-AgentTime $deploy.finished }
+    if (-not $finished) { return 'Done' }
+    $status = if ($data.PSObject.Properties['status'] -and $data.status) { $data.status }
+    $folder = if ($status -and $status.folder) { "$($status.folder)" } else { $StatusFolder }
+    $id = if ($status -and $status.id) { "$($status.id)" } else { Get-StatusId -Serial $Serial }
+    $path = [IO.Path]::Combine($folder, "$(($id.Trim() -replace '[\\/:*?"<>|\s]', '_')).json")
+    if (-not [IO.File]::Exists($path)) {
+        if (-not [IO.Directory]::Exists($folder)) { throw "$folder can't be reached" }
+        return 'NoRow'
+    }
+    $r = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+    if ("$($r.state)" -ne 'Running') { return 'Done' }
+    # A row started after first boot finished is a new deploy of this PC: not this result.
+    $started = if ($r.PSObject.Properties['started']) { ConvertFrom-AgentTime $r.started }
+    if ($started -and $started.ToUniversalTime() -gt $finished.ToUniversalTime()) { return 'Done' }
+
+    $checks = @(@(if ($data.PSObject.Properties['checks']) { $data.checks }) | Where-Object { $_ })
+    $summary = Get-PostDeployCheckSummary -Results $checks
+    # The warnings first boot would have added: each failed app and task, then the checks' one line.
+    $warnings = @(@(if ($r.PSObject.Properties['warnings']) { @($r.warnings) }) | Where-Object { $_ -and "$_" -notlike 'Post-deploy checks:*' })
+    foreach ($a in @(if ($data.PSObject.Properties['appResults']) { @($data.appResults) })) { if ($a -and -not $a.ok) { $warnings += "$($a.name) failed ($($a.status))" } }
+    foreach ($t in @(if ($data.PSObject.Properties['taskResults']) { @($data.taskResults) })) { if ($t -and -not $t.ok) { $warnings += "Task $($t.name) failed ($($t.status))" } }
+    $w = ConvertTo-CheckWarning $summary
+    if ($w) { $warnings += $w }
+    $warnings = @($warnings | Select-Object -Unique)
+    $set = { param($n, $v) $r | Add-Member -NotePropertyName $n -NotePropertyValue $v -Force }
+    & $set 'phase' 'FirstBoot'
+    & $set 'step' 'Deployment complete'
+    & $set 'percent' 100
+    if ($deploy.PSObject.Properties['computerName'] -and $deploy.computerName) { & $set 'computerName' "$($deploy.computerName)" }
+    if ($checks) {
+        & $set 'checks' $checks
+        & $set 'checkResult' $summary.Result
+        & $set 'checkSummary' $summary.Text
+        & $set 'checked' $finished.ToString('o')
+    }
+    & $set 'warnings' @($warnings)
+    & $set 'state' $(if ($warnings) { 'Warning' } else { 'Succeeded' })
+    & $set 'finished' $finished.ToString('o')
+    & $set 'updated' $Now.ToString('o')
+    $tmp = "$path.tmp"
+    [IO.File]::WriteAllText($tmp, (ConvertTo-Json -InputObject $r -Depth 8), (New-Object Text.UTF8Encoding $false))
+    [IO.File]::Copy($tmp, $path, $true); [IO.File]::Delete($tmp)
+    $text = @(foreach ($l in $LogPath) { try { if ([IO.File]::Exists($l)) { [IO.File]::ReadAllText($l) } } catch { } })
+    $text += '{0:yyyy-MM-dd HH:mm:ss} [INFO] Agent: first boot could not reach the share; its result was sent by the agent' -f $Now
+    try { [IO.File]::WriteAllText([IO.Path]::ChangeExtension($path, '.log'), (($text -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding $false)) } catch { }
+    'Sent'
+}
+
 function Sync-AgentDeployChecks {
     <#
     .SYNOPSIS
@@ -1153,6 +1221,6 @@ function Publish-AgentInstaller {
 
 Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
-    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentBitLockerCheck, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature, Get-UserFilesSummary, Get-UserFilesWarning,
+    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentFirstBootReport, Sync-AgentBitLockerCheck, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature, Get-UserFilesSummary, Get-UserFilesWarning,
     New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Find-AgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, Get-AgentKnownAddresses, Select-RowsWithoutAgent, Get-AgentRowView,
     New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem
