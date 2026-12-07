@@ -198,7 +198,7 @@ $readAt = $deploy.IndexOf('function Read-DeployAnswer(')
 Assert-Equal ($deploy.IndexOf('Add-AnswerPasswords -Root $Root -Answer $a', $readAt) -gt $readAt) $true 'deploy: answer file passwords decrypted when it is read'
 Assert-Equal ($build.IndexOf('Get-AnswerKeyMismatch') -gt $build.IndexOf('$answerKey = Get-AnswerKey')) $true 'build: warns about answer file passwords saved with another key'
 $consoleData = [IO.File]::ReadAllText((Join-Path $repo 'src/Console/ConsoleData.psm1'))
-Assert-Equal ($consoleData -match "Get-AnswerKeyMismatch -Answer \$a -Key") $true 'console: Answer Files tab lists passwords saved with another key'
+Assert-Equal ($consoleData.Contains('Get-AnswerKeyMismatch -Answer $a -Key')) $true 'console: Answer Files tab lists passwords saved with another key'
 Assert-Equal ([regex]::Matches($deploy, 'Get-DeploySecret -Root \$\w+ -RelativePath \S+ -Label').Count) 0 'deploy: every Get-DeploySecret is given the answer'
 
 Complete-Tests 'All secret vault checks passed'
