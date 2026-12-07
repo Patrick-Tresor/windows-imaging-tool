@@ -34,12 +34,13 @@ function Edit-LibraryRow($Row) {
 }
 
 function New-App {
-    # New application...: found online (winget's catalog gives the publisher's download address and the file's SHA256)
-    # or from installer files you have (the application builder).
+    # New...: an application found online (winget's catalog gives the publisher's download address and the file's
+    # SHA256) or from installer files you have (the application builder), or a task (the task editor).
     if (-not (Test-RootReady)) { return }
     $pick = Show-NewAppDialog -Owner $window
     if (-not $pick) { return }
     if ($pick.From -eq 'files') { Edit-App; return }
+    if ($pick.From -eq 'task') { Edit-Task; return }
     $p = $pick.Package
     $window.Cursor = [Windows.Input.Cursors]::Wait
     try { $d = New-AppFromWinget -AppRoot (Join-Path $script:root 'Applications') -Id $p.Id -Version $p.Version -DisplayName $p.Name }
@@ -49,7 +50,6 @@ function New-App {
     Set-Status "Added $($d.name) $($p.Version): the PC downloads it from the publisher when it installs it"
 }
 $ui.BtnAppNew.Add_Click({ Invoke-Safely { New-App } })
-$ui.BtnTaskNew.Add_Click({ Invoke-Safely { if (Test-RootReady) { Edit-Task } } })
 $ui.GridLibrary.Add_MouseDoubleClick({ Invoke-Safely { Edit-LibraryRow $ui.GridLibrary.SelectedItem } })
 # Right-click an application or a task: Edit, Delete (also the Delete key).
 [void](Add-RowMenu -DataGrid $ui.GridLibrary -Items @(

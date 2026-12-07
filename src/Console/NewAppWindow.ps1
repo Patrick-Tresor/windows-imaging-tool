@@ -1,8 +1,9 @@
-# New application window (Apps and Tasks tab): find the app online in winget's catalog, or go on to the application
-# builder with installer files you have. Dot-sourced by ImagingConsole.ps1.
+# New window (Apps and Tasks tab): find an app online in winget's catalog, go on to the application builder with
+# installer files you have, or go on to the task editor. Dot-sourced by ImagingConsole.ps1.
 
 function Show-NewAppDialog {
-    # Returns @{ From = 'online'; Package = <Find-WingetPackage result> }, @{ From = 'files' }, or $null when cancelled.
+    # Returns @{ From = 'online'; Package = <Find-WingetPackage result> }, @{ From = 'files' }, @{ From = 'task' }, or
+    # $null when cancelled.
     param([Parameter(Mandatory)]$Owner)
     $form = New-ConsoleWindow 'NewAppWindow.xaml' -Owner $Owner
     $dlg = $form.Window
@@ -11,7 +12,8 @@ function Show-NewAppDialog {
     $update = {
         $online = [bool]$a.RdoAppOnline.IsChecked
         $a.PnlAppOnline.Visibility = if ($online) { 'Visible' } else { 'Collapsed' }
-        $a.TxtAppHaveNote.Visibility = if ($online) { 'Collapsed' } else { 'Visible' }
+        $a.TxtAppHaveNote.Visibility = if ($a.RdoAppHave.IsChecked) { 'Visible' } else { 'Collapsed' }
+        $a.TxtTaskNote.Visibility = if ($a.RdoTaskNew.IsChecked) { 'Visible' } else { 'Collapsed' }
         $a.BtnNewAppGo.Content = if ($online) { 'Add' } else { 'Next...' }
         $a.BtnNewAppGo.IsEnabled = (-not $online) -or ($a.CmbAppFound.SelectedIndex -ge 0)
         $a.TxtNewAppProblem.Text = ''
@@ -32,11 +34,13 @@ function Show-NewAppDialog {
     }
     $a.RdoAppOnline.Add_Checked({ & $update })
     $a.RdoAppHave.Add_Checked({ & $update })
+    $a.RdoTaskNew.Add_Checked({ & $update })
     $a.CmbAppFound.Add_SelectionChanged({ & $update })
     $a.BtnAppFind.Add_Click({ & $find })
     $a.TxtAppFind.Add_KeyDown({ param($s, $e) if ($e.Key -eq [Windows.Input.Key]::Return) { $e.Handled = $true; & $find } })
     $a.BtnNewAppGo.Add_Click({
-        if ($a.RdoAppHave.IsChecked) { $state.Value = @{ From = 'files' } }
+        if ($a.RdoTaskNew.IsChecked) { $state.Value = @{ From = 'task' } }
+        elseif ($a.RdoAppHave.IsChecked) { $state.Value = @{ From = 'files' } }
         else {
             $i = $a.CmbAppFound.SelectedIndex
             if ($i -lt 0 -or $i -ge $state.Found.Count) { return }

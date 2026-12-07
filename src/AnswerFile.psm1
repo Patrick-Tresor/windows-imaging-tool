@@ -163,7 +163,7 @@ function Test-AnswerFile {
         if ($t.Phase -notin $script:Phases) { "Task phase '$($t.Phase)' must be one of $($script:Phases -join ', ')." }
         $taskScript = if ($t.PSObject.Properties['Script']) { "$($t.Script)" } else { '' }
         if ($taskScript -and $taskScript -notmatch '^[A-Za-z0-9._-]+$') { "Task '$taskScript' isn't a task library name (letters, digits, dot, dash and underscore)." }
-        elseif (-not $taskScript) { "The $($t.Phase) task '$($t.Command)' is a plain command, which no longer runs: make it a task on Apps and Tasks (New task...) and pick that task instead." }
+        elseif (-not $taskScript) { "The $($t.Phase) task '$($t.Command)' is a plain command, which no longer runs: make it a task on Apps and Tasks (New..., A task) and pick that task instead." }
     }
     foreach ($lp in @($(if ($a.PSObject.Properties['LanguagePacks']) { $a.LanguagePacks }))) {
         if ("$lp" -notmatch '^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8}){0,2}$') { "Language pack '$lp' must be a language tag such as fr-CA or en-US." }
