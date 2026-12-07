@@ -111,7 +111,11 @@ foreach ($f in 'Show-AdDeployHistory', 'Show-DashDeployHistory') {
 Assert-Equal ($code -match "Header = 'Deploy history'; Click = \{ Show-DashDeployHistory \}") $true 'Dashboard right-click has Deploy history'
 $detailsXaml = Get-Content -Raw -LiteralPath (Join-Path $console 'DetailsWindow.xaml')
 Assert-Equal ($detailsXaml -match 'x:Name="TxtDetails"[^>]*IsReadOnly="True"' -and $detailsXaml -match 'x:Name="BtnCopy"') $true 'Details window: read-only selectable text and Copy all'
-foreach ($e in 'ExpSettingsShare', 'ExpSettingsAccount', 'ExpSettingsAd', 'ExpSettingsMore') {
+# Share, account and domain controller in one card (Patrick, 2026-12-07).
+foreach ($e in 'ExpSettingsAccount', 'ExpSettingsAd') { Assert-Equal $byName.ContainsKey($e) $false "Deploy Settings: no separate $e card" }
+$shareCard = $byName['ExpSettingsShare'].OuterXml
+Assert-Equal ($shareCard -match 'x:Name="TxtSharePath"' -and $shareCard -match 'x:Name="TxtShareUser"' -and $shareCard -match 'x:Name="BtnShareTest"' -and $shareCard -match 'x:Name="TxtAdServer"') $true 'Deploy Settings: share, account, Test connection and domain controller in one card'
+foreach ($e in 'ExpSettingsShare', 'ExpSettingsMore') {
     Assert-Equal ($byName.ContainsKey($e) -and $byName[$e].LocalName -eq 'Expander') $true "Deploy Settings: $e folds"
 }
 Assert-Equal ($code -match '\$ui\.ExpSettingsMore\.IsExpanded = \$false') $true 'More settings starts folded'

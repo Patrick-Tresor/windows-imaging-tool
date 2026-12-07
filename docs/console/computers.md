@@ -29,7 +29,7 @@ on the ones you pick, with nobody at the PCs.
 1. The tab connects by itself the first time you open it, with the account
    and saved password from the Deploy Settings tab (or your own sign-in when
    none is set there). Not joined to the domain? Type a **Domain controller**
-   in Deploy Settings, section 3 (Active Directory). The domain comes from the domain controller's
+   in Deploy Settings, section 1 (Network share and account). The domain comes from the domain controller's
    full name (`dc01.corp.local`), the account (`user@corp.local`) or the
    console PC. If it could not connect, press Enter in the box over the list to try again.
 2. One box over the list (**Name or IP**): typing keeps only the rows that contain the text. Enter asks
