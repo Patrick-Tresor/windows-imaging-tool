@@ -314,6 +314,23 @@ function Invoke-UpdateJob($Job, [string]$JobDir) {
     }
 }
 
+# First boot's result, when first boot could not reach the share (a PC just joined to the domain often can't
+# until it restarts): sent once the agent can, so the Dashboard row does not stay on 'Waiting for first boot'.
+$script:firstBootSent = $false
+function Send-FirstBootReport {
+    if ($script:firstBootSent) { return }
+    try {
+        $r = Sync-AgentFirstBootReport -StatusFolder $statusFolder -Serial $identity.serial
+        if ($r -eq 'Sent') { Write-Log "First boot could not reach the share: its result is on the Dashboard now" }
+        elseif ($r -eq 'NoRow') { Write-Log 'No Dashboard row for this PC: first boot''s result stays on this PC (DeployResult.txt)' }
+        $script:firstBootSent = $true
+    } catch {
+        $m = "Could not send first boot's result to the Dashboard: $($_.Exception.Message)"
+        if ($script:lastReportError -ne $m) { Write-Log $m }
+        $script:lastReportError = $m
+    }
+}
+
 $script:lastSlowRound = [datetime]::MinValue
 # Every post-deploy check again once a day while one did not pass: the first an hour after the agent starts (first
 # boot runs them itself), then every 24 hours.
@@ -427,6 +444,7 @@ try {
         try {
             # A job is looked for every 5 seconds (one small file check on the share), so it starts within seconds.
             if (((Get-Date) - $script:lastCheckIn).TotalSeconds -ge $every) { Send-CheckIn }
+            if (-not $script:lastError -and $script:checkedIn) { Send-FirstBootReport }
             Invoke-SlowRound
             Invoke-AgentJob
             if ($script:restart) { Write-Log 'The agent stops for its update; the new one starts in a few seconds.'; break }

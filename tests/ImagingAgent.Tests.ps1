@@ -364,6 +364,31 @@ try {
     Assert-Equal ($null -eq (Sync-AgentBitLockerCheck -ToolDir (Join-Path $root 'NoResult') -ResultPath $resultTxt -BitLocker $on)) $true 'no deploy-result.json (a PC deployed before 2026-11-27): nothing to update'
     Assert-Equal ($null -eq (Sync-AgentBitLockerCheck @sync -BitLocker $on)) $true 'once it passed, it is not checked again'
 
+    # First boot could not reach the share (GWHZLG3, 2026-12-07: just joined to the domain, rights only after a
+    # restart): the row stayed 'Waiting for first boot in Windows'. The agent sends first boot's result.
+    $tool3 = Join-Path $root 'ToolDir3'; New-Item -ItemType Directory -Path $tool3 -Force | Out-Null
+    $fbLog = Join-Path $root 'FirstBoot.log'; Set-Content $fbLog '2026-12-07 10:26:32 First boot finished'
+    $fbChecks = @(@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, @{ name = 'BitLocker'; result = 'Warning'; detail = 'Off (FullyDecrypted)' }, @{ name = 'App: Zoom'; result = 'Passed'; detail = 'exit 0' })
+    $dep3 = [pscustomobject]@{ computerName = 'GWHZLG3'; state = 'Succeeded'; finished = $now.AddMinutes(-20).ToString('o') }
+    Save-LocalDeployResult -Deploy $dep3 -Checks $fbChecks -Fields @{ status = [pscustomobject]@{ folder = $status; id = 'FB1' }; appResults = @([pscustomobject]@{ name = 'Zoom'; ok = $true; status = 'Installed' }) } -Path (Join-Path $tool3 'deploy-result.json')
+    [ordered]@{ id = 'FB1'; serial = 'FB1'; state = 'Running'; phase = 'FirstBoot'; step = 'Waiting for first boot in Windows'; percent = 90; warnings = @(); started = $now.AddMinutes(-60).ToString('o') } |
+        ConvertTo-Json -Depth 5 | Set-Content (Join-Path $status 'FB1.json')
+    $fb = @{ ToolDir = $tool3; StatusFolder = $status; Serial = 'FB1'; LogPath = @($fbLog); Now = $now }
+    Assert-Equal (Sync-AgentFirstBootReport @fb) 'Sent' 'first boot''s result is sent'
+    $saved = Get-Content -Raw (Join-Path $status 'FB1.json') | ConvertFrom-Json
+    Assert-Equal "$($saved.state)|$($saved.percent)|$($saved.step)|$(@($saved.checks).Count)" 'Warning|100|Deployment complete|3' 'the row is finished, with first boot''s checks'
+    Assert-Equal (@($saved.warnings) -join ';') 'Post-deploy checks: Warning 2/3: BitLocker' 'and its warning'
+    Assert-Equal ((Get-Content -Raw (Join-Path $status 'FB1.log')) -match 'First boot finished') $true 'the live log gets FirstBoot.log'
+    Assert-Equal (Sync-AgentFirstBootReport @fb) 'Done' 'sent once: a finished row is left alone'
+    [ordered]@{ id = 'FB1'; serial = 'FB1'; state = 'Running'; phase = 'WinPE'; started = $now.AddMinutes(-5).ToString('o') } | ConvertTo-Json | Set-Content (Join-Path $status 'FB1.json')
+    Assert-Equal (Sync-AgentFirstBootReport @fb) 'Done' 'a new deploy started after first boot finished: not touched'
+    Assert-Equal ((Get-Content -Raw (Join-Path $status 'FB1.json') | ConvertFrom-Json).phase) 'WinPE' 'the new deploy''s row is unchanged'
+    Remove-Item (Join-Path $status 'FB1.json')
+    Assert-Equal (Sync-AgentFirstBootReport @fb) 'NoRow' 'no row for this PC: nothing to send'
+    Assert-Equal (Sync-AgentFirstBootReport -ToolDir (Join-Path $root 'NoResult') -StatusFolder $status -Serial 'FB1') 'Done' 'no deploy-result.json: nothing to send'
+    $agentScript = [IO.File]::ReadAllText((Join-Path $repo 'src/ImagingAgent.ps1'))
+    Assert-Equal ($agentScript -match 'Send-FirstBootReport\s*\r?\n\s*Invoke-SlowRound' -or $agentScript -match '\{ Send-FirstBootReport \}') $true 'the agent sends it once it has checked in'
+
     # The same with this version's one result file (deploy-result.json): no last-check.json, the whole result made again.
     $tool2 = Join-Path $root 'ToolDir2'; New-Item -ItemType Directory -Path $tool2 -Force | Out-Null
     $txt2 = Join-Path $root 'DeployResult2.txt'
