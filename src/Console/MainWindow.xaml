@@ -164,26 +164,8 @@
               <TextBlock Style="{StaticResource SectionTitle}" Text="Applications and tasks"/>
             </DockPanel>
             <TextBlock Style="{StaticResource HelpHint}" Text="Installers and scripts the answer files pick from. Double-click to edit; right-click to edit or delete. &#x24D8;"
-                       ToolTip="Applications: an installer with its silent command, detection rules and the PCs it is for, installed at first boot. Tasks: scripts to run during or after a deployment (PowerShell, batch or a program) with arguments, timeout and success exit codes; POSTIMAGE and FIRSTBOOT runs are logged in C:\Windows\Temp\Task-&lt;name&gt;.log on the PC. Answer files pick which ones each PC gets. Find an app online adds one from Microsoft's winget catalog: the PC downloads it from the publisher at install."/>
+                       ToolTip="Applications: an installer with its silent command, detection rules and the PCs it is for, installed at first boot. Tasks: scripts to run during or after a deployment (PowerShell, batch or a program) with arguments, timeout and success exit codes; POSTIMAGE and FIRSTBOOT runs are logged in C:\Windows\Temp\Task-&lt;name&gt;.log on the PC. Answer files pick which ones each PC gets. New application... finds one in Microsoft's winget catalog: the PC downloads it from the publisher at install."/>
           </StackPanel>
-          <!-- Find an app online: at the top of the page. -->
-          <Grid DockPanel.Dock="Top" Margin="0,4,0,10">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="Auto"/>
-              <ColumnDefinition Width="220"/>
-              <ColumnDefinition Width="Auto"/>
-              <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="0" Text="Find an app online:" VerticalAlignment="Center" Margin="0,0,8,0"/>
-            <TextBox x:Name="TxtAppFind" Grid.Column="1" VerticalContentAlignment="Center"
-                     ToolTip="Type the application's name (VLC, 7-Zip, Notepad++, Adobe Reader...) and press Enter or Search"/>
-            <Button x:Name="BtnAppFind" Grid.Column="2" Content="Search" Margin="6,0,0,0" IsDefault="False"/>
-            <ComboBox x:Name="CmbAppFound" Grid.Column="3" Margin="6,0,0,0" IsEnabled="False"
-                      ToolTip="Results from Microsoft's winget catalog: name, id and latest version"/>
-            <Button x:Name="BtnAppFoundAdd" Grid.Column="4" Content="Add" Margin="6,0,0,0" IsEnabled="False" Style="{StaticResource Primary}"
-                    ToolTip="Adds the application: the PC downloads it from the publisher when it installs it and checks the file's SHA256"/>
-          </Grid>
           <WrapPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
             <Button x:Name="BtnAppNew" Content="New application..." Style="{StaticResource Primary}"/>
             <Button x:Name="BtnTaskNew" Content="New task..."/>

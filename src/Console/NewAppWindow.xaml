@@ -1,0 +1,39 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="New application" Width="640" SizeToContent="Height" MinWidth="500" ResizeMode="CanResize"
+        WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" FontSize="13" Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextBrush}">
+  <!-- Apps and Tasks tab, New application...: found online (winget's catalog) or from installer files you have (then
+       the application builder opens). One window since 2026-12-07 (Patrick): the Find an app online row was on the page
+       before. Show-NewAppDialog in NewAppWindow.ps1. -->
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,12">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button x:Name="BtnNewAppGo" Content="Add" Style="{StaticResource Primary}" IsEnabled="False"/>
+        <Button x:Name="BtnNewAppCancel" Content="Cancel" Margin="0" IsCancel="True"/>
+      </StackPanel>
+    </Border>
+    <StackPanel Margin="24,20">
+      <TextBlock Style="{StaticResource Title}" Text="New application"/>
+      <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+        <RadioButton x:Name="RdoAppOnline" GroupName="AppFrom" Content="Find it online" IsChecked="True" Margin="0,0,20,0"/>
+        <RadioButton x:Name="RdoAppHave" GroupName="AppFrom" Content="Installer files I have"/>
+      </StackPanel>
+      <Grid x:Name="PnlAppOnline" Margin="0,12,0,0">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
+        <Label Content="Name"/>
+        <DockPanel Grid.Column="1">
+          <Button x:Name="BtnAppFind" DockPanel.Dock="Right" Content="Search" Margin="8,0,0,0" ToolTip="Searches Microsoft's winget catalog (the console PC needs winget)"/>
+          <TextBox x:Name="TxtAppFind" VerticalContentAlignment="Center"
+                   ToolTip="Type the application's name (VLC, 7-Zip, Notepad++, Adobe Reader...) and press Enter or Search"/>
+        </DockPanel>
+        <Label Grid.Row="2" Content="Found"/>
+        <ComboBox x:Name="CmbAppFound" Grid.Row="2" Grid.Column="1" IsEnabled="False"
+                  ToolTip="Results from Microsoft's winget catalog: name, id and latest version. Add keeps the publisher's download address and the file's SHA256; the PC downloads it when it installs it."/>
+      </Grid>
+      <TextBlock x:Name="TxtAppHaveNote" Margin="0,12,0,0" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource MutedBrush}"
+                 Text="Next opens the application builder: pick the installer file or folder, then the install command, detection and which PCs get it."/>
+      <TextBlock x:Name="TxtNewAppProblem" Margin="0,10,0,0" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"/>
+    </StackPanel>
+  </DockPanel>
+</Window>

@@ -56,9 +56,10 @@ foreach ($b in 'TxtAnswerIssues', 'TxtLibIssues') {
     Assert-Equal ($code -match "\`$ui\.$b\.Visibility = if \(\`$ui\.$b\.Text\)") $true "$b shows when it has text"
 }
 
-# Search bars at the top of their page.
-$appFind = $byName['TxtAppFind'].ParentNode
-Assert-Equal $appFind.GetAttribute('DockPanel.Dock') 'Top' 'Find an app online is at the top of Apps and Tasks'
+# Find an app online is inside New application... (Patrick, 2026-12-07), like Driver Library's Add a pack...
+foreach ($n in 'TxtAppFind', 'BtnAppFind', 'CmbAppFound', 'BtnAppFoundAdd') { Assert-Equal $byName.ContainsKey($n) $false "Apps and Tasks: no $n on the page (New application... has it)" }
+$newApp = Get-Content -Raw -LiteralPath (Join-Path $console 'NewAppWindow.ps1')
+Assert-Equal ($newApp -match 'Find-WingetPackage' -and $code -match '(?s)function New-App \{.*?Show-NewAppDialog.*?New-AppFromWinget') $true 'New application... finds the app online and adds it, or opens the builder'
 
 # Build media and Save: outside the page's scrolling part, so always visible.
 foreach ($b in 'BtnBuild', 'BtnSettingsSave') {
