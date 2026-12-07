@@ -19,8 +19,8 @@ $c['TxtToolVersion'].Text = 'v1.71 (2026-12-04)'
 $c['TxtRoot'].Text = '\\SERVER01\Deploy'
 $c['TxtStatus'].Text = 'Loaded \\SERVER01\Deploy'
 $c['GridImages'].ItemsSource = @(
-    [pscustomobject]@{ Name = 'Win11-24H2-Base.wim'; UsedBy = 'Windows 11 Finance, Windows 11 Lab'; SizeGB = 21.5; Versions = 2; Modified = [datetime]'2026-11-28 14:10'; Updated = 'November 2026 update'; UpdatedWarn = $false; Indexes = '1: Windows 11 Enterprise'; Status = '' }
-    [pscustomobject]@{ Name = 'Win10-22H2.wim'; UsedBy = 'Windows 10 Shop floor'; SizeGB = 17.2; Versions = 0; Modified = [datetime]'2026-10-02 09:30'; Updated = '2 months old'; UpdatedWarn = $true; Indexes = '1: Windows 10 Pro'; Status = '' })
+    [pscustomobject]@{ Name = 'Win11-24H2-Base.wim'; UsedBy = 'Windows 11 Finance, Windows 11 Lab'; SizeGB = 21.5; Versions = 2; Updated = 'November 2026 update'; UpdatedWarn = $false; Indexes = '1: Windows 11 Enterprise'; Status = '' }
+    [pscustomobject]@{ Name = 'Win10-22H2.wim'; UsedBy = 'Windows 10 Shop floor'; SizeGB = 17.2; Versions = 0; Updated = '2 months old'; UpdatedWarn = $true; Indexes = '1: Windows 10 Pro'; Status = '' })
 $c['GridDrivers'].ItemsSource = @(
     [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5521'; Sku = '0A62'; MachineType = ''; ModelPattern = ''; Path = 'Dell\Latitude 5521'; Status = '' }
     [pscustomobject]@{ Maker = 'Lenovo'; Model = 'ThinkPad T14 Gen 6'; Sku = ''; MachineType = '21QC'; ModelPattern = ''; Path = 'Lenovo\ThinkPad T14 Gen 6'; Status = '' }

@@ -178,6 +178,8 @@ try {
     Remove-Item (Join-Path $upd 'ssu-19041.3570-x64.cab')
 
     $wimPath = Join-Path $root 'Images/Win11.wim'
+    $capRow = Get-ImageList -ContentRoot $root | Where-Object Name -eq 'Win11.wim'
+    Assert-Equal ($capRow.Updated -like 'Captured 20??-??-??*') $true 'a never updated image shows its capture date in Last updated (no Modified column)'
     Assert-Equal (@(Get-ImageServicingHistory -ImagePath $wimPath).Count) 0 'a captured image has no update history'
     $res = @(
         [pscustomobject]@{ index = 1; package = $pk[1].Name; result = 'Installed' }
@@ -189,7 +191,7 @@ try {
     Assert-Equal "$($hist.Count)|$($hist[0].cleanup)|$($hist[1].builds)" '2|True|10.0.26100.2314' 'update history is appended'
     $imgRow = Get-ImageList -ContentRoot $root -Now ([datetime]'2026-12-01') | Where-Object Name -eq 'Win11.wim'
     Assert-Equal $imgRow.Updated '2026-11-12 09:30 (KB5044284)' 'image list shows the last update and its installed KBs'
-    Assert-Equal "$($imgRow.UpdatedWarn)|$($imgRow.UpdatedDetail -like 'Last updated 2026-11-12, 19 days ago.')" 'False|True' 'an image updated 19 days ago is not old'
+    Assert-Equal "$($imgRow.UpdatedWarn)|$($imgRow.UpdatedDetail -like 'Last updated 2026-11-12, 19 days ago. File saved 20*')" 'False|True' 'an image updated 19 days ago is not old; the tooltip has the file date'
     $oldRow = Get-ImageList -ContentRoot $root -Now ([datetime]'2027-01-15') | Where-Object Name -eq 'Win11.wim'
     Assert-Equal "$($oldRow.Updated)|$($oldRow.UpdatedWarn)" '2026-11-12 09:30 (KB5044284), 64 days old: update it|True' 'an image last updated over 45 days ago is orange'
     $f1 = Get-ImageFreshness -LastUpdated '' -Captured ([datetime]'2026-09-01') -Now ([datetime]'2026-12-01')

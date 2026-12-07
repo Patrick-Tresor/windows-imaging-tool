@@ -8,7 +8,9 @@ Right-click an image for **Update image...**, which adds Windows updates to it (
 [Updating an image](#updating-an-image)), **Versions...** (or double-click the image), which lists its
 earlier versions (see [Image versions and rollback](#image-versions-and-rollback)) and compares one with the
 current image, and **Open the log**
-for its capture or update log (or the log of what runs on it now). **Last updated** turns orange when the image's
+for its capture or update log (or the log of what runs on it now). **Last updated** is the image's one date: its
+last update with the KBs it added, or **Captured** and the date when it was never updated (the file's own date is in
+its tooltip). It turns orange when the image's
 last update (or its capture, if it was never updated) is more than 45 days old: Update image... adds the
 latest cumulative update, so new PCs don't start a month or more behind.
 

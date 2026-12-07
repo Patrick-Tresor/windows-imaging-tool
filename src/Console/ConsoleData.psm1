@@ -104,11 +104,12 @@ function Get-ImageList {
         [pscustomobject]@{
             Name     = $f.Name
             SizeGB   = [Math]::Round((($parts | Measure-Object Length -Sum).Sum) / 1GB, 2)
-            Modified = $f.LastWriteTime
             Indexes  = $indexes
             Versions = @(Get-ImageVersions -ImagePath $f.FullName).Count
-            Updated  = (@($(if ($last) { '{0} ({1})' -f $last.date, ((@($last.packages | Where-Object result -eq 'Installed').package | Select-Object -Unique | ForEach-Object { Get-UpdateKB $_ }) -join ', ') }), $fresh.Text) | Where-Object { $_ }) -join ', '
-            UpdatedDetail = $fresh.Detail
+            # Last updated is the row's one date (the Modified column folded into it, Patrick 2026-12-07): the last update
+            # with its KBs, or the capture date when the image was never updated; the file's own date is in the tooltip.
+            Updated  = (@($(if ($last) { '{0} ({1})' -f $last.date, ((@($last.packages | Where-Object result -eq 'Installed').package | Select-Object -Unique | ForEach-Object { Get-UpdateKB $_ }) -join ', ') } else { "Captured $($f.LastWriteTime.ToString('yyyy-MM-dd'))" }), $fresh.Text) | Where-Object { $_ }) -join ', '
+            UpdatedDetail = "$($fresh.Detail) File saved $($f.LastWriteTime.ToString('yyyy-MM-dd HH:mm'))."
             UpdatedWarn   = $fresh.Warn
             FullName = $f.FullName
         }

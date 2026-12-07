@@ -63,6 +63,8 @@ Assert-Equal ($newApp -match 'Find-WingetPackage' -and $code -match '(?s)functio
 # One New... button for applications and tasks (Patrick, 2026-12-07); the window's third choice opens the task editor.
 Assert-Equal "$($byName.ContainsKey('BtnTaskNew'))|$($byName['BtnAppNew'].GetAttribute('Content'))" 'False|New...' 'Apps and Tasks: one New... button, no New task...'
 Assert-Equal ($newApp -match "From = 'task'" -and $code -match "(?s)function New-App \{.*?From -eq 'task'.*?Edit-Task") $true 'New... > A task (script) opens the task editor'
+# The Images grid has one date, Last updated (the Modified column folded into it, Patrick 2026-12-07).
+Assert-Equal ([bool]($xamlText -match 'Header="Modified"')) $false 'Images: no Modified column'
 
 # Build media and Save: outside the page's scrolling part, so always visible.
 foreach ($b in 'BtnBuild', 'BtnSettingsSave') {
