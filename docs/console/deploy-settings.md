@@ -2,27 +2,26 @@
 
 [Back to the README](../../README.md)
 
-Four short sections; click a section's title to fold it. **Save** stays at the bottom of the tab. Save refuses
+Two sections; click a section's title to fold it. **Save** stays at the bottom of the tab. Save refuses
 the example values (`\\deploy-server`, `DOMAIN\...`), a share not written `\\server\share` and an account not
 written `DOMAIN\user` or `user@domain`. After a change WinPE reads (share, account, password, wired sign-in),
 the Media tab's **Check / Update the stick** button turns blue for sticks built before it.
 
-## 1. Network share
+## 1. Network share and account
 
-The content root on your server, left empty for USB sticks only. The Computers tab and the network boot
-image need it; with a share, every PC, USB ones too, reports to its `Status` folder for the Dashboard.
+One card for the server and the account:
 
-## 2. Account WinPE signs in with
+- **Share**: the content root on your server, left empty for USB sticks only. The Computers tab and the
+  network boot image need it; with a share, every PC, USB ones too, reports to its `Status` folder for the
+  Dashboard.
+- **Account** and **Password**: the Active Directory account WinPE signs in with (the Computers tab uses it
+  too): type its password in the console (saved encrypted in `deploy-settings.json`, like the answer files'
+  passwords, no password file) and click **Test connection** to check the sign-in and that the Dashboard's
+  `Status` folder can be written.
+- **Domain controller**: the one the Computers tab reads, left empty when the console PC is joined to the
+  domain.
 
-The Active Directory account WinPE signs in with: type its password in the console (saved encrypted in
-`deploy-settings.json`, like the answer files' passwords, no password file) and click **Test connection** to
-check the sign-in and that the Dashboard's `Status` folder can be written.
-
-## 3. Active Directory
-
-The **Domain controller** the Computers tab reads, left empty when the console PC is joined to the domain.
-
-## 4. More settings
+## 2. More settings
 
 Folded by default: settings most sites never change.
 
@@ -31,7 +30,7 @@ Folded by default: settings most sites never change.
   not overload the network; a turn held over 2 hours (a PC that lost power) is freed. USB deploys never wait.
 - **Wired network sign-in (802.1X)**: for switch ports that only let a PC through once it signs in (Windows
   does it with a Group Policy wired profile; a PC in WinPE gets a restricted address where only DNS answers).
-  WinPE starts Wired AutoConfig (`WinPE-Dot3Svc`, in every boot image), signs in with the section 2 account
+  WinPE starts Wired AutoConfig (`WinPE-Dot3Svc`, in every boot image), signs in with the section 1 account
   (PEAP with MS-CHAP v2, no server certificate check), asks DHCP again and then maps the share; `Deploy.log`
   has the sign-in lines. The account must be allowed on the wired network. Rebuild the sticks after changing it.
 - **Checks after deploy**: they always run; only the devices to ignore are set here (see

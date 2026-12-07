@@ -522,9 +522,10 @@
             <TextBlock Style="{StaticResource SectionTitle}" Text="Deploy settings"/>
             <TextBlock Style="{StaticResource Hint}" Text="How PCs reach the deployment, where they report, and what they check at the end. Everything else about a deployment is in the answer files."/>
 
-            <!-- 1. Where the deployment comes from -->
+            <!-- 1. The server and the account, in one card (Patrick, 2026-12-07): the share, the account WinPE and the
+                 console sign in with, and the domain controller the Computers tab reads. -->
             <Expander x:Name="ExpSettingsShare" Style="{StaticResource SettingsSection}">
-              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="1. Network share"/></Expander.Header>
+              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="1. Network share and account"/></Expander.Header>
               <StackPanel>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="The content root on your server. Network boot and the Computers tab load from it, and every PC reports its progress to its Status folder for the Dashboard (a USB stick still deploys from the stick). Leave it empty to use USB sticks only."/>
                 <Grid>
@@ -533,15 +534,8 @@
                   <TextBox x:Name="TxtSharePath" Grid.Column="1" ToolTip="For example \\SERVER01\Deploy."/>
                 </Grid>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0" Text="After the restart, Windows reports as the computer account: give Domain Computers Modify on the share's Status folder, or the PC shows Stalled after first boot."/>
-              </StackPanel>
-            </Expander>
-
-            <!-- 2. The account -->
-            <Expander x:Name="ExpSettingsAccount" Style="{StaticResource SettingsSection}">
-              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="2. Account WinPE signs in with"/></Expander.Header>
-              <StackPanel>
                 <StackPanel x:Name="PnlShareAccount">
-                  <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="An Active Directory account that can read the share (and write to its Status folder). Leave it empty if the share allows guests. The password is saved encrypted (AES-256) in deploy-settings.json, like the answer files' passwords: there is no password file."/>
+                  <TextBlock Style="{StaticResource Hint}" Margin="0,12,0,6" Text="An Active Directory account that can read the share (and write to its Status folder). Leave it empty if the share allows guests. The password is saved encrypted (AES-256) in deploy-settings.json, like the answer files' passwords: there is no password file."/>
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
@@ -558,27 +552,17 @@
                     </StackPanel>
                   </Grid>
                 </StackPanel>
-              </StackPanel>
-            </Expander>
-
-            <!-- 3. Active Directory, for the Computers tab -->
-            <Expander x:Name="ExpSettingsAd" Style="{StaticResource SettingsSection}">
-              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="3. Active Directory"/></Expander.Header>
-              <StackPanel>
-                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="The Computers tab reads Active Directory with the account above, or with your own sign-in when there is none. The domain comes from the domain controller's full name or the account (user@corp.local), else it is the domain this PC is joined to."/>
-                <Grid>
+                <Grid Margin="0,12,0,0">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                  <Label Content="Domain controller"/>
-                  <TextBox x:Name="TxtAdServer" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="For example dc01.corp.local. Leave it empty when this PC is joined to the domain."/>
+                  <Label Content="Domain controller" ToolTip="The Computers tab reads Active Directory with the account above, or with your own sign-in when there is none. The domain comes from the domain controller's full name or the account (user@corp.local), else it is the domain this PC is joined to."/>
+                  <TextBox x:Name="TxtAdServer" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="The Computers tab reads Active Directory here, with the account above. For example dc01.corp.local. Leave it empty when this PC is joined to the domain."/>
                 </Grid>
               </StackPanel>
             </Expander>
 
-
-
             <!-- 4. Settings few people change, together and folded (Patrick, 2026-12-06). -->
             <Expander x:Name="ExpSettingsMore" Style="{StaticResource SettingsSection}" IsExpanded="False">
-              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="4. More settings"/></Expander.Header>
+              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="2. More settings"/></Expander.Header>
               <StackPanel>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,4" Text="Settings most sites never change: how many PCs copy the image at once, wired network sign-in, the driver check, and messages when a deploy ends."/>
                 <TextBlock Style="{StaticResource SubHead}" Text="PCs at once"/>
