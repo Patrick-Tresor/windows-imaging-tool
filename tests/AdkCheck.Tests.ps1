@@ -48,6 +48,15 @@ try {
     Assert-Equal $s.Ready $true 'mismatched versions can still build'
     Assert-Equal ($s.Warnings[0] -like '*different versions*') $true 'mismatched versions are warned about'
 
+    # A WinPE add-on from before Windows 10 20H1 (ADK 1607 here) can't build: Windows 11's bcdboot fails in it.
+    $s = Get-AdkStatus -AdkRoot $adk -Versions ([pscustomobject]@{ Adk = '10.1.14393.0'; WinPE = '10.1.14393.0' })
+    Assert-Equal $s.Ready $false 'a WinPE 1607 add-on is not ready'
+    Assert-Equal ($s.Problems[0] -like '*version 10.1.14393.0, too old for Windows 11*') $true 'the old WinPE version is named'
+    $s = Get-AdkStatus -AdkRoot $adk -Versions ([pscustomobject]@{ Adk = '10.1.19041.1'; WinPE = '10.1.19041.1' })
+    Assert-Equal $s.Ready $true 'a WinPE 20H1 add-on is ready'
+    $s = Get-AdkStatus -AdkRoot $adk -Versions ([pscustomobject]@{ Adk = ''; WinPE = '' })
+    Assert-Equal $s.Ready $true 'an unknown version is not refused'
+
     Remove-Item (Join-Path $adk 'Deployment Tools/DandISetEnv.bat') -Force
     $s = Get-AdkStatus -AdkRoot $adk -Versions $same
     Assert-Equal ($s.Problems[0] -like '*missing parts of Deployment Tools (DandISetEnv.bat)*') $true 'a missing Deployment Tools file is reported'

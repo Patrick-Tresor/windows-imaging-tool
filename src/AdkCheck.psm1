@@ -41,6 +41,17 @@ function Get-AdkInstalledVersions {
     [pscustomobject]$result
 }
 
+# Oldest WinPE build the tool builds with: Windows 10 20H1 (19041).
+$script:MinWinPEBuild = 19041
+
+function Get-AdkBuildNumber {
+    # The build in an ADK display version ("10.1.26100.1" -> 26100), or 0 when it can't be read.
+    param([AllowEmptyString()][string]$Version)
+    $v = $null
+    if ([version]::TryParse($Version.Trim(), [ref]$v) -and $v.Build -gt 0) { return $v.Build }
+    0
+}
+
 function Get-AdkStatus {
     <#
     .SYNOPSIS
@@ -87,6 +98,15 @@ function Get-AdkStatus {
         $problems += "The Windows PE add-on is missing files ($missing). Repair or reinstall it."
     }
 
+    # A WinPE older than Windows 10 20H1 (build 19041) can't run a Windows 11 image's bcdboot (0xC0000139) or load
+    # current storage drivers (rcbottom.sys 0xc0000098 at boot): HP's WinPE pack needs 20H1 or later. An ADK 1607
+    # (10.1.14393) left on a new console PC gave both on 2026-12-07.
+    $peBuild = Get-AdkBuildNumber "$($Versions.WinPE)"
+    $tooOld = $peFound -and $peBuild -and $peBuild -lt $script:MinWinPEBuild
+    if ($tooOld) {
+        $problems += "The Windows PE add-on is version $($Versions.WinPE), too old for Windows 11 images and current drivers. Uninstall the ADK and its WinPE add-on, then install the current ones from $($script:AdkDownload)."
+    }
+
     $warnings = @()
     if ($Versions.Adk -and $Versions.WinPE -and $Versions.Adk -ne $Versions.WinPE) {
         $warnings += "The ADK ($($Versions.Adk)) and the WinPE add-on ($($Versions.WinPE)) are different versions. Install matching versions, or copype and DISM may fail."
@@ -96,11 +116,11 @@ function Get-AdkStatus {
     [pscustomobject]@{
         Root     = $AdkRoot
         Version  = $version
-        Ready    = $adkOk -and $peOk
+        Ready    = $adkOk -and $peOk -and -not $tooOld
         Problems = $problems
         Warnings = $warnings
         Checks   = $checks
-        Summary  = if ($adkOk -and $peOk) { "Windows ADK$(if ($version) { " $version" }) and the WinPE add-on are installed in $AdkRoot." }
+        Summary  = if ($adkOk -and $peOk -and -not $tooOld) { "Windows ADK$(if ($version) { " $version" }) and the WinPE add-on are installed in $AdkRoot." }
                    else { $problems -join ' ' }
     }
 }
