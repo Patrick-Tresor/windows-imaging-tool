@@ -41,7 +41,7 @@ function Show-ImageVersionsDialog {
             -ImageName $Image.Name -Version $Version
         # Hidden, each step in the image's Status on the Images tab (RowProgress.ps1); the tab refreshes when it ends.
         # This window closes so the console can be used (a dialog blocks the others while it is open).
-        $job = Start-ConsoleJob -Name 'image-version' -ArgumentList $args2 -Hidden
+        $job = Start-ConsoleJob -Name 'image-version' -ArgumentList $args2
         $null = Start-RowJob -Job $job -Title "Rolling $($Image.Name) back to $Version" -Grid 'images' -Keys @($Image.Name) -FailedWord 'Rollback failed' `
             -Noun 'copy' -Owner $Owner -OnFinished { try { Update-Images; Update-Answers } catch { } }
         $state.Changed = $true
@@ -74,7 +74,7 @@ function Show-ImageVersionsDialog {
         $report = Join-ContentPath $ContentRoot ("Logs\COMPARE-{0}_{1:yyyyMMdd-HHmmss}.txt" -f [IO.Path]::GetFileNameWithoutExtension($Image.Name), (Get-Date))
         $args2 = Get-ImageCompareArguments -ScriptPath (Join-Path $SrcDir 'Compare-ImageVersions.ps1') -ContentRoot $ContentRoot -ImageName $Image.Name -Version $rows[0].Version -ReportPath $report
         # Hidden, its steps in the image's Status on the Images tab; the changes open in the Details window when it ends.
-        $job = Start-ConsoleJob -Name 'image-compare' -ArgumentList $args2 -Hidden
+        $job = Start-ConsoleJob -Name 'image-compare' -ArgumentList $args2
         $script:imageCompares = @(@($script:imageCompares | Where-Object { $_ }) + @{ Path = $report; Image = $Image.Name; Version = $rows[0].Version; Started = Get-Date })
         $null = Start-RowJob -Job $job -Title "Comparing $($Image.Name) with $($rows[0].Version)" -Grid 'images' -Keys @($Image.Name) -FailedWord 'Compare failed' `
             -Noun 'compare' -Owner $Owner -OnFinished { try { Show-FinishedImageCompares } catch { } }

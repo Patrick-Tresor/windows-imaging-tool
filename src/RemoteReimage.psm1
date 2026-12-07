@@ -517,7 +517,7 @@ function Close-RemoteChannel {
 
 function Invoke-RemoteChannel {
     # Runs the script block on the PC with these arguments and returns its output. Over Smb it runs as SYSTEM.
-    param([Parameter(Mandatory)]$Channel, [Parameter(Mandatory)][scriptblock]$ScriptBlock, [object[]]$ArgumentList = @(), [int]$TimeoutSeconds = 180)
+    param([Parameter(Mandatory)]$Channel, [Parameter(Mandatory)][scriptblock]$ScriptBlock, [object[]]$ArgumentList = @())
     if ($Channel.Method -eq 'WinRM') {
         return Invoke-Command -Session $Channel.Session -ScriptBlock $ScriptBlock -ArgumentList $ArgumentList -ErrorAction Stop
     }
@@ -540,9 +540,9 @@ function Invoke-RemoteChannel {
         if ($LASTEXITCODE -ne 0) { throw "Could not create a service on ${pc}: $(($o | Out-String).Trim())" }
         try {
             & sc.exe @($sc.Start) 2>&1 | Out-Null    # 1053 is expected: PowerShell is not a real service
-            $until = (Get-Date).AddSeconds($TimeoutSeconds)
+            $until = (Get-Date).AddSeconds(180)
             while (-not [IO.File]::Exists("$unc\done.txt")) {
-                if ((Get-Date) -gt $until) { throw "$pc did not run the command within $TimeoutSeconds s (its antivirus may block services that start PowerShell)" }
+                if ((Get-Date) -gt $until) { throw "$pc did not run the command within 180 s (its antivirus may block services that start PowerShell)" }
                 Start-Sleep -Milliseconds 500
             }
         } finally { & sc.exe @($sc.Delete) 2>&1 | Out-Null }

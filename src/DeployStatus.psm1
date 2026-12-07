@@ -37,10 +37,10 @@ function Resolve-StatusTarget {
     # share can't be reached, Deploy-Image keeps the status on the stick). Without a share: <content root>\Status.
     param(
         [Parameter(Mandatory)][string]$ContentRoot,
-        [string]$SharePath,          # deploy-settings share.path
-        [string]$ShareDrive = 'Z:\'  # where Find-ContentRoot maps the share
+        [string]$SharePath   # deploy-settings share.path
     )
-    $onShare = $SharePath -and $ContentRoot.TrimEnd('\') -eq $ShareDrive.TrimEnd('\')
+    # Z: is where Find-ContentRoot maps the share.
+    $onShare = $SharePath -and $ContentRoot.TrimEnd('\') -eq 'Z:'
     $realShare = Get-RealSharePath $SharePath
     if ($realShare -and -not $onShare) {
         $report = $realShare + '\Status'

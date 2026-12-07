@@ -191,10 +191,10 @@ function Set-FullScreen {
 function Set-FittingFont {
     # Shrinks a label's font until its text fits on one line. WinPE has fewer fonts and some PCs scale the
     # screen, so text measured for Segoe UI at 96 dpi was cut off ("Deploy Win", "Computer nam").
-    param([Parameter(Mandatory)]$Label, [single]$MinSize = 7)
+    param([Parameter(Mandatory)]$Label)
     $font = $Label.Font
     $room = $Label.Width - $Label.Padding.Horizontal - 2
-    while ($font.Size -gt $MinSize -and [Windows.Forms.TextRenderer]::MeasureText($Label.Text, $font).Width -gt $room) {
+    while ($font.Size -gt 7 -and [Windows.Forms.TextRenderer]::MeasureText($Label.Text, $font).Width -gt $room) {
         $font = New-Object Drawing.Font($font.FontFamily, ($font.Size - 0.5), $font.Style)
     }
     $Label.Font = $font
@@ -229,10 +229,10 @@ function Set-FittedHeight {
 
 function Set-FittedButton {
     # Widens and heightens a button until its text fits ("Command pro" was cut off in WinPE). Never shrinks it.
-    param([Parameter(Mandatory)]$Button, [int]$MinWidth = 100, [int]$MinHeight = 32)
+    param([Parameter(Mandatory)]$Button)
     $size = [Windows.Forms.TextRenderer]::MeasureText($Button.Text, $Button.Font)
-    $Button.Width = [Math]::Max($MinWidth, $size.Width + 24)
-    $Button.Height = [Math]::Max($MinHeight, $size.Height + 12)
+    $Button.Width = [Math]::Max(100, $size.Width + 24)
+    $Button.Height = [Math]::Max(32, $size.Height + 12)
 }
 
 function Set-StackLayout {
