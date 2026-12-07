@@ -25,9 +25,7 @@ function Read-BitLockerNode($d) {
     # Always TPM only and XTS-AES 256: an older file's encryptionMethod, protector (TpmPin) and PIN are ignored.
     [pscustomobject]@{
         Enabled           = ConvertTo-Bool (Get-XmlText $d 'bitlocker/enabled') $false
-        EncryptionMethod  = 'XtsAes256'
         UsedSpaceOnly     = ConvertTo-Bool (Get-XmlText $d 'bitlocker/usedSpaceOnly') $true
-        Protector         = 'Tpm'
         BackupToAD        = ConvertTo-Bool (Get-XmlText $d 'bitlocker/backupToAD') $true
         RecoveryKeyFolder = Get-XmlText $d 'bitlocker/recoveryKeyFolder'
         RequireBackup     = ConvertTo-Bool (Get-XmlText $d 'bitlocker/requireBackup') $true
@@ -627,9 +625,7 @@ function New-FirstBootPlan {
         })
         bitlocker            = if ($bl -and $bl.Enabled) {
             [pscustomobject]@{
-                encryptionMethod  = 'XtsAes256'
                 usedSpaceOnly     = $bl.UsedSpaceOnly
-                protector         = 'Tpm'
                 backupToAD        = $bl.BackupToAD
                 recoveryKeyFolder = $bl.RecoveryKeyFolder
                 requireBackup     = $bl.RequireBackup

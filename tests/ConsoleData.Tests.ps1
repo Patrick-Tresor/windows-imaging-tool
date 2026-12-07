@@ -158,7 +158,7 @@ try {
     $ed.BitLocker.Enabled = $true
     $saved = Save-AnswerFromEditor -ContentRoot $root -Answer $ed -IsNew
     $back = Read-AnswerFile -Path $saved
-    Assert-Equal "$($back.BitLocker.Enabled)|$($back.BitLocker.Protector)|$($back.BitLocker.EncryptionMethod)" 'True|Tpm|XtsAes256' 'editor save: BitLocker is TPM only, XTS-AES 256'
+    Assert-Equal "$($back.BitLocker.Enabled)" 'True' 'editor save: BitLocker on'
     Assert-Equal ((Get-Content -Raw $saved) -match 'pinFile|encryptedPin|protector|encryptionMethod') $false 'editor save writes no PIN, protector or method'
 
     # Offline image updates.
