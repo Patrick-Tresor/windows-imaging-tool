@@ -859,7 +859,14 @@ try {
     Set-DeployStatus -Step 'Running post-image tasks' -Percent 86
     Invoke-Phase -Phase 'POSTIMAGE' -Tasks $deployTasks -Root $root
     Set-DeployStatus -Step 'Writing boot files' -Percent 88
-    Invoke-Native -FilePath 'W:\Windows\System32\bcdboot.exe' -ArgumentList @('W:\Windows', '/s', 'S:', '/f', 'UEFI')
+    $bcdArgs = @('W:\Windows', '/s', 'S:', '/f', 'UEFI')
+    $bcdExit = Invoke-Native -FilePath 'W:\Windows\System32\bcdboot.exe' -ArgumentList $bcdArgs -NoThrow
+    if ($bcdExit -ne 0) {
+        # -1073741511 = 0xC0000139: the image's bcdboot needs a newer WinPE than this boot image (built with an old
+        # ADK). WinPE's own bcdboot still copies the image's boot files.
+        Write-DeployLog "The image's bcdboot failed (exit $bcdExit$(if ($bcdExit -eq -1073741511) { ': this WinPE is too old for it, rebuild the boot image with the current ADK' })); trying WinPE's own bcdboot" -Level WARN
+        Invoke-Native -FilePath (Join-Path $env:SystemRoot 'System32\bcdboot.exe') -ArgumentList $bcdArgs
+    }
     # bcdboot adds Windows Boot Manager, but many PCs keep the USB stick or the network first in their own boot order
     # and would start WinPE again. BootNext makes the restart start Windows; it never fails the deployment.
     $bootNext = Set-WindowsBootNext -SystemDrive 'S:'
