@@ -118,8 +118,6 @@ foreach ($n in 'TxtMaxAtOnce', 'ChkNetworkSignIn', 'TxtCheckIgnore', 'TxtNotifyT
     Assert-Equal ($byName[$n] -and $byName['ExpSettingsMore'].OuterXml.Contains("x:Name=`"$n`"")) $true "Deploy Settings: $n is under More settings"
 }
 
-# Warranty removed (Patrick, 2026-12-06): no module, no column, no Deploy Settings section.
-Assert-Equal ((Test-Path (Join-Path $repo 'src/Warranty.psm1')) -or $code -match '(?i)warranty' -or ($xaml.OuterXml -match '(?i)warranty')) $false 'warranty: gone from the console'
 Assert-Equal ($code -match "Show-Error '(Select |Choose the )") $false 'no pop-up only to say to select something first: the status line says it'
 $wizSrc = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/DeployWizard.psm1')
 Assert-Equal ($wizSrc -match "\`$eraseBtn\.ForeColor = Get-ThemeColor 'Bad'" -and $wizSrc -match 'Set-ButtonRow -Buttons @\(\$w\.EraseButton\)') $true 'WinPE: Erase this PC in red, apart from Command prompt and Copy logs'

@@ -11,7 +11,7 @@ function Start-NetworkBootBuild {
     # No WinPE password: nobody is at the PCs to type it. The share password goes in encrypted with the answer file key.
     $buildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (ConvertTo-Arg "$srcDir\New-DeploymentMedia.ps1"),
         '-SettingsPath', (ConvertTo-Arg (Join-Path $script:root 'config\deploy-settings.json')), '-Target', 'Wim', '-OutputPath', (ConvertTo-Arg $out))
-    $job = Start-ConsoleJob -Name 'network-boot' -ArgumentList $buildArgs -Hidden
+    $job = Start-ConsoleJob -Name 'network-boot' -ArgumentList $buildArgs
     $script:bootBuilding = $true
     Show-BuildProgress -Owner $window -ProgressFile $job.ProgressFile -LogPath $job.LogPath -Process $job.Process -Title 'Building the network boot image' -Hidden -OnFinished {
         $script:bootBuilding = $false
@@ -51,7 +51,7 @@ function Start-PendingReimage {
     # Start-RemoteReimage.ps1 always does both.
     # A time picked in When: the agents keep the job until then (a time that passed while the agents were installed runs now).
     if ($p.StartAt -and $p.StartAt -gt (Get-Date)) { $runArgs += @('-StartAt', (ConvertTo-Arg $p.StartAt.ToString('o'))) }
-    $job = Start-ConsoleJob -Name 'reimage' -ArgumentList $runArgs -Hidden
+    $job = Start-ConsoleJob -Name 'reimage' -ArgumentList $runArgs
     # Each PC's Reimage column shows its part (RowProgress.ps1), not the Progress window (Patrick, 2026-11-27).
     $null = Start-RowJob -Job $job -Title "Reimaging $($rows.Count) PC(s) with $($p.Answer)$(if ($p.StartAt) { " at $(Format-ReimageStartTime $p.StartAt)" })" -Grid 'ad' -Column 'Reimage' -Keys @($rows | ForEach-Object Name) `
         -Noun 'reimage' -Owner $window -OnFinished { try { Show-AdRows } catch { } }
@@ -80,7 +80,7 @@ function Start-AgentInstall {
         $cred | Export-Clixml -Path $credFile
         $runArgs += @('-CredentialFile', (ConvertTo-Arg $credFile))
     }
-    $job = Start-ConsoleJob -Name 'agent' -ArgumentList $runArgs -Hidden
+    $job = Start-ConsoleJob -Name 'agent' -ArgumentList $runArgs
     $null = Start-RowJob -Job $job -Title "Installing the agent on $($Rows.Count) PC(s)" -Grid 'ad' -Column 'Agent' -Keys @($Rows | ForEach-Object Name) `
         -Noun 'install' -Owner $window -OnFinished $OnFinished
     $true

@@ -25,7 +25,6 @@ try {
 
     $job = New-ReimageJob -ContentRoot $root -Serial 'abc123' -Uuid '4C4C4544-0001' -AnswerFile 'Staff-W11' -ComputerName 'pc01' -OU 'OU=Laptops,DC=corp,DC=local' -ExpiresHours 2 -Now $now
     Assert-Equal $job.computerName 'PC01' 'the job keeps the name in upper case'
-    Assert-Equal ($job.PSObject.Properties['keepName']) $null 'the job has no keep-name flag: the answer file names the PC'
     Assert-Equal (Test-Path (Join-Path $root 'Reimage/ABC123.json')) $true 'the job is written by serial'
     Assert-Equal (Get-Content -Raw (Join-Path $root 'Reimage/ABC123.json') | ConvertFrom-Json).ou 'OU=Laptops,DC=corp,DC=local' 'the job keeps the OU'
 

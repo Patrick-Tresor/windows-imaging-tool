@@ -127,7 +127,7 @@ $ui.BtnBuild.Add_Click({ Invoke-Safely {
 
     # Its own hidden process: the build takes minutes and must not freeze the console. The Progress window shows
     # each step; the build's log (Open log) has every line.
-    $job = Start-ConsoleJob -Name 'media-build' -ArgumentList $buildArgs -Hidden
+    $job = Start-ConsoleJob -Name 'media-build' -ArgumentList $buildArgs
     Show-BuildProgress -Owner $window -ProgressFile $job.ProgressFile -LogPath $job.LogPath -Process $job.Process -Title "Building USB stick $($disk.Label)" -Hidden
     Set-Status 'Media build started. The Build progress window shows each step.'
 } })

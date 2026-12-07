@@ -197,9 +197,9 @@ function Test-SysprepHookDone {
 
 function Test-SysprepTaskNeverStarted {
     # Whether the hook should stop waiting for the SYSTEM task and run the Run stage itself: the task has written no
-    # state at all after $Limit minutes (it normally starts within seconds).
-    param([string]$State, [double]$Minutes, [double]$Limit = 3)
-    -not $State -and $Minutes -ge $Limit
+    # state at all after 3 minutes (it normally starts within seconds).
+    param([string]$State, [double]$Minutes)
+    -not $State -and $Minutes -ge 3
 }
 
 Export-ModuleMember -Function Test-SysprepTaskNeverStarted, Test-HibernatedWindows, Get-SysprepHookCommand, Get-SysprepHookRegArgs,

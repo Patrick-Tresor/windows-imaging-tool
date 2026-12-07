@@ -336,7 +336,7 @@ Assert-Equal (Format-DriverPackName ([pscustomobject]@{ Maker = 'HP'; Model = 'H
 $dl = Get-Content -Raw (Join-Path $repo 'src/Console/DriverDownloader.ps1')
 $start = $dl.Substring($dl.IndexOf('function Start-DriverPackDownload'))
 if ($start.IndexOf("`nfunction ", 10) -gt 0) { $start = $start.Substring(0, $start.IndexOf("`nfunction ", 10)) }
-Assert-Equal ($start -match "Start-ConsoleJob [^\n]*-Hidden") $true 'download: the worker runs hidden'
+Assert-Equal ($start -match "Start-ConsoleJob ") $true 'download: the worker runs as a console job (always hidden)'
 Assert-Equal ($start -notmatch "-NoExit") $true 'download: no window left open'
 Assert-Equal ($start -match 'Show-BuildProgress ' -and $start -match '-Hidden -RemoveWhenDoneSeconds 5 -NoWindow') $true 'download: no Progress window, done 5 s after it worked'
 Assert-Equal ($start -match '-OnUpdate \{ param\(\$job\) Update-DriverDownloadRows \}') $true 'download: each read updates the library rows'

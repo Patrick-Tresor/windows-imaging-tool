@@ -75,8 +75,8 @@ function New-ConsoleWindow {
 
 function Show-WindowMessage {
     # A message box over a console window: Show-WindowMessage $dlg 'Update Image' 'Add at least one update package.'
-    param([Parameter(Mandatory)]$Owner, [Parameter(Mandatory)][string]$Title, [Parameter(Mandatory)][string]$Text, [string]$Icon = 'Warning')
-    [void][Windows.MessageBox]::Show($Owner, $Text, $Title, 'OK', $Icon)
+    param([Parameter(Mandatory)]$Owner, [Parameter(Mandatory)][string]$Title, [Parameter(Mandatory)][string]$Text)
+    [void][Windows.MessageBox]::Show($Owner, $Text, $Title, 'OK', 'Warning')
 }
 
 #region Library editors (Application and Task windows)

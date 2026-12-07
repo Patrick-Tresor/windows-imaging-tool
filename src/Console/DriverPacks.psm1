@@ -457,17 +457,16 @@ function Resolve-CatalogDownload {
 }
 
 function Update-VendorCatalog {
-    # Downloads a vendor catalog into the cache when it is missing or older than MaxAgeHours. Returns the XML path.
+    # Downloads a vendor catalog into the cache when it is missing or older than a day. Returns the XML path.
     param(
         [Parameter(Mandatory)][ValidateSet('Dell', 'HP', 'Lenovo')][string]$Maker,
         [string]$CacheDir = (Get-DriverPackCacheDir),
-        [int]$MaxAgeHours = 24,
         [switch]$Force
     )
     $info = $script:VendorCatalogs[$Maker]
     $dir = Join-Path $CacheDir $Maker
     $xml = Join-Path $dir $info.Xml
-    if (-not $Force -and (Test-Path $xml) -and (Get-Item $xml).LastWriteTime -gt (Get-Date).AddHours(-$MaxAgeHours)) { return $xml }
+    if (-not $Force -and (Test-Path $xml) -and (Get-Item $xml).LastWriteTime -gt (Get-Date).AddHours(-24)) { return $xml }
 
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $download = Join-Path $dir ([IO.Path]::GetFileName($info.Url))

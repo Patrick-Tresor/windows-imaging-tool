@@ -39,12 +39,11 @@ function Get-ConsoleWidth {
 function Set-DeployConsole {
     # Makes the WinPE console wide enough for the log (up to 140 columns, as the screen allows), with the buffer
     # as wide as the window so nothing is cut off at the right edge, and a long history to scroll back in.
-    param([int]$Columns = 140, [int]$Rows = 40, [string]$Title = 'Deploy Windows')
     try {
         $raw = $Host.UI.RawUI
-        $raw.WindowTitle = $Title
+        $raw.WindowTitle = 'Deploy Windows'
         $max = $raw.MaxPhysicalWindowSize
-        $w = [Math]::Min($Columns, $max.Width); $h = [Math]::Min($Rows, $max.Height)
+        $w = [Math]::Min(140, $max.Width); $h = [Math]::Min(40, $max.Height)
         if ($w -lt 20 -or $h -lt 10) { return }
         $buffer = New-Object Management.Automation.Host.Size($w, [Math]::Max(3000, $raw.BufferSize.Height))
         $window = New-Object Management.Automation.Host.Size($w, $h)
@@ -169,8 +168,7 @@ function Invoke-NativeWithProgress {
     param(
         [Parameter(Mandatory)][string]$FilePath,
         [string[]]$ArgumentList = @(),
-        [Parameter(Mandatory)][scriptblock]$OnProgress,
-        [int]$IntervalSeconds = 2
+        [Parameter(Mandatory)][scriptblock]$OnProgress
     )
     Write-DeployLog "> $FilePath $($ArgumentList -join ' ')"
     $out = Join-Path $env:TEMP ("native-{0}.txt" -f [guid]::NewGuid().ToString('N'))
@@ -179,7 +177,7 @@ function Invoke-NativeWithProgress {
     # cmd's redirection keeps the output off the console; Read-SharedText reads it while the tool writes.
     $p = Start-Process -FilePath 'cmd.exe' -ArgumentList "/c `"$($quoted -join ' ') > `"$out`" 2>&1`"" -NoNewWindow -PassThru
     $null = $p.Handle   # PowerShell 5.1 only keeps ExitCode if the handle was read before exit
-    while (-not $p.WaitForExit($IntervalSeconds * 1000)) {
+    while (-not $p.WaitForExit(2000)) {
         $info = Get-NativeProgress -Text (Read-SharedText $out)
         try { & $OnProgress $(if ($info) { $info.Percent } else { $null }) $info } catch { }
     }

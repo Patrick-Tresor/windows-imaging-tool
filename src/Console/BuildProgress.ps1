@@ -69,12 +69,10 @@ function Start-ConsoleJob {
     # line, to which -ProgressFile and -LogPath are added, or a script block that gets both paths and returns it.
     # Returns Process, ProgressFile and LogPath.
     # Always hidden, never -NoExit (Patrick, 2026-11-26: the network boot build left an 'Administrateur : Windows
-    # PowerShell' window open). The Progress window shows the steps and Open log has every line. -Hidden is kept so
-    # older calls still work.
+    # PowerShell' window open). The Progress window shows the steps and Open log has every line.
     param(
         [Parameter(Mandatory)][string]$Name,
-        [Parameter(Mandatory)]$ArgumentList,
-        [switch]$Hidden
+        [Parameter(Mandatory)]$ArgumentList
     )
     $stamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
     $temp = [IO.Path]::GetTempPath()

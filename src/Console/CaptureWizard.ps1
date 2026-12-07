@@ -254,7 +254,7 @@ function Show-CaptureWizard {
         # Its own process, shown in the new image's row on the Images tab (step, bar, time left; RowProgress.ps1,
         # Patrick 2026-11-27: in the page, not the Progress window).
         $reuse = if ($state.Result -and $state.CheckedDisk -eq $c.DiskFile) { "$($state.Result.convertedPath)" } else { '' }
-        $job = Start-ConsoleJob -Name "capture-$($c.Name)" -Hidden -ArgumentList {
+        $job = Start-ConsoleJob -Name "capture-$($c.Name)" -ArgumentList {
             param($progressFile, $logPath)
             Get-VMCaptureArguments -ScriptPath (Join-Path $SrcDir 'Capture-VMImage.ps1') `
                 -ContentRoot $ContentRoot -DiskPath $c.DiskFile -Name $c.Name -Description $c.Description -Compression $c.Compression `

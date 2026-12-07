@@ -60,7 +60,7 @@ function Start-DriverPackDownload {
         '-File', (ConvertTo-Arg (Join-Path $SrcDir 'Get-DriverPacks.ps1')),
         '-ContentRoot', (ConvertTo-Arg $ContentRoot), '-JobFile', (ConvertTo-Arg $job))
     if ($KeepDownload) { $runArgs += '-KeepDownload' }
-    $run = Start-ConsoleJob -Name 'driverpacks' -ArgumentList $runArgs -Hidden
+    $run = Start-ConsoleJob -Name 'driverpacks' -ArgumentList $runArgs
     $title = if (@($Packs).Count -eq 1) { "$(Format-DriverPackName @($Packs)[0]) driver pack" } else { "$(@($Packs).Count) driver packs" }
     # No Progress window: each pack shows in its library row (Update-DriverDownloadRows). A download that worked
     # leaves after 5 seconds, its row then shows its drivers; a failed one stays with its reason until Remove row.

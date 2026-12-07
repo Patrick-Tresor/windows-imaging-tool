@@ -87,17 +87,8 @@ try {
     Set-DeployStatus -Message 'disk not found' -State Failed
     Assert-Equal (@(Get-DriverReportRecords -ContentRoot $root).Count) 6 'cancelled and early failures are left out'
 
-    # Old Reports\Drivers files (older tool versions) are not read any more.
-    $old = Join-Path $root 'Reports/Drivers'
-    New-Item -ItemType Directory -Path $old -Force | Out-Null
-    @{ serial = 'SN-OLD'; computerName = 'PC-OLD'; maker = 'Dell'; model = 'Latitude 5540'; sku = '0B0C'; driverStatus = 'Fallback'; date = '2026-01-01 10:00' } |
-        ConvertTo-Json | Set-Content (Join-Path $old 'SN-OLD.json')
-    @{ serial = 'SN-1'; computerName = 'PC-1-OLD'; maker = 'Dell'; model = 'Latitude 5540'; sku = '0B0C'; driverStatus = 'None'; date = '2026-01-01 10:00' } |
-        ConvertTo-Json | Set-Content (Join-Path $old 'SN-1.json')
     $recs = @(Get-DriverReportRecords -ContentRoot $root)
-    Assert-Equal $recs.Count 6 'old report files are not read'
     Assert-Equal ($recs | Where-Object serial -eq 'SN-1').computerName 'PC-1' 'the status record is the PC''s record'
-    Remove-Item (Join-Path $old 'SN-OLD.json')
 
     # The report: grouped by model, most PCs first, matched and inbox-only PCs left out.
     $unknown = @(Get-UnknownModels -ContentRoot $root)

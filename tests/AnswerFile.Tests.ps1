@@ -282,14 +282,15 @@ try {
     $secPath = Join-Path $tmp 'Secure.xml'
     Export-AnswerFile -Answer $sec -Path $secPath
     $sb = Read-AnswerFile -Path $secPath
-    Assert-Equal "$($sb.BitLocker.Enabled)|$($sb.BitLocker.Protector)|$($sb.BitLocker.RecoveryKeyFolder)|$($sb.BitLocker.EncryptionMethod)" 'True|Tpm|\\srv\Keys$|XtsAes256' 'BitLocker settings survive export and read'
+    Assert-Equal "$($sb.BitLocker.Enabled)|$($sb.BitLocker.RecoveryKeyFolder)" 'True|\\srv\Keys$' 'BitLocker settings survive export and read'
     $bp = New-FirstBootPlan -Answer $sb
-    Assert-Equal "$($bp.bitlocker.protector)|$($bp.bitlocker.encryptionMethod)|$($bp.bitlocker.backupToAD)|$([bool]$bp.bitlocker.PSObject.Properties['pin'])" 'Tpm|XtsAes256|True|False' 'first boot plan: TPM only, XTS-AES 256, no PIN'
+    Assert-Equal "$($bp.bitlocker.backupToAD)|$([bool]$bp.bitlocker.PSObject.Properties['pin'])" 'True|False' 'first boot plan: no PIN (FirstBoot always uses TPM only, XTS-AES 256)'
+    Assert-Equal ((Get-Content -Raw (Join-Path $repo 'src/FirstBoot.ps1')) -match 'Enable-BitLocker [^\n]*-EncryptionMethod XtsAes256[^\n]*-TpmProtector') $true 'FirstBoot turns BitLocker on with TPM only, XTS-AES 256'
     # An older answer file with a startup PIN and another method deploys as TPM only, XTS-AES 256.
     [xml]$pinXml = '<deployment><mode>Interactive</mode><image><file>a.wim</file></image><bitlocker><enabled>true</enabled><encryptionMethod>Aes128</encryptionMethod><protector>TpmPin</protector><pinFile>config\secrets\pin.txt</pinFile><backupToAD>false</backupToAD><recoveryKeyFolder>\\srv\Keys$</recoveryKeyFolder></bitlocker></deployment>'
     $pinPath = Join-Path $tmp 'OldPin.xml'; $pinXml.Save($pinPath)
     $op = Read-AnswerFile -Path $pinPath -SkipValidation
-    Assert-Equal "$($op.BitLocker.Protector)|$($op.BitLocker.EncryptionMethod)|$([bool]$op.BitLocker.PSObject.Properties['PinFile'])" 'Tpm|XtsAes256|False' 'old answer file: PIN and method ignored'
+    Assert-Equal "$($op.BitLocker.Enabled)|$([bool]$op.BitLocker.PSObject.Properties['PinFile'])" 'True|False' 'old answer file: PIN and method ignored'
     Assert-Equal ($null -eq (New-FirstBootPlan -Answer $default).bitlocker) $true 'no BitLocker in the plan when it is off'
     [xml]$old = '<deployment><mode>Interactive</mode><image><file>a.wim</file></image></deployment>'
     $oldPath = Join-Path $tmp 'Old.xml'; $old.Save($oldPath)
