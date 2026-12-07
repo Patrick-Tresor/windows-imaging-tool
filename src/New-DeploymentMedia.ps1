@@ -312,6 +312,9 @@ try {
         if ($infTotal) {
             $clock = [Diagnostics.Stopwatch]::StartNew()
             Set-BuildStepProgress 'drivers' -Percent 0 -Detail "Gathering $infTotal driver(s)"
+            foreach ($o in @($pePlan | ForEach-Object { @($_.Infs | Where-Object { $_.PSObject.Properties['Older'] }) })) {
+                Write-Host "  Left out (a newer version goes in): $($o.File.FullName)"
+            }
             $staging = Join-Path $WorkDir 'pedrivers'
             $staged = @(New-WinPEDriverStaging -Plan $pePlan -Destination $staging)
             Write-Host ('Adding {0} WinPE driver(s) from {1} in one DISM run{2}...' -f $staged.Count, (@($pePlan | ForEach-Object Name) -join ', '), $(if ($infSame) { " ($infSame already in another pack)" } else { '' }))

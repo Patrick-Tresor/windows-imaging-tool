@@ -302,7 +302,7 @@ function Get-AddDriverArgs {
 }
 
 # Bump when what goes into a cached WinPE build changes (components, how drivers are added), so old caches are not reused.
-$script:WinPEBuildCacheFormat = 1
+$script:WinPEBuildCacheFormat = 2
 
 function Get-WinPEDriverPlan {
     <#
@@ -313,13 +313,52 @@ function Get-WinPEDriverPlan {
     #>
     param([object[]]$Sources)
     $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-    @(foreach ($src in @($Sources | Where-Object { $_ })) {
+    $plan = @(foreach ($src in @($Sources | Where-Object { $_ })) {
         $infs = @(foreach ($inf in @(Get-WinPEDriverInfs -Folder $src.Path)) {
             $key = '{0}|{1}' -f $inf.Name, (Get-FileHash -LiteralPath $inf.FullName -Algorithm SHA256).Hash
             [pscustomobject]@{ File = $inf; Key = $key; Duplicate = -not $seen.Add($key) }
         })
         [pscustomobject]@{ Name = $src.Name; Path = $src.Path; Infs = $infs }
     })
+    Set-WinPEOneVersionDrivers -Plan $plan
+    $plan
+}
+
+# Drivers that must go into WinPE in one version only. AMD RAID (rcbottom = boot-start bottom filter, rcraid,
+# rccfg): HP's WinPE pack holds 7.2 and 9.3 and Dell's another. Every version writes the same rcbottom.sys and
+# service, so WinPE ended up with one version's file under another's registration, and the boot manager stopped
+# with "rcbottom.sys 0xc0000098" before WinPE started (HP reimage, 2026-12-07).
+$script:WinPEOneVersionInfs = @('rcbottom.inf', 'rcraid.inf', 'rccfg.inf')
+
+function Get-InfDriverVersion {
+    # The version in an .inf file's DriverVer line ("DriverVer = 05/14/2024,9.3.0.206"), or 0.0 when there is none.
+    param([Parameter(Mandatory)][string]$Path)
+    $text = ''
+    try { $text = [IO.File]::ReadAllText($Path) } catch { }   # detects UTF-16 .inf files by their BOM
+    $m = [regex]::Match($text, '(?im)^\s*DriverVer\s*=\s*[^,\r\n]*,\s*([0-9]+(?:\.[0-9]+){1,3})')
+    $v = $null
+    if ($m.Success -and [version]::TryParse($m.Groups[1].Value, [ref]$v)) { return $v }
+    [version]'0.0'
+}
+
+function Set-WinPEOneVersionDrivers {
+    <#
+    .SYNOPSIS
+        For each driver of $script:WinPEOneVersionInfs that a plan has more than once (other content), keeps the
+        newest DriverVer and marks the others Duplicate (and Older), so boot.wim gets one consistent version.
+    #>
+    param([object[]]$Plan)
+    foreach ($name in $script:WinPEOneVersionInfs) {
+        $all = @(foreach ($s in @($Plan)) { @($s.Infs | Where-Object { -not $_.Duplicate -and $_.File.Name -ieq $name }) })
+        if ($all.Count -lt 2) { continue }
+        $keep = $all | Sort-Object @{ Expression = { Get-InfDriverVersion -Path $_.File.FullName }; Descending = $true } | Select-Object -First 1
+        foreach ($i in $all) {
+            if (-not [object]::ReferenceEquals($i, $keep)) {
+                $i.Duplicate = $true
+                $i | Add-Member -NotePropertyName Older -NotePropertyValue $true -Force
+            }
+        }
+    }
 }
 
 function New-WinPEDriverStaging {
