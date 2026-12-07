@@ -130,6 +130,11 @@ down, and a reimage from the console stops with the name of the missing
 password. That page is the only place a password is typed. Nothing under
 `config\secrets` is ever copied to the stick.
 
+The Answer Files tab marks such an answer file **Problem** ("saved with another
+console's key"), and building or updating a stick warns about it. Open the answer
+file, type those passwords again and **Save**: they are then encrypted with this
+content root's key, and the stick reads them again.
+
 **The join account is checked before the disk is wiped.** When WinPE can reach
 the domain, it signs in once with the join account (`net use \\<domain>\IPC$`).
 A wrong password, or a locked, disabled or expired account, stops the deploy

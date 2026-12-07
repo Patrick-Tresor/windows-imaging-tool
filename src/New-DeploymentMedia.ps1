@@ -406,6 +406,15 @@ try {
     # The content root that holds config\secrets: its answer file key decrypts the passwords in the answer files.
     $secretRoot = if ($ContentSource) { $ContentSource } else { Split-Path (Split-Path $SettingsPath -Parent) -Parent }
     $answerKey = Get-AnswerKey -ContentRoot $secretRoot
+    # Answer files whose passwords were saved with another key (copied from another content root): WinPE cannot
+    # decrypt them and asks for them, so an Unattended answer file opens the wizard instead of counting down.
+    foreach ($f in @(Get-ChildItem -LiteralPath ([IO.Path]::Combine($secretRoot, 'AnswerFiles')) -Filter *.xml -File -ErrorAction SilentlyContinue)) {
+        try {
+            foreach ($m in @(Get-AnswerKeyMismatch -Answer (Read-AnswerFile -Path $f.FullName -SkipValidation) -Key $answerKey)) {
+                Write-Warning "Answer file $($f.BaseName): the $($m.Label) was saved with another console's key ($($m.KeyId)), so WinPE cannot read it and asks for it. Open the answer file, type it again and Save, then update the stick."
+            }
+        } catch { }
+    }
     # The console's public key: the agent on each PC this WinPE deploys takes only the jobs signed with the console's
     # private key (config\secrets\agent-key.xml, made here the first time; it never goes on a stick).
     try {
