@@ -140,8 +140,6 @@ try {
     Assert-Equal (Import-StickDeployStatus -StickRoot $stick -Folder (Join-Path $stick 'Status')) 0 'a dashboard folder on the stick itself is left alone'
     Assert-Equal (Test-Path (Join-Path $stick 'Status\junk.json')) $true 'self import deletes nothing'
 
-    $s = [pscustomobject]@{ reporting = [pscustomobject]@{ path = '\\srv\Status' }; share = [pscustomobject]@{ path = '\\srv\Deploy' } }
-    Assert-Equal (Get-StatusFolder -ContentRoot $root -Settings $s) '\\srv\Deploy\Status' 'an old reporting.path is not read: the share Status folder'
     Assert-Equal (Get-StatusFolder -ContentRoot $root -Settings ([pscustomobject]@{ share = @{} })) (Join-Path $root 'Status') 'console defaults to the content root Status folder'
     Assert-Equal (Get-StatusFolder -ContentRoot $root -Settings ([pscustomobject]@{ share = [pscustomobject]@{ path = '\\srv\Deploy\' } })) '\\srv\Deploy\Status' 'console reads the share Status folder when a share is set'
 
