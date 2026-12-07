@@ -786,6 +786,8 @@ function Find-ContentRoot {
             $net = Wait-DeployNetwork
             Write-DeployLog "Network after sign-in: $($net.Text)"
         }
+    } else {
+        Write-DeployLog 'Network sign-in (802.1X) is off in Deploy Settings'
     }
     # The server's full name and IP addresses, written when the boot image was built: WinPE may not resolve the short name.
     $hostsPath = [IO.Path]::Combine((Split-Path $SettingsPath -Parent), 'share-hosts.json')
@@ -794,7 +796,16 @@ function Find-ContentRoot {
     # where the server's full name was not known.
     if ($settings.share.path) { $hosts += @(Get-ShareDomainHost -SharePath $settings.share.path -User $cred.User) }
 
-    $used = Connect-DeployShare -LocalName 'Z:' -SharePath $settings.share.path -OtherHosts $hosts -User $cred.User -Password $cred.Password
+    try {
+        $used = Connect-DeployShare -LocalName 'Z:' -SharePath $settings.share.path -OtherHosts $hosts -User $cred.User -Password $cred.Password
+    } catch {
+        # A switch port that only lets signed-in PCs through gives WinPE an address and then drops everything: say
+        # what fixes it when the sign-in is off.
+        if (-not (Test-WiredSignInEnabled $settings) -and $_.Exception.Message -match 'System error 53') {
+            throw "$($_.Exception.Message) If PCs reach the share in Windows but not in WinPE, tick 'Sign in to the wired network with this account (802.1X)' in Deploy Settings and rebuild the stick."
+        }
+        throw
+    }
     Write-DeployLog "Using network content at Z:\ ($used)"
     'Z:\'
 }
