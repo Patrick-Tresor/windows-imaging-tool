@@ -164,26 +164,8 @@
               <TextBlock Style="{StaticResource SectionTitle}" Text="Applications and tasks"/>
             </DockPanel>
             <TextBlock Style="{StaticResource HelpHint}" Text="Installers and scripts the answer files pick from. Double-click to edit; right-click to edit or delete. &#x24D8;"
-                       ToolTip="Applications: an installer with its silent command, detection rules and the PCs it is for, installed at first boot. Tasks: scripts to run during or after a deployment (PowerShell, batch or a program) with arguments, timeout and success exit codes; POSTIMAGE and FIRSTBOOT runs are logged in C:\Windows\Temp\Task-&lt;name&gt;.log on the PC. Answer files pick which ones each PC gets. Find an app online adds one from Microsoft's winget catalog: the PC downloads it from the publisher at install."/>
+                       ToolTip="Applications: an installer with its silent command, detection rules and the PCs it is for, installed at first boot. Tasks: scripts to run during or after a deployment (PowerShell, batch or a program) with arguments, timeout and success exit codes; POSTIMAGE and FIRSTBOOT runs are logged in C:\Windows\Temp\Task-&lt;name&gt;.log on the PC. Answer files pick which ones each PC gets. New application... finds one in Microsoft's winget catalog: the PC downloads it from the publisher at install."/>
           </StackPanel>
-          <!-- Find an app online: at the top of the page. -->
-          <Grid DockPanel.Dock="Top" Margin="0,4,0,10">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="Auto"/>
-              <ColumnDefinition Width="220"/>
-              <ColumnDefinition Width="Auto"/>
-              <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="0" Text="Find an app online:" VerticalAlignment="Center" Margin="0,0,8,0"/>
-            <TextBox x:Name="TxtAppFind" Grid.Column="1" VerticalContentAlignment="Center"
-                     ToolTip="Type the application's name (VLC, 7-Zip, Notepad++, Adobe Reader...) and press Enter or Search"/>
-            <Button x:Name="BtnAppFind" Grid.Column="2" Content="Search" Margin="6,0,0,0" IsDefault="False"/>
-            <ComboBox x:Name="CmbAppFound" Grid.Column="3" Margin="6,0,0,0" IsEnabled="False"
-                      ToolTip="Results from Microsoft's winget catalog: name, id and latest version"/>
-            <Button x:Name="BtnAppFoundAdd" Grid.Column="4" Content="Add" Margin="6,0,0,0" IsEnabled="False" Style="{StaticResource Primary}"
-                    ToolTip="Adds the application: the PC downloads it from the publisher when it installs it and checks the file's SHA256"/>
-          </Grid>
           <WrapPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
             <Button x:Name="BtnAppNew" Content="New application..." Style="{StaticResource Primary}"/>
             <Button x:Name="BtnTaskNew" Content="New task..."/>
@@ -328,44 +310,16 @@
       <TabItem x:Name="TabComputers" Header="Computers">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <DockPanel MinHeight="460" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
-            <StackPanel DockPanel.Dock="Top">
+            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
               <DockPanel>
-                <TextBox x:Name="TxtFilterAd" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4"
-                         ToolTip="Type to keep only the rows that contain the text (any column, case-insensitive); empty shows all rows"/>
+                <!-- One box (Patrick, 2026-12-07): typing filters the list, Enter asks Active Directory again with it. -->
+                <TextBox x:Name="TxtFilterAd" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4" Width="280" Tag="Name or IP (Enter searches)"
+                         ToolTip="Typing keeps only the rows that contain the text. Enter asks Active Directory again: part of a name (LAB), a pattern (LAB-*), an IP address (10.1.2.34), or a name and its IP (GWHZLG3 10.1.2.34) when DNS has an old address. Empty + Enter lists every PC again."/>
                 <TextBlock Style="{StaticResource SectionTitle}" Text="Computers in Active Directory"/>
               </DockPanel>
-              <TextBlock Style="{StaticResource HelpHint}" Text="The computers in your domain. Select PCs that are on and click Reimage; right-click for more. &#x24D8;"
+              <TextBlock Style="{StaticResource HelpHint}" Text="The computers in your domain. Select PCs that are on, right-click and choose Reimage... &#x24D8;"
                          ToolTip="Double-click a PC for its installed apps. Reimage: each PC restarts into WinPE from the network boot image and deploys the answer file unattended, named by the answer file and kept in its OU; progress shows in its row and on the Dashboard. Reimage goes through each PC's agent (put there by deploys that report to the network share, or by Install agent in the right-click menu, which needs PowerShell remoting or file sharing on the PC with your account as administrator); a PC without an agent checking in gets it first, then is reimaged once it checks in. Right-click also has Cancel reimage and the log. The network share and the Active Directory account are set on the Deploy Settings tab."/>
             </StackPanel>
-            <GroupBox DockPanel.Dock="Top" Header="1. Find computers" Padding="12,10" Margin="0,4,0,12">
-              <Grid>
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="120"/><ColumnDefinition Width="240"/><ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <Label Content="Name or IP" VerticalAlignment="Center"/>
-                <TextBox x:Name="TxtAdName" Grid.Column="1" ToolTip="Part of a name (LAB), a pattern (LAB-*), an IP address (10.1.2.34), or a name and its IP (GWHZLG3 10.1.2.34) when DNS has an old address. Empty = all."/>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="16,0,0,0">
-                  <Button x:Name="BtnAdSearch" MinWidth="120" Content="Search" Margin="0,0,10,0"/>
-                </StackPanel>
-              </Grid>
-            </GroupBox>
-            <GroupBox DockPanel.Dock="Bottom" Header="2. Reimage the selected PCs" Padding="12,10" Margin="0,12,0,0">
-              <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="14"/><RowDefinition/></Grid.RowDefinitions>
-                <Label Content="Answer file" VerticalAlignment="Center"/>
-                <ComboBox x:Name="CmbAdAnswer" Grid.Column="1" Width="260" HorizontalAlignment="Left"/>
-                <!-- When: now, or at a time of day (the next time the clock shows it): each PC's agent keeps the job and
-                     restarts the PC then, so it can run at night (Patrick, 2026-11-30). -->
-                <Label Grid.Row="2" Content="When" VerticalAlignment="Center"/>
-                <ComboBox x:Name="CmbAdWhen" Grid.Row="2" Grid.Column="1" Width="260" HorizontalAlignment="Left" IsEditable="True"
-                          ToolTip="Now, or a time of day such as 20:00 (today, or tomorrow when it has passed). Each PC's agent restarts it at that time; the PCs must stay on. Type another time if you like."/>
-                <!-- Buttons go onto a second line when the window is narrow. -->
-                <WrapPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,-6">
-                  <Button x:Name="BtnAdReimage" MinWidth="120" Content="Reimage..." Style="{StaticResource Primary}" Margin="0,0,10,6"/>
-                </WrapPanel>
-              </Grid>
-            </GroupBox>
             <DataGrid x:Name="GridAd" IsReadOnly="True" SelectionMode="Extended" MinHeight="100">
               <DataGrid.Columns>
                 <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="120"/>

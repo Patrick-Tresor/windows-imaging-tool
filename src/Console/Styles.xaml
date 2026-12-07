@@ -644,7 +644,8 @@
             <Grid>
               <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{StaticResource FaintBrush}"
                          Margin="11,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False"/>
-              <TextBlock x:Name="Placeholder" Text="Filter rows" Foreground="{StaticResource FaintBrush}" Margin="32,0,0,0"
+              <!-- Placeholder: the box's Tag when it has one (the Computers tab's box also searches), else Filter rows. -->
+              <TextBlock x:Name="Placeholder" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, TargetNullValue='Filter rows'}" Foreground="{StaticResource FaintBrush}" Margin="32,0,0,0"
                          VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed"/>
               <ScrollViewer x:Name="PART_ContentHost" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
             </Grid>

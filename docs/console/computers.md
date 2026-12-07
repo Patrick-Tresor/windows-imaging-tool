@@ -4,7 +4,7 @@
 
 The computers in your Active Directory, to reimage them over
 the network (see [Reimage computers from Active Directory](#reimage-computers-from-active-directory)).
-**Reimage...** is under the list; right-click PCs for **Reimage...**, **Cancel reimage**, **Install agent**,
+Right-click PCs for **Reimage...**, **Cancel reimage**, **Install agent**,
 **On the PC** (**Install an app...**, **Run a task...**, **Restart...**, **Rename...**, through the PC's agent, see
 below), **Look up** (**Deploy history**: every deployment of that PC with date, result, answer file, image and
 time; **BitLocker recovery key** and **LAPS password**, read from the PC's computer account, the newest key or
@@ -31,13 +31,14 @@ on the ones you pick, with nobody at the PCs.
    none is set there). Not joined to the domain? Type a **Domain controller**
    in Deploy Settings, section 3 (Active Directory). The domain comes from the domain controller's
    full name (`dc01.corp.local`), the account (`user@corp.local`) or the
-   console PC. If it could not connect, the first **Search** tries again.
-2. Optionally type part of a name (`LAB` or `LAB-*`), an IP address, or a name
-   and its IP (`GWHZLG3 10.1.2.34`) when DNS has an old address, and
-   **Search**. The whole domain is searched. Servers, domain controllers and disabled accounts
+   console PC. If it could not connect, press Enter in the box over the list to try again.
+2. One box over the list (**Name or IP**): typing keeps only the rows that contain the text. Enter asks
+   Active Directory again with it: part of a name (`LAB` or `LAB-*`), an IP address, or a name
+   and its IP (`GWHZLG3 10.1.2.34`) when DNS has an old address; the list then shows what it found, the box
+   empties and the status line says what was searched (Enter on the empty box lists every PC again). The whole domain is searched. Servers, domain controllers and disabled accounts
    are left out. Each row shows the IP address, OU, Windows version, last
    logon and its agent. A PC with no agent checking in gets a network check on
-   every Search (Search again to check again); a PC whose agent checks in is not
+   every search (press Enter again to check again); a PC whose agent checks in is not
    checked, since Reimage goes through the agent. The list shows right away; the **Agent** column of a PC with no agent says
    **None, checking...** while the network check runs in the background (a few seconds, however many PCs), then
    fills in. A PC with several
@@ -71,8 +72,9 @@ on the ones you pick, with nobody at the PCs.
    minutes, a card in the Progress window; the reimage starts when it is done).
    It is WinPE with the deploy tool in `Boot\` on the content root, without a
    WinPE password (nobody is there to type it).
-4. Select the PCs (Ctrl+click, Shift+click), pick the answer file and click
-   **Reimage...**. Each PC is named by the answer file (for example its serial) and joins back into the OU it is in;
+4. Select the PCs (Ctrl+click, Shift+click), right-click and choose **Reimage...**. One window
+   shows the PCs, the **Answer file** and **When** (both remembered for the next time), and what will
+   happen to them; **Erase and reimage** starts it. Each PC is named by the answer file (for example its serial) and joins back into the OU it is in;
    its old computer account stays in Active Directory if the name changed.
    Reimage goes through each PC's agent only. A PC without an agent checking in
    gets it first (as with **Install agent**, while the network boot image builds
@@ -88,7 +90,7 @@ on the ones you pick, with nobody at the PCs.
    console is open; then try again).
    **Files only on these PCs**: each agent counts, about once an hour, the files in every profile's
    Desktop, Documents and Downloads (not shortcuts, not OneDrive files or folders moved to OneDrive, not
-   system profiles). The Reimage confirmation names the PCs and users that have some, for example
+   system profiles). The Reimage window names the PCs and users that have some, for example
    `PC-114: jdoe: 34 file(s), 120 MB`, so they can be copied first. Nothing is copied for you.
 
 For each PC, the console (Start-RemoteReimage.ps1): checks from its agent's

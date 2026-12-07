@@ -56,9 +56,10 @@ foreach ($b in 'TxtAnswerIssues', 'TxtLibIssues') {
     Assert-Equal ($code -match "\`$ui\.$b\.Visibility = if \(\`$ui\.$b\.Text\)") $true "$b shows when it has text"
 }
 
-# Search bars at the top of their page.
-$appFind = $byName['TxtAppFind'].ParentNode
-Assert-Equal $appFind.GetAttribute('DockPanel.Dock') 'Top' 'Find an app online is at the top of Apps and Tasks'
+# Find an app online is inside New application... (Patrick, 2026-12-07), like Driver Library's Add a pack...
+foreach ($n in 'TxtAppFind', 'BtnAppFind', 'CmbAppFound', 'BtnAppFoundAdd') { Assert-Equal $byName.ContainsKey($n) $false "Apps and Tasks: no $n on the page (New application... has it)" }
+$newApp = Get-Content -Raw -LiteralPath (Join-Path $console 'NewAppWindow.ps1')
+Assert-Equal ($newApp -match 'Find-WingetPackage' -and $code -match '(?s)function New-App \{.*?Show-NewAppDialog.*?New-AppFromWinget') $true 'New application... finds the app online and adds it, or opens the builder'
 
 # Build media and Save: outside the page's scrolling part, so always visible.
 foreach ($b in 'BtnBuild', 'BtnSettingsSave') {
@@ -148,5 +149,17 @@ $cmpArgs = Get-ImageCompareArguments -ScriptPath 'C:\t\Compare-ImageVersions.ps1
 Assert-Equal (($cmpArgs -join ' ') -match '-NoOpen -ReportPath "C:\\Root\\Logs\\COMPARE-Win11_x\.txt"$') $true 'the console names the report and tells the script not to open Notepad'
 $cmpScript = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Compare-ImageVersions.ps1')
 Assert-Equal ($cmpScript -match '\$report = if \(\$ReportPath\) \{ \$ReportPath \}') $true 'Compare-ImageVersions.ps1 saves to -ReportPath'
+
+# Reimage: one window (PCs, answer file, when, what happens) from the right-click menu; no panel under the list.
+foreach ($n in 'CmbAdAnswer', 'CmbAdWhen', 'BtnAdReimage') { Assert-Equal $byName.ContainsKey($n) $false "Computers tab: no $n (the Reimage window has it)" }
+$reimage = [regex]::Match($code, "(?s)function Start-AdReimage \{.*?\n\}").Value
+Assert-Equal ($reimage -match 'Show-ReimageDialog' -and $reimage -notmatch 'Confirm-Action') $true 'Reimage... asks in one window, with no Yes/No after it'
+$reimageWin = Get-Content -Raw -LiteralPath (Join-Path $console 'ReimageWindow.ps1')
+Assert-Equal ($reimageWin -match 'Get-ReimageStartTime' -and $reimageWin -match 'BtnReimageGo\.IsEnabled') $true 'the Reimage window checks the answer file and time before Erase and reimage'
+
+# Computers tab: one box over the list filters as you type; Enter asks Active Directory again with it.
+foreach ($n in 'TxtAdName', 'BtnAdSearch') { Assert-Equal $byName.ContainsKey($n) $false "Computers tab: no $n (the box over the list searches)" }
+Assert-Equal ($code -match 'ConvertFrom-AdSearchText \$ui\.TxtFilterAd\.Text' -and $code -match "TxtFilterAd\.Add_KeyDown\(\{ param\(\`$sender, \`$e\) if \(\`$e\.Key -eq 'Return'\)") $true 'Enter in the Computers box searches Active Directory with its text'
+Assert-Equal ($byName['TxtFilterAd'].GetAttribute('Tag') -like 'Name or IP*') $true 'the Computers box says it takes a name or IP'
 
 Complete-Tests 'All console page tests passed.'

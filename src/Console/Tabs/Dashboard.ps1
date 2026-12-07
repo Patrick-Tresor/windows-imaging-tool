@@ -36,7 +36,7 @@ function Show-DashPcOnComputers {
     $ui.Tabs.SelectedItem = $ui.TabComputers
     if (@($ui.GridAd.ItemsSource | Where-Object { "$($_.Name)" -eq $name })) { Select-AdRow $name; return }
     # Not listed yet: searched in the background, selected when the list shows.
-    $ui.TxtAdName.Text = $name
+    $ui.TxtFilterAd.Text = $name
     Search-AdComputers -Select $name
 }
 

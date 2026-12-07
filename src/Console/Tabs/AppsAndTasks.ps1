@@ -33,7 +33,22 @@ function Edit-LibraryRow($Row) {
     if ($Row.Kind -eq 'Task') { Edit-Task $Row.Name } else { Edit-App $Row.Name }
 }
 
-$ui.BtnAppNew.Add_Click({ Invoke-Safely { if (Test-RootReady) { Edit-App } } })
+function New-App {
+    # New application...: found online (winget's catalog gives the publisher's download address and the file's SHA256)
+    # or from installer files you have (the application builder).
+    if (-not (Test-RootReady)) { return }
+    $pick = Show-NewAppDialog -Owner $window
+    if (-not $pick) { return }
+    if ($pick.From -eq 'files') { Edit-App; return }
+    $p = $pick.Package
+    $window.Cursor = [Windows.Input.Cursors]::Wait
+    try { $d = New-AppFromWinget -AppRoot (Join-Path $script:root 'Applications') -Id $p.Id -Version $p.Version -DisplayName $p.Name }
+    finally { $window.Cursor = $null }
+    Update-Library; Update-Answers
+    $ui.GridLibrary.SelectedItem = @($ui.GridLibrary.ItemsSource | Where-Object { $_.Kind -eq 'Application' -and $_.Name -eq $d.name })[0]
+    Set-Status "Added $($d.name) $($p.Version): the PC downloads it from the publisher when it installs it"
+}
+$ui.BtnAppNew.Add_Click({ Invoke-Safely { New-App } })
 $ui.BtnTaskNew.Add_Click({ Invoke-Safely { if (Test-RootReady) { Edit-Task } } })
 $ui.GridLibrary.Add_MouseDoubleClick({ Invoke-Safely { Edit-LibraryRow $ui.GridLibrary.SelectedItem } })
 # Right-click an application or a task: Edit, Delete (also the Delete key).
@@ -43,38 +58,6 @@ $ui.GridLibrary.Add_MouseDoubleClick({ Invoke-Safely { Edit-LibraryRow $ui.GridL
     @{ Header = 'Delete'; Click = { param($g) Remove-LibraryRow $g.SelectedItem } }
 ))
 Add-RowDeleteKey -DataGrid $ui.GridLibrary -Action { param($g) Remove-LibraryRow $g.SelectedItem }
-
-# Find an app online: winget's catalog gives the publisher's download address and the file's SHA256.
-$script:appFound = @()
-function Find-AppOnline {
-    $query = $ui.TxtAppFind.Text.Trim()
-    if (-not $query) { Set-Status 'Type the name of an application to find.'; return }
-    $ui.CmbAppFound.Items.Clear(); $ui.CmbAppFound.IsEnabled = $false; $ui.BtnAppFoundAdd.IsEnabled = $false
-    Set-Status "Searching the winget catalog for $query..."
-    $window.Cursor = [Windows.Input.Cursors]::Wait
-    try { $script:appFound = @(Find-WingetPackage -Query $query) }
-    finally { $window.Cursor = $null }
-    foreach ($p in $script:appFound) { [void]$ui.CmbAppFound.Items.Add("$($p.Name)  ($($p.Id) $($p.Version))") }
-    if (-not $script:appFound.Count) { Set-Status "Nothing found online for $query. Try another name."; return }
-    $ui.CmbAppFound.SelectedIndex = 0; $ui.CmbAppFound.IsEnabled = $true; $ui.BtnAppFoundAdd.IsEnabled = $true
-    $ui.CmbAppFound.IsDropDownOpen = $script:appFound.Count -gt 1
-    Set-Status "$($script:appFound.Count) found for $query. Pick one and click Add."
-}
-$ui.BtnAppFind.Add_Click({ Invoke-Safely { Find-AppOnline } })
-$ui.TxtAppFind.Add_KeyDown({ param($s, $e)
-    if ($e.Key -eq [Windows.Input.Key]::Return) { $e.Handled = $true; Invoke-Safely { Find-AppOnline } } })
-$ui.BtnAppFoundAdd.Add_Click({ Invoke-Safely {
-    if (-not (Test-RootReady)) { return }
-    $i = $ui.CmbAppFound.SelectedIndex
-    if ($i -lt 0 -or $i -ge $script:appFound.Count) { return }
-    $p = $script:appFound[$i]
-    $window.Cursor = [Windows.Input.Cursors]::Wait
-    try { $d = New-AppFromWinget -AppRoot (Join-Path $script:root 'Applications') -Id $p.Id -Version $p.Version -DisplayName $p.Name }
-    finally { $window.Cursor = $null }
-    Update-Library; Update-Answers
-    $ui.GridLibrary.SelectedItem = @($ui.GridLibrary.ItemsSource | Where-Object { $_.Kind -eq 'Application' -and $_.Name -eq $d.name })[0]
-    Set-Status "Added $($d.name) $($p.Version): the PC downloads it from the publisher when it installs it"
-} })
 
 $ui.GridLibrary.Add_SelectionChanged({
     $row = $ui.GridLibrary.SelectedItem

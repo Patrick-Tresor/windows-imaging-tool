@@ -1,0 +1,34 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Reimage" Width="620" Height="520" MinWidth="460" MinHeight="360"
+        WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" FontSize="13" Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextBrush}">
+  <!-- Computers tab, Reimage...: the selected PCs, the answer file, when, and what happens to them, in one window
+       (Show-ReimageDialog in ReimageWindow.ps1). It replaces the tab's Reimage panel and the Yes/No question after it. -->
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,12">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button x:Name="BtnReimageGo" Content="Erase and reimage" Style="{StaticResource Primary}" IsEnabled="False"/>
+          <Button x:Name="BtnReimageCancel" Content="Cancel" Margin="0" IsCancel="True"/>
+        </StackPanel>
+        <TextBlock x:Name="TxtReimageProblem" VerticalAlignment="Center" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" Margin="0,0,12,0"/>
+      </DockPanel>
+    </Border>
+    <DockPanel Margin="20,16">
+      <TextBlock x:Name="TxtReimageHeading" DockPanel.Dock="Top" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+      <TextBlock x:Name="TxtReimagePcs" DockPanel.Dock="Top" Margin="0,4,0,12" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+      <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
+        <Label Content="Answer file" VerticalAlignment="Center"/>
+        <ComboBox x:Name="CmbReimageAnswer" Grid.Column="1" Width="280" HorizontalAlignment="Left"/>
+        <!-- When: now, or a time of day (the next time the clock shows it): each PC's agent keeps the job and restarts
+             the PC then, so it can run at night (Patrick, 2026-11-30). -->
+        <Label Grid.Row="2" Content="When" VerticalAlignment="Center"/>
+        <ComboBox x:Name="CmbReimageWhen" Grid.Row="2" Grid.Column="1" Width="280" HorizontalAlignment="Left" IsEditable="True"
+                  ToolTip="Now, or a time of day such as 20:00 (today, or tomorrow when it has passed). Each PC's agent restarts it at that time; the PCs must stay on. Type another time if you like."/>
+      </Grid>
+      <TextBox x:Name="TxtReimageNotes" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" BorderThickness="1"/>
+    </DockPanel>
+  </DockPanel>
+</Window>
