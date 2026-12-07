@@ -3,16 +3,16 @@
 [Back to the README](../../README.md)
 
 One list of application packs and task scripts, with
-when each runs. **New application...** asks first: **Find it online** adds an application from the winget
-catalog (see Find an app online below), **Installer files I have** opens the pack builder. **New task...** opens
-the task editor; double-click a row (or right-click, **Edit...**) to change it, right-click **Delete**
+when each runs. **New...** asks first: **Find it online** adds an application from the winget
+catalog (see Find an app online below), **Installer files I have** opens the pack builder, **A task (script)** opens
+the task editor. Double-click a row (or right-click, **Edit...**) to change it, right-click **Delete**
 (or the Delete key) to delete it. The selected row's install command and detection show under the list.
 
 ## Applications
 
 **Applications** are packs: a folder under `Applications\` with the installer
 (and any files it needs) and an `app.json`. Build them on the **Apps and Tasks**
-tab, or with **New application...** in the answer file editor:
+tab (**New...** > **Installer files I have**), or with **New application...** in the answer file editor:
 
 1. Pick the installer file, or a folder when it needs files next to it.
    The editor reads its type at once (MSI, MSIX, NSIS, Inno Setup, InstallShield, WiX
@@ -24,7 +24,7 @@ tab, or with **New application...** in the answer file editor:
 2. Or pick a **template** from `config\app-templates.json` (it fills the form in at once,
    and an installer that matches one picks it by itself). There are templates
    for Lenovo System Update, Dell Command Update, the .NET 8 Desktop Runtime and VLC. For anything
-   else (Teams, Zoom, Chrome, Firefox...), use **New application...** > **Find it online**.
+   else (Teams, Zoom, Chrome, Firefox...), use **New...** > **Find it online**.
 3. Check the **install command**, success exit codes and timeout (3010 and 1641
    always mean "installed, restart needed").
 4. Add **detection** rules: MSI product code, program name in Programs and
@@ -78,14 +78,14 @@ two minutes), and a failed download marks the application failed in
 `FirstBoot.log`. A link the server refuses (HTTP 403, 404...) is not tried
 again, and once one download found no internet, the next applications try only
 once.
-To make one, click **New application...** on the Apps and Tasks tab and pick the
+To make one, click **New...** > **Installer files I have** on the Apps and Tasks tab and pick the
 template with the installer left empty: the pack gets the publisher's
 link. A pack's details on the Apps and
 Tasks tab show where it downloads from, and the builder's **Download from**
 box takes any other address. When the installer file is
 in the pack folder anyway, it is used and nothing is downloaded.
 
-**Find an app online** (**New application...** > **Find it online**) is for every other
+**Find an app online** (**New...** > **Find it online**) is for every other
 application: type its name (VLC, 7-Zip, Notepad++, Adobe Reader...), press
 Enter or click **Search**, pick the right result and click **Add**. The
 search uses Microsoft's winget catalog, so the console PC needs winget (App
@@ -111,7 +111,7 @@ output); when winget itself fails, the status line says why instead of
 ## Tasks
 
 **Tasks** are scripts kept in the task library: a folder under `Tasks\` with the
-script (and any files it needs) and a `task.json`. Make them on the **Apps and Tasks** tab (**New task...**),
+script (and any files it needs) and a `task.json`. Make them on the **Apps and Tasks** tab (**New...** > **A task (script)**),
 or with **New task...** on the answer file editor's Tasks page:
 
 1. Start from a **template** (`config\task-templates.json`): sync the clock,

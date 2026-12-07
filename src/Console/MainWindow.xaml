@@ -92,7 +92,6 @@
               <DataGridTextColumn Header="Used by" Binding="{Binding UsedBy}" Width="2*"/>
               <DataGridTextColumn Header="Size (GB)" Binding="{Binding SizeGB}" Width="90"/>
               <DataGridTextColumn Header="Earlier versions" Binding="{Binding Versions}" Width="110"/>
-              <DataGridTextColumn Header="Modified" Binding="{Binding Modified, StringFormat=yyyy-MM-dd HH:mm}" Width="130"/>
               <DataGridTextColumn Header="Last updated" Binding="{Binding Updated}" Width="2*">
                 <DataGridTextColumn.ElementStyle>
                   <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding UpdatedDetail}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
@@ -164,11 +163,10 @@
               <TextBlock Style="{StaticResource SectionTitle}" Text="Applications and tasks"/>
             </DockPanel>
             <TextBlock Style="{StaticResource HelpHint}" Text="Installers and scripts the answer files pick from. Double-click to edit; right-click to edit or delete. &#x24D8;"
-                       ToolTip="Applications: an installer with its silent command, detection rules and the PCs it is for, installed at first boot. Tasks: scripts to run during or after a deployment (PowerShell, batch or a program) with arguments, timeout and success exit codes; POSTIMAGE and FIRSTBOOT runs are logged in C:\Windows\Temp\Task-&lt;name&gt;.log on the PC. Answer files pick which ones each PC gets. New application... finds one in Microsoft's winget catalog: the PC downloads it from the publisher at install."/>
+                       ToolTip="Applications: an installer with its silent command, detection rules and the PCs it is for, installed at first boot. Tasks: scripts to run during or after a deployment (PowerShell, batch or a program) with arguments, timeout and success exit codes; POSTIMAGE and FIRSTBOOT runs are logged in C:\Windows\Temp\Task-&lt;name&gt;.log on the PC. Answer files pick which ones each PC gets. New... adds an application (from installer files you have, or found in Microsoft's winget catalog: the PC then downloads it from the publisher at install) or a task."/>
           </StackPanel>
           <WrapPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
-            <Button x:Name="BtnAppNew" Content="New application..." Style="{StaticResource Primary}"/>
-            <Button x:Name="BtnTaskNew" Content="New task..."/>
+            <Button x:Name="BtnAppNew" Content="New..." Style="{StaticResource Primary}"/>
           </WrapPanel>
           <!-- The selected row's details; shown only while a row is selected, in red when it has a problem. -->
           <TextBox x:Name="TxtLibIssues" DockPanel.Dock="Bottom" MaxHeight="90" Margin="0,10,0,0" IsReadOnly="True" Visibility="Collapsed"
