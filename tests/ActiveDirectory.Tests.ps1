@@ -123,4 +123,11 @@ Assert-Equal $ll.Password 'OldLaps1' 'LAPS: legacy LAPS password'
 Assert-Equal $ll.Kind 'Legacy LAPS' 'LAPS: legacy kind'
 Assert-Equal (ConvertFrom-LapsProperties @{ cn = 'PC01' }) $null 'LAPS: none saved'
 
+# With a domain controller set, the search base is that DC's own domain (RootDSE), not one guessed from the account or
+# this PC: a wrong guess made the DC answer 'A referral was returned from the server' (Patrick, 2026-12-07).
+$adSrc = Get-Content -Raw ([IO.Path]::Combine($PSScriptRoot, '..', 'src', 'ActiveDirectory.psm1'))
+$getComputers = [regex]::Match($adSrc, '(?s)function Get-AdComputers \{.*?\r?\n\}').Value
+Assert-Equal ($getComputers -match 'Get-AdNamingContext -Server') $true 'Get-AdComputers reads the domain from the domain controller'
+Assert-Equal ($adSrc -match "RootDSE") $true 'from its RootDSE'
+
 Complete-Tests 'All Active Directory tests passed.'

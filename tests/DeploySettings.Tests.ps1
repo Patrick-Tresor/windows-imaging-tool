@@ -67,6 +67,19 @@ try {
     Assert-Equal ("$((Get-DeploySettings -ContentRoot $root).winpeChangedAt)" -match '^\d{4}-\d\d-\d\d \d\d:\d\d$') $true 'and the time of that change is saved, for the stick banner'
     Assert-Equal (Get-SharePassword -ContentRoot $root) 'N3w-Pass!' 'the typed password is saved'
 
+    # deploy-settings.json copied to a new content root (new key, Patrick 2026-12-07): the old password can't be read,
+    # so it does not count as saved and the page asks for it again.
+    $keyFile = Join-ContentPath $root 'config\secrets\answer-key.txt'
+    $realKey = [IO.File]::ReadAllText($keyFile)
+    [IO.File]::WriteAllText($keyFile, (New-AnswerKey))
+    $v = Get-DeploySettingsView -ContentRoot $root
+    Assert-Equal "$($v.PasswordSaved) $($v.PasswordOtherKey)" 'False True' 'a password saved with another key is not saved, and says why'
+    Assert-Equal ($null -eq (Get-SharePassword -ContentRoot $root)) $true 'and is not read (no error)'
+    $p = @(Get-DeploySettingsProblems -SharePath '\\SRV01\Deploy' -ShareUser 'CORP\svc-deploy' -PasswordSaved $v.PasswordSaved)
+    Assert-Equal ($p[0]) 'Type the password of CORP\svc-deploy.' 'so Save asks for it again'
+    [IO.File]::WriteAllText($keyFile, $realKey)
+    Assert-Equal (Get-SharePassword -ContentRoot $root) 'N3w-Pass!' 'back with the right key, it reads again'
+
     # WinPE reads it from the boot image's copy of the settings with the answer file key, no passwordFile needed.
     Set-DeployLogPath -Path (Join-Path $root 'test.log')
     $key = Get-AnswerKey -ContentRoot $root

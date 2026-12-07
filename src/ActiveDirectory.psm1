@@ -178,10 +178,19 @@ function Invoke-AdSearch {
         foreach ($p in $Properties) { [void]$searcher.PropertiesToLoad.Add($p) }
         $results = $searcher.FindAll()
         try { foreach ($r in $results) { , $r.Properties } } finally { $results.Dispose() }
-    } catch [Runtime.InteropServices.COMException] {
-        # 0x8007203A: the server is not operational; 0x8007052E: wrong user name or password.
-        throw "Active Directory did not answer at $Path`: $($_.Exception.Message.Trim())"
+    } catch {
+        # 0x8007203A: the server is not operational; 0x8007052E: wrong user name or password. PowerShell can wrap the
+        # COM error ("...while retrieving member Dispose": the results are read lazily), so the innermost one is shown.
+        $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
+        throw "Active Directory did not answer at $Path`: $("$($e.Message)".Trim())"
     } finally { $searcher.Dispose(); $entry.Dispose() }
+}
+
+function Get-AdNamingContext {
+    # The DN of the domain a domain controller holds (DC=corp,DC=local), read from its RootDSE; '' when it can't be read.
+    param([Parameter(Mandatory)][string]$Server, [pscredential]$Credential)
+    $entry = New-AdDirectoryEntry -Path "LDAP://$($Server.Trim())/RootDSE" -Credential $Credential
+    try { "$($entry.Properties['defaultNamingContext'].Value)" } catch { '' } finally { $entry.Dispose() }
 }
 
 function Get-AdComputers {
@@ -200,8 +209,13 @@ function Get-AdComputers {
         [switch]$IncludeServers,
         [pscredential]$Credential
     )
-    if (-not $Domain) { $Domain = Get-AdDefaultDomain }
-    $base = if ($SearchBase) { $SearchBase } else { ConvertTo-DomainDN $Domain }
+    # With a domain controller set, its own domain is read from it (RootDSE): a domain guessed from the account or
+    # this PC can be another one, and the DC then answers "A referral was returned from the server" (2026-12-07).
+    $base = if ($SearchBase) { $SearchBase } elseif ("$Server".Trim()) { Get-AdNamingContext -Server $Server -Credential $Credential }
+    if (-not $base) {
+        if (-not $Domain) { $Domain = Get-AdDefaultDomain }
+        $base = ConvertTo-DomainDN $Domain
+    }
     if (-not $base) { throw 'Type the domain name (for example corp.local): this PC is not joined to a domain.' }
     $filter = Get-AdComputerFilter -Name $Name -IncludeDisabled:$IncludeDisabled -IncludeServers:$IncludeServers
     $props = 'name', 'cn', 'dNSHostName', 'operatingSystem', 'operatingSystemVersion', 'lastLogonTimestamp', 'userAccountControl', 'description', 'distinguishedName'
@@ -339,5 +353,5 @@ function Resolve-AdComputerNameFromIp {
 
 Export-ModuleMember -Function ConvertTo-DomainDN, Split-AdDN, Get-AdParentDN, ConvertTo-AdFriendlyPath, Get-AdJoinOU,
     ConvertTo-LdapFilterValue, Get-AdComputerFilter, Get-AdLdapPath, ConvertFrom-AdFileTime, ConvertFrom-AdComputerProperties,
-    Get-AdDomainFromAccount, Resolve-AdDomain, Get-AdDefaultDomain, Get-AdComputers,
+    Get-AdDomainFromAccount, Resolve-AdDomain, Get-AdDefaultDomain, Get-AdNamingContext, Get-AdComputers,
     ConvertFrom-AdSearchText, Remove-AdComputerAccount, ConvertFrom-BitLockerKeyProperties, Get-AdBitLockerKeys, ConvertFrom-LapsProperties, Get-AdLapsPassword, ConvertFrom-NbtstatOutput, Resolve-AdComputerNameFromIp

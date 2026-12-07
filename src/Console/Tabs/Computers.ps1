@@ -47,7 +47,10 @@ function Get-AdCredential {
     $share = Get-ShareAccount
     if (-not $share) { return $null }
     $pw = Get-SharePassword -ContentRoot $script:root
-    if (-not $pw) { throw "No password saved for $($share.ShareUser) on the Deploy Settings tab. Save it there first." }
+    if (-not $pw) {
+        if ($share.PasswordOtherKey) { throw "The password of $($share.ShareUser) was saved with the old content root's key. Type it again on Deploy Settings and Save." }
+        throw "No password saved for $($share.ShareUser) on the Deploy Settings tab. Save it there first."
+    }
     [pscredential]::new($share.ShareUser, (ConvertTo-SecureString $pw -AsPlainText -Force))
 }
 

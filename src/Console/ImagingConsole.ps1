@@ -391,6 +391,7 @@ function Update-Settings {
     $ui.TxtShareUser.Text = $v.ShareUser
     $ui.PwdShare.Password = ''
     $script:sharePwSaved = $v.PasswordSaved
+    $script:sharePwOtherKey = $v.PasswordOtherKey
     $ui.TxtShareTest.Text = ''
     $ui.TxtSettingsProblem.Text = ''
     $c = if ($s.PSObject.Properties['checks'] -and $s.checks) { $s.checks } else { [pscustomobject]@{} }
@@ -441,6 +442,7 @@ function Update-SettingsState {
     $ui.PnlShareAccount.Opacity = if ($share) { 1 } else { 0.5 }
     $ui.TxtSharePwState.Text = if ($ui.PwdShare.Password) { 'New password, saved when you click Save.' }
                                elseif ($script:sharePwSaved) { 'Password saved.' }
+                               elseif ($script:sharePwOtherKey) { 'Saved with the old content root''s key: type it again and Save.' }
                                elseif ($ui.TxtShareUser.Text.Trim()) { 'No password saved yet.' }
                                else { '' }
 }
