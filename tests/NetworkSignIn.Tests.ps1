@@ -76,6 +76,8 @@ Import-Module (Join-Path $repo 'src/AdkCheck.psm1') -Force
 Assert-Equal ((Get-WinPEComponentNames) -contains 'WinPE-Dot3Svc') $true 'boot image has Wired AutoConfig'
 $common = [IO.File]::ReadAllText((Join-Path $repo 'src/DeployCommon.psm1'))
 $find = $common.Substring($common.IndexOf('function Find-ContentRoot'))
+Assert-Equal ($find -match "Network sign-in \(802\.1X\) is off in Deploy Settings") $true 'the log says when the sign-in is off'
+Assert-Equal ($find -match "tick 'Sign in to the wired network with this account \(802\.1X\)'") $true 'error 53 with the sign-in off points to the tick box'
 Assert-Equal ($find.IndexOf('Connect-WiredSignIn') -gt 0 -and $find.IndexOf('Connect-WiredSignIn') -lt $find.IndexOf('Connect-DeployShare -LocalName')) $true 'signs in before mapping the share'
 
 Complete-Tests 'All network sign-in tests passed.'
