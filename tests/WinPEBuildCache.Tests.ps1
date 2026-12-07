@@ -95,19 +95,13 @@ try {
     $flat = Get-WinPEPackCopyPlan -PackPath $hp
     Assert-Equal $flat.FileCount 2 'stick: a pack without architecture folders is copied whole'
 
-    # AMD RAID in two versions (HP's pack has 7.2 and 9.3, Dell's another): only the newest goes in.
-    $amdHp = Join-Path $root 'packs/HP-AMD'
-    $amdDell = Join-Path $root 'packs/Dell-AMD'
-    New-TextFile (Join-Path $amdHp 'AMD_RAID_7.2/rcbottom.inf') "[Version]`r`nDriverVer = 03/01/2022,7.2.0.57`r`n"
-    New-TextFile (Join-Path $amdHp 'AMD_RAID_7.2/rcraid.inf') "[Version]`r`nDriverVer=03/01/2022,7.2.0.57`r`n"
-    New-TextFile (Join-Path $amdHp 'AMD_RAID_9.3/rcbottom.inf') "[Version]`r`nDriverVer = 05/14/2024,9.3.0.206 ; newest`r`n"
-    New-TextFile (Join-Path $amdHp 'AMD_RAID_9.3/rcraid.inf') "[Version]`r`nDriverVer = 05/14/2024,9.3.0.206`r`n"
-    New-TextFile (Join-Path $amdDell 'e1d2.inf') 'nic2'
-    [IO.File]::WriteAllText((Join-Path $amdDell 'rcbottom.inf'), "[Version]`r`nDriverVer = 01/01/2023,9.2.0.120`r`n", [Text.Encoding]::Unicode)
-    $amdPlan = @(Get-WinPEDriverPlan -Sources @([pscustomobject]@{ Name = 'Dell'; Path = $amdDell }, [pscustomobject]@{ Name = 'HP'; Path = $amdHp }))
-    $kept = @($amdPlan | ForEach-Object { @($_.Infs | Where-Object { -not $_.Duplicate }) } | ForEach-Object { ($_.File.FullName -replace '\\', '/') -replace '^.*/packs/', 'packs/' } | Sort-Object)
-    Assert-Equal ($kept -join ',') 'packs/Dell-AMD/e1d2.inf,packs/HP-AMD/AMD_RAID_9.3/rcbottom.inf,packs/HP-AMD/AMD_RAID_9.3/rcraid.inf' 'plan: one AMD RAID version, the newest (UTF-16 .inf read too)'
-    Assert-Equal (@($amdPlan | ForEach-Object { @($_.Infs | Where-Object { $_.PSObject.Properties['Older'] }) }).Count) 3 'plan: older AMD RAID versions marked Older'
+    # AMD RAID (rcbottom boot filter) never goes into WinPE: it stopped the boot manager before WinPE started.
+    $amd = Join-Path $root 'packs/HP-AMD'
+    New-TextFile (Join-Path $amd 'AMD_RAID_9.3/rcbottom.inf') 'bottom'
+    New-TextFile (Join-Path $amd 'AMD_RAID_9.3/RCRAID.INF') 'raid'
+    New-TextFile (Join-Path $amd 'AMD_RAID_9.3/rccfg.inf') 'cfg'
+    New-TextFile (Join-Path $amd 'nic/e1d2.inf') 'nic2'
+    Assert-Equal ((@(Get-WinPEDriverInfs -Folder $amd) | ForEach-Object Name) -join ',') 'e1d2.inf' 'plan: AMD RAID left out of WinPE'
 
     # One staging folder for one DISM run: each picked driver once, with its files, nothing else DISM would add.
     $extra = Join-Path $root 'packs/Extra'

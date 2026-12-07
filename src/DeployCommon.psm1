@@ -234,11 +234,11 @@ function Get-HardwareIdentity {
 
 function Get-WinPEDriverInfs {
     # The .inf files to load in WinPE from a folder: the x64 ones when the folder has per-architecture
-    # subfolders (Dell's WinPE packs have x64 and x86), otherwise all of them.
+    # subfolders (Dell's WinPE packs have x64 and x86), otherwise all of them. Never $script:WinPEExcludedInfs (AMD RAID).
     param([Parameter(Mandatory)][string]$Folder)
     if (-not (Test-Path $Folder)) { return @() }
     $base = (Resolve-Path $Folder).ProviderPath.TrimEnd('\', '/')
-    $infs = @(Get-ChildItem -Path $base -Filter *.inf -Recurse -File | Sort-Object FullName)
+    $infs = @(Get-ChildItem -Path $base -Filter *.inf -Recurse -File | Where-Object { $script:WinPEExcludedInfs -notcontains $_.Name.ToLowerInvariant() } | Sort-Object FullName)
     # Folder names below the given folder only, so a folder that is itself called x86 still gives its drivers.
     $below = { param($f) ($f.FullName.Substring($base.Length) -replace '\\', '/').ToLowerInvariant() }
     $x64 = @($infs | Where-Object { (& $below $_) -match '/(x64|amd64)/' })
@@ -302,7 +302,7 @@ function Get-AddDriverArgs {
 }
 
 # Bump when what goes into a cached WinPE build changes (components, how drivers are added), so old caches are not reused.
-$script:WinPEBuildCacheFormat = 2
+$script:WinPEBuildCacheFormat = 3
 
 function Get-WinPEDriverPlan {
     <#
@@ -320,46 +320,14 @@ function Get-WinPEDriverPlan {
         })
         [pscustomobject]@{ Name = $src.Name; Path = $src.Path; Infs = $infs }
     })
-    Set-WinPEOneVersionDrivers -Plan $plan
     $plan
 }
 
-# Drivers that must go into WinPE in one version only. AMD RAID (rcbottom = boot-start bottom filter, rcraid,
-# rccfg): HP's WinPE pack holds 7.2 and 9.3 and Dell's another. Every version writes the same rcbottom.sys and
-# service, so WinPE ended up with one version's file under another's registration, and the boot manager stopped
-# with "rcbottom.sys 0xc0000098" before WinPE started (HP reimage, 2026-12-07).
-$script:WinPEOneVersionInfs = @('rcbottom.inf', 'rcraid.inf', 'rccfg.inf')
-
-function Get-InfDriverVersion {
-    # The version in an .inf file's DriverVer line ("DriverVer = 05/14/2024,9.3.0.206"), or 0.0 when there is none.
-    param([Parameter(Mandatory)][string]$Path)
-    $text = ''
-    try { $text = [IO.File]::ReadAllText($Path) } catch { }   # detects UTF-16 .inf files by their BOM
-    $m = [regex]::Match($text, '(?im)^\s*DriverVer\s*=\s*[^,\r\n]*,\s*([0-9]+(?:\.[0-9]+){1,3})')
-    $v = $null
-    if ($m.Success -and [version]::TryParse($m.Groups[1].Value, [ref]$v)) { return $v }
-    [version]'0.0'
-}
-
-function Set-WinPEOneVersionDrivers {
-    <#
-    .SYNOPSIS
-        For each driver of $script:WinPEOneVersionInfs that a plan has more than once (other content), keeps the
-        newest DriverVer and marks the others Duplicate (and Older), so boot.wim gets one consistent version.
-    #>
-    param([object[]]$Plan)
-    foreach ($name in $script:WinPEOneVersionInfs) {
-        $all = @(foreach ($s in @($Plan)) { @($s.Infs | Where-Object { -not $_.Duplicate -and $_.File.Name -ieq $name }) })
-        if ($all.Count -lt 2) { continue }
-        $keep = $all | Sort-Object @{ Expression = { Get-InfDriverVersion -Path $_.File.FullName }; Descending = $true } | Select-Object -First 1
-        foreach ($i in $all) {
-            if (-not [object]::ReferenceEquals($i, $keep)) {
-                $i.Duplicate = $true
-                $i | Add-Member -NotePropertyName Older -NotePropertyValue $true -Force
-            }
-        }
-    }
-}
+# Drivers never put into WinPE. AMD RAID (rcbottom = boot-start bottom filter, rcraid, rccfg; in HP's and Dell's
+# WinPE packs): with it in boot.wim the boot manager stopped on "rcbottom.sys 0xc0000098" before WinPE started, on
+# HP and Dell PCs alike (reimage, 2026-12-07), also with one version only. A PC with its disk in AMD RAID mode is
+# not supported in WinPE; set the disk to AHCI/NVMe in the BIOS.
+$script:WinPEExcludedInfs = @('rcbottom.inf', 'rcraid.inf', 'rccfg.inf')
 
 function New-WinPEDriverStaging {
     <#
