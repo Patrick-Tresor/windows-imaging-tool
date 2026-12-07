@@ -184,7 +184,7 @@ function Search-AdComputers {
     Stop-AdSearch
     # The Name box takes a name or pattern, an IP address, or both (GWHZLG3 10.1.2.34). With an IP, the PC is
     # reached at that address, so an old DNS record doesn't matter.
-    $find = ConvertFrom-AdSearchText $ui.TxtAdName.Text
+    $find = ConvertFrom-AdSearchText $ui.TxtFilterAd.Text
     $ad = Get-AdSettings
     $cred = Get-AdCredential; $share = Get-ShareAccount
     $ps = [powershell]::Create()
@@ -214,7 +214,7 @@ function Search-AdComputers {
     $argList = @((Join-Path $srcDir 'ActiveDirectory.psm1'), "$($find.Name)", "$($find.Ip)", "$($ad.server)".Trim(),
         $(if ($share) { "$($share.ShareUser)" } else { '' }), $cred)
     foreach ($a in $argList) { [void]$ps.AddArgument($a) }
-    $script:adSearch = [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke(); Select = $Select; Quiet = [bool]$Quiet }
+    $script:adSearch = [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke(); Select = $Select; Quiet = [bool]$Quiet; Text = "$($ui.TxtFilterAd.Text)".Trim() }
     $window.Cursor = 'AppStarting'
     Set-Status $(if ($find.Ip -and -not $find.Name) { "Asking $($find.Ip) for its name..." } else { 'Searching Active Directory...' })
     $script:adSearchTimer.Start()
@@ -253,8 +253,11 @@ function Complete-AdSearch {
     # The list shows now; the Agent column of PCs with no agent fills in when the check in the background is done (Patrick, 2026-11-25: the
     # tab waited for every PC's network check before it showed anything).
     Start-AdOnlineCheck -Note $localNote
+    # The box searched (a pattern such as LAB-* or an IP would filter out every row it found): it is emptied, and the
+    # status line says what was searched. Enter on the empty box lists every PC again.
+    if ($s.Text -and $ui.TxtFilterAd.Text.Trim() -eq $s.Text) { $ui.TxtFilterAd.Text = '' }
     Show-AdRows
-    Set-Status "$($script:adRows.Count) computer(s) found.$(if ($script:adCheck) { ' Checking the PCs with no agent...' } elseif ($script:adRows) { " $(Get-AdOnlineSummary)" })$localNote"
+    Set-Status "$($script:adRows.Count) computer(s) found$(if ($s.Text) { " for '$($s.Text)'" }).$(if ($script:adCheck) { ' Checking the PCs with no agent...' } elseif ($script:adRows) { " $(Get-AdOnlineSummary)" })$localNote"
     if ($s.Select) { Select-AdRow $s.Select }
 }
 
@@ -264,8 +267,8 @@ function Select-AdRow([string]$Name) {
     $row = @($script:rowsAd | Where-Object { "$($_.Name)" -eq $Name })[0]
     if ($row) {
         $ui.GridAd.SelectedItems.Clear(); $ui.GridAd.SelectedItem = $row; $ui.GridAd.ScrollIntoView($row)
-        Set-Status "$Name is selected: choose the answer file and click Reimage."
-    } else { Set-Status "$Name is not in the domain list: search for it by name or IP on this tab." }
+        Set-Status "$Name is selected: right-click it and choose Reimage...."
+    } else { Set-Status "$Name is not in the domain list: type its name or IP in the box over the list and press Enter." }
 }
 
 $script:adCheck = $null
@@ -348,5 +351,5 @@ function Invoke-AdAutoConnect {
     }
 }
 
-$ui.BtnAdSearch.Add_Click({ Invoke-Safely { Search-AdComputers } })
-$ui.TxtAdName.Add_KeyDown({ param($sender, $e) if ($e.Key -eq 'Return') { Invoke-Safely { Search-AdComputers } } })
+# One box over the list: typing filters it (Dashboard.ps1 wires that), Enter asks Active Directory again with the text.
+$ui.TxtFilterAd.Add_KeyDown({ param($sender, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Invoke-Safely { Search-AdComputers } } })

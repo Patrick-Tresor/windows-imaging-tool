@@ -328,27 +328,16 @@
       <TabItem x:Name="TabComputers" Header="Computers">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <DockPanel MinHeight="460" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
-            <StackPanel DockPanel.Dock="Top">
+            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
               <DockPanel>
-                <TextBox x:Name="TxtFilterAd" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4"
-                         ToolTip="Type to keep only the rows that contain the text (any column, case-insensitive); empty shows all rows"/>
+                <!-- One box (Patrick, 2026-12-07): typing filters the list, Enter asks Active Directory again with it. -->
+                <TextBox x:Name="TxtFilterAd" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4" Width="280" Tag="Name or IP (Enter searches)"
+                         ToolTip="Typing keeps only the rows that contain the text. Enter asks Active Directory again: part of a name (LAB), a pattern (LAB-*), an IP address (10.1.2.34), or a name and its IP (GWHZLG3 10.1.2.34) when DNS has an old address. Empty + Enter lists every PC again."/>
                 <TextBlock Style="{StaticResource SectionTitle}" Text="Computers in Active Directory"/>
               </DockPanel>
               <TextBlock Style="{StaticResource HelpHint}" Text="The computers in your domain. Select PCs that are on, right-click and choose Reimage... &#x24D8;"
                          ToolTip="Double-click a PC for its installed apps. Reimage: each PC restarts into WinPE from the network boot image and deploys the answer file unattended, named by the answer file and kept in its OU; progress shows in its row and on the Dashboard. Reimage goes through each PC's agent (put there by deploys that report to the network share, or by Install agent in the right-click menu, which needs PowerShell remoting or file sharing on the PC with your account as administrator); a PC without an agent checking in gets it first, then is reimaged once it checks in. Right-click also has Cancel reimage and the log. The network share and the Active Directory account are set on the Deploy Settings tab."/>
             </StackPanel>
-            <GroupBox DockPanel.Dock="Top" Header="1. Find computers" Padding="12,10" Margin="0,4,0,12">
-              <Grid>
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="120"/><ColumnDefinition Width="240"/><ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <Label Content="Name or IP" VerticalAlignment="Center"/>
-                <TextBox x:Name="TxtAdName" Grid.Column="1" ToolTip="Part of a name (LAB), a pattern (LAB-*), an IP address (10.1.2.34), or a name and its IP (GWHZLG3 10.1.2.34) when DNS has an old address. Empty = all."/>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="16,0,0,0">
-                  <Button x:Name="BtnAdSearch" MinWidth="120" Content="Search" Margin="0,0,10,0"/>
-                </StackPanel>
-              </Grid>
-            </GroupBox>
             <DataGrid x:Name="GridAd" IsReadOnly="True" SelectionMode="Extended" MinHeight="100">
               <DataGrid.Columns>
                 <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="120"/>

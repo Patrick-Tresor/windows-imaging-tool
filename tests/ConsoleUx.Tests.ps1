@@ -156,4 +156,9 @@ Assert-Equal ($reimage -match 'Show-ReimageDialog' -and $reimage -notmatch 'Conf
 $reimageWin = Get-Content -Raw -LiteralPath (Join-Path $console 'ReimageWindow.ps1')
 Assert-Equal ($reimageWin -match 'Get-ReimageStartTime' -and $reimageWin -match 'BtnReimageGo\.IsEnabled') $true 'the Reimage window checks the answer file and time before Erase and reimage'
 
+# Computers tab: one box over the list filters as you type; Enter asks Active Directory again with it.
+foreach ($n in 'TxtAdName', 'BtnAdSearch') { Assert-Equal $byName.ContainsKey($n) $false "Computers tab: no $n (the box over the list searches)" }
+Assert-Equal ($code -match 'ConvertFrom-AdSearchText \$ui\.TxtFilterAd\.Text' -and $code -match "TxtFilterAd\.Add_KeyDown\(\{ param\(\`$sender, \`$e\) if \(\`$e\.Key -eq 'Return'\)") $true 'Enter in the Computers box searches Active Directory with its text'
+Assert-Equal ($byName['TxtFilterAd'].GetAttribute('Tag') -like 'Name or IP*') $true 'the Computers box says it takes a name or IP'
+
 Complete-Tests 'All console page tests passed.'
