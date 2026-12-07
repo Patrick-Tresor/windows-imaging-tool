@@ -157,8 +157,10 @@ Assert-Equal ($progressText -match "Start-Process powershell\.exe -ArgumentList 
 Assert-Equal ($progressText -match "else { 'Minimized' }") $false 'no console job runs minimized'
 $jobCallers = @(Get-ConsoleCode) + @('src/Console/CaptureWizard.ps1', 'src/Console/ConsoleData.psm1', 'src/Console/ConsoleData/ImageUpkeep.ps1', 'src/Console/ConsoleData/DeploySettingsPage.ps1' | ForEach-Object { Get-Content -Raw -LiteralPath (Join-Path $repo $_) })
 Assert-Equal (($jobCallers -join "`n") -match "'-NoExit'") $false 'no console job keeps its PowerShell open (-NoExit)'
+$allSrc = @(Get-ChildItem (Join-Path $repo 'src') -Recurse -Include *.ps1, *.psm1 | ForEach-Object { Get-Content -Raw -LiteralPath $_.FullName }) -join "`n"
+Assert-Equal ($allSrc -match 'Start-ConsoleJob [^\n]*-Hidden') $false 'no caller passes -Hidden to Start-ConsoleJob (it has no such parameter: always hidden)'
 foreach ($name in @('network-boot', 'media-build')) {
-    Assert-Equal ($consoleText -match "Start-ConsoleJob -Name '$name' [^\n]*-Hidden") $true "$name starts hidden"
+    Assert-Equal ($consoleText -match "Start-ConsoleJob -Name '$name' ") $true "$name runs as a console job (always hidden)"
 }
 Assert-Equal ($consoleText -match 'BtnShowProgress\.Add_Click\(\{ Invoke-Safely \{ Show-ProgressWindows') $true 'Show progress button reopens the windows'
 Assert-Equal ($consoleText -match '\$window\.Add_Closing\(\{ \$script:ConsoleClosing = \$true') $true 'closing the console closes the hidden progress windows'
