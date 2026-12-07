@@ -4,7 +4,7 @@
 
 The computers in your Active Directory, to reimage them over
 the network (see [Reimage computers from Active Directory](#reimage-computers-from-active-directory)).
-**Reimage...** is under the list; right-click PCs for **Reimage...**, **Cancel reimage**, **Install agent**,
+Right-click PCs for **Reimage...**, **Cancel reimage**, **Install agent**,
 **On the PC** (**Install an app...**, **Run a task...**, **Restart...**, **Rename...**, through the PC's agent, see
 below), **Look up** (**Deploy history**: every deployment of that PC with date, result, answer file, image and
 time; **BitLocker recovery key** and **LAPS password**, read from the PC's computer account, the newest key or
@@ -71,8 +71,9 @@ on the ones you pick, with nobody at the PCs.
    minutes, a card in the Progress window; the reimage starts when it is done).
    It is WinPE with the deploy tool in `Boot\` on the content root, without a
    WinPE password (nobody is there to type it).
-4. Select the PCs (Ctrl+click, Shift+click), pick the answer file and click
-   **Reimage...**. Each PC is named by the answer file (for example its serial) and joins back into the OU it is in;
+4. Select the PCs (Ctrl+click, Shift+click), right-click and choose **Reimage...**. One window
+   shows the PCs, the **Answer file** and **When** (both remembered for the next time), and what will
+   happen to them; **Erase and reimage** starts it. Each PC is named by the answer file (for example its serial) and joins back into the OU it is in;
    its old computer account stays in Active Directory if the name changed.
    Reimage goes through each PC's agent only. A PC without an agent checking in
    gets it first (as with **Install agent**, while the network boot image builds
@@ -88,7 +89,7 @@ on the ones you pick, with nobody at the PCs.
    console is open; then try again).
    **Files only on these PCs**: each agent counts, about once an hour, the files in every profile's
    Desktop, Documents and Downloads (not shortcuts, not OneDrive files or folders moved to OneDrive, not
-   system profiles). The Reimage confirmation names the PCs and users that have some, for example
+   system profiles). The Reimage window names the PCs and users that have some, for example
    `PC-114: jdoe: 34 file(s), 120 MB`, so they can be copied first. Nothing is copied for you.
 
 For each PC, the console (Start-RemoteReimage.ps1): checks from its agent's

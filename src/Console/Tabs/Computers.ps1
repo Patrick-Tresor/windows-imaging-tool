@@ -151,11 +151,6 @@ function Set-AdRowValues($States, $CheckIns) {
 }
 
 function Update-Computers {
-    $answers = @(if (Test-ContentRoot $script:root) { Get-ChildItem (Join-Path $script:root 'AnswerFiles') -Filter *.xml -File -ErrorAction SilentlyContinue | ForEach-Object BaseName })
-    $picked = $ui.CmbAdAnswer.SelectedItem
-    $ui.CmbAdAnswer.ItemsSource = $answers
-    # No default answer file: keep the one picked, or the only one there is.
-    $ui.CmbAdAnswer.SelectedItem = if ($picked -and $answers -contains $picked) { $picked } elseif ($answers.Count -eq 1) { $answers[0] } else { $null }
     Update-AgentInstaller
     Show-AdRows
 }

@@ -149,4 +149,11 @@ Assert-Equal (($cmpArgs -join ' ') -match '-NoOpen -ReportPath "C:\\Root\\Logs\\
 $cmpScript = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Compare-ImageVersions.ps1')
 Assert-Equal ($cmpScript -match '\$report = if \(\$ReportPath\) \{ \$ReportPath \}') $true 'Compare-ImageVersions.ps1 saves to -ReportPath'
 
+# Reimage: one window (PCs, answer file, when, what happens) from the right-click menu; no panel under the list.
+foreach ($n in 'CmbAdAnswer', 'CmbAdWhen', 'BtnAdReimage') { Assert-Equal $byName.ContainsKey($n) $false "Computers tab: no $n (the Reimage window has it)" }
+$reimage = [regex]::Match($code, "(?s)function Start-AdReimage \{.*?\n\}").Value
+Assert-Equal ($reimage -match 'Show-ReimageDialog' -and $reimage -notmatch 'Confirm-Action') $true 'Reimage... asks in one window, with no Yes/No after it'
+$reimageWin = Get-Content -Raw -LiteralPath (Join-Path $console 'ReimageWindow.ps1')
+Assert-Equal ($reimageWin -match 'Get-ReimageStartTime' -and $reimageWin -match 'BtnReimageGo\.IsEnabled') $true 'the Reimage window checks the answer file and time before Erase and reimage'
+
 Complete-Tests 'All console page tests passed.'

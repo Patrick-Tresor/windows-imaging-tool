@@ -126,6 +126,7 @@ Import-Module (Join-Path $srcDir 'NetworkSignIn.psm1') -Force   # Test-WiredSign
 . (Join-Path $PSScriptRoot 'DriverDownloader.ps1')
 . (Join-Path $PSScriptRoot 'DriverImport.ps1')
 . (Join-Path $PSScriptRoot 'DetailsWindow.ps1')
+. (Join-Path $PSScriptRoot 'ReimageWindow.ps1')
 . (Join-Path $PSScriptRoot 'AppPackEditor.ps1')
 . (Join-Path $PSScriptRoot 'TaskEditor.ps1')
 . (Join-Path $PSScriptRoot 'BuildProgress.ps1')

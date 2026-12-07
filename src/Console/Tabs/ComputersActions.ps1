@@ -305,12 +305,11 @@ function Remove-AdRenamedAccount {
     Set-Status "Deleted $($row.Name) from Active Directory (the PC is $($row.RenamedTo) now)."
 }
 function Start-AdReimage {
+    # Right-click > Reimage...: one window with the selected PCs, the answer file, when, and what will happen to them
+    # (Show-ReimageDialog). The answer file and time picked last are offered again.
     if (-not (Test-RootReady)) { return }
     $rows = @($ui.GridAd.SelectedItems)
     if (-not $rows) { Set-Status 'Select one or more PCs first (Ctrl+click or Shift+click for several).'; return }
-    $answer = $ui.CmbAdAnswer.SelectedItem
-    if (-not $answer) { Set-Status 'Choose the answer file to deploy.'; return }
-    try { $startAt = Get-ReimageStartTime -At $ui.CmbAdWhen.Text } catch { Show-Error $_.Exception.Message; return }
     $self = @($rows | Where-Object { $_.Name -eq "$env:COMPUTERNAME".ToUpperInvariant() })
     if ($self) { Show-Error "$($self[0].Name) is this PC, the one running the console: reimage it from the USB stick."; return }
     $problems = @(Get-RemoteReimageProblems -Settings (Get-DeploySettings -ContentRoot $script:root))
@@ -318,31 +317,33 @@ function Start-AdReimage {
     if ($script:bootBuilding -or $script:pendingReimage) { Show-Error 'A reimage is already waiting (network boot image build or agent install). Try again when it has started.'; return }
     $rebuild = Get-NetworkBootRebuild
     $share = Get-ReimageShare
-    if (-not (Test-Path -LiteralPath (Join-Path $share "AnswerFiles\$answer.xml"))) {
-        Show-Error "Answer file $answer is not on $share, where the PCs read it. Use the share as the content root, or copy the answer file and its image there."; return
-    }
     # Reimage goes through each PC's agent only: a PC without one gets it first (Install agent), then is reimaged
     # once it checks in.
     # A PC whose agent trusts another console key (TES: "Refused, it is not signed by the console") gets the agent
     # again too: Install agent gives it this console's key.
     $otherKey = @($rows | Where-Object { $_.HasAgent -and $_.PSObject.Properties['AgentOtherKey'] -and $_.AgentOtherKey })
     $noAgent = @($rows | Where-Object { -not $_.HasAgent }) + $otherKey
-    $when = if ($startAt) { " at $(Format-ReimageStartTime $startAt) ($($startAt.ToString('yyyy-MM-dd HH:mm')))" } else { '' }
-    $text = "ERASE and reinstall Windows on $($rows.Count) PC(s) with answer file ${answer}${when}?`n`n$(($rows | ForEach-Object Name) -join ', ')`n`n" +
-        $(if ($startAt) { 'Each PC must stay on until then. At that time it restarts after a 60 second warning, and anyone logged on loses unsaved work.' }
-          else { 'Each PC restarts after a 60 second warning, and anyone logged on loses unsaved work.' })
+    $notes = @('Each PC restarts after a 60 second warning (now, or at the time chosen), and anyone logged on loses unsaved work. With a time, each PC must stay on until then.')
     if ($noAgent) {
         $names = (@($noAgent | Select-Object -First 5 | ForEach-Object Name) -join ', ') + $(if ($noAgent.Count -gt 5) { ', ...' })
-        $text += "`n`nNo agent (or one with another console's key) on ${names}: it is installed first (PowerShell remoting or file sharing, your Deploy Settings account), and each one is reimaged once it checks in. One that can't get it is left as it is."
+        $notes += "No agent (or one with another console's key) on ${names}: it is installed first (PowerShell remoting or file sharing, your Deploy Settings account), and each one is reimaged once it checks in. One that can't take the agent is left as it is."
     }
-    if ($rebuild) { $text += "`n`nThe network boot image is built first ($rebuild), which takes a few minutes." }
+    if ($rebuild) { $notes += "The network boot image is built first ($rebuild), which takes a few minutes." }
     # Files people keep only on these PCs (their agents count them about once an hour): nothing copies them.
     $userFiles = @(try { Get-UserFilesWarning -Rows $rows -CheckIns @(Get-ConsoleAgentCheckIns) } catch { })
     if ($userFiles) {
-        $text += "`n`nFILES ONLY ON THESE PCS (Desktop, Documents, Downloads, not in OneDrive). They are erased; copy them first if they are needed:`n" +
+        $notes += "FILES ONLY ON THESE PCS (Desktop, Documents, Downloads, not in OneDrive). They are erased; copy them first if they are needed:`n" +
             ((@($userFiles | Select-Object -First 8) + $(if ($userFiles.Count -gt 8) { "... and $($userFiles.Count - 8) more PC(s)" })) -join "`n")
     }
-    if (-not (Confirm-Action $text)) { return }
+    $answers = @(Get-ChildItem (Join-Path $script:root 'AnswerFiles') -Filter *.xml -File -ErrorAction SilentlyContinue | ForEach-Object BaseName)
+    $pick = Show-ReimageDialog -Owner $window -Names @($rows | ForEach-Object { "$($_.Name)" }) -Answers $answers -Answer "$script:adLastAnswer" `
+        -When $(if ($script:adLastWhen) { $script:adLastWhen } else { 'Now' }) -Notes $notes
+    if (-not $pick) { return }
+    $script:adLastAnswer = $pick.Answer; $script:adLastWhen = $pick.When
+    $answer = $pick.Answer; $startAt = $pick.StartAt
+    if (-not (Test-Path -LiteralPath (Join-Path $share "AnswerFiles\$answer.xml"))) {
+        Show-Error "Answer file $answer is not on $share, where the PCs read it. Use the share as the content root, or copy the answer file and its image there."; return
+    }
 
     $script:pendingReimage = [pscustomobject]@{ Rows = $rows; Answer = "$answer"; Share = $share; WaitingAgent = [bool]$noAgent; StartAt = $startAt }
     if ($rebuild -and -not (Start-NetworkBootBuild)) { $script:pendingReimage = $null; return }
@@ -362,10 +363,8 @@ function Start-AdReimage {
     }
     Start-PendingReimage
 }
-$ui.BtnAdReimage.Add_Click({ Invoke-Safely { Start-AdReimage } })
-# When: now, or the evening and night hours (any other time can be typed).
-foreach ($t in @('Now', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00', '00:00', '02:00', '05:00', '06:00')) { [void]$ui.CmbAdWhen.Items.Add($t) }
-$ui.CmbAdWhen.SelectedIndex = 0
+$script:adLastAnswer = ''
+$script:adLastWhen = 'Now'
 
 function Stop-AdReimage {
     # Cancel reimage (the Computers tab's right-click menu): removes the waiting job of the selected PCs.
