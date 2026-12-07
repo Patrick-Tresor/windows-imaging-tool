@@ -124,11 +124,21 @@ function Get-DriverCatalog {
     Get-Content -Raw (Join-ContentPath $ContentRoot 'config\driver-catalog.json') | ConvertFrom-Json
 }
 
+function Test-VirtualMachineModel {
+    # True for a virtual machine's maker/model (Hyper-V "Microsoft Corporation Virtual Machine", VMware, VirtualBox,
+    # KVM, QEMU): it needs no driver pack.
+    param([string]$Maker, [string]$Model)
+    "$Maker $Model" -match '(?i)Virtual Machine|VMware|VirtualBox|\bKVM\b|QEMU'
+}
+
 function Get-DriverCatalogRows {
     # Flattens catalog entries into uniform rows for a grid, with a status column showing whether the folder is populated.
+    # A virtual machine row with no folder (the Microsoft Corporation Virtual Machine row older content roots were
+    # created with) is not listed, so the next save drops it: a VM needs no pack (Patrick, 2026-12-05/06).
     param([Parameter(Mandatory)][string]$ContentRoot)
     $catalog = Get-DriverCatalog -ContentRoot $ContentRoot
     foreach ($e in $catalog.entries) {
+        if (-not "$($e.path)".Trim() -and (Test-VirtualMachineModel -Maker $e.maker -Model "$($e.model) $($e.modelPattern)")) { continue }
         $status = 'Inbox drivers only'
         if ($e.path) {
             $full = Join-ContentPath $ContentRoot "Drivers\$($e.path)"
@@ -789,7 +799,7 @@ function Get-ListFilterSource {
 # The rest of the module, one file per subject (they define functions only).
 foreach ($part in 'ImageUpkeep.ps1', 'DeploySettingsPage.ps1') { . ([IO.Path]::Combine($PSScriptRoot, 'ConsoleData', $part)) }
 
-Export-ModuleMember -Function Get-ImageFreshness, Filter-ConsoleRows, Get-ListFilterSource, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot,
+Export-ModuleMember -Function Test-VirtualMachineModel, Get-ImageFreshness, Filter-ConsoleRows, Get-ListFilterSource, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot,
     Get-ImageList, Get-DriverCatalog, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
     Get-DeploySettings, Save-DeploySettings, Get-WinPEPasswordPath, Save-WinPEPassword, Read-WinPEPassword,
     Get-ScanExclusionFolders, Get-ScanExclusionTodo, Add-ScanExclusionsDone, Read-ScanExclusionResult, Get-ScanExclusionTip,
