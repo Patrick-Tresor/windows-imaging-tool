@@ -18,7 +18,7 @@ try {
     Start-LocalProgress -Path $path -Identity $hw
     $r = Read-ProgressFile -Path $path
     Assert-Equal "$($r.state)|$($r.step)|$($r.percent)|$($r.model)" 'Running|Starting|0|Latitude 7440' 'local progress starts Running at 0'
-    Assert-Equal (Get-DeployStatusRecord) '' 'no dashboard record without Start-DeployStatus'
+    Assert-Equal (@(Get-ChildItem -LiteralPath $work -File).Count) 1 'without Start-DeployStatus only the local progress file is written'
 
     Set-DeployStatus -Step 'Applying the image (40 %)' -Percent 34 -Fields @{ answerFile = 'W11-Office'; image = 'Win11.wim' }
     $r = Read-ProgressFile -Path $path

@@ -73,6 +73,14 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
     })
     $win.Show()
     try {
+        $navigation = Find-Visual $win ([Windows.Controls.ListBox])
+        $settings = $ui.Controls.Tabs.Items | Where-Object Header -eq 'Deploy Settings'
+        $navigation.SelectedItem = $settings
+        $win.Dispatcher.Invoke([Action]{ }, [Windows.Threading.DispatcherPriority]::ContextIdle)
+        Assert-Equal $ui.Controls.Tabs.SelectedItem $settings 'sidebar selection opens the corresponding page'
+        $ui.Controls.Tabs.SelectedItem = $ui.Controls.TabImages
+        $win.Dispatcher.Invoke([Action]{ }, [Windows.Threading.DispatcherPriority]::ContextIdle)
+        Assert-Equal $navigation.SelectedItem $ui.Controls.TabImages 'page selection updates the sidebar'
         foreach ($size in @(@{ W = 1100; H = 720; Name = 'restored' }, @{ W = 1920; H = 1040; Name = 'maximized' })) {
             $win.Width = $size.W; $win.Height = $size.H
             foreach ($tab in 'Computers', 'Dashboard', 'Images', 'Driver Library', 'Answer Files', 'Apps and Tasks') {
@@ -137,6 +145,24 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
         Assert-Equal ([int]$sv.ScrollableWidth) 0 'many rows: the columns shrink to the narrower room, no sideways scrolling'
     } finally {
         $win.Close()
+    }
+
+    foreach ($editor in @(
+        @{ File = 'AnswerEditor.xaml'; First = 'TxtName'; Second = 'TxtDomain'; Section = 'NavDomain' }
+        @{ File = 'AppPackEditor.xaml'; First = 'CmbInstaller'; Second = 'TxtCommand'; Section = 'NavInstallCommand' }
+    )) {
+        $form = New-ConsoleWindow $editor.File
+        $form.Window.WindowStartupLocation = 'Manual'
+        $form.Window.Left = -4000; $form.Window.Top = -4000; $form.Window.ShowInTaskbar = $false; $form.Window.ShowActivated = $false
+        $form.Window.Show()
+        try {
+            $form.Window.Dispatcher.Invoke([Action]{ }, [Windows.Threading.DispatcherPriority]::ContextIdle)
+            Assert-Equal $form.Controls[$editor.First].IsVisible $true "$($editor.File) opens its first section"
+            $form.Controls[$editor.Section].IsSelected = $true
+            $form.Window.Dispatcher.Invoke([Action]{ }, [Windows.Threading.DispatcherPriority]::ContextIdle)
+            Assert-Equal $form.Controls[$editor.First].IsVisible $false "$($editor.File) hides the previous section"
+            Assert-Equal $form.Controls[$editor.Second].IsVisible $true "$($editor.File) displays the selected section"
+        } finally { $form.Window.Close() }
     }
 }
 

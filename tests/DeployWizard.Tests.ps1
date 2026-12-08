@@ -92,6 +92,9 @@ Assert-Equal (Format-WinPEDriverReport $report) 'WinPE drivers in this boot imag
 $report = [pscustomobject]@{ built = '2026-11-02 10:40'; vmd = $false; problem = 'Dell WinPE driver pack not added: no internet.'; sources = @() }
 Assert-Equal (Format-WinPEDriverReport $report) 'No extra WinPE drivers in this boot image (built 2026-11-02 10:40). Dell WinPE driver pack not added: no internet. Intel RST/VMD storage driver: NO, so an SSD behind VMD stays hidden.' 'winpe report: download failed'
 
+Assert-Equal ((Get-DeployWizardStepIndexes) -join ',') '0,2,4,5,6' 'WinPE: default route hides passwords and app customization'
+Assert-Equal ((Get-DeployWizardStepIndexes -NeedsPasswords) -join ',') '0,1,2,4,5,6' 'WinPE: passwords are shown when needed'
+Assert-Equal ((Get-DeployWizardStepIndexes -CustomizeApps) -join ',') '0,2,3,4,5,6' 'WinPE: app choices only appear after Customize'
 # Sidebar text fits its labels even when the font renders wider than Segoe UI (WinPE cut off "Deploy Win").
 if ($env:OS -eq 'Windows_NT') {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing

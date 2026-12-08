@@ -150,11 +150,6 @@ function Show-AnswerEditor {
     $e.TxtBlFolder.Text = $bl.RecoveryKeyFolder
 
     # --- Behaviour -------------------------------------------------------------------------------------------
-    $e.LstSections.Add_SelectionChanged({
-        for ($i = 0; $i -lt $e.LstSections.Items.Count; $i++) { $e["Sec$i"].Visibility = if ($i -eq $e.LstSections.SelectedIndex) { 'Visible' } else { 'Collapsed' } }
-    })
-    $e.LstSections.SelectedIndex = 0
-
     $syncEnabled = {
         $e.PwdAdmin.IsEnabled = [bool]$e.ChkAdmin.IsChecked
         foreach ($c in 'LblWmi', 'PnlWmi') { $e[$c].IsEnabled = -not $e.RbNameCustom.IsChecked }
@@ -294,7 +289,7 @@ function Show-AnswerEditor {
         $e.TxtNamePreviewNote.Text = @($example.Notes) -join ' '
     }
     # Only while the page shows, so opening the editor does not wait for WMI.
-    $queueNamePreview = { if ($e.Sec4.Visibility -eq 'Visible') { $win.Dispatcher.BeginInvoke([Action]{ & $updateNamePreview }) | Out-Null } }
+    $queueNamePreview = { if ($e.NavComputerName.IsSelected) { $win.Dispatcher.BeginInvoke([Action]{ & $updateNamePreview }) | Out-Null } }
     foreach ($c in 'RbNameWmi', 'RbNameCustom', 'RbNamePrompt') { $e[$c].Add_Checked($queueNamePreview) }
     foreach ($c in 'TxtPrefix', 'TxtScheme') { $e[$c].Add_TextChanged($queueNamePreview) }
     $e.CmbWmi.Add_SelectionChanged($queueNamePreview)
@@ -310,7 +305,7 @@ function Show-AnswerEditor {
             $joinProblem = Get-DomainJoinProblem -Answer $a -PasswordTyped ([bool]$e.PwdJoin.Password) -PasswordSaved $joinPwSaved
             if ($joinProblem) {
                 # Show the page and put the cursor in the field that is missing.
-                $e.LstSections.SelectedIndex = 5
+                $e.LstSections.SelectedItem = $e.NavDomain
                 $win.UpdateLayout()
                 [void]$e[$joinProblem.Control].Focus()
                 throw $joinProblem.Message
@@ -319,7 +314,7 @@ function Show-AnswerEditor {
             # key box stopped a deploy there (specialize, Microsoft-Windows-Shell-Setup).
             $settingProblem = @((Test-ProductKeyValue $a.ProductKey), (Test-TimeZoneId $a.TimeZone)) | Where-Object { $_ } | Select-Object -First 1
             if ($settingProblem) {
-                $e.LstSections.SelectedIndex = $(if (Test-ProductKeyValue $a.ProductKey) { 8 } else { 3 })
+                $e.LstSections.SelectedItem = if (Test-ProductKeyValue $a.ProductKey) { $e.NavAdvanced } else { $e.NavWindows }
                 $win.UpdateLayout()
                 if (Test-ProductKeyValue $a.ProductKey) { [void]$e.TxtProductKey.Focus() } else { [void]$e.CmbTimeZone.Focus() }
                 throw $settingProblem

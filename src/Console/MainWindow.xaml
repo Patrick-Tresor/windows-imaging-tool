@@ -47,16 +47,17 @@
         <Button x:Name="BtnShowProgress" DockPanel.Dock="Bottom" Content="Show progress" Style="{StaticResource SideButton}" Margin="12,0" Visibility="Collapsed"
                 ToolTip="Opens the progress windows again, also the ones you closed while the work goes on."/>
 
-        <!-- The pages, in the order of the work; picking one shows that page of Tabs. Same order as the TabItems. -->
-        <ListBox x:Name="LstNav" Style="{StaticResource SideNav}" SelectedIndex="{Binding SelectedIndex, ElementName=Tabs, Mode=TwoWay}">
-          <ListBoxItem Tag="PREPARE"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xEDA2;"/><TextBlock Text="Images"/></StackPanel></ListBoxItem>
-          <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE950;"/><TextBlock Text="Driver Library"/></StackPanel></ListBoxItem>
-          <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE71D;"/><TextBlock Text="Apps and Tasks"/></StackPanel></ListBoxItem>
-          <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE8A5;"/><TextBlock Text="Answer Files"/></StackPanel></ListBoxItem>
-          <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE88E;"/><TextBlock Text="Media"/></StackPanel></ListBoxItem>
-          <ListBoxItem Tag="DEPLOY"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE7F4;"/><TextBlock Text="Computers"/></StackPanel></ListBoxItem>
-          <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE9D2;"/><TextBlock Text="Dashboard"/></StackPanel></ListBoxItem>
-          <ListBoxItem Tag="SETTINGS"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource NavIcon}" Text="&#xE713;"/><TextBlock Text="Deploy Settings"/></StackPanel></ListBoxItem>
+        <!-- The tabs supply the order, labels, and identity for the sidebar. -->
+        <ListBox Style="{StaticResource SideNav}" ItemsSource="{Binding Items, ElementName=Tabs}"
+                 SelectedItem="{Binding SelectedItem, ElementName=Tabs, Mode=TwoWay}">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Style="{StaticResource NavIcon}" Text="{Binding Tag}"/>
+                <TextBlock Text="{Binding Header}"/>
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
         </ListBox>
       </DockPanel>
     </Border>
@@ -76,7 +77,7 @@
 
       <!-- Tabs in the order of the work: images, drivers, apps, answer files, media, then reimage and watch. -->
       <!-- Images -->
-      <TabItem x:Name="TabImages" Header="Images">
+      <TabItem x:Name="TabImages" Header="Images" Tag="&#xEDA2;" AutomationProperties.HelpText="PREPARE">
         <DockPanel>
           <StackPanel DockPanel.Dock="Top">
             <TextBlock Style="{StaticResource SectionTitle}" Text="Golden images"/>
@@ -109,7 +110,7 @@
       </TabItem>
 
       <!-- Driver library -->
-      <TabItem x:Name="TabDrivers" Header="Driver Library">
+      <TabItem x:Name="TabDrivers" Header="Driver Library" Tag="&#xE950;">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <DockPanel MinHeight="440" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
             <StackPanel DockPanel.Dock="Top">
@@ -154,7 +155,7 @@
       </TabItem>
 
       <!-- Applications and tasks -->
-      <TabItem x:Name="TabLibrary" Header="Apps and Tasks">
+      <TabItem x:Name="TabLibrary" Header="Apps and Tasks" Tag="&#xE71D;">
         <DockPanel>
           <StackPanel DockPanel.Dock="Top">
             <DockPanel>
@@ -186,7 +187,7 @@
       </TabItem>
 
       <!-- Answer files -->
-      <TabItem x:Name="TabAnswers" Header="Answer Files">
+      <TabItem x:Name="TabAnswers" Header="Answer Files" Tag="&#xE8A5;">
         <DockPanel>
           <StackPanel DockPanel.Dock="Top">
             <TextBlock Style="{StaticResource SectionTitle}" Text="Answer files"/>
@@ -213,7 +214,7 @@
       </TabItem>
 
       <!-- Media -->
-      <TabItem x:Name="TabMedia" Header="Media">
+      <TabItem x:Name="TabMedia" Header="Media" Tag="&#xE88E;">
         <DockPanel>
         <!-- Build media stays at the bottom of the page, visible without scrolling. -->
         <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,8,0,0">
@@ -243,7 +244,7 @@
             <Label Content="USB disk"/>
             <ComboBox x:Name="CmbUsb" Grid.Column="1" DisplayMemberPath="Label"/>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
-              <Button x:Name="BtnStickCheck" Content="Check / Update the stick" Margin="8,0,0,0"
+              <Button x:Name="BtnStickCheck" Content="Check selected stick" Margin="8,0,0,0"
                       ToolTip="Compares a plugged-in stick built by this tool with the content root (files missing, older or no longer needed), and offers to update it. Blue when a plugged-in stick is out of date: a click updates it."/>
             </StackPanel>
 
@@ -288,35 +289,29 @@
           </Grid>
 
 
-          <!-- Shown only when the console could not add these folders to Defender's exclusions itself (Add-ScanExclusions.ps1). -->
-          <Border x:Name="BdrScanTip" Visibility="Collapsed" Margin="0,12,0,0" Padding="12,8" Background="{DynamicResource InfoSoftBrush}" BorderBrush="{DynamicResource InfoLineBrush}" BorderThickness="1" CornerRadius="8">
-            <StackPanel>
-              <TextBlock x:Name="TxtScanTip" TextWrapping="Wrap"/>
-              <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                <Button x:Name="BtnScanTipOpen" Content="Open Windows Security"/>
-                <Button x:Name="BtnScanTipCopy" Content="Copy the folders" Margin="8,0,0,0"/>
-                <Button x:Name="BtnScanTipDone" Content="Done, hide this" Margin="8,0,0,0"/>
-              </StackPanel>
-            </StackPanel>
-          </Border>
+          <Expander Header="Build troubleshooting" Margin="0,12,0,0">
+            <Button x:Name="BtnBuildPaths" Content="Show build folders" HorizontalAlignment="Left"/>
+          </Expander>
         </StackPanel>
         </ScrollViewer>
         </DockPanel>
       </TabItem>
 
       <!-- Computers in Active Directory -->
-      <TabItem x:Name="TabComputers" Header="Computers">
+      <TabItem x:Name="TabComputers" Header="Computers" Tag="&#xE7F4;" AutomationProperties.HelpText="DEPLOY">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <DockPanel MinHeight="460" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
               <DockPanel>
-                <!-- One box (Patrick, 2026-12-07): typing filters the list, Enter asks Active Directory again with it. -->
-                <TextBox x:Name="TxtFilterAd" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4" Width="280" Tag="Name or IP (Enter searches)"
-                         ToolTip="Typing keeps only the rows that contain the text. Enter asks Active Directory again: part of a name (LAB), a pattern (LAB-*), an IP address (10.1.2.34), or a name and its IP (GWHZLG3 10.1.2.34) when DNS has an old address. Empty + Enter lists every PC again."/>
+                <TextBox x:Name="TxtFilterAd" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4" Width="220" Tag="Filter listed PCs"
+                         ToolTip="Filter the already loaded rows without contacting Active Directory."/>
                 <TextBlock Style="{StaticResource SectionTitle}" Text="Computers in Active Directory"/>
               </DockPanel>
-              <TextBlock Style="{StaticResource HelpHint}" Text="The computers in your domain. Select PCs that are on, right-click and choose Reimage... &#x24D8;"
-                         ToolTip="Double-click a PC for its installed apps. Reimage: each PC restarts into WinPE from the network boot image and deploys the answer file unattended, named by the answer file and kept in its OU; progress shows in its row and on the Dashboard. Reimage goes through each PC's agent (put there by deploys that report to the network share, or by Install agent in the right-click menu, which needs PowerShell remoting or file sharing on the PC with your account as administrator); a PC without an agent checking in gets it first, then is reimaged once it checks in. Right-click also has Cancel reimage and the log. The network share and the Active Directory account are set on the Deploy Settings tab."/>
+              <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                <TextBox x:Name="TxtAdSearch" Style="{StaticResource FilterBox}" Width="280" Tag="Name or IP"
+                         ToolTip="Search by name, pattern, IP address, or name and IP. Leave empty to list the domain."/>
+                <Button x:Name="BtnAdSearch" Content="Search Active Directory" Margin="8,0,0,0"/>
+              </StackPanel>
             </StackPanel>
             <DataGrid x:Name="GridAd" IsReadOnly="True" SelectionMode="Extended" MinHeight="100">
               <DataGrid.Columns>
@@ -350,7 +345,7 @@
       </TabItem>
 
       <!-- Dashboard -->
-      <TabItem x:Name="TabDashboard" Header="Dashboard">
+      <TabItem x:Name="TabDashboard" Header="Dashboard" Tag="&#xE9D2;">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <DockPanel MinHeight="480" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
             <StackPanel DockPanel.Dock="Top">
@@ -359,39 +354,19 @@
                          ToolTip="Type to keep only the PCs whose row contains the text (any column, case-insensitive); empty shows all rows"/>
                 <TextBlock Style="{StaticResource SectionTitle}" Text="Deployment dashboard"/>
               </DockPanel>
-              <TextBlock Style="{StaticResource HelpHint}" Text="Each PC's progress while it deploys, and whether it is ready. Click a box to filter; right-click a PC for its log and actions. &#x24D8;">
-                <TextBlock.ToolTip>
-                  <TextBlock MaxWidth="520" TextWrapping="Wrap" Text="Each PC reports its progress while it deploys: from WinPE to the Status folder, then from Windows at first boot while applications install. At the end of first boot it runs the post-deploy checks; Result says whether the PC is ready and names any application or task that failed, and the details under the list give one line per part (drivers, each application and task, domain join, BitLocker, time). A PC that stops reporting is shown as Stalled. First boot reports as the computer account, so the status share must let Domain Computers write to it. PCs deployed from a USB stick that could not reach the share show up here when you plug the stick into this PC. Last seen is the PC's last report (its agent's check-in once Windows runs). The console tells you when a PC finishes or fails, even on another tab. History lists deployments removed or cleared from here, with their final log."/>
-                </TextBlock.ToolTip>
-              </TextBlock>
-              <!-- The count boxes are the filter: click one to show only those PCs, PCs listed for all. -->
-              <UniformGrid Rows="1" Margin="0,0,0,12">
-                <UniformGrid.Resources>
-                  <Style TargetType="Border">
-                    <Setter Property="Background" Value="{DynamicResource SubtleBrush}"/>
-                    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
-                    <Setter Property="BorderThickness" Value="1"/>
-                    <Setter Property="CornerRadius" Value="8"/>
-                    <Setter Property="Padding" Value="14,10"/>
-                    <Setter Property="Margin" Value="0,0,8,0"/>
-                    <Setter Property="Cursor" Value="Hand"/>
-                    <Style.Triggers>
-                      <Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource ControlBorderHoverBrush}"/></Trigger>
-                    </Style.Triggers>
-                  </Style>
-                </UniformGrid.Resources>
-                <Border x:Name="CardDashRunning" Tag="Running" ToolTip="Show only the PCs deploying now"><StackPanel><TextBlock x:Name="TxtDashRunning" Text="0" FontSize="26" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/><TextBlock Text="Deploying" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
-                <Border x:Name="CardDashSucceeded" Tag="Succeeded" ToolTip="Show only the PCs that are ready"><StackPanel><TextBlock x:Name="TxtDashSucceeded" Text="0" FontSize="26" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}"/><TextBlock Text="Succeeded" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
-                <Border x:Name="CardDashWarning" Tag="Warning" ToolTip="Show only the PCs that are ready, with warnings"><StackPanel><TextBlock x:Name="TxtDashWarning" Text="0" FontSize="26" FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}"/><TextBlock Text="With warnings" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
-                <Border x:Name="CardDashFailed" Tag="Attention" ToolTip="Show only the PCs that failed, stalled, or finished but are not ready"><StackPanel><TextBlock x:Name="TxtDashFailed" Text="0" FontSize="26" FontWeight="SemiBold" Foreground="{DynamicResource ErrorBrush}"/><TextBlock Text="Need attention" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
-                <Border x:Name="CardDashTotal" Tag="All" Margin="0" ToolTip="Show every PC on the Dashboard"><StackPanel><TextBlock x:Name="TxtDashTotal" Text="0" FontSize="26" FontWeight="SemiBold"/><TextBlock Text="PCs listed" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
-                <Border x:Name="CardDashHistory" Tag="History" Margin="8,0,0,0" ToolTip="Deployments removed or cleared from the Dashboard, with their final log"><StackPanel><TextBlock x:Name="TxtDashHistory" Text="0" FontSize="26" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"/><TextBlock Text="History" Foreground="{DynamicResource MutedBrush}"/></StackPanel></Border>
-              </UniformGrid>
+              <TextBlock Style="{StaticResource HelpHint}" Text="Track deployments and review their results. Choose a status to filter the list."/>
             </StackPanel>
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-              <TextBlock x:Name="TxtDashShowing" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
-              <Button x:Name="BtnDashOpen" DockPanel.Dock="Right" Content="Open folder" Margin="8,0,0,0"/>
-              <Button x:Name="BtnDashExport" DockPanel.Dock="Right" Content="Export..." Margin="8,0,0,0" ToolTip="Save every deployment (on the Dashboard and in History) to a CSV file that opens in Excel: computer, serial, model, result, answer file, image, date."/>
+              <Button x:Name="BtnDashActions" DockPanel.Dock="Right" Content="More actions" Margin="8,0,0,0"/>
+              <Button x:Name="BtnDashExport" DockPanel.Dock="Right" Content="Export..." Margin="8,0,0,0" ToolTip="Export current and historical deployments as CSV."/>
+              <ComboBox x:Name="CmbDashStatus" DockPanel.Dock="Left" Width="230" SelectedIndex="0" AutomationProperties.Name="Deployment status filter">
+                <ComboBoxItem Tag="All" ToolTip="All deployments" Content="All deployments"/>
+                <ComboBoxItem Tag="Running" ToolTip="Deploying" Content="Deploying"/>
+                <ComboBoxItem Tag="Succeeded" ToolTip="Succeeded" Content="Succeeded"/>
+                <ComboBoxItem Tag="Warning" ToolTip="With warnings" Content="With warnings"/>
+                <ComboBoxItem Tag="Attention" ToolTip="Need attention" Content="Need attention"/>
+                <ComboBoxItem Tag="History" ToolTip="History" Content="History"/>
+              </ComboBox>
               <TextBlock/>
             </DockPanel>
             <TextBlock x:Name="TxtDashAgents" DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource WarningBrush}"
@@ -490,7 +465,7 @@
       </TabItem>
 
       <!-- Settings -->
-      <TabItem x:Name="TabSettings" Header="Deploy Settings">
+      <TabItem Header="Deploy Settings" Tag="&#xE713;" AutomationProperties.HelpText="SETTINGS">
         <DockPanel>
         <!-- Save stays at the bottom of the page, visible without scrolling. -->
         <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,8,0,0">
@@ -523,7 +498,7 @@
             <!-- 1. The server and the account, in one card (Patrick, 2026-12-07): the share, the account WinPE and the
                  console sign in with, and the domain controller the Computers tab reads. -->
             <Expander x:Name="ExpSettingsShare" Style="{StaticResource SettingsSection}">
-              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="1. Network share and account"/></Expander.Header>
+              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="Network share and account"/></Expander.Header>
               <StackPanel>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="The content root on your server. Network boot and the Computers tab load from it, and every PC reports its progress to its Status folder for the Dashboard (a USB stick still deploys from the stick). Leave it empty to use USB sticks only."/>
                 <Grid>
@@ -550,17 +525,19 @@
                     </StackPanel>
                   </Grid>
                 </StackPanel>
-                <Grid Margin="0,12,0,0">
+                <Expander Header="Advanced directory settings" Margin="0,12,0,0">
+                <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                   <Label Content="Domain controller" ToolTip="The Computers tab reads Active Directory with the account above, or with your own sign-in when there is none. The domain comes from the domain controller's full name or the account (user@corp.local), else it is the domain this PC is joined to."/>
                   <TextBox x:Name="TxtAdServer" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="The Computers tab reads Active Directory here, with the account above. For example dc01.corp.local. Leave it empty when this PC is joined to the domain."/>
                 </Grid>
+                </Expander>
               </StackPanel>
             </Expander>
 
             <!-- 4. Settings few people change, together and folded (Patrick, 2026-12-06). -->
             <Expander x:Name="ExpSettingsMore" Style="{StaticResource SettingsSection}" IsExpanded="False">
-              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="2. More settings"/></Expander.Header>
+              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="More settings"/></Expander.Header>
               <StackPanel>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,4" Text="Settings most sites never change: how many PCs copy the image at once, wired network sign-in, earlier image versions to keep, the driver check, and messages when a deploy ends."/>
                 <TextBlock Style="{StaticResource SubHead}" Text="PCs at once"/>
@@ -574,7 +551,13 @@
                 </Grid>
                 <TextBlock Style="{StaticResource SubHead}" Text="Wired network sign-in"/>
                 <CheckBox x:Name="ChkNetworkSignIn" Margin="0" Content="Sign in to the wired network with this account (802.1X)"/>
-                <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Turn on when PCs in WinPE get a restricted address and can't reach the share, but work in Windows. WinPE signs in to the switch like Windows does (PEAP, user name and password). Rebuild the sticks after changing it."/>
+                <StackPanel Margin="0,4,0,0" IsEnabled="{Binding IsChecked, ElementName=ChkNetworkSignIn}">
+                  <TextBlock Style="{StaticResource Hint}" Text="PEAP verifies the RADIUS server against these names and the trusted root certificate. Rebuild the media after changing this setting."/>
+                  <Label Content="RADIUS server names"/>
+                  <TextBox x:Name="TxtRadiusServerNames" ToolTip="Fully qualified DNS names of the RADIUS servers, separated by semicolons."/>
+                  <Label Content="Root CA thumbprint"/>
+                  <TextBox x:Name="TxtRadiusRootThumbprint" ToolTip="The trusted root CA's 40-digit SHA-1 certificate thumbprint. For a private CA, put the public root certificate in config\wired-root.cer."/>
+                </StackPanel>
                 <TextBlock Style="{StaticResource SubHead}" Text="Earlier image versions"/>
                 <!-- versionsToKeep in deploy-settings.json, one number for every image (it was in the Versions window until 2026-12-08, Patrick). -->
                 <Grid>

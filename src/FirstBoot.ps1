@@ -33,14 +33,29 @@ function Get-FirstBootCleanupCommand([string]$Dir, [switch]$KeepScript) {
     # its next start sees first boot finished and tries again. Nobody else can then put a script there.
     # firstboot-progress.json stays as the record that first boot finished.
     $d = $Dir.TrimEnd('\')
-    $folders = 'Apps', 'Tasks' | ForEach-Object { "rd /s /q `"$d\$_`"" }
-    $keep = @('firstboot-progress.json') + @(if ($KeepScript) { 'FirstBoot.ps1', 'FirstBootState.psm1' })
+    $folders = 'Apps', 'Tasks', '.firstboot-state' | ForEach-Object { "rd /s /q `"$d\$_`"" }
+    $keep = @('firstboot.json', 'firstboot-progress.json') + @(if ($KeepScript) { 'FirstBoot.ps1', 'FirstBootState.psm1', 'JsonFile.psm1', 'ScriptLog.psm1', 'firstboot.lock' })
     $names = @(Get-FirstBootFileNames | Where-Object { $keep -notcontains $_ })
     $files = $names | ForEach-Object { "del /f /q `"$d\$_`"" }
     (@($folders) + @($files)) -join ' & '
 }
 Import-Module ([IO.Path]::Combine($deployDir, 'FirstBootState.psm1')) -Force
+Import-Module ([IO.Path]::Combine($deployDir, 'JsonFile.psm1'))
 $progressPath = [IO.Path]::Combine($deployDir, 'firstboot-progress.json')
+$checkpointStage = [IO.Path]::Combine($deployDir, '.firstboot-state')
+$planPath = [IO.Path]::Combine($deployDir, 'firstboot.json')
+function Complete-FirstBootCleanup {
+    try { [IO.File]::Delete($planPath) }
+    catch {
+        Write-Log "Could not remove the deployment plan; the startup task will retry: $($_.Exception.Message)"
+        exit 1
+    }
+    & schtasks.exe /Delete /TN $taskName /F 2>&1 | Out-Null
+    $taskDeleted = $LASTEXITCODE -eq 0
+    Write-Log "Startup task $taskName removed: $taskDeleted"
+    # Wait for this process to release its lock before deleting the staged files in the shared Temp directory.
+    Start-Process -FilePath cmd.exe -ArgumentList "/c timeout /t 5 >nul & $(Get-FirstBootCleanupCommand $deployDir -KeepScript:(-not $taskDeleted))" -WindowStyle Hidden
+}
 if ($FromTask) {
     # Let Windows setup finish (SetupComplete.cmd, when it runs, runs before that and claims the run first).
     for ($i = 0; $i -lt 120; $i++) {
@@ -55,12 +70,19 @@ $script:FirstBootLock = Get-FirstBootLock -Path ([IO.Path]::Combine($deployDir, 
 if (-not $script:FirstBootLock) { Write-Log "First boot is running already; this run ($who) stops"; exit 0 }
 $progress = Read-FirstBootProgress -Path $progressPath
 if ((Get-FirstBootStepState -Progress $progress -Step 'finished') -eq 'Done') {
-    & schtasks.exe /Delete /TN $taskName /F 2>&1 | Out-Null
-    Write-Log "First boot finished earlier; this run ($who) stops. Startup task $taskName removed: exit $LASTEXITCODE"
+    Write-Log "First boot finished earlier; resuming cleanup ($who)"
+    Complete-FirstBootCleanup
     exit 0
 }
+function Save-Progress {
+    try { Save-FirstBootProgress -Progress $progress -Path $progressPath -StagingDirectory $checkpointStage }
+    catch {
+        Write-Log "Could not save first boot progress; the startup task will retry: $($_.Exception.Message)"
+        exit 1
+    }
+}
 $progress.runs = [int]$progress.runs + 1
-Save-FirstBootProgress -Progress $progress -Path $progressPath
+Save-Progress
 $giveUp = -not (Test-FirstBootRunsLeft -Progress $progress)
 if ($progress.runs -gt 1) {
     Write-Log "Started again by the $who after a restart (start $($progress.runs)); carrying on after the last finished step"
@@ -68,12 +90,15 @@ if ($progress.runs -gt 1) {
     Write-Log $(if ($FromTask) { 'Started by the startup task: Windows did not run SetupComplete.cmd (OEM product key?)' } else { 'Started by SetupComplete.cmd' })
 }
 if ($giveUp) { Write-Log "WARNING: the PC restarted during first boot $($progress.runs - 1) times; the steps left are skipped (see the lines above for the last one that ran)" }
-function Save-Progress { try { Save-FirstBootProgress -Progress $progress -Path $progressPath } catch { Write-Log "Could not save first boot progress: $($_.Exception.Message)" } }
-$plan = Get-Content -Raw (Join-Path $deployDir 'firstboot.json') | ConvertFrom-Json
+$plan = Read-JsonFile -Path $planPath
+if (-not $plan -or -not $plan.answerFile) {
+    Write-Log 'Could not read the deployment plan; the startup task will retry.'
+    exit 1
+}
 Write-Log "First boot for answer file $($plan.answerFile)"
 # A PC that ran sysprep at its first start (image captured without sysprep): its scripts are done. The answer file
 # copy in there is normally gone already; the log stays in C:\Windows\Temp\SysprepAtDeploy.log.
-Remove-Item 'C:\ProgramData\ImagingTool\Sysprep' -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $env:ProgramData 'ImagingTool\Sysprep') -Recurse -Force -ErrorAction SilentlyContinue
 # Setup ran, so sysprep did finish: a failure notice the first start left on the logon screen (it gave up waiting
 # while sysprep was still busy) is wrong now. Only that notice, never one the organization set.
 $noticeKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
@@ -97,6 +122,10 @@ if ($plan.PSObject.Properties['status'] -and $plan.status.folder) {
 }
 $script:nextStatusTry = (Get-Date).AddMinutes(2)
 function Set-Progress([string]$Step, [int]$Percent, [string]$Warning) {
+    if ($Percent -gt $progress.percent) {
+        $progress.percent = $Percent
+        Save-Progress
+    }
     # The status share was not reachable yet (network, domain join, or the computer account's rights still on their
     # way): try again every 2 minutes, so the dashboard picks the PC up instead of leaving it Stalled.
     if (-not $script:reporting -and $plan.PSObject.Properties['status'] -and $plan.status.folder -and (Get-Date) -ge $script:nextStatusTry) {
@@ -104,7 +133,7 @@ function Set-Progress([string]$Step, [int]$Percent, [string]$Warning) {
         $script:reporting = Resume-DeployStatus -Folder $plan.status.folder -Id $plan.status.id -LogPath @("$env:WINDIR\Temp\Deploy.log", $log) 3>$null
         if ($script:reporting) { Write-Log "Reporting status to $($plan.status.folder)" }
     }
-    if ($script:reporting) { Set-DeployStatus -Step $Step -Percent $Percent -Phase 'FirstBoot' -Warning $Warning -Fields @{ computerName = $env:COMPUTERNAME } }
+    if ($script:reporting) { Set-DeployStatus -Step $Step -Percent $progress.percent -Phase 'FirstBoot' -Warning $Warning -Fields @{ computerName = $env:COMPUTERNAME } }
 }
 Set-Progress 'First boot: starting' 91
 # Each app is skipped when its detection rules find it already installed, and checked again after it runs.
@@ -135,13 +164,12 @@ foreach ($plain in $plan.applications) {
         $r = try { Invoke-AppInstall -Definition $app -AppFolder $dir -LogPath "$env:WINDIR\Temp\App-$($app.name).log" -Log { param($m) Write-Log $m } }
              catch { [pscustomobject]@{ Status = 'Failed'; ExitCode = $null; RebootNeeded = $false; Message = $_.Exception.Message } }
     }
-    $ok = $r.Status -in 'Installed', 'AlreadyInstalled'
-    Write-Log "  $($app.name) $(if ($ok) { 'OK' } else { 'FAILED' }) ($($r.Status)): $($r.Message)"
-    # ok and exitCode are what the post-deploy checks read.
-    $appResults += [pscustomobject]@{ name = $app.name; status = $r.Status; ok = $ok; exitCode = $r.ExitCode; rebootNeeded = $r.RebootNeeded; message = $r.Message }
+    $result = ConvertTo-AppInstallOutcome -Name $app.name -Result $r -IncludeExitDetails
+    Write-Log "  $($app.name) $(if ($result.ok) { 'OK' } else { 'FAILED' }) ($($result.status)): $($result.message)"
+    $appResults += $result
     $progress.appResults = @($appResults)
     Complete-FirstBootStep -Progress $progress -Step $step; Save-Progress
-    if (-not $ok) {
+    if (-not $result.ok) {
         Set-Progress "Installed $($app.name)" (91 + [int](7 * $n / [Math]::Max(1, $total))) "$($app.name) failed ($($r.Status))"
     }
 }
@@ -252,7 +280,7 @@ if ($plan.PSObject.Properties['checks'] -and $plan.checks) {
     try {
         $toolDir = "$env:ProgramData\ImagingTool"
         New-Item -ItemType Directory -Path $toolDir -Force | Out-Null
-        Copy-Item (Join-Path $deployDir 'PostDeployChecks.psm1'), (Join-Path $deployDir 'DeployStatus.psm1') $toolDir -Force
+        Copy-Item (Join-Path $deployDir 'PostDeployChecks.psm1'), (Join-Path $deployDir 'DeployStatus.psm1'), (Join-Path $deployDir 'JsonFile.psm1') $toolDir -Force
         # One file for this PC's result (deploy-result.json): what the agent needs to check again, and later
         # what DeployResult.txt is made from.
         if (-not (Get-Command Save-LocalDeployResult -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $deployDir 'DeployStatus.psm1') }
@@ -263,7 +291,7 @@ if ($plan.PSObject.Properties['checks'] -and $plan.checks) {
         $run = Start-PostDeployCheck -Plan $plan.checks -AppResults $appResults -TaskResults $taskResults
         foreach ($r in $run.Results) { Write-Log ("  check {0,-8} {1}: {2}" -f $r.result, $r.name, $r.detail) }
         Write-Log "Post-deploy checks: $($run.Summary.Text)"
-        $script:nextStatusTry = Get-Date; Set-Progress 'Post-deploy checks done' 98   # one more try at the status share first
+        $script:nextStatusTry = Get-Date; Set-Progress 'Post-deploy checks done' 99   # one more try at the status share first
         if ($reporting) { Set-DeployCheckResult -Results $run.Results -Summary $run.Summary -Warning (ConvertTo-CheckWarning $run.Summary) }
     } catch { Write-Log "Post-deploy checks could not run: $($_.Exception.Message)" }
 }
@@ -292,26 +320,17 @@ if (Test-Path $unattend) {
         Write-Log 'Copy of unattend.xml without passwords kept in C:\Windows\Temp\unattend-deployed.xml'
     } catch { Write-Log "Could not keep a copy of unattend.xml: $($_.Exception.Message)" }
 }
-# The agent (staged by Deploy-Image.ps1 when the PC reports to a network status folder): its SYSTEM task tells the
-# console this PC is on, from now on, and takes the jobs the console signs (reimage). Its log: ImagingAgent.log.
-$agentScript = "$env:ProgramData\ImagingTool\Agent\ImagingAgent.ps1"
-if (Test-Path $agentScript) {
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $agentScript -Register
-    Write-Log "Agent task ImagingTool\Agent made and started: exit $LASTEXITCODE"
-}
-# First boot is over: the startup task is no longer needed.
-& schtasks.exe /Delete /TN $taskName /F 2>&1 | Out-Null
-$taskDeleted = $LASTEXITCODE -eq 0
-if (-not $taskDeleted) { & schtasks.exe /Query /TN $taskName 2>&1 | Out-Null; $taskDeleted = $LASTEXITCODE -ne 0 }
-Write-Log "Startup task $taskName removed: $taskDeleted"
-Complete-FirstBootStep -Progress $progress -Step 'finished'; Save-Progress
 # One clear result for this PC: ready or not, drivers, applications, tasks, join, BitLocker and total time.
 # Kept in C:\Windows\Temp\DeployResult.txt next to FirstBoot.log; the Dashboard shows the same lines.
 try {
     # Not -Force: importing it again would drop the status record that reporting to the dashboard uses.
     if (-not (Get-Command Get-DeployResultSummary -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $deployDir 'DeployStatus.psm1') }
     $deployInfo = if ($plan.PSObject.Properties['deploy'] -and $plan.deploy) { $plan.deploy } else { [pscustomobject]@{ answerFile = $plan.answerFile } }
-    $deployInfo | Add-Member -NotePropertyName finished -NotePropertyValue ((Get-Date).ToString('o')) -Force
+    if (-not $progress.finishedAt) {
+        $progress.finishedAt = (Get-Date).ToString('o')
+        Save-FirstBootProgress -Progress $progress -Path $progressPath -StagingDirectory $checkpointStage
+    }
+    $deployInfo | Add-Member -NotePropertyName finished -NotePropertyValue $progress.finishedAt -Force
     $deployInfo | Add-Member -NotePropertyName state -NotePropertyValue 'Succeeded' -Force
     if (-not $deployInfo.PSObject.Properties['computerName'] -or -not $deployInfo.computerName) { $deployInfo | Add-Member -NotePropertyName computerName -NotePropertyValue $env:COMPUTERNAME -Force }
     # Without post-deploy checks, the install and task results alone.
@@ -320,22 +339,14 @@ try {
         @(@($taskResults) | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ name = "Task: $($_.name)"; result = $(if ($_.ok) { 'Passed' } else { 'Failed' }); detail = "$($_.message)" } })
     }
     $summary = Get-DeployResultSummary -Deploy $deployInfo -Checks $checkResults
-    Set-Content -Path "$env:WINDIR\Temp\DeployResult.txt" -Value $summary.Text -Encoding utf8
+    Save-AtomicTextFile -Path "$env:WINDIR\Temp\DeployResult.txt" -Text ($summary.Text + [Environment]::NewLine) -StagingDirectory $checkpointStage
     Write-Log ('Deployment result:' + [Environment]::NewLine + $summary.Text)
     # What it was made from: an app installed again later (by the agent) or BitLocker turned on makes it again whole.
-    try { Save-LocalDeployResult -Deploy $deployInfo -Checks $checkResults } catch { Write-Log "Could not keep the deployment result's checks: $($_.Exception.Message)" }
-    # A Teams or mail message with this result (deploy-settings "notify", copied into firstboot.json): every deploy,
-    # or only the ones that are not plain Ready.
-    try {
-        $notify = if ($plan.PSObject.Properties['notify']) { Get-DeployNotifySettings ([pscustomobject]@{ notify = $plan.notify }) }
-        if (Test-DeployNotifyWanted $notify $summary.Result) {
-            $notice = New-DeployNotice -Summary $summary
-            $failedSends = @(Send-DeployNotice -Notify $notify -Subject $notice.Subject -Body $notice.Body)
-            foreach ($e in $failedSends) { Write-Log $e }
-            if (-not $failedSends) { Write-Log "Deployment message sent: $($notice.Subject)" }
-        }
-    } catch { Write-Log "Deployment message not sent: $($_.Exception.Message)" }
-} catch { Write-Log "Could not write the deployment result: $($_.Exception.Message)" }
+    Save-LocalDeployResult -Deploy $deployInfo -Checks $checkResults
+} catch {
+    Write-Log "Could not write the deployment result; the startup task will retry: $($_.Exception.Message)"
+    exit 1
+}
 
 # Applications that failed are installed again later, silently as SYSTEM, by the agent at its check-ins (an hour from
 # now, then hourly: Invoke-AppRetryPlan). Their packs move to C:\ProgramData\ImagingTool\RetryApps before C:\Temp is
@@ -345,23 +356,59 @@ try {
         -Status $(if ($plan.PSObject.Properties['status']) { $plan.status } else { $null })
     $agentHere = Test-Path "$env:ProgramData\ImagingTool\Agent\ImagingAgent.ps1"
     if ($retry -and -not $agentHere) { Write-Log "$(@($retry.apps | ForEach-Object name) -join ', ') failed: no agent on this PC to install them again" }
-    elseif ($retry) {
+    elseif ($retry -and (Get-FirstBootStepState -Progress $progress -Step 'retry-staged') -ne 'Done') {
         $retryDir = "$env:ProgramData\ImagingTool\RetryApps"
-        if (Test-Path $retryDir) { Remove-Item $retryDir -Recurse -Force -ErrorAction SilentlyContinue }
-        New-Item -ItemType Directory -Path "$retryDir\Apps" -Force | Out-Null
+        if (Test-Path -LiteralPath $retryDir) { Remove-Item -LiteralPath $retryDir -Recurse -Force -ErrorAction Stop }
+        New-Item -ItemType Directory -Path "$retryDir\Apps" -Force -ErrorAction Stop | Out-Null
         $acl = Get-AdminOnlyAclArgs -Path $retryDir -Folder
         & icacls.exe @acl 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Could not protect the application retry folder.' }
         foreach ($a in @($retry.apps)) {
             $src = Join-Path $deployDir "Apps\$($a.name)"
-            if (Test-Path $src) { Copy-Item $src "$retryDir\Apps\" -Recurse -Force }
+            if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination "$retryDir\Apps\" -Recurse -Force -ErrorAction Stop }
         }
-        $retry | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $retryDir 'retry.json') -Encoding utf8
+        Save-JsonFile -Path (Join-Path $retryDir 'retry.json') -InputObject $retry -Depth 8
+        Complete-FirstBootStep -Progress $progress -Step 'retry-staged'
+        Save-FirstBootProgress -Progress $progress -Path $progressPath -StagingDirectory $checkpointStage
         Write-Log "$(@($retry.apps | ForEach-Object name) -join ', ') failed: the agent installs them again (in an hour, then hourly, up to $($retry.maxAttempts) tries)"
     }
-} catch { Write-Log "Could not set up the retry of the failed applications: $($_.Exception.Message)" }
-Write-Log "First boot finished; removing what deploy staged in $deployDir"
+} catch {
+    Write-Log "Could not set up application retries; the startup task will retry: $($_.Exception.Message)"
+    exit 1
+}
 if (-not $reporting) { $script:nextStatusTry = Get-Date; Set-Progress 'Finishing first boot' 99 }   # a last try at the status share
-if ($reporting) { Set-DeployStatus -Step 'Deployment complete' -Percent 100 -State Succeeded -Fields @{ computerName = $env:COMPUTERNAME } }
-# C:\Temp can hold other files (the golden image's, or an installer's), so only what Deploy-Image.ps1 staged goes.
-# firstboot-progress.json stays: it says first boot finished, should the startup task still start this.
-Start-Process -FilePath cmd.exe -ArgumentList "/c timeout /t 5 >nul & $(Get-FirstBootCleanupCommand $deployDir -KeepScript:(-not $taskDeleted))" -WindowStyle Hidden
+if ($reporting) {
+    Set-DeployStatus -Step 'Deployment complete' -Percent 100 -State Succeeded -PreserveFinished -Fields @{
+        computerName = $env:COMPUTERNAME
+        finished = $progress.finishedAt
+    }
+}
+# Start the staged agent after its local result and retry queue are ready.
+$agentScript = "$env:ProgramData\ImagingTool\Agent\ImagingAgent.ps1"
+if (Test-Path $agentScript) {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $agentScript -Register
+    Write-Log "Agent task ImagingTool\Agent made and started: exit $LASTEXITCODE"
+}
+try {
+    $notify = if ($plan.PSObject.Properties['notify']) { Get-DeployNotifySettings ([pscustomobject]@{ notify = $plan.notify }) }
+    if ((Test-DeployNotifyWanted $notify $summary.Result) -and (Get-FirstBootStepState -Progress $progress -Step 'notification') -eq 'New') {
+        # Persist the attempt before sending so a restart cannot send the same result again.
+        Start-FirstBootStep -Progress $progress -Step 'notification'
+        Save-FirstBootProgress -Progress $progress -Path $progressPath -StagingDirectory $checkpointStage
+        $notice = New-DeployNotice -Summary $summary
+        $failedSends = @(Send-DeployNotice -Notify $notify -Subject $notice.Subject -Body $notice.Body)
+        foreach ($e in $failedSends) { Write-Log $e }
+        if (-not $failedSends) { Write-Log "Deployment message sent: $($notice.Subject)" }
+    }
+} catch { Write-Log "Deployment message not sent: $($_.Exception.Message)" }
+
+# Keep the recovery task and staged files until the completion checkpoint is durable.
+try {
+    Complete-FirstBootStep -Progress $progress -Step 'finished'
+    Save-FirstBootProgress -Progress $progress -Path $progressPath -StagingDirectory $checkpointStage
+} catch {
+    Write-Log "Could not save the completion checkpoint; the startup task will retry: $($_.Exception.Message)"
+    exit 1
+}
+Write-Log "First boot finished; removing what deploy staged in $deployDir"
+Complete-FirstBootCleanup

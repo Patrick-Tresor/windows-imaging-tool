@@ -3,7 +3,8 @@
 # off as in a message box.
 
 function Show-DetailsWindow {
-    param([Parameter(Mandatory)]$Owner, [Parameter(Mandatory)][string]$Title, [string]$Heading, [string[]]$Lines = @(), [string]$Note)
+    param([Parameter(Mandatory)]$Owner, [Parameter(Mandatory)][string]$Title, [string]$Heading, [string[]]$Lines = @(),
+        [string]$Note, [string]$ClipboardText)
     $form = New-ConsoleWindow 'DetailsWindow.xaml' -Owner $Owner
     $dlg = $form.Window
     $d = $form.Controls
@@ -12,8 +13,13 @@ function Show-DetailsWindow {
     $d.TxtHeading.Visibility = if ($Heading) { 'Visible' } else { 'Collapsed' }
     $d.TxtDetails.Text = (@($Lines) -join [Environment]::NewLine)
     $d.TxtNote.Text = $Note
+    if ($ClipboardText) { $d.BtnCopy.Content = 'Copy password' }
     $d.BtnCopy.Add_Click({
-        try { [Windows.Clipboard]::SetText($d.TxtDetails.Text); $d.TxtNote.Text = 'Copied to the clipboard.' } catch { $d.TxtNote.Text = 'Could not copy: the clipboard is busy. Try again.' }
+        try {
+            $text = if ($ClipboardText) { $ClipboardText } else { $d.TxtDetails.Text }
+            [Windows.Clipboard]::SetText($text)
+            $d.TxtNote.Text = 'Copied to the clipboard.'
+        } catch { $d.TxtNote.Text = 'Could not copy: the clipboard is busy. Try again.' }
     })
     $d.BtnClose.Add_Click({ $dlg.Close() })
     [void]$dlg.ShowDialog()

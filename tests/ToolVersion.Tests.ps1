@@ -87,6 +87,18 @@ try {
     Assert-Equal (Get-StaleStickMessage -Console $console -StickRoots @($stickD) -SettingsChanged '2026-11-25 08:00') $null 'built after the change: no banner'
     Assert-Equal (Test-StickStale -Console $console -Stick (Get-StickToolVersion -StickRoot $stickD) -SettingsChanged '') $false 'no settings change recorded: up to date'
 
+    $change = '2026-11-26 09:00:15.0000000'
+    Assert-Equal (Test-StickStale -Console $console -Stick (Get-StickToolVersion -StickRoot $stickD) -SettingsChanged $change) $true 'legacy media built in the minute of a newer settings change is refreshed'
+    $record = ConvertTo-ToolVersionRecord -Version $console -Target Usb -Built ([datetime]'2026-11-26 09:00:12')
+    $record['winpeSettingsChangedAt'] = $change
+    Save-JsonFile -Path (Join-Path $stickD 'tool-version.json') -InputObject $record
+    $applied = Get-StickToolVersion -StickRoot $stickD
+    Assert-Equal $applied.Built '2026-11-26 09:00' 'the existing build-date format is unchanged'
+    Assert-Equal (Test-StickStale -Console $console -Stick $applied -SettingsChanged $change) $false 'the applied settings revision supersedes the older build start time'
+    Assert-Equal (Get-StaleStickMessage -Console $console -StickRoots @($stickD)) $null 'callers that omit settings can still check only the tool version'
+    Assert-Equal (Test-StickStale -Console $console -Stick $applied -SettingsChanged '2026-11-26 09:00:16.0000000') $true 'a later settings save in the same minute still marks media stale'
+    Assert-Equal (Test-WinPESettingsStale -CurrentChange $change -AppliedChange '') $true 'a boot image built before any settings changes is stale after the first save'
+
     # The network boot image (<root>\Boot) gets a banner too when it is older than the console.
     $root = Join-Path $tmp 'root'; $boot = Join-Path $root 'Boot'
     New-Item -ItemType Directory -Path $boot | Out-Null
@@ -101,8 +113,10 @@ try {
     # The media build writes the version into boot.wim and onto the stick; WinPE logs it.
     $build = Get-Content -Raw (Join-Path $repo 'src/New-DeploymentMedia.ps1')
     Assert-Equal ($build -match 'config\\tool-version\.json') $true 'build puts tool-version.json into boot.wim'
-    Assert-Equal ($build -match '\$\{dataLetter\}:\\tool-version\.json') $true 'build puts tool-version.json on the DEPLOY partition'
-    Assert-Equal ($build -match "OutputPath 'tool-version\.json'") $true 'network boot build writes Boot\tool-version.json'
+    Assert-Equal ($build -match 'Join-Path \$destination ''tool-version\.json''') $true 'build puts tool-version.json on the DEPLOY partition'
+    $copy = Get-Content -Raw (Join-Path $repo 'src/MediaCopy.psm1')
+    Assert-Equal ($build -match 'Publish-NetworkBootMedia .*?-VersionRecord \$versionRecord' -and
+        $copy -match "tool-version\.json'\) -InputObject \x24VersionRecord") $true 'network boot publication writes Boot\tool-version.json'
     $deploy = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
     Assert-Equal ($deploy -match 'Imaging tool version') $true 'Deploy.log starts with the version'
 }

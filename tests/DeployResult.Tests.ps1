@@ -7,11 +7,11 @@ $repo = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
 Import-Module (Join-Path $repo 'src/DeployStatus.psm1') -Force
 
-$now = [datetime]'2026-11-20 12:00'
+$now = [datetime]::SpecifyKind([datetime]'2026-11-20 12:00', [DateTimeKind]::Local)
 $deploy = [pscustomobject]@{
     computerName = 'PC-0042'; maker = 'Dell Inc.'; model = 'Latitude 5521'; answerFile = 'W11-Staff'; image = 'Images\Win11.wim'
     driverPack = 'Dell\Latitude 5521'; driversAdded = 87; toolVersion = '853ca2f (2026-11-20 17:12)'
-    started = ([datetime]'2026-11-20 10:00').ToString('o'); finished = ([datetime]'2026-11-20 10:47').ToString('o'); state = 'Succeeded'
+    started = $now.AddHours(-2).ToString('o'); finished = $now.AddMinutes(-73).ToString('o'); state = 'Succeeded'
 }
 $checks = @(
     [pscustomobject]@{ name = 'Computer name'; result = 'Passed'; detail = 'PC-0042' }

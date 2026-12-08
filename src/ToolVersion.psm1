@@ -110,6 +110,9 @@ function Read-ToolVersionFile {
     if (-not $j -or -not $j.commit) { return $null }
     $v = New-ToolVersion -Commit "$($j.commit)" -Date $j.date -Release $(if ($j.PSObject.Properties['release']) { "$($j.release)" } else { '' })
     $v | Add-Member -NotePropertyName Built -NotePropertyValue "$($j.built)"
+    if ($j.PSObject.Properties['winpeSettingsChangedAt']) {
+        $v | Add-Member -NotePropertyName WinpeSettingsChangedAt -NotePropertyValue "$($j.winpeSettingsChangedAt)"
+    }
     $v
 }
 
@@ -138,23 +141,36 @@ function Compare-ToolVersion {
     'Unknown'
 }
 
+function Test-WinPESettingsStale {
+    # Compare the settings actually staged into the boot image. Older media records only its build time.
+    param([string]$CurrentChange, $AppliedChange, [string]$Built)
+    if ($null -ne $AppliedChange) { return "$AppliedChange" -ne $CurrentChange }
+    [bool]($CurrentChange -and $Built -and [string]::CompareOrdinal($Built, $CurrentChange) -lt 0)
+}
+
 function Test-StickStale {
-    # A stick needs Update the stick: built with an older version of the tool, or (-SettingsChanged, the
-    # 'yyyy-MM-dd HH:mm' Deploy Settings last changed something WinPE reads) built before that change.
+    # A stick needs updating when it uses an older tool version or different WinPE settings.
     param([Parameter(Mandatory)]$Console, $Stick, [string]$SettingsChanged)
     if ((Compare-ToolVersion -Console $Console -Stick $Stick) -eq 'Older') { return $true }
-    [bool]($SettingsChanged -and $Stick -and $Stick.Built -and [string]::CompareOrdinal("$($Stick.Built)", $SettingsChanged) -lt 0)
+    if (-not $Stick -or -not $PSBoundParameters.ContainsKey('SettingsChanged')) { return $false }
+    Test-WinPESettingsStale -CurrentChange $SettingsChanged -AppliedChange $Stick.WinpeSettingsChangedAt -Built $Stick.Built
 }
 
 function Get-StaleStickMessage {
     # One line for the console's banner, or $null when every plugged-in stick is up to date: older version of the
-    # tool, or built before the Deploy Settings changed (-SettingsChanged, see Test-StickStale).
+    # tool, or built with different Deploy Settings (-SettingsChanged, see Test-StickStale).
     param([Parameter(Mandatory)]$Console, [string[]]$StickRoots, [string]$SettingsChanged)
+    $options = @{ Console = $Console }
+    if ($PSBoundParameters.ContainsKey('SettingsChanged')) { $options.SettingsChanged = $SettingsChanged }
     $lines = foreach ($root in @($StickRoots | Where-Object { $_ })) {
         $s = Get-StickToolVersion -StickRoot $root
-        if (-not (Test-StickStale -Console $Console -Stick $s -SettingsChanged $SettingsChanged)) { continue }
+        if (-not (Test-StickStale @options -Stick $s)) { continue }
         $drive = $root.TrimEnd('\')
-        if ((Compare-ToolVersion -Console $Console -Stick $s) -ne 'Older') { "The USB stick in $drive was built on $($s.Built), before the Deploy Settings changed on $SettingsChanged." }
+        if ((Compare-ToolVersion -Console $Console -Stick $s) -ne 'Older') {
+            if ($SettingsChanged -match '^\d{4}-\d\d-\d\d \d\d:\d\d') {
+                "The USB stick in $drive was built on $($s.Built), and the current Deploy Settings changed on $($Matches[0])."
+            } else { "The USB stick in $drive uses different Deploy Settings." }
+        }
         elseif ($s) { "The USB stick in $drive was built with version $($s.Text)$(if ($s.Built) { " on $($s.Built)" }); this console is $($Console.Text)." }
         else { "The USB stick in $drive was built before this console stamped versions; this console is $($Console.Text)." }
     }
@@ -175,4 +191,4 @@ function Get-StaleBootImageMessage {
 }
 
 Export-ModuleMember -Function Get-ToolReleaseNumber, ConvertTo-ToolVersion, New-ToolVersion, Get-ToolVersion, ConvertTo-ToolVersionRecord, Read-ToolVersionFile,
-    Get-StickToolVersion, Compare-ToolVersion, Test-StickStale, Get-StaleStickMessage, Get-StaleBootImageMessage
+    Get-StickToolVersion, Compare-ToolVersion, Test-WinPESettingsStale, Test-StickStale, Get-StaleStickMessage, Get-StaleBootImageMessage

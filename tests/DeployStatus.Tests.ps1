@@ -40,7 +40,7 @@ try {
     Assert-Equal (@(Get-ChildItem $folder -Filter *.tmp).Count) 0 'no temporary files are left behind'
 
     Set-DeployStatus -Percent 250
-    Assert-Equal (Get-DeployStatusRecord).percent 100 'percent is clamped'
+    Assert-Equal (@(Get-DeploymentStatus -Folder $folder)[0]).Percent 100 'percent is clamped'
     Set-DeployStatus -Step 'Waiting for first boot in Windows' -Percent 90 -Phase 'FirstBoot'
 
     # First boot picks up the record and finishes it
@@ -68,6 +68,11 @@ try {
     Assert-Equal $rows.Count 3 'unreadable status files are skipped'
     $sum = Get-DeploymentSummary -Rows $rows
     Assert-Equal "$($sum.Total)|$($sum.Running)|$($sum.Warning)|$($sum.Failed)" '3|0|1|2' 'summary counts failed and stalled together'
+    $cache = @{}
+    $null = Get-DeploymentStatus -Folder $folder -Cache $cache
+    Assert-Equal $cache.Count 3 'a shared dashboard cache contains only valid rows'
+    $cache[(Join-Path $folder 'STALE1.json')].Record.updated = (Get-Date).ToString('o')
+    Assert-Equal (@(Get-DeploymentStatus -Folder $folder -Cache $cache | Where-Object Id -eq 'STALE1')[0]).State 'Running' 'unchanged files are served from cache but their display state is recalculated'
     $now = [datetime]::Now
     $aged = @(
         [pscustomobject]@{ Id = 'OLD-OK'; State = 'Succeeded'; Updated = $now.AddDays(-8) }
@@ -78,6 +83,8 @@ try {
     Assert-Equal ((Get-ExpiredDeployments -Rows $aged -Now $now).Id -join ',') 'OLD-OK,OLD-WARN' 'finished PCs older than 7 days leave the Dashboard; failed ones stay'
     Remove-DeploymentStatus -Rows @($rows | Where-Object Id -eq '5CG1')
     Assert-Equal "$(Test-Path (Join-Path $folder '5CG1.json'))|$(Test-Path (Join-Path $folder '5CG1.log'))" 'False|False' 'remove deletes the status and live log'
+    $null = Get-DeploymentStatus -Folder $folder -Cache $cache
+    Assert-Equal $cache.Count 2 'deleted status files are removed from cache'
 
     Assert-Equal (Format-Duration ([timespan]::FromMinutes(75))) '1h 15m' 'durations over an hour'
     Assert-Equal (Format-Duration ([timespan]::FromSeconds(95))) '1m 35s' 'durations under an hour'
@@ -207,13 +214,14 @@ Assert-Equal (($rep[0].PSObject.Properties | ForEach-Object Name) -join ',') 'Co
 # A PC's deploy history (Patrick, 2026-12-01).
 $now = [datetime]'2026-11-30T08:00:00'
 $hist = @(
-    [pscustomobject]@{ ComputerName = 'GWHZLG3'; Serial = 'GWHZLG3'; Model = 'Dell Latitude 5521'; State = 'Succeeded'; Result = 'Ready'; AnswerFile = 'Win11-Test'; Image = 'Win11.wim'; Duration = '42 min'; Started = [datetime]'2026-11-28T10:00:00' },
+    [pscustomobject]@{ ComputerName = 'GWHZLG3'; Serial = 'GWHZLG3'; Model = 'Dell Latitude 5521'; State = 'Succeeded'; Result = 'Ready'; AnswerFile = 'Win11-Test'; Image = 'Win11.wim'; Duration = '42 min'; Started = [datetime]'2026-11-28T10:00:10'; LogFile = 'GWHZLG3_20261128-1000_OK.log' },
     [pscustomobject]@{ ComputerName = 'PF5VT945'; Serial = 'PF5VT945'; Model = 'Lenovo T14'; State = 'Failed'; Result = 'Failed'; Started = [datetime]'2026-11-27T10:00:00' },
     [pscustomobject]@{ ComputerName = 'GWHZLG3'; Serial = 'GWHZLG3'; State = 'Not ready'; Result = 'Not ready: Chrome failed'; Started = [datetime]'2026-11-20T09:00:00' },
-    [pscustomobject]@{ Serial = 'GWHZLG3'; State = 'Succeeded'; Started = [datetime]'2026-11-28T10:00:00'; IsHistory = $true },
+    [pscustomobject]@{ Serial = 'GWHZLG3'; State = 'Succeeded'; Started = [datetime]'2026-11-28T10:00:00'; IsHistory = $true; LogPath = 'GWHZLG3_20261128-1000_OK.log' },
+    [pscustomobject]@{ Serial = 'GWHZLG3'; State = 'Failed'; Started = [datetime]'2026-11-28T10:00:00'; IsHistory = $true; LogPath = 'GWHZLG3_20261128-1000_FAILED.log' },
     [pscustomobject]@{ Serial = 'OLD1'; State = 'Succeeded'; Started = [datetime]'2026-10-01T10:00:00'; IsHistory = $true })
 $h = @(Get-PcDeployHistory -Rows $hist -Serial 'gwhzlg3')
-Assert-Equal "$($h.Count)|$($h[0])" '2|2026-11-28 10:00  Ready  Win11-Test, Win11.wim (42 min)' 'history: one line per deploy of this PC, newest first'
+Assert-Equal "$($h.Count)|$($h[0])" '3|2026-11-28 10:00  Ready  Win11-Test, Win11.wim (42 min)' 'history: a shared final log is shown once, distinct deploys in one minute are kept'
 Assert-Equal (@(Get-PcDeployHistory -Rows $hist -ComputerName 'PF5VT945').Count) 1 'history: by name when the serial is not known'
 
 Complete-Tests 'All tests passed'

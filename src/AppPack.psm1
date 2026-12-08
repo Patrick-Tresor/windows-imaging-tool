@@ -1016,6 +1016,16 @@ function Invoke-AppInstall {
 
 #region Installing again after first boot
 
+function ConvertTo-AppInstallOutcome {
+    param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)]$Result, [switch]$IncludeExitDetails)
+    $record = [ordered]@{ name = $Name; ok = $Result.Status -in 'Installed', 'AlreadyInstalled'; status = "$($Result.Status)"; message = "$($Result.Message)" }
+    if ($IncludeExitDetails) {
+        $record.exitCode = $Result.ExitCode
+        $record.rebootNeeded = $Result.RebootNeeded
+    }
+    [pscustomobject]$record
+}
+
 function Invoke-AppReinstall {
     <#
     .SYNOPSIS
@@ -1032,9 +1042,9 @@ function Invoke-AppReinstall {
             $app = if ($Definitions.ContainsKey($name)) { ConvertTo-AppDefinition -Name $name -Json $Definitions[$name] } else { Read-AppPack -AppRoot $AppRoot -Name $name }
             Invoke-AppInstall -Definition $app -AppFolder ([IO.Path]::Combine($AppRoot, $name)) -LogPath ([IO.Path]::Combine($LogFolder, "App-$name.log")) -Log $Log
         } catch { [pscustomobject]@{ Status = 'Failed'; ExitCode = $null; RebootNeeded = $false; Message = $_.Exception.Message } }
-        $ok = $r.Status -in 'Installed', 'AlreadyInstalled'
-        & $Log "  $name $(if ($ok) { 'OK' } else { 'FAILED' }) ($($r.Status)): $($r.Message)"
-        [pscustomobject]@{ name = $name; ok = $ok; status = "$($r.Status)"; message = "$($r.Message)" }
+        $result = ConvertTo-AppInstallOutcome -Name $name -Result $r
+        & $Log "  $name $(if ($result.ok) { 'OK' } else { 'FAILED' }) ($($result.status)): $($result.message)"
+        $result
     }
 }
 
@@ -1149,4 +1159,4 @@ Export-ModuleMember -Function ConvertTo-AppDefinition, Get-UninstallNameStem, Co
     Get-MediaAppDownloads, Add-MediaCopyItems,
     Save-AppPack,
     Compare-AppVersion, Get-UninstallEntries, Test-DetectionRule, Test-AppDetection, Update-MsiDetectionRule, Invoke-AppInstall,
-    Invoke-AppReinstall, Enter-AppInstallLock, Exit-AppInstallLock, Remove-AppRetry, Get-AppRetryFolder, Invoke-AppRetryPlan
+    ConvertTo-AppInstallOutcome, Invoke-AppReinstall, Enter-AppInstallLock, Exit-AppInstallLock, Remove-AppRetry, Get-AppRetryFolder, Invoke-AppRetryPlan

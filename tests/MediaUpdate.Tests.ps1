@@ -5,7 +5,9 @@
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 Import-Module (Join-Path $repo 'src/MediaCopy.psm1') -Force
+Import-Module (Join-Path $repo 'src/MediaContent.psm1') -Force
 Import-Module (Join-Path $repo 'src/DeployWizard.psm1') -Force
+Import-Module (Join-Path $repo 'src/DeployCommon.psm1') -Force
 
 . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
 function New-File([string]$Path, [string]$Text) {
@@ -86,10 +88,68 @@ finally { Remove-Item $light -Recurse -Force -ErrorAction SilentlyContinue }
 
 # The build: an update never erases.
 $build = Get-Content -Raw (Join-Path $repo 'src/New-DeploymentMedia.ps1')
-Assert-Equal ($build -match '(?s)if \(-not \$UpdateOnly\) \{.*Reset-UsbDisk') $true 'Reset-UsbDisk only when not updating'
+Assert-Equal ($build -match '(?s)if \(\$UpdateOnly\) \{\s*# Plan the differential copy.*?Complete-BuildStep ''stick'' -Detail \$stickDetail\s*\} else \{.*?Reset-UsbDisk') $true 'Reset-UsbDisk only when not updating'
 # A WinPE-only stick: no Images folder (Find-ContentRoot would use the stick), the marker, old content deleted on update.
-Assert-Equal ($build.Contains('if (-not $ContentFromShare) { New-Item -ItemType Directory -Path "${dataLetter}:\Images"')) $true 'Images folder only on a full stick'
+Assert-Equal ($build -match '(?s)if \(-not \$ContentFromShare -and .*?\{\s*New-Item -ItemType Directory -Path \(Join-Path \$destination ''Images''\)') $true 'Images folder only on an offline stick'
 Assert-Equal ($build -match 'network-stick\.json' -and $build -match 'Clear-StickContent') $true 'WinPE-only stick: marker written, old content cleared'
+Assert-Equal ($build.IndexOf('Copy-MediaContent -Plan $payload') -lt $build.IndexOf('Remove-StaleMediaFiles -UpdatePlan $update')) $true 'USB publication copies before deleting stale content'
+Assert-Equal (Get-MediaBuildMode -Target Usb -Options @{ ContentSource = 'X:\Content' }) 'OfflineUsb' 'USB mode: offline content'
+Assert-Equal (Get-MediaBuildMode -Target Usb -Options @{ ContentFromShare = $true }) 'ShareUsb' 'USB mode: content from share'
+Assert-Equal (Get-MediaBuildMode -Target Usb -Options @{}) 'BootOnlyUsb' 'USB mode: older boot-only CLI remains available'
+Assert-Equal (Get-MediaBuildMode -Target Wim -Options @{ ContentSource = 'X:\Content' }) 'Network' 'network WIM can still use content-root WinPE drivers'
+Assert-Throws { Get-MediaBuildMode -Target Wim -Options @{ UsbDiskNumber = 0 } } '*-Target Usb*' 'network WIM rejects USB disk flags'
+Assert-Throws { Get-MediaBuildMode -Target Usb -Options @{ OutputPath = 'D:\Output' } } '*-Target Wim*' 'USB rejects an ignored network output path'
+function Get-BoundMediaMode {
+    [CmdletBinding()]
+    param([int]$UsbDiskNumber)
+    Get-MediaBuildMode -Target Wim -Options $PSBoundParameters
+}
+Assert-Equal (Get-BoundMediaMode) 'Network' 'network WIM accepts the CLI parameter dictionary'
+Assert-Throws { Get-BoundMediaMode -UsbDiskNumber 0 } '*-Target Usb*' 'network WIM validates actual CLI argument presence'
+
+$transaction = Join-Path ([IO.Path]::GetTempPath()) ('imaging-media-publish-' + [guid]::NewGuid())
+try {
+    $srcFolder = Join-Path $transaction 'source'
+    $dest = Join-Path $transaction 'destination'
+    $image = Join-Path $srcFolder 'Images\Win11.wim'
+    $old = Join-Path $dest 'Images\Win11.wim'
+    New-File $image 'new'
+    New-File $old 'old'
+    [IO.File]::SetLastWriteTimeUtc($old, [IO.File]::GetLastWriteTimeUtc($image))
+    $plan = Get-MediaCopyPlan -ContentRoot $srcFolder -Files 'Images\Win11.wim'
+    $defaultUpdate = Get-MediaUpdatePlan -Plan $plan -Destination $dest
+    $verified = Get-MediaUpdatePlan -Plan $plan -Destination $dest -VerifyChecksum
+    Assert-Equal $defaultUpdate.Copy.FileCount 0 'the default keeps the quick size/date comparison'
+    Assert-Equal $verified.Copy.FileCount 1 'checksum mode detects a changed file with the same size and timestamp'
+    Assert-Equal $verified.StagingBytes 3 'a same-size replacement still needs staging room'
+    Remove-Item -LiteralPath $image -Force
+    Assert-Throws { Copy-MediaContent -Plan $verified.Copy -Destination $dest -Quiet -StageFiles } '*Copying*failed*' 'a staged replacement can fail without modifying the old file'
+    Assert-Equal ([IO.File]::ReadAllText($old)) 'old' 'the old file survives incomplete staging'
+    New-File $image 'new'
+    [void](Copy-MediaContent -Plan $verified.Copy -Destination $dest -Quiet -StageFiles)
+    Assert-Equal ([IO.File]::ReadAllText($old)) 'new' 'the staged file becomes visible after it is complete'
+
+    $boot = Join-Path $transaction 'Boot'
+    Publish-NetworkBootMedia -WimPath $image -Destination $boot -BootRecord @{ share = 'new share' } -VersionRecord @{ version = 'new version' }
+    Assert-Equal ([IO.File]::ReadAllText((Join-Path $boot 'boot.wim'))) 'new' 'network boot media publishes the staged WIM'
+    Assert-Equal ((Get-Content -Raw -LiteralPath (Join-Path $boot 'boot.json') | ConvertFrom-Json).share) 'new share' 'network boot manifest was published'
+    $marker = Join-Path $boot '.boot-publish.lock'
+    Assert-Equal (Test-Path -LiteralPath $marker) $false 'a successful publication clears its marker'
+    $writer = [IO.File]::Open((Join-Path $boot '.boot-publish.writer'), 'OpenOrCreate', 'Write', 'None')
+    try {
+        Assert-Throws { Publish-NetworkBootMedia -WimPath $image -Destination $boot -BootRecord @{} -VersionRecord @{} } '*Another job*' 'a simultaneous publisher cannot change the same build'
+        Assert-Equal (Test-Path -LiteralPath $marker) $false 'a contender leaves publication state to the active writer'
+    } finally { $writer.Dispose() }
+    [IO.File]::WriteAllText($marker, 'interrupted')
+    New-File $image 'next'
+    Publish-NetworkBootMedia -WimPath $image -Destination $boot -BootRecord @{ share = 'next share' } -VersionRecord @{ version = 'next version' }
+    Assert-Equal ([IO.File]::ReadAllText((Join-Path $boot 'boot.wim'))) 'next' 'an interrupted publication is replaced by the next completed build'
+    Assert-Equal (Test-Path -LiteralPath $marker) $false 'successful recovery clears the old marker'
+
+    $first = New-ImagingWorkDirectory -Root $transaction -Kind build
+    $second = New-ImagingWorkDirectory -Root $transaction -Kind service
+    Assert-Equal ($first -ne $second -and (Split-Path -Parent $first) -eq $transaction -and (Split-Path -Parent $second) -eq $transaction) $true 'both engine jobs get distinct owned directories under their parent'
+} finally { Remove-Item -LiteralPath $transaction -Recurse -Force -ErrorAction SilentlyContinue }
 
 # Check the stick (Media tab): what a stick lacks compared with the content root. A driver pack the stick holds as
 # one <folder>.wim counts as there; downloaded installers in Applications are not "extra".

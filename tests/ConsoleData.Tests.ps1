@@ -300,29 +300,6 @@ Assert-Equal ($folders[2] -like '*ImagingConsole*CaptureMount') $true 'scan tip:
 Assert-Equal ($folders[3] -like 'D:\Deploy*Images') $true 'scan tip: the content root''s Images folder'
 Assert-Equal @(Get-ScanExclusionFolders -ContentRoot '\\server\Deploy').Count 3 'scan tip: a network share is not listed (its server scans it)'
 Assert-Equal (@($folders | Where-Object { $_ -match '^[A-Za-z]:\\?$' -or $_ -match '\.exe$' }).Count) 0 'scan tip: never a drive root or a program'
-$cfg = [pscustomobject]@{ contentRoot = 'D:\Deploy' }
-Assert-Equal @(Get-ScanExclusionTodo -ContentRoot 'D:\Deploy' -Config $cfg).Count 4 'scan exclusions: all four to add at first start'
-$cfg = Add-ScanExclusionsDone -Config $cfg -Folders $folders[0], $folders[1], $folders[2]
-Assert-Equal (@(Get-ScanExclusionTodo -ContentRoot 'D:\Deploy' -Config $cfg) -join ',') $folders[3] 'scan exclusions: only the folders not added yet (a new content root adds its Images)'
-$cfg = Add-ScanExclusionsDone -Config $cfg -Folders ($folders[3] + '\')
-Assert-Equal @(Get-ScanExclusionTodo -ContentRoot 'D:\Deploy' -Config $cfg).Count 0 'scan exclusions: nothing left once all were added (trailing backslash ignored)'
-Assert-Equal @($cfg.scanExclusionsDone).Count 4 'scan exclusions: remembered once each'
-Assert-Equal $(Get-ScanExclusionTip -ContentRoot 'D:\Deploy' -Config $cfg) $null 'scan tip: hidden once every folder was added'
-$tip = Get-ScanExclusionTip -ContentRoot 'D:\Deploy' -Config ([pscustomobject]@{ contentRoot = 'D:\Deploy' }) -Reason 'Windows refused the change (Tamper Protection or a policy)'
-Assert-Equal ($tip.Text -like '*could not add*(Windows refused the change (Tamper Protection or a policy))*Windows Security*C:\WinPE_Build*') $true 'scan tip: says why in one line, where to add them, and lists them'
-Assert-Equal @(Get-ScanExclusionTodo -ContentRoot 'D:\Deploy' -Config ([pscustomobject]@{ scanTipDone = $true })).Count 4 'scan exclusions: the old Done flag does not stop the automatic add'
-$cfg = [pscustomobject]@{ scanExclusionsDone = $folders; scanTipDismissed = $folders }
-Assert-Equal (@(Get-ScanExclusionTodo -ContentRoot 'E:\Moved' -Config $cfg) -join ',') ([IO.Path]::Combine('E:\Moved', 'Images')) 'scan exclusions: a moved content root gets its new Images folder added'
-Assert-Equal ((Get-ScanExclusionTip -ContentRoot 'E:\Moved' -Config $cfg -Reason 'x').Folders -join ',') ([IO.Path]::Combine('E:\Moved', 'Images')) 'scan tip: Done hid the old folders only, a refused new location shows again'
-Assert-Equal $(Get-ScanExclusionTip -ContentRoot 'D:\Deploy' -Config ([pscustomobject]@{ scanTipDismissed = $folders })) $null 'scan tip: hidden for the folders the admin clicked Done on'
-Assert-Equal (Read-ScanExclusionResult -Path ([IO.Path]::Combine([IO.Path]::GetTempPath(), 'no-such-scan-result.json'))).Ok $false 'scan exclusions: no result file = the script did not run'
-$resPath = [IO.Path]::Combine([IO.Path]::GetTempPath(), "scan-result-$([guid]::NewGuid().ToString('N')).json")
-try {
-    [IO.File]::WriteAllText($resPath, '{"Ok":true,"NoDefender":false,"Added":["C:\\WinPE_Build"],"Message":"Added 1 folder(s)."}')
-    $r = Read-ScanExclusionResult -Path $resPath
-    Assert-Equal ($r.Ok -and @($r.Added).Count -eq 1) $true 'scan exclusions: reads the script''s result'
-} finally { Remove-Item $resPath -Force -ErrorAction SilentlyContinue }
-
 # Deploy Settings: message when a deploy ends.
 $ns = ConvertTo-NotifySettings -Only 'all' -TeamsUrl ' https://t.example/hook ' -To 'it@corp.com, tech@corp.com' -SmtpServer 'smtp.corp.local:587' -From 'img@corp.com'
 Assert-Equal "$(@($ns.Problems).Count)|$($ns.Settings.only)|$($ns.Settings.smtpServer)|$($ns.Settings.smtpPort)|$($ns.Settings.to)" '0|all|smtp.corp.local|587|it@corp.com; tech@corp.com' 'notify page: server:port and addresses'

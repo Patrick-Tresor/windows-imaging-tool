@@ -81,7 +81,7 @@ try {
     # The copy Explorer uses (CopyFileEx, buffered): unbuffered gave 3 MB/s on Patrick's stick, a FileStream chunk
     # copy 6-7 MB/s, Explorer about 40 MB/s.
     $copySource = Get-Content -Raw (Join-Path $repo 'src/MediaCopy.psm1')
-    Assert-Equal ($copySource -match 'CopyFileEx\(source, destination, callback, IntPtr\.Zero, IntPtr\.Zero, 0\)') $true 'copy: CopyFileEx with no flags (buffered, as Explorer)'
+    Assert-Equal ($copySource -match 'CopyFileEx\(source, copyPath, callback, IntPtr\.Zero, IntPtr\.Zero, 0\)') $true 'copy: CopyFileEx with no flags (buffered, as Explorer)'
     Assert-Equal ($copySource -match '0x1000|CopyFileNoBuffering|FileOptions\.WriteThrough') $false 'copy: no unbuffered or write-through copy (slow on USB sticks)'
     Assert-Equal ([IO.File]::GetAttributes((Join-T $dst 'AnswerFiles\Staff.xml')).HasFlag([IO.FileAttributes]::ReadOnly)) $false 'copy: a read-only source gives a plain file on the stick'
 

@@ -59,6 +59,31 @@ Assert-Equal $kept[-1] 'The operation completed successfully.' 'result line is k
 Assert-Equal (@($kept | Where-Object { -not $_.Trim() }).Count) 0 'blank lines are dropped'
 Assert-Equal (@(Get-NativeLogLines -Text $drivers) | Where-Object { $_ -like 'Installing 39 of 76*' }).Count 1 'driver lines are kept'
 
+$nativeTest = Join-Path $env:TEMP ('imaging-native-' + [guid]::NewGuid().ToString('N') + '.ps1')
+try {
+    @'
+param([string]$Message)
+[Console]::Out.WriteLine("argument=$Message")
+[Console]::Out.WriteLine('[==== 45.0% ====]')
+Start-Sleep -Milliseconds 2400
+[Console]::Error.WriteLine('sample diagnostic')
+exit 7
+'@ | Set-Content -LiteralPath $nativeTest -Encoding ASCII
+    $exe = (Get-Process -Id $PID).Path
+    $log = New-Object 'System.Collections.Generic.List[string]'
+    $progress = New-Object 'System.Collections.Generic.List[int]'
+    $message = 'C:\test %PATH% & media\'
+    $code = Invoke-NativeWithProgress -FilePath $exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $nativeTest, $message) -NoThrow -OnLog { param($line) $log.Add($line) } -OnProgress {
+        param($percent)
+        if ($null -ne $percent) { $progress.Add($percent) }
+    }
+    Assert-Equal $code 7 'native runner preserves a nonzero exit code'
+    Assert-Equal ($log -contains "argument=$message") $true 'native runner preserves spaces, percent signs, and a trailing slash in arguments'
+    Assert-Equal ($log -contains 'sample diagnostic') $true 'the native log includes standard error'
+    Assert-Equal ($progress -contains 45) $true 'the native runner reads progress while the tool runs'
+    Assert-Equal ($log -contains '[==== 45.0% ====]') $false 'the native log skips progress redraws'
+} finally { Remove-Item -LiteralPath $nativeTest -Force -ErrorAction SilentlyContinue }
+
 # The progress window comes to the front when the deploy starts working and when it ends, not on every tick.
 $waiting = [pscustomobject]@{ Busy = $false; Finished = $false }
 $busy = [pscustomobject]@{ Busy = $true; Finished = $false }

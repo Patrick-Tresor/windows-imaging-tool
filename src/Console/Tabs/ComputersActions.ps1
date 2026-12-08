@@ -13,7 +13,7 @@ function Start-NetworkBootBuild {
         '-SettingsPath', (ConvertTo-Arg (Join-Path $script:root 'config\deploy-settings.json')), '-Target', 'Wim', '-OutputPath', (ConvertTo-Arg $out))
     $job = Start-ConsoleJob -Name 'network-boot' -ArgumentList $buildArgs
     $script:bootBuilding = $true
-    Show-BuildProgress -Owner $window -ProgressFile $job.ProgressFile -LogPath $job.LogPath -Process $job.Process -Title 'Building the network boot image' -Hidden -OnFinished {
+    Show-BuildProgress -Owner $window -ProgressFile $job.ProgressFile -LogPath $job.LogPath -Process $job.Process -Title 'Building the network boot image' -OnFinished {
         $script:bootBuilding = $false
         Invoke-Safely { Start-PendingReimage }
     }
@@ -63,7 +63,7 @@ function Start-AgentInstall {
     # PC's first check-in. -OnFinished runs when it is done. $false when it can't start (the reason was shown).
     param([object[]]$Rows, [scriptblock]$OnFinished = { try { Show-AdRows } catch { } })
     $statusFolder = Get-DashboardFolder
-    if (-not (Get-ReimageShare) -or -not $statusFolder -or $statusFolder -notlike '\\*') {
+    if (-not (Get-ConfiguredShare) -or -not $statusFolder -or $statusFolder -notlike '\\*') {
         Show-Error 'Set Network share on the Deploy Settings tab first: the agents check in to its Status folder.'; return $false
     }
     # The key pair is made the first time: the PCs get the public key, the jobs are signed with the private one.
@@ -89,15 +89,15 @@ function Start-AgentInstall {
 # Right-click a PC: Reimage, Cancel reimage, Install agent, then two submenus (On the PC: jobs through its agent;
 # Look up: history, installed apps and what Active Directory keeps for it), then Open the log and Clear the message.
 # Right-click a column header: tick the columns to show (kept in console.json).
-Add-ColumnChooser -DataGrid $ui.GridAd -Key 'ad'
+Add-ColumnChooser -DataGrid $ui.GridAd -Key 'ad' -DefaultHidden @('OU', 'Last logon', 'Description')
 $adHasAgent = { param($r) [bool]($r -and $r.HasAgent) }
 $adInDirectory = { param($r) [bool]($r -and $r.DistinguishedName) }
 Add-RowJobMenu -DataGrid $ui.GridAd -Grid 'ad' -Items @(
     @{ Header = 'Reimage...'; Click = { Start-AdReimage } }
-    @{ Header = 'Cancel reimage'; Click = { Stop-AdReimage } }
-    @{ Header = 'Install agent'; Click = { Install-AgentOnSelected }; ToolTip = 'Puts the agent on the selected PCs over PowerShell remoting or file sharing, for PCs imaged before the agent existed. From then on they check in by themselves and take reimage jobs through it. Newly deployed PCs get it at deploy.' }
+    @{ Header = 'Cancel reimage'; Click = { Stop-AdReimage }; VisibleWhen = { param($grid) [bool](@($grid.SelectedItems | Where-Object ReimagePending).Count) } }
+    @{ Header = 'Install agent'; Click = { Install-AgentOnSelected }; VisibleWhen = { param($grid) [bool](@($grid.SelectedItems | Where-Object { -not $_.HasAgent -or $_.AgentOtherKey }).Count) }; ToolTip = 'Puts the agent on the selected PCs over PowerShell remoting or file sharing, for PCs imaged before the agent existed. From then on they check in by themselves and take reimage jobs through it. Newly deployed PCs get it at deploy.' }
     @{ Separator = $true }
-    @{ Header = 'On the PC'; When = $adHasAgent; ToolTip = 'Jobs the PC''s agent runs without a reimage. Needs the agent checking in.'; Items = @(
+    @{ Header = 'On the PC'; When = $adHasAgent; VisibleWhen = { param($grid, $r) [bool]($r -and $r.HasAgent) }; ToolTip = 'Jobs the PC''s agent runs without a reimage. Needs the agent checking in.'; Items = @(
         @{ Header = 'Install an app...'; Click = { Send-AdAgentJob -Action installapps }; When = $adHasAgent
            ToolTip = 'Installs an application pack on this PC through its agent, without reimaging. Whoever is signed in can keep working.' }
         @{ Header = 'Run a task...'; Click = { Send-AdAgentJob -Action runtask }; When = $adHasAgent
@@ -115,7 +115,8 @@ Add-RowJobMenu -DataGrid $ui.GridAd -Grid 'ad' -Items @(
         @{ Header = 'LAPS password'; Click = { Show-AdLapsPassword }; When = $adInDirectory
            ToolTip = 'The local administrator password Windows LAPS (or legacy LAPS) saved in Active Directory for this PC.' }
     ) }
-    @{ Header = 'Delete old AD account...'; Click = { Remove-AdRenamedAccount }; When = { param($r) [bool]($r -and $r.RenamedTo -and $r.DistinguishedName) }
+    @{ Header = 'Reinstall agent'; Click = { Install-AgentOnSelected }; VisibleWhen = { param($grid) $rows = @($grid.SelectedItems); [bool]($rows -and -not @($rows | Where-Object { -not $_.HasAgent -or $_.AgentOtherKey })) } }
+    @{ Header = 'Delete old AD account...'; Click = { Remove-AdRenamedAccount }; VisibleWhen = { param($grid, $r) [bool]($r -and $r.RenamedTo -and $r.DistinguishedName) }
        ToolTip = 'A reimage renamed this PC (the answer file names it), so this computer account is no longer used. Deletes it from Active Directory, with the Deploy Settings account.' }
 )
 function Show-PickList {
@@ -233,10 +234,14 @@ function Show-AdBitLockerKey {
     $conn = Get-AdConnection
     $keys = @(Get-AdBitLockerKeys -DistinguishedName $row.DistinguishedName -Server $conn.Server -Credential (Get-AdCredential))
     if (-not $keys) { Set-Status "No BitLocker recovery key for $($row.Name) in Active Directory (or this account may not read them)."; return }
-    $lines = @($keys | ForEach-Object { "Key ID $($_.KeyId.Substring(0, [Math]::Min(8, $_.KeyId.Length)))  saved $(if ($_.Date) { $_.Date.ToString('yyyy-MM-dd HH:mm') } else { '?' })`n$($_.Password)" })
-    try { [Windows.Clipboard]::SetText("$($keys[0].Password)") } catch { }
-    Show-DetailsWindow -Owner $window -Title 'BitLocker recovery key' -Heading "$($row.Name): match the Key ID the PC shows on its recovery screen" `
-        -Lines @($lines -join "`n`n") -Note 'The newest key is copied to the clipboard.'
+    $choices = @($keys | ForEach-Object { "Key ID $($_.KeyId)  saved $(if ($_.Date) { $_.Date.ToString('yyyy-MM-dd HH:mm') } else { '?' })" })
+    $pick = Show-PickList -Title 'BitLocker recovery key' -Prompt "$($row.Name): select the Key ID on the recovery screen." -Items $choices
+    if (-not $pick) { return }
+    $i = [array]::IndexOf($choices, $pick)
+    if ($i -lt 0) { return }
+    $key = $keys[$i]
+    Show-DetailsWindow -Owner $window -Title 'BitLocker recovery key' -Heading "$($row.Name): $pick" `
+        -Lines @("$($key.Password)") -ClipboardText "$($key.Password)"
 }
 
 function Show-AdLapsPassword {
@@ -246,10 +251,9 @@ function Show-AdLapsPassword {
     $p = Get-AdLapsPassword -DistinguishedName $row.DistinguishedName -Name $row.Name -Server $conn.Server -Credential (Get-AdCredential)
     if (-not $p) { Set-Status "No LAPS password for $($row.Name) in Active Directory (LAPS is not on, or this account may not read it)."; return }
     if ($p.Encrypted) { Show-Error "$($row.Name)'s LAPS password is encrypted. Install the LAPS PowerShell module on this PC (it comes with Windows 11 and Server 2019+ updates) so the console can decrypt it, or use Get-LapsADPassword."; return }
-    try { [Windows.Clipboard]::SetText("$($p.Password)") } catch { }
     Show-DetailsWindow -Owner $window -Title 'LAPS password' -Heading "$($row.Name), $($p.Kind)" `
         -Lines @("Account:    $($p.Account)", "Password:   $($p.Password)", $(if ($p.Expires) { "Changes on: $($p.Expires.ToString('yyyy-MM-dd HH:mm'))" })) `
-        -Note 'The password is copied to the clipboard.'
+        -ClipboardText "$($p.Password)"
 }
 
 function Show-AdInstalledApps {
@@ -276,10 +280,8 @@ function Show-PcDeployHistory {
     # One deploy history window for a PC (Patrick, 2026-12-06): every deployment on the Dashboard and in History,
     # opened from the Computers tab (Look up > Deploy history) and from the Dashboard (right-click > Deploy history).
     if (-not (Test-ContentRoot $script:root)) { return }
-    $folder = Get-DashboardFolder
-    $live = @(if ($folder) { Get-DeploymentStatus -Folder $folder })
-    $history = @(Get-DeploymentHistoryRows -ContentRoot $script:root -DashboardLogFiles @($live | ForEach-Object LogFile))
-    $lines = @(Get-PcDeployHistory -Rows (@($live) + @($history)) -Serial $Serial -ComputerName $Name)
+    $deployments = Get-ConsoleDeploymentRows
+    $lines = @(Get-PcDeployHistory -Rows (@($deployments.Live) + @($deployments.History)) -Serial $Serial -ComputerName $Name)
     $who = if ($Name) { $Name } else { $Serial }
     if (-not $lines) { Set-Status "No deployment of $who on the Dashboard or in History.$(if (-not $Serial) { ' Its serial is not known (no agent), so only its name was looked for.' })"; return }
     Show-DetailsWindow -Owner $window -Title 'Deploy history' -Heading "${who}: $($lines.Count) deployment(s)" -Lines $lines
@@ -316,7 +318,7 @@ function Start-AdReimage {
     if ($problems) { Show-Error $problems[0]; return }
     if ($script:bootBuilding -or $script:pendingReimage) { Show-Error 'A reimage is already waiting (network boot image build or agent install). Try again when it has started.'; return }
     $rebuild = Get-NetworkBootRebuild
-    $share = Get-ReimageShare
+    $share = Get-ConfiguredShare
     # Reimage goes through each PC's agent only: a PC without one gets it first (Install agent), then is reimaged
     # once it checks in.
     # A PC whose agent trusts another console key (TES: "Refused, it is not signed by the console") gets the agent
@@ -371,11 +373,12 @@ function Stop-AdReimage {
     if (-not (Test-RootReady)) { return }
     $rows = @($ui.GridAd.SelectedItems)
     if (-not $rows) { Set-Status 'Select the PCs whose reimage to cancel.'; return }
-    $share = Get-ReimageShare
+    $share = Get-ConfiguredShare
     if (-not $share) { return }
     $n = 0
+    $index = Get-ReimageJobIndex -ContentRoot $share -Cache $script:reimageFileCache
     foreach ($r in $rows) {
-        $job = Find-ReimageJobByName -ContentRoot $share -ComputerName $r.Name
+        $job = Find-ReimageJobByName -ContentRoot $share -ComputerName $r.Name -Index $index
         if ($job) {
             Remove-ReimageJob -ContentRoot $share -Serial $job.serial; $n++
             $statusFolder = Get-DashboardFolder

@@ -80,11 +80,14 @@ $w = @{
     Back = New-Object Windows.Forms.Button -Property @{ Text = '< Back' }
     Next = New-Object Windows.Forms.Button -Property @{ Text = 'Next >' }
     Cancel = New-Object Windows.Forms.Button -Property @{ Text = 'Cancel' }
+    Tools = New-Object Windows.Forms.Button -Property @{ Text = 'Troubleshooting' }
     ListLabel = (& $lbl 'Answer file'); List = New-Object Windows.Forms.ListBox; About = (& $lbl '')
     NameLabel = (& $lbl 'Computer name'); NameBox = New-Object Windows.Forms.TextBox
     NameHint = (& $lbl 'Suggested from the hardware. You can change it.'); JoinLabel = (& $lbl 'Joins the domain Borealc.on.ca')
     OuLabel = (& $lbl 'Organizational unit (empty for the default Computers container)'); OuBox = New-Object Windows.Forms.TextBox
     DiskLabel = (& $lbl 'Disk to erase and install Windows on'); DiskBox = New-Object Windows.Forms.ComboBox
+    HasApps = $true
+    CustomizeApps = New-Object Windows.Forms.CheckBox -Property @{ Text = 'Customize applications for this PC' }
     AppsLabel = (& $lbl 'Applications installed at first boot (ticked ones, top to bottom)'); Apps = New-Object Windows.Forms.CheckedListBox
     Summary = New-Object Windows.Forms.Panel
     DiskText = (& $lbl '0: NVMe SSD (512 GB, NVMe)'); OneDisk = $false
@@ -97,10 +100,10 @@ $w = @{
 }
 $w.Title.Font = New-Object Drawing.Font('Segoe UI', 20)
 $w.Pages = foreach ($i in 0..5) { New-Object Windows.Forms.Panel }
-$form.Controls.AddRange(@($w.Title, $w.HwLabel, $w.Error, $w.Back, $w.Next, $w.Cancel) + $w.Pages)
+$form.Controls.AddRange(@($w.Title, $w.HwLabel, $w.Error, $w.Back, $w.Next, $w.Cancel, $w.Tools) + $w.Pages)
 $w.Pages[0].Controls.AddRange(@($w.ListLabel, $w.List, $w.About))
 $w.Pages[1].Controls.Add($w.SecretIntro)
-$w.Pages[2].Controls.AddRange(@($w.NameLabel, $w.NameBox, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.OuBox, $w.DiskLabel, $w.DiskBox, $w.DiskText))
+$w.Pages[2].Controls.AddRange(@($w.NameLabel, $w.NameBox, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.OuBox, $w.DiskLabel, $w.DiskBox, $w.DiskText, $w.CustomizeApps))
 $w.Pages[3].Controls.AddRange(@($w.AppsLabel, $w.Apps))
 $w.Pages[4].Controls.AddRange(@($w.Summary, $w.Confirm))
 $w.Pages[5].Controls.AddRange(@($w.EraseIntro, $w.EraseDisks, $w.EraseConfirm))
@@ -110,11 +113,13 @@ Set-SecretRows -Wiz $w -Secrets @(
 $form.Show()
 try {
     Update-DeployWizardLayout -Wiz $w
-    foreach ($c in $w.Title, $w.HwLabel, $w.Error, $w.Back, $w.Next, $w.Cancel, $w.NameLabel, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.DiskLabel, $w.AppsLabel, $w.Confirm, $w.ListLabel) {
+    foreach ($c in $w.Title, $w.HwLabel, $w.Error, $w.Back, $w.Next, $w.Cancel, $w.Tools, $w.NameLabel, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.DiskLabel, $w.CustomizeApps, $w.AppsLabel, $w.Confirm, $w.ListLabel) {
         Test-Fits $c 'wizard:'
     }
     Test-NoOverlap @($w.Title, $w.HwLabel) 'wizard header:'
-    Test-NoOverlap @($w.NameLabel, $w.NameBox, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.OuBox, $w.DiskLabel, $w.DiskBox) 'wizard name page:'
+    Test-NoOverlap @($w.NameLabel, $w.NameBox, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.OuBox, $w.DiskLabel, $w.DiskBox, $w.CustomizeApps) 'wizard name page:'
+    Assert-Equal ($w.CustomizeApps.Bottom -le $w.Pages[2].Height) $true 'wizard name page: application customization is inside the page'
+    Assert-Equal ($w.Tools.Right -lt $w.Back.Left) $true 'wizard: troubleshooting has room left of Back'
     Test-NoOverlap @($w.Summary, $w.Confirm) 'wizard confirm page:'
     # Erase this PC: the note, the disks and the confirmation box, one under the other, inside the page.
     Test-NoOverlap @($w.EraseIntro, $w.EraseDisks, $w.EraseConfirm) 'wizard erase page:'

@@ -105,12 +105,10 @@ function Convert-ImageToEsd {
 }
 
 function Get-ImageFileItem {
-    # The image file (.wim or .esd) as a one-item list, or an empty list when it is not there.
+    # One literal image file, or no result. A directory with an image suffix is not an image.
     param([Parameter(Mandatory)][string]$ImagePath)
-    $dir = Split-Path $ImagePath -Parent
-    $leaf = Split-Path $ImagePath -Leaf
-    if (-not (Test-Path -LiteralPath $dir)) { return @() }
-    @(Get-ChildItem -LiteralPath $dir -File | Where-Object Name -eq $leaf)
+    $file = Get-Item -LiteralPath $ImagePath -ErrorAction SilentlyContinue
+    if ($file -is [IO.FileInfo]) { $file }
 }
 
 function Get-ImageSidecarFiles {
@@ -140,20 +138,19 @@ function Get-ImageVersions {
     $versions = foreach ($d in Get-ChildItem -LiteralPath $previous -Directory) {
         if ($d.Name -notmatch "^$([regex]::Escape($base))_(\d{8}-\d{4}(-\d+)?)$") { continue }
         $version = $Matches[1]
-        $first = Join-Path $d.FullName $leaf
-        if (-not (Test-Path -LiteralPath $first)) { continue }
+        $file = Get-ImageFileItem -ImagePath (Join-Path $d.FullName $leaf)
+        if (-not $file) { continue }
         $info = $null
         $infoPath = Join-Path $d.FullName 'version.json'
         if (Test-Path -LiteralPath $infoPath) { try { $info = Get-Content -Raw -LiteralPath $infoPath | ConvertFrom-Json } catch { } }
         $archived = [datetime]::ParseExact($version.Substring(0, 13), $script:StampFormat, [Globalization.CultureInfo]::InvariantCulture)
-        $parts = @(Get-ImageFileItem -ImagePath $first)
         [pscustomobject]@{
             Version   = $version
             Archived  = $archived
             Reason    = if ($info -and $info.reason) { $info.reason } else { 'Kept by an offline update' }
             Note      = if ($info -and $info.note) { $info.note } else { '' }
-            SizeGB    = [Math]::Round((($parts | Measure-Object Length -Sum).Sum) / 1GB, 2)
-            ImagePath = $first
+            SizeGB    = [Math]::Round($file.Length / 1GB, 2)
+            ImagePath = $file.FullName
             Folder    = $d.FullName
         }
     }
@@ -172,21 +169,12 @@ function Get-VersionsToKeep {
     # How many earlier versions to keep of each image: versionsToKeep in deploy-settings.json, else 0 (keep all).
     # One number for every image, set on Deploy Settings > More settings. (An older per-image Images\<name>.versions.json is
     # no longer read.)
-    param([Parameter(Mandatory)][string]$ContentRoot, [string]$ImagePath)
+    # Keep the obsolete parameter out of completion while old callers move to the content-root setting.
+    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(DontShow=$true)][string]$ImagePath)
     $settingsPath = Join-Path (Join-Path $ContentRoot 'config') 'deploy-settings.json'
     if (-not (Test-Path -LiteralPath $settingsPath)) { return 0 }
     $settings = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
     if ($settings.PSObject.Properties['versionsToKeep']) { [int]$settings.versionsToKeep } else { 0 }
-}
-
-function Set-VersionsToKeep {
-    # Saves the one keep count for every image in deploy-settings.json (0 keeps every version).
-    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][int]$Keep)
-    if ($Keep -lt 0) { throw 'Keep must be 0 or more.' }
-    $settingsPath = Join-Path (Join-Path $ContentRoot 'config') 'deploy-settings.json'
-    $settings = if (Test-Path -LiteralPath $settingsPath) { Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json } else { [pscustomobject]@{} }
-    $settings | Add-Member -NotePropertyName versionsToKeep -NotePropertyValue $Keep -Force
-    Save-JsonFile -Path $settingsPath -InputObject $settings -Depth 6
 }
 
 function Invoke-ImageVersionRetention {
@@ -194,7 +182,7 @@ function Invoke-ImageVersionRetention {
     # Versions an answer file is pinned to, and -Protect (e.g. the version just rolled back to), are never deleted.
     # Returns the versions deleted.
     param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ImagePath, [int]$Keep = -1, [string[]]$Protect = @())
-    if ($Keep -lt 0) { $Keep = Get-VersionsToKeep -ContentRoot $ContentRoot -ImagePath $ImagePath }
+    if ($Keep -lt 0) { $Keep = Get-VersionsToKeep -ContentRoot $ContentRoot }
     if ($Keep -le 0) { return @() }
     $pinned = @((Get-ImageVersionUsage -ContentRoot $ContentRoot -ImageName (Split-Path $ImagePath -Leaf)).Keys) + $Protect
     $old = @(Get-ImageVersionsToPrune -ImagePath $ImagePath -Keep $Keep -Pinned $pinned)
@@ -222,7 +210,7 @@ function Get-ImageVersionPath {
     if (-not $Version) { return $ImagePath }
     if (-not (Test-ImageVersionName $Version)) { throw "'$Version' is not an image version (expected a time stamp like 20261022-1530)." }
     $path = Join-Path (Get-ImageVersionFolder -ImagePath $ImagePath -Version $Version) (Split-Path $ImagePath -Leaf)
-    if (-not (Test-Path -LiteralPath $path)) { throw "Version $Version of $(Split-Path $ImagePath -Leaf) is not in $(Split-Path $ImagePath -Parent)\Previous." }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Version $Version of $(Split-Path $ImagePath -Leaf) is not in $(Split-Path $ImagePath -Parent)\Previous." }
     $path
 }
 
@@ -241,9 +229,8 @@ function Save-ImageVersion {
         [string]$ReplacementPath
     )
     if ($Move -and $ReplacementPath) { throw 'Use -Move or -ReplacementPath, not both.' }
-    $parts = @(Get-ImageFileItem -ImagePath $ImagePath)
-    if (-not $parts) { throw "Image not found: $ImagePath" }
-    $current = $parts[0]
+    $current = Get-ImageFileItem -ImagePath $ImagePath
+    if (-not $current) { throw "Image not found: $ImagePath" }
     $ImagePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ImagePath)
     if ($ReplacementPath) { $ReplacementPath = (Get-Item -LiteralPath $ReplacementPath -ErrorAction Stop).FullName }
 
@@ -310,25 +297,26 @@ function Restore-ImageVersion {
     param([Parameter(Mandatory)][string]$ImagePath, [Parameter(Mandatory)][string]$Version, [datetime]$Date = (Get-Date))
     $source = Get-ImageVersionPath -ImagePath $ImagePath -Version $Version
     $dir = Split-Path $ImagePath -Parent
-    $sourceParts = @(Get-ImageFileItem -ImagePath $source)
+    $sourceFile = Get-ImageFileItem -ImagePath $source
+    if (-not $sourceFile) { throw "Version $Version of $(Split-Path $ImagePath -Leaf) is not a file." }
     $sourceSidecars = @(Get-ImageSidecarFiles -ImagePath $source)
     $currentSidecars = @(Get-ImageSidecarFiles -ImagePath $ImagePath)
 
     $archived = $null
-    if (@(Get-ImageFileItem -ImagePath $ImagePath).Count) {
+    if (Get-ImageFileItem -ImagePath $ImagePath) {
         $archived = Save-ImageVersion -ImagePath $ImagePath -Move -Date $Date -Reason "Replaced by a rollback to $Version"
     }
     try {
         # The image is linked. Metadata is copied or cleared, so the rolled-back image has exactly its own metadata.
-        foreach ($f in $sourceParts) { Set-ImageFileLink -Source $f.FullName -Destination (Join-Path $dir $f.Name) }
+        Set-ImageFileLink -Source $sourceFile.FullName -Destination $ImagePath
         foreach ($f in $sourceSidecars) { Copy-Item -LiteralPath $f.FullName -Destination $dir -Force -ErrorAction Stop }
         $currentSidecars | Where-Object Name -notin $sourceSidecars.Name | Remove-Item -Force -ErrorAction Stop
     } catch {
         # Undo: drop the partial copy and put the image that was current back.
-        foreach ($f in $sourceParts + $sourceSidecars) { Remove-Item -LiteralPath (Join-Path $dir $f.Name) -Force -ErrorAction SilentlyContinue }
+        foreach ($f in @($sourceFile) + $sourceSidecars) { Remove-Item -LiteralPath (Join-Path $dir $f.Name) -Force -ErrorAction SilentlyContinue }
         if ($archived) {
             $archivedImage = Join-Path $archived.Folder (Split-Path $ImagePath -Leaf)
-            foreach ($f in Get-ImageFileItem -ImagePath $archivedImage) { Move-Item -LiteralPath $f.FullName -Destination $dir -Force -ErrorAction Stop }
+            Move-Item -LiteralPath $archivedImage -Destination $ImagePath -Force -ErrorAction Stop
             foreach ($f in Get-ImageSidecarFiles -ImagePath $archivedImage) { Copy-Item -LiteralPath $f.FullName -Destination $dir -Force -ErrorAction Stop }
             Remove-Item -LiteralPath $archived.Folder -Recurse -Force
         }
@@ -416,5 +404,5 @@ function Publish-CapturedImage {
 
 Export-ModuleMember -Function Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
     Save-ImageVersion, Restore-ImageVersion, Remove-ImageVersion, Get-ImageVersionsToPrune,
-    Get-ImageVersionUsage, Get-VersionsToKeep, Set-VersionsToKeep, Invoke-ImageVersionRetention,
+    Get-ImageVersionUsage, Get-VersionsToKeep, Invoke-ImageVersionRetention,
     Test-ImageHardLinks

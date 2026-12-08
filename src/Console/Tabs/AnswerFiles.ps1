@@ -1,6 +1,15 @@
 # Answer files tab of the admin console. Dot-sourced by ImagingConsole.ps1 at script scope, after the shared
 # helpers and loaders, so it uses $ui, $window, $script:root and every function defined there.
 
+function Update-Answers {
+    # @() outside the if: an if statement unrolls its output, so one answer file would come back as a lone object.
+    $rows = @(if (Test-ContentRoot $script:root) { Get-AnswerFileRows -ContentRoot $script:root })
+    $script:rowsAnswers = $rows
+    $ui.GridAnswers.ItemsSource = $script:rowsAnswers
+    $ui.TxtAnswerIssues.Text = ''; $ui.TxtAnswerIssues.Visibility = 'Collapsed'
+    Update-MediaAnswers
+}
+
 function Edit-AnswerFile([string]$Path, [string]$NewName) {
     $saved = if ($Path) { Show-AnswerEditor -Owner $window -ContentRoot $script:root -Path $Path }
              else { Show-AnswerEditor -Owner $window -ContentRoot $script:root -NewName $NewName }

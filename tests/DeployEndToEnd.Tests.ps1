@@ -5,8 +5,8 @@
 # diskpart, DISM, bcdboot and BootNext are replaced by stand-ins that record what they were asked to do.
 # X:, W: and S: are folders under TEMP (subst), so the scripts' fixed WinPE paths work.
 #
-# It changes the PC it runs on (files in C:\Windows\Temp and C:\ProgramData\ImagingTool, drive letters while it runs),
-# so it only runs on the CI runner, or where IMAGING_E2E=1 is set. Run: powershell -File tests/DeployEndToEnd.Tests.ps1
+# It reserves drive letters while it runs, so it runs only on the CI runner or with IMAGING_E2E=1.
+# Run: powershell -File tests/DeployEndToEnd.Tests.ps1
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -14,7 +14,7 @@ $repo = Split-Path $PSScriptRoot -Parent
 
 $onWindows = [Environment]::OSVersion.Platform -eq 'Win32NT'
 if (-not $onWindows -or -not ($env:GITHUB_ACTIONS -eq 'true' -or $env:IMAGING_E2E -eq '1')) {
-    Write-Host 'SKIP end-to-end deploy test: it runs on the CI runner, or with IMAGING_E2E=1 (it writes to C:\Windows\Temp and uses X:, W:, S:).' -ForegroundColor Yellow
+    Write-Host 'SKIP end-to-end deploy test: it runs on the CI runner, or with IMAGING_E2E=1 (it uses X:, W:, S:).' -ForegroundColor Yellow
     Complete-Tests 'Skipped.'
 }
 $letters = 'X', 'W', 'S'
@@ -31,8 +31,8 @@ $pe = Join-Path $base 'X'                  # WinPE's X:
 $win = Join-Path $base 'W'                 # the new Windows partition
 $sys = Join-Path $base 'S'                 # the EFI partition
 $calls = Join-Path $base 'native-calls.txt'
-$appMarker = Join-Path $env:WINDIR 'Temp\e2e-app-installed.txt'
-$resultFile = Join-Path $env:WINDIR 'Temp\DeployResult.txt'
+$appMarker = Join-Path $win 'Windows\Temp\e2e-app-installed.txt'
+$resultFile = Join-Path $win 'Windows\Temp\DeployResult.txt'
 $serial = 'E2E' + (Get-Random -Minimum 10000 -Maximum 99999)
 
 try {
@@ -41,8 +41,6 @@ try {
         & subst.exe "${l}:" (Join-Path $base $l) | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "subst ${l}: failed" }
     }
-    Remove-Item -LiteralPath $appMarker, $resultFile -Force -ErrorAction SilentlyContinue
-
     # The tool as the media build puts it in WinPE: X:\Deploy with its config.
     Copy-Item (Join-Path $repo 'src') 'X:\Deploy' -Recurse
     New-Item -ItemType Directory -Path 'X:\Deploy\config' -Force | Out-Null
@@ -123,7 +121,7 @@ function Set-WindowsBootNext { param([string]$SystemDrive) Add-E2ECall "bootnext
     Assert-Equal (@($fb.applications | ForEach-Object name) -join ',') 'E2E-App' 'first boot installs the answer file''s application'
     Assert-Equal $fb.deploy.driversAdded 1 'first boot plan knows how many drivers were added'
     Assert-Equal $fb.deploy.computerName 'E2E-PC01' 'first boot plan has the computer name'
-    foreach ($f in 'FirstBoot.ps1', 'DeployStatus.psm1', 'PostDeployChecks.psm1', 'AppPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1', 'FirstBootState.psm1', 'Apps\E2E-App\app.json', 'deployed.json') {
+    foreach ($f in 'FirstBoot.ps1', 'DeployStatus.psm1', 'PostDeployChecks.psm1', 'AppPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1', 'FirstBootState.psm1', 'JsonFile.psm1', '.firstboot-state', 'Apps\E2E-App\app.json', 'deployed.json') {
         Assert-Equal (Test-Path (Join-Path 'W:\Temp' $f)) $true "staged: C:\Temp\$f"
     }
     Assert-Equal ((Get-Content -Raw 'W:\Windows\Setup\Scripts\SetupComplete.cmd') -match 'C:\\Temp\\FirstBoot\.ps1') $true 'SetupComplete.cmd starts first boot'
@@ -140,8 +138,19 @@ function Set-WindowsBootNext { param([string]$SystemDrive) Add-E2ECall "bootnext
     # 2. First boot on the new Windows, reporting to the same Status folder (the share at first boot).
     $fb | Add-Member -NotePropertyName status -NotePropertyValue ([pscustomobject]@{ folder = (Join-Path $root 'Status'); id = $status.id }) -Force
     $fb | ConvertTo-Json -Depth 8 | Set-Content 'W:\Temp\firstboot.json' -Encoding utf8
-    $out = & $shell -NoProfile -ExecutionPolicy Bypass -File 'W:\Temp\FirstBoot.ps1' 2>&1
-    $fbLog = if (Test-Path "$env:WINDIR\Temp\FirstBoot.log") { Get-Content -Raw "$env:WINDIR\Temp\FirstBoot.log" } else { '' }
+    $savedWinDir = $env:WINDIR
+    $savedProgramData = $env:ProgramData
+    try {
+        $env:WINDIR = 'W:\Windows'
+        $env:ProgramData = Join-Path $base 'FirstBootProgramData'
+        $out = & $shell -NoProfile -ExecutionPolicy Bypass -File 'W:\Temp\FirstBoot.ps1' 2>&1
+        $firstBootExit = $LASTEXITCODE
+    } finally {
+        $env:WINDIR = $savedWinDir
+        $env:ProgramData = $savedProgramData
+    }
+    $fbLog = if (Test-Path 'W:\Windows\Temp\FirstBoot.log') { Get-Content -Raw 'W:\Windows\Temp\FirstBoot.log' } else { '' }
+    Assert-Equal $firstBootExit 0 'first boot finishes with exit code 0'
     Assert-Equal (Test-Path $appMarker) $true 'first boot installed the application'
     if (-not (Test-Path $resultFile)) { Write-Host ($out | Out-String); Write-Host $fbLog }
     Assert-Equal (Test-Path $resultFile) $true 'first boot wrote DeployResult.txt'
@@ -150,6 +159,10 @@ function Set-WindowsBootNext { param([string]$SystemDrive) Add-E2ECall "bootnext
     Assert-Equal ($result -match 'Drivers\s+Dell\\Latitude 5521, 1 driver\(s\) added') $true 'the result has the driver pack and count'
     Assert-Equal ($result -match 'OK\s+Applications\s+1 of 1 installed') $true 'the result has the application'
     Assert-Equal ($result -match 'Tool version\s+e2e1234') $true 'the result has the tool version'
+    Assert-Equal (Test-Path (Join-Path $base 'FirstBootProgramData\ImagingTool\deploy-result.json')) $true 'first boot saved its result to the deployed PC data folder'
+    $checkpoint = Get-Content -Raw 'W:\Temp\firstboot-progress.json' | ConvertFrom-Json
+    Assert-Equal ('finished' -in $checkpoint.done) $true 'first boot persisted its completion checkpoint'
+    Assert-Equal (Test-Path 'W:\Temp\firstboot.json') $false 'first boot removed its deployment plan'
 
     Import-Module (Join-Path $repo 'src\DeployStatus.psm1') -Force
     $row = @(Get-DeploymentStatus -Folder (Join-Path $root 'Status'))[0]
@@ -159,11 +172,10 @@ function Set-WindowsBootNext { param([string]$SystemDrive) Add-E2ECall "bootnext
     Assert-Equal ($row.ResultText -match 'Applications\s+1 of 1 installed') $true 'the dashboard result lists the application'
 }
 finally {
+    Start-Sleep -Seconds 6   # first boot's cleanup waits for the script to release its lock
     foreach ($l in $letters) { & subst.exe "${l}:" /D 2>&1 | Out-Null }
     Remove-Item Env:E2E_ROOT, Env:E2E_SERIAL, Env:E2E_CALLS -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 6   # first boot's cleanup runs 5 s after it ends
     Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $appMarker -Force -ErrorAction SilentlyContinue
 }
 
 Complete-Tests

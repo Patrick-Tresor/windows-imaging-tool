@@ -4,12 +4,14 @@
 # Also the icacls arguments that keep the staged first boot files to Administrators and SYSTEM.
 # PowerShell 5.1 compatible; nothing Windows-only runs at import.
 
+Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
+
 $script:MaxRuns = 5   # the first run and 4 restarts; an installer that restarts the PC every time gives up there
 
 # What Deploy-Image stages in <Windows>\Temp for first boot. One list for the copy, the admins-only lock and
 # FirstBoot.ps1's cleanup, so a file added here is copied, locked and deleted alike.
 $script:FirstBootScripts = @('FirstBoot.ps1', 'FirstBootState.psm1', 'DeployStatus.psm1', 'PostDeployChecks.psm1',
-    'AppPack.psm1', 'TaskPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1')
+    'AppPack.psm1', 'TaskPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1', 'JsonFile.psm1')
 $script:FirstBootDataFiles = @('firstboot.json', 'firstboot-progress.json', 'firstboot.lock', 'deployed.json')
 
 function Get-FirstBootFileNames {
@@ -20,7 +22,7 @@ function Get-FirstBootFileNames {
 }
 
 function New-FirstBootProgress {
-    [pscustomobject]@{ runs = 0; started = @(); done = @(); appResults = @(); taskResults = @() }
+    [pscustomobject]@{ runs = 0; percent = 0; finishedAt = ''; started = @(); done = @(); appResults = @(); taskResults = @() }
 }
 
 function Read-FirstBootProgress {
@@ -34,6 +36,8 @@ function Read-FirstBootProgress {
                 $get = { param($n) if ($p.PSObject.Properties[$n]) { @($p.$n | Where-Object { $null -ne $_ }) } else { @() } }
                 return [pscustomobject]@{
                     runs        = if ($p.PSObject.Properties['runs']) { [int]$p.runs } else { 0 }
+                    percent     = if ($p.PSObject.Properties['percent']) { [int]$p.percent } else { 0 }
+                    finishedAt  = if ($p.finishedAt -is [datetime]) { $p.finishedAt.ToString('o') } else { "$($p.finishedAt)" }
                     started     = @(& $get 'started')
                     done        = @(& $get 'done')
                     appResults  = @(& $get 'appResults')
@@ -46,16 +50,18 @@ function Read-FirstBootProgress {
 }
 
 function Save-FirstBootProgress {
-    # Writes over the file in place, so it keeps the Administrators-and-SYSTEM rights WinPE gave it.
-    param([Parameter(Mandatory)]$Progress, [Parameter(Mandatory)][string]$Path)
+    # Replace atomically so a restart cannot leave a partial checkpoint. The existing file's ACL is preserved.
+    param([Parameter(Mandatory)]$Progress, [Parameter(Mandatory)][string]$Path, [string]$StagingDirectory)
     $o = [ordered]@{
         runs        = [int]$Progress.runs
+        percent     = [int]$Progress.percent
+        finishedAt  = "$($Progress.finishedAt)"
         started     = @($Progress.started)
         done        = @($Progress.done)
         appResults  = @($Progress.appResults)
         taskResults = @($Progress.taskResults)
     }
-    [IO.File]::WriteAllText($Path, (ConvertTo-Json -InputObject $o -Depth 6))
+    Save-JsonFile -Path $Path -InputObject $o -Depth 6 -StagingDirectory $StagingDirectory
 }
 
 function Get-FirstBootStepState {

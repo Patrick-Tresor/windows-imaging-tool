@@ -139,44 +139,59 @@ function Get-StartedJob {
         The job WinPE took for a PC, or $null. -RequestedAt (the requestedAt of the job the console queued) finds that
         very job whatever WinPE's clock says; -Since takes the most recent one WinPE started after a given time.
     #>
-    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Serial, [datetime]$Since = [datetime]::MinValue, [string]$RequestedAt)
+    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Serial, [datetime]$Since = [datetime]::MinValue, [string]$RequestedAt, [hashtable]$Cache)
     $key = ConvertTo-SerialKey $Serial
-    $files = @(Get-ChildItem -LiteralPath (Join-ContentPath (Get-JobFolder $ContentRoot) 'Started') -Filter "${key}_*.json" -File -ErrorAction SilentlyContinue |
-        Sort-Object Name -Descending)
-    foreach ($f in $files) {
-        try { $job = Get-Content -Raw -LiteralPath $f.FullName | ConvertFrom-Json } catch { continue }
-        if ($RequestedAt) {
-            # ConvertFrom-Json may turn the text into a date: compare as round-trip text either way.
-            $r = if ($job.requestedAt -is [datetime]) { $job.requestedAt.ToString('o') } else { "$($job.requestedAt)" }
-            if ($r -eq $RequestedAt -or ((ConvertFrom-JobTime $r) -eq (ConvertFrom-JobTime $RequestedAt))) { return $job }
-            continue
-        }
-        if ((ConvertFrom-JobTime $job.startedAt) -ge $Since) { return $job }
-        return $null
+    $folder = Join-ContentPath (Get-JobFolder $ContentRoot) 'Started'
+    $entries = @(Get-JsonFileSnapshot -Folder $folder -Filter "${key}_*.json" -Cache $Cache | Sort-Object { $_.File.Name } -Descending)
+    foreach ($entry in $entries) {
+        $job = $entry.Record
+        try {
+            if ($RequestedAt) {
+                # ConvertFrom-Json may already have turned the timestamps into dates.
+                if ((ConvertFrom-JobTime $job.requestedAt) -eq (ConvertFrom-JobTime $RequestedAt)) { return $job }
+                continue
+            }
+            if ((ConvertFrom-JobTime $job.startedAt) -ge $Since) { return $job }
+            break
+        } catch { continue }
     }
     $null
+}
+
+function Get-ReimageJobIndex {
+    # The UI can share one snapshot for state, rename and cancellation lookups.
+    param([Parameter(Mandatory)][string]$ContentRoot, [hashtable]$Cache)
+    $folder = Get-JobFolder $ContentRoot
+    $pending = @(Get-JsonFileSnapshot -Folder $folder -Cache $Cache | ForEach-Object Record)
+    $started = @(Get-JsonFileSnapshot -Folder (Join-ContentPath $folder 'Started') -Cache $Cache |
+        Sort-Object { $_.File.Name } | ForEach-Object Record)
+    $byName = @{}
+    foreach ($job in $pending) {
+        if ($job.computerName -and -not $byName.ContainsKey("$($job.computerName)")) { $byName["$($job.computerName)"] = $job }
+    }
+    [pscustomobject]@{ Started = $started; Pending = $pending; PendingByName = $byName }
 }
 
 function Get-ReimageStates {
     # What the Computers tab shows in its Reimage column, by computer name: a waiting job, or one WinPE took in
     # the last day.
-    param([Parameter(Mandatory)][string]$ContentRoot, [datetime]$Now = (Get-Date))
+    param([Parameter(Mandatory)][string]$ContentRoot, [datetime]$Now = (Get-Date), [hashtable]$Cache, $Index)
     $states = @{}
-    $dir = Get-JobFolder $ContentRoot
-    foreach ($f in @(Get-ChildItem -LiteralPath (Join-ContentPath $dir 'Started') -Filter *.json -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
-        try { $j = Get-Content -Raw -LiteralPath $f.FullName | ConvertFrom-Json } catch { continue }
+    if (-not $Index) { $Index = Get-ReimageJobIndex -ContentRoot $ContentRoot -Cache $Cache }
+    foreach ($j in $Index.Started) {
         if (-not $j.computerName -or -not $j.startedAt) { continue }
-        $at = (ConvertFrom-JobTime $j.startedAt).ToLocalTime()
+        try { $at = (ConvertFrom-JobTime $j.startedAt).ToLocalTime() } catch { continue }
         if ($at -lt $Now.AddDays(-1)) { continue }
         $states[$j.computerName] = "Started $($at.ToString('HH:mm'))"
     }
-    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter *.json -File -ErrorAction SilentlyContinue)) {
-        try { $j = Get-Content -Raw -LiteralPath $f.FullName | ConvertFrom-Json } catch { continue }
+    foreach ($j in $Index.Pending) {
         if (-not $j.computerName) { continue }
-        $at = if ($j.PSObject.Properties['startAt'] -and $j.startAt) { ConvertFrom-JobTime $j.startAt } else { $null }
-        $states[$j.computerName] = if (Test-JobExpired -Job $j -Now $Now) { 'Expired' }
-            elseif ($at -and $at -gt $Now) { "Scheduled $(Format-ReimageStartTime $at -Now $Now): $($j.answerFile)" }
-            else { "Waiting: $($j.answerFile)" }
+        try {
+            $at = if ($j.PSObject.Properties['startAt'] -and $j.startAt) { ConvertFrom-JobTime $j.startAt } else { $null }
+            $states[$j.computerName] = if (Test-JobExpired -Job $j -Now $Now) { 'Expired' }
+                elseif ($at -and $at -gt $Now) { "Scheduled $(Format-ReimageStartTime $at -Now $Now): $($j.answerFile)" }
+                else { "Waiting: $($j.answerFile)" }
+        } catch { $states["$($j.computerName)"] = 'Invalid reimage job' }
     }
     $states
 }
@@ -190,7 +205,7 @@ function Get-ReimageStartTime {
     param([string]$At, [datetime]$Now = (Get-Date))
     $At = "$At".Trim()
     if (-not $At -or $At -eq 'Now') { return $null }
-    if ($At -notmatch '^(?<h>\d{1,2}):(?<m>\d\d)') { throw "The time must look like 20:00, not $At." }
+    if ($At -notmatch '^(?<h>\d{1,2}):(?<m>\d\d)$') { throw "The time must look like 20:00, not $At." }
     $h = [int]$Matches.h; $m = [int]$Matches.m
     if ($h -gt 23 -or $m -gt 59) { throw "The time must look like 20:00, not $At." }
     $t = $Now.Date.AddHours($h).AddMinutes($m)
@@ -212,13 +227,13 @@ function Get-ReimageRenames {
         @{ OLDNAME = 'NEWNAME' }: a job WinPE took in the last -Days days under one name, whose PC (same serial) now
         checks in under another. The old computer account is left in Active Directory; the console offers to delete it.
     #>
-    param([Parameter(Mandatory)][string]$ContentRoot, [object[]]$CheckIns, [int]$Days = 60, [datetime]$Now = (Get-Date))
+    param([Parameter(Mandatory)][string]$ContentRoot, [object[]]$CheckIns, [int]$Days = 60, [datetime]$Now = (Get-Date), [hashtable]$Cache, $Index)
     $renames = @{}
     $bySerial = @{}
     foreach ($c in @($CheckIns)) { if ($c -and "$($c.serial)".Trim()) { $bySerial["$($c.serial)".Trim().ToUpperInvariant()] = "$($c.computerName)".ToUpperInvariant() } }
     if (-not $bySerial.Count) { return $renames }
-    foreach ($f in @(Get-ChildItem -LiteralPath (Join-ContentPath (Get-JobFolder $ContentRoot) 'Started') -Filter *.json -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
-        try { $j = Get-Content -Raw -LiteralPath $f.FullName | ConvertFrom-Json } catch { continue }
+    if (-not $Index) { $Index = Get-ReimageJobIndex -ContentRoot $ContentRoot -Cache $Cache }
+    foreach ($j in $Index.Started) {
         $old = "$($j.computerName)".Trim().ToUpperInvariant()
         if (-not $old -or -not $j.startedAt) { continue }
         try { if ((ConvertFrom-JobTime $j.startedAt) -lt $Now.AddDays(-$Days)) { continue } } catch { continue }
@@ -230,12 +245,9 @@ function Get-ReimageRenames {
 
 function Find-ReimageJobByName {
     # The pending job for a computer name (to cancel it from the console), or $null.
-    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ComputerName)
-    foreach ($f in @(Get-ChildItem -LiteralPath (Get-JobFolder $ContentRoot) -Filter *.json -File -ErrorAction SilentlyContinue)) {
-        try { $j = Get-Content -Raw -LiteralPath $f.FullName | ConvertFrom-Json } catch { continue }
-        if ($j.computerName -eq $ComputerName.ToUpperInvariant()) { return $j }
-    }
-    $null
+    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ComputerName, [hashtable]$Cache, $Index)
+    if (-not $Index) { $Index = Get-ReimageJobIndex -ContentRoot $ContentRoot -Cache $Cache }
+    $Index.PendingByName[$ComputerName]
 }
 
 #endregion
@@ -922,22 +934,25 @@ function Get-NetworkBootImage {
     # next to it (boot.json: when, and which share it maps).
     param([Parameter(Mandatory)][string]$ContentRoot)
     $wim = Join-ContentPath $ContentRoot 'Boot\boot.wim'
+    $publishing = [IO.File]::Exists((Join-ContentPath $ContentRoot 'Boot\.boot-publish.lock'))
     $info = $null
-    try { $info = Get-Content -Raw -LiteralPath (Join-ContentPath $ContentRoot 'Boot\boot.json') -ErrorAction Stop | ConvertFrom-Json } catch { }
+    if (-not $publishing) { $info = Read-JsonFile -Path (Join-ContentPath $ContentRoot 'Boot\boot.json') }
     $exists = Test-Path -LiteralPath $wim
     [pscustomobject]@{
         Path   = $wim
         Exists = $exists
+        Publishing = $publishing
         Built  = if ($info -and $info.built) { "$($info.built)" } elseif ($exists) { (Get-Item -LiteralPath $wim).LastWriteTime.ToString('yyyy-MM-dd HH:mm') } else { '' }
         Share  = if ($info) { "$($info.share)" } else { '' }
+        WinpeSettingsChangedAt = if ($info -and $info.PSObject.Properties['winpeSettingsChangedAt']) { "$($info.winpeSettingsChangedAt)" }
     }
 }
 
 function Get-RemoteReimageProblems {
     # What stops a reimage from the Computers tab, before any PC is touched. Settings: the content root's
-    # deploy-settings.json. Boot: Get-NetworkBootImage.
+    # deploy-settings.json.
     # The network boot image is not one: Reimage builds it first when Get-NetworkBootRebuildReason says so.
-    param([Parameter(Mandatory)]$Settings, $Boot)
+    param([Parameter(Mandatory)]$Settings)
     Get-DeployShareProblems -Settings $Settings -Why 'The PCs load the image from there.'
 }
 
@@ -951,6 +966,7 @@ function Get-NetworkBootRebuildReason {
     #>
     param([Parameter(Mandatory)]$Settings, [Parameter(Mandatory)]$Boot, [string]$Stale, [switch]$SettingsNewer)
     $share = "$($Settings.share.path)".Trim()
+    if ($Boot.Publishing) { return 'the network boot image has an incomplete or still-running publication' }
     if (-not $Boot.Exists) { return 'there is none yet' }
     if ($share -and $Boot.Share -and $Boot.Share -ne $share) { return "it maps $($Boot.Share), but the share is now $share" }
     if ($Stale) { return 'it was built with an older version of the tool' }
@@ -1026,6 +1042,6 @@ function Get-ReimageTargetList {
 }
 
 Export-ModuleMember -Function Get-ReimageTargetList, New-TaskXml, Get-ReimageNoticeScript, Get-ReimageNoticeTaskXml, Get-ReimageRestartTaskXml, Get-ReimageRestartCommand, Get-ReimageNoticeFolderAclArgs, Get-RemotingProblemText, Test-WinRMSignInError, Read-ReimageTargets, Test-UsableSerial, ConvertTo-SerialKey, New-ReimageJob, Test-JobExpired, Remove-ReimageJob, Get-ReimageStartTime, Format-ReimageStartTime,
-    Receive-ReimageJob, Get-StartedJob, Get-ReimageRenames, Get-ReimageStates, Find-ReimageJobByName, Get-RemoteOnlineState, Wait-PortProbes, Get-OnlineSummaryText,
+    Receive-ReimageJob, Get-StartedJob, Get-ReimageJobIndex, Get-ReimageRenames, Get-ReimageStates, Find-ReimageJobByName, Get-RemoteOnlineState, Wait-PortProbes, Get-OnlineSummaryText,
     ConvertTo-AdminSharePath, Get-RemoteRunnerScript, Get-RemoteServiceArgs, Open-RemoteChannel, Close-RemoteChannel, Invoke-RemoteChannel, Copy-ToRemoteChannel,
     Test-RemoteTarget, Get-BcdGuid, Get-LocalBootCommands, Get-LocalBootFolderAclArgs, Get-LocalBootCleanupCommand, Invoke-LocalDiskBoot, Get-NetworkBootImage, Get-RemoteReimageProblems, Get-NetworkBootRebuildReason

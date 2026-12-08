@@ -22,10 +22,11 @@
         <TextBlock x:Name="TxtCurrent" Style="{StaticResource Body}" FontFamily="Consolas"/>
         <TextBlock Style="{StaticResource Body}"
                    Text="Adds Windows updates to the image without a new capture."/>
-        <TextBlock Style="{StaticResource Body}"
-                   Text="The latest cumulative update for this Windows version is downloaded from the Microsoft Update Catalog first. When the catalog can't be reached, the one downloaded last time is used (or only the packages below), and the image's row says so."/>
-        <TextBlock Style="{StaticResource Body}" Foreground="{DynamicResource MutedBrush}"
-                   Text="Other packages (the .NET cumulative update, or a cumulative update downloaded by hand when the catalog download fails): put the .msu or .cab files in the content root's Updates folder (Open Updates folder) and they show in the list below; move one out of the folder to leave it out. They are applied after it, in the order listed: a servicing stack update first, then Windows, then .NET, oldest KB first."/>
+        <TextBlock Style="{StaticResource Body}" Text="The latest Windows cumulative update and the packages below are applied to the image."/>
+        <Expander Header="Advanced update sources">
+          <CheckBox x:Name="ChkLatestUpdate" Content="Look for the latest cumulative update in Microsoft Update Catalog" IsChecked="True"
+                    ToolTip="When lookup fails, use the last downloaded update or the packages below."/>
+        </Expander>
       </StackPanel>
 
       <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">

@@ -23,14 +23,14 @@ or **WinPE only**: no images, drivers or apps on it, so it builds in a few minut
 WinPE maps the share from Deploy Settings and shows every answer file there, like the network boot
 image, so the PC needs a network cable. To build sticks on another PC from your server, run the console
 there with the server's share (`\\SERVER\Share`, never a mapped letter) as the content root: either
-kind of stick then takes everything from the server. **Check / Update the stick** compares a
-plugged-in stick this tool built with the content root, for the answer files and driver packs it holds,
+kind of stick then takes everything from the server. **Check selected stick** compares the selected
+stick this tool built with the content root, for the answer files and driver packs it holds,
 and shows the list in a Details window (select or **Copy all**): files missing on the stick, older or different there, and left over (a driver
 pack on the stick as one `.wim` counts as there; its contents are not compared), then offers to update it.
-When a plugged-in stick was built with an older version of the tool, or before Deploy Settings last changed
-something WinPE reads (share, account, password, wired sign-in), the button turns blue and the status line
-says why: one click then updates that stick in place, with the answer files and driver packs it already holds. When Windows refused the console's
-Defender folder exclusions, a tip lists the folders with **Open Windows Security**.
+When the selected stick was built with an older version of the tool or before the last change to a setting WinPE
+reads (share, account, password, wired sign-in), the button becomes **Update selected stick** and the status line
+explains why. The update keeps the stick's existing selection of answer files and driver packs. The Defender troubleshooting tip lists build folders.
+An administrator can use the list to review exclusions under the organization's endpoint protection policy.
 
 ## Building from the command line
 

@@ -39,7 +39,7 @@ $c['GridAd'].ItemsSource = @(
 $c['GridDash'].ItemsSource = @(
     [pscustomobject]@{ ComputerName = 'GWHZLG3'; Model = 'Latitude 5521'; IpAddress = '10.10.64.51'; LastSeenText = '1 min ago'; State = 'Running'; Percent = 40; StatusText = 'Applying the image'; StatusTip = ''; Result = ''; ResultText = ''; ResultState = ''; Started = [datetime]'2026-12-04 10:00'; Duration = '12 min' }
     [pscustomobject]@{ ComputerName = 'T14-0042'; Model = 'ThinkPad T14 Gen 6'; IpAddress = '10.10.64.90'; LastSeenText = '20 min ago'; State = 'Succeeded'; Percent = 100; StatusText = 'Done'; StatusTip = ''; Result = 'Ready'; ResultText = ''; ResultState = 'Ready'; Started = [datetime]'2026-12-04 08:40'; Duration = '41 min' })
-$c['TxtDashRunning'].Text = '1'; $c['TxtDashSucceeded'].Text = '1'; $c['TxtDashTotal'].Text = '2'
+$c['CmbDashStatus'].Items[0].Content = 'All deployments (2)'; $c['CmbDashStatus'].Items[1].Content = 'Deploying (1)'; $c['CmbDashStatus'].Items[2].Content = 'Succeeded (1)'
 $c['TxtDashVerdict'].Text = 'Select a PC to see its details.'
 $c['CmbUsb'].ItemsSource = @([pscustomobject]@{ Label = 'Disk 2: Kingston DataTraveler 3.0 (57.7 GB)' }); $c['CmbUsb'].SelectedIndex = 0
 $c['LstMediaAnswers'].ItemsSource = @([pscustomobject]@{ Label = 'Windows 11 Finance (Win11-24H2-Base.wim)' }, [pscustomobject]@{ Label = 'Windows 11 Lab (Win11-24H2-Base.wim)' })

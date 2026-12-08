@@ -1,17 +1,17 @@
 # The agent on every imaged PC, and what the console needs to talk to it. PowerShell 5.1 compatible.
 #
 # On the PC (ImagingAgent.ps1, a SYSTEM scheduled task ImagingTool\Agent that starts with Windows and keeps running):
-#   - every few minutes it writes a check-in to <status folder>\Agents\<serial>.json on the deployment share: name,
+#   - every 30 seconds by default it writes a check-in to <status folder>\Agents\<serial>.json on the deployment share: name,
 #     serial, IP, model, image, deploy result, who is signed in, when it last checked in. As SYSTEM the share sees the
 #     computer account, which already writes to the Status folder (Domain Computers, Modify) at first boot.
-#   - every minute it looks for a job in <status folder>\Agents\Jobs\<serial>\job.json. A job only counts when the
+#   - every five seconds it looks for a job in <status folder>\Agents\Jobs\<serial>\job.json. A job only counts when the
 #     console signed it (RSA, SHA-256) with its private key, it names this PC's serial, UUID and agent id, it has not
 #     expired, and it never ran here before. Any domain PC can write in the Status folder, so the signature is what
 #     makes a job the console's.
 #   - a reimage job: it copies the network boot image the console put next to the job (that folder is readable by
 #     this PC's computer account only: boot.wim holds the answer file key), checks its SHA-256 against the signed
-#     job, and restarts into WinPE from its own disk the way the console does over WinRM (Invoke-LocalDiskBoot
-#     -Method Local). WinPE then takes the usual Reimage\<serial>.json job on the share.
+#     job, and restarts into WinPE from its own disk (Invoke-LocalDiskBoot -Method Local). WinPE then takes
+#     the usual Reimage\<serial>.json job on the share.
 #
 # On the console: the key pair (private in <content root>\config\secrets\agent-key.xml, never on a stick; public in
 # config\agent-public-key.xml and in every boot.wim), reading the check-ins, and writing signed jobs.
@@ -29,7 +29,6 @@ Import-Module (Join-Path $PSScriptRoot 'PcHealth.psm1')         # Get-PcHealth, 
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')       # Test-UnattendComputerName (rename jobs)
 
 $script:AgentDir = 'C:\ProgramData\ImagingTool\Agent'
-$script:AgentTaskName = 'ImagingTool\Agent'
 # The files the agent runs from (copied into C:\ProgramData\ImagingTool\Agent, administrators and SYSTEM only).
 $script:AgentFiles = @('ImagingAgent.ps1', 'ImagingAgent.psm1', 'RemoteReimage.psm1', 'JsonFile.psm1', 'AnswerFile.psm1', 'AppPack.psm1',
     'LibraryPack.psm1', 'ScriptLog.psm1', 'DeployStatus.psm1', 'PostDeployChecks.psm1', 'PcHealth.psm1', 'TaskPack.psm1')
@@ -37,11 +36,6 @@ $script:AgentFiles = @('ImagingAgent.ps1', 'ImagingAgent.psm1', 'RemoteReimage.p
 $script:AgentInstallerFiles = @('Install-RemoteAgent.ps1', 'Install-Agent.cmd')
 $script:KeyFile = 'config\secrets\agent-key.xml'
 $script:PublicKeyFile = 'config\agent-public-key.xml'
-
-function Join-AgentPath([string]$Root, [string]$Child) {
-    # [IO.Path]::Combine, not Join-Path: a UNC share or a WinPE volume may have no PowerShell drive.
-    [IO.Path]::Combine($Root, ($Child -replace '[\\/]', [IO.Path]::DirectorySeparatorChar))
-}
 
 function ConvertFrom-AgentTime($Value) {
     # ConvertFrom-Json may already have made a date of it.
@@ -58,7 +52,7 @@ function Get-AgentFileNames { $script:AgentFiles }
 function Get-AgentFolder {
     # Where the PCs check in: <status folder>\Agents.
     param([Parameter(Mandatory)][string]$StatusFolder)
-    Join-AgentPath $StatusFolder 'Agents'
+    Join-ContentPath $StatusFolder 'Agents'
 }
 
 function Get-AgentStatusFolder {
@@ -78,7 +72,7 @@ function Get-AgentStatusFolder {
 
 function Get-AgentJobFolder {
     param([Parameter(Mandatory)][string]$StatusFolder, [Parameter(Mandatory)][string]$Serial)
-    Join-AgentPath (Get-AgentFolder $StatusFolder) "Jobs\$(ConvertTo-SerialKey $Serial)"
+    Join-ContentPath (Get-AgentFolder $StatusFolder) "Jobs\$(ConvertTo-SerialKey $Serial)"
 }
 
 #endregion
@@ -102,8 +96,8 @@ function Get-AgentSigningKey {
         and on the sticks; config\secrets never does).
     #>
     param([Parameter(Mandatory)][string]$ContentRoot, [switch]$Create)
-    $path = Join-AgentPath $ContentRoot $script:KeyFile
-    $pub = Join-AgentPath $ContentRoot $script:PublicKeyFile
+    $path = Join-ContentPath $ContentRoot $script:KeyFile
+    $pub = Join-ContentPath $ContentRoot $script:PublicKeyFile
     if ([IO.File]::Exists($path)) {
         $key = [IO.File]::ReadAllText($path).Trim()
         # The public key file was deleted (or never copied), or belongs to another key pair (a config folder copied
@@ -132,7 +126,7 @@ function Get-AgentPublicKey {
     param([Parameter(Mandatory)][string]$ContentRoot, [switch]$Create)
     $key = Get-AgentSigningKey -ContentRoot $ContentRoot -Create:$Create
     if (-not $key) { return $null }
-    [IO.File]::ReadAllText((Join-AgentPath $ContentRoot $script:PublicKeyFile)).Trim()
+    [IO.File]::ReadAllText((Join-ContentPath $ContentRoot $script:PublicKeyFile)).Trim()
 }
 
 function Get-AgentSha256([byte[]]$Bytes) {
@@ -222,7 +216,7 @@ function Get-AgentCodeHash {
     param([Parameter(Mandatory)][string]$Folder)
     $lines = [Collections.Generic.List[string]]::new()
     foreach ($f in $script:AgentFiles) {
-        $p = Join-AgentPath $Folder $f
+        $p = Join-ContentPath $Folder $f
         if (-not [IO.File]::Exists($p)) { return '' }
         $lines.Add("$($f.ToLowerInvariant())|$((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash)")
     }
@@ -310,22 +304,22 @@ function New-AgentJob {
         if ($Action -eq 'reimage') {
             if (-not $BootWim -or -not [IO.File]::Exists($BootWim)) { throw "No network boot image at $BootWim." }
             $hash = if ($BootWimSha256) { $BootWimSha256 } else { (Get-FileHash -LiteralPath $BootWim -Algorithm SHA256).Hash }
-            [IO.File]::Copy($BootWim, (Join-AgentPath $dir 'boot.wim'), $true)
+            [IO.File]::Copy($BootWim, (Join-ContentPath $dir 'boot.wim'), $true)
         } elseif ($Action -eq 'update') {
             # The agent's files go next to the job, and one hash of them all into the signed job.
             if (-not $SourceDir) { throw 'No folder with the agent files.' }
-            $agentDir = Join-AgentPath $dir 'Agent'
+            $agentDir = Join-ContentPath $dir 'Agent'
             [void][IO.Directory]::CreateDirectory($agentDir)
-            foreach ($f in $script:AgentFiles) { [IO.File]::Copy((Join-AgentPath $SourceDir $f), (Join-AgentPath $agentDir $f), $true) }
+            foreach ($f in $script:AgentFiles) { [IO.File]::Copy((Join-ContentPath $SourceDir $f), (Join-ContentPath $agentDir $f), $true) }
             $payload = Get-AgentPayloadHash $agentDir
         } elseif ($Action -eq 'runtask') {
             # The task's folder goes next to the job, and its hash into the signed job, like an app pack.
             $Task = "$Task".Trim()
             if (-not $Task) { throw 'No task to run.' }
             if ($Task -match '[\\/:*?"<>|]|\.\.') { throw "'$Task' is not a task folder name." }
-            $src = Join-AgentPath $TaskRoot $Task
+            $src = Join-ContentPath $TaskRoot $Task
             if (-not [IO.Directory]::Exists($src)) { throw "The task $Task is not in $TaskRoot." }
-            $taskDir = Join-AgentPath $dir 'Task'
+            $taskDir = Join-ContentPath $dir 'Task'
             Copy-AgentFolder -Source $src -Destination $taskDir
             $payload = Get-AgentPayloadHash $taskDir
         } elseif ($Action -in 'restart', 'rename') {
@@ -337,11 +331,11 @@ function New-AgentJob {
             # The app packs go next to the job (that PC's account only), and one hash of them all into the signed job.
             $Apps = @($Apps | Where-Object { $_ } | Select-Object -Unique)
             if (-not $Apps) { throw 'No application to install.' }
-            $appsDir = Join-AgentPath $dir 'Apps'
+            $appsDir = Join-ContentPath $dir 'Apps'
             foreach ($a in $Apps) {
-                $src = Join-AgentPath $AppRoot $a
+                $src = Join-ContentPath $AppRoot $a
                 if (-not [IO.Directory]::Exists($src)) { throw "The application pack $a is not in $AppRoot." }
-                Copy-AgentFolder -Source $src -Destination (Join-AgentPath $appsDir $a)
+                Copy-AgentFolder -Source $src -Destination (Join-ContentPath $appsDir $a)
             }
             $payload = Get-AgentPayloadHash $appsDir
         }
@@ -372,7 +366,7 @@ function New-AgentJob {
         $job = Set-AgentJobSignature -Job $job -PrivateKey $PrivateKey
         # Which console key signed it (outside the signature, only for the PC's refusal message).
         $job | Add-Member -NotePropertyName keyId -NotePropertyValue (Get-AgentKeyId (ConvertTo-AgentPublicKey $PrivateKey)) -Force
-        Save-JsonFile -Path (Join-AgentPath $dir 'job.json') -InputObject $job
+        Save-JsonFile -Path (Join-ContentPath $dir 'job.json') -InputObject $job
         $job
     } catch {
         try { [IO.Directory]::Delete($dir, $true) } catch { }
@@ -386,10 +380,10 @@ function Copy-AgentFolder {
     $base = [IO.Path]::GetFullPath($Source).TrimEnd('\', '/')
     [void][IO.Directory]::CreateDirectory($Destination)
     foreach ($d in [IO.Directory]::GetDirectories($base, '*', [IO.SearchOption]::AllDirectories)) {
-        [void][IO.Directory]::CreateDirectory((Join-AgentPath $Destination $d.Substring($base.Length + 1)))
+        [void][IO.Directory]::CreateDirectory((Join-ContentPath $Destination $d.Substring($base.Length + 1)))
     }
     foreach ($f in [IO.Directory]::GetFiles($base, '*', [IO.SearchOption]::AllDirectories)) {
-        [IO.File]::Copy($f, (Join-AgentPath $Destination $f.Substring($base.Length + 1)), $true)
+        [IO.File]::Copy($f, (Join-ContentPath $Destination $f.Substring($base.Length + 1)), $true)
     }
 }
 
@@ -414,7 +408,7 @@ function Get-AgentJob {
     # The job waiting for this PC, or $null. .NET calls: the share is a UNC path.
     param([Parameter(Mandatory)][string]$StatusFolder, [Parameter(Mandatory)][string]$Serial)
     if (-not (Test-UsableSerial $Serial)) { return $null }
-    $path = Join-AgentPath (Get-AgentJobFolder -StatusFolder $StatusFolder -Serial $Serial) 'job.json'
+    $path = Join-ContentPath (Get-AgentJobFolder -StatusFolder $StatusFolder -Serial $Serial) 'job.json'
     if (-not [IO.File]::Exists($path)) { return $null }
     $text = [IO.File]::ReadAllText($path)
     try { $text | ConvertFrom-Json } catch { [pscustomobject]@{ id = ''; unreadable = $_.Exception.Message } }
@@ -425,7 +419,7 @@ function Remove-AgentJob {
     param([Parameter(Mandatory)][string]$StatusFolder, [Parameter(Mandatory)][string]$Serial, [switch]$JobFileOnly)
     $dir = Get-AgentJobFolder -StatusFolder $StatusFolder -Serial $Serial
     try {
-        if ($JobFileOnly) { [IO.File]::Delete((Join-AgentPath $dir 'job.json')) }
+        if ($JobFileOnly) { [IO.File]::Delete((Join-ContentPath $dir 'job.json')) }
         elseif ([IO.Directory]::Exists($dir)) { [IO.Directory]::Delete($dir, $true) }
     } catch { }
 }
@@ -546,8 +540,9 @@ function Get-UserFilesSummary {
 function Get-UserFilesWarning {
     # Console: one line per PC whose agent reports files kept only on it, for the Reimage confirmation. Empty when none.
     param([object[]]$Rows, [object[]]$CheckIns)
+    $index = Get-AgentCheckInIndex -CheckIns $CheckIns
     @(foreach ($r in @($Rows)) {
-        $a = Find-AgentCheckIn -CheckIns $CheckIns -ComputerName $r.Name
+        $a = Find-AgentCheckIn -Index $index -ComputerName $r.Name
         if (-not $a -or -not $a.PSObject.Properties['userFiles'] -or -not $a.userFiles -or -not [int]$a.userFiles.files) { continue }
         "$($r.Name): $(@($a.userFiles.users) -join '; ')$(if ($a.userFiles.partial) { ' (or more)' })"
     })
@@ -600,7 +595,6 @@ function Sync-AgentBitLockerCheck {
     }
     # The whole result made again from deploy-result.json.
     $null = Update-LocalDeployResult -Results @($check) -DataPath $dataPath -ResultPath $ResultPath
-    Save-LocalDeployResult -Checks (Merge-CheckResults -Checks @($data.checks) -Results @($check)) -Path $dataPath
     $check
 }
 
@@ -663,12 +657,10 @@ function Sync-AgentFirstBootReport {
     & $set 'state' $(if ($warnings) { 'Warning' } else { 'Succeeded' })
     & $set 'finished' $finished.ToString('o')
     & $set 'updated' $Now.ToString('o')
-    $tmp = "$path.tmp"
-    [IO.File]::WriteAllText($tmp, (ConvertTo-Json -InputObject $r -Depth 8), (New-Object Text.UTF8Encoding $false))
-    [IO.File]::Copy($tmp, $path, $true); [IO.File]::Delete($tmp)
+    Save-JsonFile -Path $path -InputObject $r -Depth 8 -NoBom
     $text = @(foreach ($l in $LogPath) { try { if ([IO.File]::Exists($l)) { [IO.File]::ReadAllText($l) } } catch { } })
     $text += '{0:yyyy-MM-dd HH:mm:ss} [INFO] Agent: first boot could not reach the share; its result was sent by the agent' -f $Now
-    try { [IO.File]::WriteAllText([IO.Path]::ChangeExtension($path, '.log'), (($text -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding $false)) } catch { }
+    try { Save-AtomicTextFile -Path ([IO.Path]::ChangeExtension($path, '.log')) -Text (($text -join "`r`n") + "`r`n") -NoBom } catch { }
     'Sent'
 }
 
@@ -732,6 +724,7 @@ function New-AgentCheckIn {
         [string]$AgentVersion,
         [string]$AgentCode,
         [string[]]$KeyIds,
+        [string]$InstallId,
         [int]$CheckInSeconds = 30,
         [string]$ComputerName = $env:COMPUTERNAME,
         [string]$Account,
@@ -779,6 +772,7 @@ function New-AgentCheckIn {
         agentCode      = $AgentCode
         # The console keys it takes jobs from (Get-AgentKeyId): the console sees a PC that would refuse its jobs.
         keyIds         = @($KeyIds | Where-Object { $_ })
+        installId      = $InstallId
         # Minutes too, rounded up: a console from before checkInSeconds reads only that.
         checkInMinutes = [int][Math]::Max(1, [Math]::Ceiling($CheckInSeconds / 60))
         checkInSeconds = $CheckInSeconds
@@ -797,7 +791,7 @@ function Save-AgentCheckIn {
     param([Parameter(Mandatory)][string]$StatusFolder, [Parameter(Mandatory)]$Record)
     $dir = Get-AgentFolder $StatusFolder
     [void][IO.Directory]::CreateDirectory($dir)
-    Save-JsonFile -Path (Join-AgentPath $dir "$(ConvertTo-SerialKey $Record.serial).json") -InputObject $Record -Depth 4
+    Save-JsonFile -Path (Join-ContentPath $dir "$(ConvertTo-SerialKey $Record.serial).json") -InputObject $Record -Depth 4
 }
 
 function Get-AgentCheckIns {
@@ -811,21 +805,8 @@ function Get-AgentCheckIns {
     #>
     param([Parameter(Mandatory)][string]$StatusFolder, [datetime]$Now = (Get-Date), [hashtable]$Cache)
     $dir = Get-AgentFolder $StatusFolder
-    $di = New-Object IO.DirectoryInfo $dir
-    $files = @(if ($di.Exists) { $di.GetFiles('*.json') })
-    if ($null -ne $Cache) {
-        $here = @{}
-        foreach ($f in $files) { $here[$f.FullName] = $true }
-        foreach ($k in @($Cache.Keys)) { if (-not $here.ContainsKey($k)) { $Cache.Remove($k) } }
-    }
-    $rows = @(foreach ($f in $files) {
-        $stamp = "$($f.Length):$($f.LastWriteTimeUtc.Ticks)"
-        $r = $null
-        if ($null -ne $Cache -and $Cache.ContainsKey($f.FullName) -and $Cache[$f.FullName].Stamp -eq $stamp) { $r = $Cache[$f.FullName].Record }
-        else {
-            try { $r = [IO.File]::ReadAllText($f.FullName) | ConvertFrom-Json } catch { continue }
-            if ($null -ne $Cache -and $r) { $Cache[$f.FullName] = [pscustomobject]@{ Stamp = $stamp; Record = $r } }
-        }
+    $rows = @(foreach ($entry in Get-JsonFileSnapshot -Folder $dir -Cache $Cache) {
+        $r = $entry.Record.PSObject.Copy()
         if (-not $r) { continue }
         if (-not $r.serial -or -not $r.lastSeen) { continue }
         $seen = ConvertFrom-AgentTime $r.lastSeen
@@ -835,6 +816,7 @@ function Get-AgentCheckIns {
         $every = if ($r.PSObject.Properties['checkInSeconds'] -and $r.checkInSeconds) { [Math]::Max(10, [int]$r.checkInSeconds) }
                  else { 60 * [Math]::Max(1, [int]$(if ($r.checkInMinutes) { $r.checkInMinutes } else { 5 })) }
         $r | Add-Member -NotePropertyName LastSeen -NotePropertyValue $seen -Force
+        $r | Add-Member -NotePropertyName ReceivedAt -NotePropertyValue $entry.File.LastWriteTimeUtc -Force
         $r | Add-Member -NotePropertyName CheckInSeconds -NotePropertyValue $every -Force
         $r | Add-Member -NotePropertyName Online -NotePropertyValue (($Now - $seen).TotalSeconds -le (3 * $every + 30)) -Force
         $r | Add-Member -NotePropertyName LastSeenText -NotePropertyValue (Format-AgentLastSeen -LastSeen $seen -Now $Now) -Force
@@ -849,15 +831,45 @@ function Get-AgentCheckIns {
     })
 }
 
+function Get-AgentCheckInIndex {
+    param([object[]]$CheckIns)
+    $byName = @{}
+    $bySerial = @{}
+    foreach ($row in $CheckIns) {
+        $name = "$($row.computerName)".Trim()
+        $serial = "$($row.serial)".Trim()
+        if ($name -and -not $byName.ContainsKey($name)) { $byName[$name] = $row }
+        if ($serial -and -not $bySerial.ContainsKey($serial)) { $bySerial[$serial] = $row }
+    }
+    [pscustomobject]@{ ByName = $byName; BySerial = $bySerial }
+}
+
 function Find-AgentCheckIn {
     # A computer's check-in by name (or by serial), or $null.
-    param([object[]]$CheckIns, [string]$ComputerName, [string]$Serial)
-    if ($Serial) { $s = @($CheckIns | Where-Object { "$($_.serial)".Trim() -eq $Serial.Trim() }); if ($s) { return $s[0] } }
-    if ($ComputerName) {
-        $n = @($CheckIns | Where-Object { "$($_.computerName)" -eq $ComputerName.ToUpperInvariant() })
-        if ($n) { return $n[0] }
-    }
-    $null
+    param([object[]]$CheckIns, [string]$ComputerName, [string]$Serial, $Index)
+    if (-not $Index) { $Index = Get-AgentCheckInIndex -CheckIns $CheckIns }
+    if ($Serial -and $Index.BySerial.ContainsKey($Serial.Trim())) { return $Index.BySerial[$Serial.Trim()] }
+    if ($ComputerName) { return $Index.ByName[$ComputerName.Trim()] }
+}
+
+function Test-AgentInstallCheckIn {
+    # A report must come from this installation attempt as well as carry the current console key.
+    param($Agent, [Parameter(Mandatory)][datetime]$Since, [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$KeyIds,
+          [Parameter(Mandatory)][string]$InstallId, [datetime]$ReceivedAt)
+    if (-not $Agent -or -not $Agent.agentId -or $Agent.installId -ne $InstallId -or -not $KeyIds.Count) { return $false }
+    # Keep the clock tolerance for the installed PC and file server. The unique installation ID rules out older attempts.
+    $earliest = $Since.ToUniversalTime().AddMinutes(-1)
+    if ($PSBoundParameters.ContainsKey('ReceivedAt') -and $ReceivedAt.ToUniversalTime() -lt $earliest) { return $false }
+    $seen = ConvertFrom-AgentTime $Agent.lastSeen
+    if (-not $seen -or $seen.ToUniversalTime() -lt $earliest) { return $false }
+    foreach ($key in $KeyIds) { if ($key -notin @($Agent.keyIds)) { return $false } }
+    $true
+}
+
+function Get-LocalAgentCheckIn {
+    # Local installation can confirm a published check-in even if the operator cannot read the status share.
+    $state = Read-JsonFile -Path (Join-ContentPath $script:AgentDir 'state.json')
+    if ($state) { $state.lastCheckIn }
 }
 
 function Format-AgentLastSeen {
@@ -880,8 +892,9 @@ function Select-RowsWithoutAgent {
         only slows the Search down.
     #>
     param([AllowEmptyCollection()][object[]]$Rows = @(), [AllowEmptyCollection()][object[]]$CheckIns = @())
+    $index = Get-AgentCheckInIndex -CheckIns $CheckIns
     @($Rows | Where-Object { $_ } | Where-Object {
-        $a = Find-AgentCheckIn -CheckIns @($CheckIns) -ComputerName "$($_.Name)"
+        $a = Find-AgentCheckIn -Index $index -ComputerName "$($_.Name)"
         -not ($a -and $a.Online)
     })
 }
@@ -894,8 +907,9 @@ function Get-AgentKnownAddresses {
     #>
     param($CheckIns, $Targets)
     $known = @{}
+    $index = Get-AgentCheckInIndex -CheckIns $CheckIns
     foreach ($t in @($Targets | Where-Object { $_ })) {
-        $a = Find-AgentCheckIn -CheckIns @($CheckIns) -ComputerName "$($t.Name)"
+        $a = Find-AgentCheckIn -Index $index -ComputerName "$($t.Name)"
         if (-not $a) { continue }
         $ips = @(@("$($a.ipAddress)") + @($a.ipAddresses) | Where-Object { "$_" } | ForEach-Object { "$_" } | Select-Object -Unique)
         if ($ips) { $known["$($t.Address)"] = $ips }
@@ -904,13 +918,13 @@ function Get-AgentKnownAddresses {
 }
 
 function ConvertTo-AgentTargetInfo {
-    # A check-in as the record Test-RemoteTarget checks (ComputerName, Firmware, Serial, Model, FreeC, BitLocker).
+    # A check-in as the preflight record Test-RemoteTarget checks before reimaging.
     param([Parameter(Mandatory)]$CheckIn)
     # An agent from before firmwareFrom read PEFirmwareType, which Windows does not have: it said Legacy on UEFI PCs.
     $fw = if ($CheckIn.PSObject.Properties['firmwareFrom'] -and "$($CheckIn.firmwareFrom)") { "$($CheckIn.firmware)" } else { 'Unknown' }
     [pscustomobject]@{
-        ComputerName = "$($CheckIn.computerName)"; Firmware = $fw; Serial = "$($CheckIn.serial)"; Uuid = "$($CheckIn.uuid)"
-        Model = "$($CheckIn.model)"; FreeC = $(if ($CheckIn.freeC) { [int64]$CheckIn.freeC } else { $null }); BitLocker = ''
+        ComputerName = "$($CheckIn.computerName)"; Firmware = $fw; Serial = "$($CheckIn.serial)"
+        FreeC = if ($CheckIn.freeC) { [int64]$CheckIn.freeC } else { $null }
     }
 }
 
@@ -1178,7 +1192,7 @@ function Install-AgentOnRemotePC {
         $o = & icacls.exe ([string[]]$AclArgs) 2>&1
         if ($LASTEXITCODE -ne 0) { throw "Could not limit $Dir to administrators: $o" }
     } | Out-Null
-    foreach ($f in $script:AgentFiles) { Copy-ToRemoteChannel -Channel $Channel -Path (Join-AgentPath $SourceDir $f) -Destination "$dir\$f" }
+    foreach ($f in $script:AgentFiles) { Copy-ToRemoteChannel -Channel $Channel -Path (Join-ContentPath $SourceDir $f) -Destination "$dir\$f" }
     $json = ConvertTo-Json -InputObject $Config -Depth 6
     Invoke-RemoteChannel -Channel $Channel -ArgumentList $dir, $json, (Get-AgentTaskXml) -ScriptBlock {
         param($Dir, $Json, $TaskXml)
@@ -1203,17 +1217,17 @@ function Publish-AgentInstaller {
     )
     [void][IO.Directory]::CreateDirectory($Folder)
     foreach ($f in @($script:AgentFiles + $script:AgentInstallerFiles)) {
-        $src = Join-AgentPath $SourceDir $f
-        $dst = Join-AgentPath $Folder $f
+        $src = Join-ContentPath $SourceDir $f
+        $dst = Join-ContentPath $Folder $f
         $si = New-Object IO.FileInfo $src
         $di = New-Object IO.FileInfo $dst
         if ($di.Exists -and $di.Length -eq $si.Length -and $di.LastWriteTimeUtc -eq $si.LastWriteTimeUtc) { continue }
         [IO.File]::Copy($src, $dst, $true)
     }
     $json = ConvertTo-Json -InputObject $Config -Depth 6
-    $cfg = Join-AgentPath $Folder 'agent.json'
+    $cfg = Join-ContentPath $Folder 'agent.json'
     $old = try { [IO.File]::ReadAllText($cfg) } catch { $null }
-    if ($old -ne $json) { [IO.File]::WriteAllText($cfg, $json, (New-Object Text.UTF8Encoding $true)) }
+    if ($old -ne $json) { Save-AtomicTextFile -Path $cfg -Text $json }
     $Folder
 }
 
@@ -1222,5 +1236,5 @@ function Publish-AgentInstaller {
 Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
     Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentFirstBootReport, Sync-AgentBitLockerCheck, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature, Get-UserFilesSummary, Get-UserFilesWarning,
-    New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Find-AgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, Get-AgentKnownAddresses, Select-RowsWithoutAgent, Get-AgentRowView,
+    New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Get-AgentCheckInIndex, Find-AgentCheckIn, Test-AgentInstallCheckIn, Get-LocalAgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, Get-AgentKnownAddresses, Select-RowsWithoutAgent, Get-AgentRowView,
     New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem

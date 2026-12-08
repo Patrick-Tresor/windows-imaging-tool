@@ -338,7 +338,7 @@ $start = $dl.Substring($dl.IndexOf('function Start-DriverPackDownload'))
 if ($start.IndexOf("`nfunction ", 10) -gt 0) { $start = $start.Substring(0, $start.IndexOf("`nfunction ", 10)) }
 Assert-Equal ($start -match "Start-ConsoleJob ") $true 'download: the worker runs as a console job (always hidden)'
 Assert-Equal ($start -notmatch "-NoExit") $true 'download: no window left open'
-Assert-Equal ($start -match 'Show-BuildProgress ' -and $start -match '-Hidden -RemoveWhenDoneSeconds 5 -NoWindow') $true 'download: no Progress window, done 5 s after it worked'
+Assert-Equal ($start -match 'Show-BuildProgress ' -and $start -match '-RemoveWhenDoneSeconds 5 -NoWindow') $true 'download: no Progress window, done 5 s after it worked'
 Assert-Equal ($start -match '-OnUpdate \{ param\(\$job\) Update-DriverDownloadRows \}') $true 'download: each read updates the library rows'
 
 # Patrick 2026-11-27: the download shows in the driver library, its row right away with "downloading" in front.

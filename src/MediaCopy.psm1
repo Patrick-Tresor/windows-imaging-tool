@@ -5,6 +5,38 @@
 Import-Module (Join-Path $PSScriptRoot 'Format.psm1')
 Import-Module (Join-Path $PSScriptRoot 'DeployStatus.psm1')
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')   # Join-ContentPath
+Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
+
+function Publish-NetworkBootMedia {
+    # Stage every file on the destination volume, then publish with the manifest last. Keep the marker on an
+    # interrupted publication so a reader rebuilds the image rather than selecting inconsistent media.
+    param([Parameter(Mandatory)][string]$WimPath, [Parameter(Mandatory)][string]$Destination, $BootRecord, $VersionRecord)
+    $root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
+    [void][IO.Directory]::CreateDirectory($root)
+    $stage = New-Item -ItemType Directory -Path (Join-Path $root ('.publish-' + [Guid]::NewGuid().ToString('N'))) -ErrorAction Stop
+    $marker = Join-Path $root '.boot-publish.lock'
+    $writer = Join-Path $root '.boot-publish.writer'
+    $lock = $null
+    try {
+        [IO.File]::Copy((Get-Item -LiteralPath $WimPath -ErrorAction Stop).FullName, (Join-Path $stage.FullName 'boot.wim'))
+        Save-JsonFile -Path (Join-Path $stage.FullName 'tool-version.json') -InputObject $VersionRecord
+        Save-JsonFile -Path (Join-Path $stage.FullName 'boot.json') -InputObject $BootRecord
+
+        try { $lock = [IO.FileStream]::new($writer, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::Write, [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose) }
+        catch [IO.IOException] { throw 'Another job is publishing this network boot image.' }
+        [IO.File]::WriteAllText($marker, '')
+        foreach ($name in 'boot.wim', 'tool-version.json', 'boot.json') {
+            $incoming = Join-Path $stage.FullName $name
+            $output = Join-Path $root $name
+            if ([IO.File]::Exists($output)) { [IO.File]::Replace($incoming, $output, [NullString]::Value) }
+            else { [IO.File]::Move($incoming, $output) }
+        }
+        [IO.File]::Delete($marker)
+    } finally {
+        if ($lock) { $lock.Dispose() }
+        Remove-Item -LiteralPath $stage.FullName -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 
 function Get-MediaCopyPlan {
     <#
@@ -95,6 +127,7 @@ namespace ImagingTool {
         readonly string[] destinations;
         readonly long[] lengths;
         readonly long flushFrom;
+        readonly bool stageFiles;
         ProgressRoutine callback;
         Thread thread;
 
@@ -102,11 +135,12 @@ namespace ImagingTool {
         public string ErrorMessage;
         public int FailedIndex = -1;
 
-        public MediaBatchCopy(string[] sources, string[] destinations, long[] lengths, long flushFrom) {
+        public MediaBatchCopy(string[] sources, string[] destinations, long[] lengths, long flushFrom, bool stageFiles) {
             this.sources = sources;
             this.destinations = destinations;
             this.lengths = lengths;
             this.flushFrom = flushFrom;
+            this.stageFiles = stageFiles;
         }
 
         // Bytes copied so far over the whole list, the files done and the current file's bytes, read together.
@@ -126,27 +160,50 @@ namespace ImagingTool {
                 if (Cancel) { FailedIndex = i; ErrorMessage = "The copy was cancelled."; return; }
                 string source = sources[i];
                 string destination = destinations[i];
+                string staged = null;
                 try {
                     string parent = Path.GetDirectoryName(destination);
                     if (!String.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+                    if (stageFiles) staged = Path.Combine(parent, ".copy-" + Guid.NewGuid().ToString("N") + ".tmp");
+                    string copyPath = staged ?? destination;
                     // CopyFileEx can't replace a read-only or hidden file (an update, or a stick built before):
                     // make it a plain file first.
-                    if (File.Exists(destination)) File.SetAttributes(destination, FileAttributes.Normal);
-                    if (!CopyFileEx(source, destination, callback, IntPtr.Zero, IntPtr.Zero, 0)) {
+                    if (staged == null && File.Exists(destination)) File.SetAttributes(destination, FileAttributes.Normal);
+                    if (!CopyFileEx(source, copyPath, callback, IntPtr.Zero, IntPtr.Zero, 0)) {
                         FailedIndex = i;
                         ErrorMessage = Cancel ? "The copy was cancelled." : new Win32Exception(Marshal.GetLastWin32Error()).Message;
                         return;
                     }
                     // The copy keeps the source's attributes; a read-only file would block the next update of the stick.
-                    var attributes = File.GetAttributes(destination);
-                    if ((attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(destination, attributes & ~FileAttributes.ReadOnly);
+                    var attributes = File.GetAttributes(copyPath);
+                    if ((attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(copyPath, attributes & ~FileAttributes.ReadOnly);
                     if (lengths[i] >= flushFrom) {
-                        using (var f = new FileStream(destination, FileMode.Open, FileAccess.Write, FileShare.Read)) { f.Flush(true); }
+                        using (var f = new FileStream(copyPath, FileMode.Open, FileAccess.Write, FileShare.Read)) { f.Flush(true); }
+                    }
+                    if (staged != null) {
+                        if (Cancel) throw new IOException("The copy was cancelled.");
+                        if (File.Exists(destination)) {
+                            FileAttributes destinationAttributes = File.GetAttributes(destination);
+                            if ((destinationAttributes & FileAttributes.ReadOnly) != 0) {
+                                File.SetAttributes(destination, destinationAttributes & ~FileAttributes.ReadOnly);
+                            }
+                            try { File.Replace(staged, destination, null); }
+                            catch {
+                                if (File.Exists(destination)) File.SetAttributes(destination, destinationAttributes);
+                                throw;
+                            }
+                        } else {
+                            File.Move(staged, destination);
+                        }
                     }
                 } catch (Exception e) {
                     FailedIndex = i;
                     ErrorMessage = e.Message;
                     return;
+                } finally {
+                    if (staged != null && File.Exists(staged)) {
+                        try { File.SetAttributes(staged, FileAttributes.Normal); File.Delete(staged); } catch { }
+                    }
                 }
                 lock (gate) { finished += lengths[i]; current = 0; completed = i + 1; }
             }
@@ -183,7 +240,8 @@ function Copy-MediaContent {
         # Files at least this big are flushed to the stick at their end and get their own text lines and progress updates.
         [int64]$LineEvery10PercentFrom = 256MB,
         [scriptblock]$OnProgress,
-        [switch]$Quiet
+        [switch]$Quiet,
+        [switch]$StageFiles
     )
     if (-not (Test-NativeCopy)) { throw 'Copying to the USB stick needs Windows.' }
     $total = [int64]$Plan.TotalBytes
@@ -273,7 +331,7 @@ function Copy-MediaContent {
             $nextLine = 10
             $item = $first; $index = $at + 1; $fileDone = [int64]0
             & $show $item 0 $big
-            $job = New-Object ImagingTool.MediaBatchCopy($sources, $targets, $lengths, $LineEvery10PercentFrom)
+            $job = New-Object ImagingTool.MediaBatchCopy($sources, $targets, $lengths, $LineEvery10PercentFrom, $StageFiles.IsPresent)
             $job.Start()
             try {
                 while (-not $job.Wait(250)) {
@@ -334,19 +392,23 @@ function Get-MediaUpdatePlan {
         different there (size, or modified time more than 2 s apart: FAT and NTFS round times differently), and
         the files on the stick to delete. Copy is a plan for Copy-MediaContent.
     #>
-    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][string]$Destination, [string[]]$Keep = @('Drivers\_WinPE'))
+    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][string]$Destination, [string[]]$Keep = @('Drivers\_WinPE'), [switch]$VerifyChecksum)
     $wanted = @{}
     $copy = New-Object System.Collections.ArrayList
     $same = 0; $sameBytes = [int64]0; $replacedBytes = [int64]0
+    $growth = [int64]0; $stagingBytes = [int64]0
     foreach ($i in @($Plan.Items)) {
         $wanted[$i.Relative.ToLowerInvariant()] = $true
         $target = Join-ContentPath $Destination $i.Relative
         $existing = if (Test-Path -LiteralPath $target -PathType Leaf) { Get-Item -LiteralPath $target -Force } else { $null }
         if ($existing -and $existing.Length -eq $i.Length -and
-            [Math]::Abs(($existing.LastWriteTimeUtc - [IO.File]::GetLastWriteTimeUtc($i.Source)).TotalSeconds) -le 2) {
+            [Math]::Abs(($existing.LastWriteTimeUtc - [IO.File]::GetLastWriteTimeUtc($i.Source)).TotalSeconds) -le 2 -and
+            (-not $VerifyChecksum -or (Get-FileHash -LiteralPath $target).Hash -eq (Get-FileHash -LiteralPath $i.Source).Hash)) {
             $same++; $sameBytes += $i.Length; continue
         }
         if ($existing) { $replacedBytes += $existing.Length }
+        $stagingBytes = [Math]::Max($stagingBytes, $growth + $i.Length)
+        $growth += $i.Length - $(if ($existing) { $existing.Length } else { 0 })
         [void]$copy.Add($i)
     }
     $destFull = (Get-Item -LiteralPath $Destination).FullName.TrimEnd([IO.Path]::DirectorySeparatorChar)
@@ -374,6 +436,7 @@ function Get-MediaUpdatePlan {
         Unchanged      = $same
         UnchangedBytes = $sameBytes
         ReplacedBytes  = $replacedBytes
+        StagingBytes   = $stagingBytes
         # Extra room the update needs on the stick: what it copies, less what it overwrites or deletes.
         NeededBytes    = [int64]($total - $replacedBytes - $staleBytes)
     }
@@ -447,7 +510,10 @@ function Format-StickCheck {
 function Remove-StaleMediaFiles {
     # Deletes Get-MediaUpdatePlan's Stale files, then the folders they leave empty.
     param([Parameter(Mandatory)]$UpdatePlan, [Parameter(Mandatory)][string]$Destination)
-    foreach ($f in @($UpdatePlan.Stale)) { Remove-Item -LiteralPath (Join-ContentPath $Destination $f.Relative) -Force -ErrorAction SilentlyContinue }
+    foreach ($f in @($UpdatePlan.Stale)) {
+        $path = Join-ContentPath $Destination $f.Relative
+        if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }
+    }
     foreach ($folder in $script:ManagedFolders) {
         $full = Join-ContentPath $Destination $folder
         if (-not (Test-Path -LiteralPath $full)) { continue }
@@ -475,4 +541,4 @@ function Clear-StickContent {
     $freed
 }
 
-Export-ModuleMember -Function Get-MediaCopyPlan, Copy-MediaContent, Test-NativeCopy, Get-MediaUpdatePlan, Compare-StickContent, Format-StickCheck, Remove-StaleMediaFiles, Clear-StickContent
+Export-ModuleMember -Function Publish-NetworkBootMedia, Get-MediaCopyPlan, Copy-MediaContent, Test-NativeCopy, Get-MediaUpdatePlan, Compare-StickContent, Format-StickCheck, Remove-StaleMediaFiles, Clear-StickContent

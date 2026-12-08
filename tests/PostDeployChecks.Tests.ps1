@@ -117,10 +117,12 @@ try {
     Set-DeployCheckResult -Results $failed -Summary $fs -Warning (ConvertTo-CheckWarning $fs)
     Set-DeployStatus -Step 'Deployment complete' -Percent 100 -State Succeeded
     $row = @(Get-DeploymentStatus -Folder $folder)[0]
-    Assert-Equal "$($row.State)|$($row.CheckResult)|$(@($row.CheckResults).Count)" 'Not ready|Failed|6' 'failed checks show on the dashboard and make the deployment Not ready'
-    Assert-Equal $row.Checks $fs.Text 'the Checks column shows the summary'
+    Assert-Equal "$($row.State)|$($row.ResultState)|$(@($row.CheckResults).Count)" 'Not ready|NotReady|6' 'failed checks show on the dashboard and make the deployment Not ready'
+    $statusFile = Join-Path $folder 'ABC123.json'
+    $saved = Get-Content -LiteralPath $statusFile -Raw | ConvertFrom-Json
+    Assert-Equal $saved.checkSummary $fs.Text 'status records preserve the checks summary for existing consumers'
     $utc = { param($d) ([datetime]$d).ToUniversalTime().ToString('s') }    # PowerShell 7 reads ISO dates back as DateTime
-    $finished = & $utc (Get-DeployStatusRecord).finished
+    $finished = & $utc $saved.finished
 
     Import-Module (Join-Path $repo 'src/DeployStatus.psm1') -Force    # the agent runs in a new process
     $null = Resume-DeployStatus -Folder $folder -Id 'ABC123'
@@ -129,8 +131,9 @@ try {
     Set-DeployCheckResult -Results $passed -Summary $ps -Warning (ConvertTo-CheckWarning $ps)
     $row = @(Get-DeploymentStatus -Folder $folder)[0]
     # State follows the result: Succeeded, or Warning when the result still has one (here no driver pack is recorded).
-    Assert-Equal "$($row.State -eq $(if ($row.ResultState -eq 'Warning') { 'Warning' } else { 'Succeeded' }))|$($row.CheckResult)|$($row.Warnings)" 'True|Passed|' 'a passing re-run clears the check warning and Not ready'
-    Assert-Equal (& $utc (Get-DeployStatusRecord).finished) $finished 'a re-run keeps the finish time'
+    $saved = Get-Content -LiteralPath $statusFile -Raw | ConvertFrom-Json
+    Assert-Equal "$($row.State -eq $(if ($row.ResultState -eq 'Warning') { 'Warning' } else { 'Succeeded' }))|$($saved.checkResult)|$($row.Warnings)" 'True|Passed|' 'a passing re-run clears the check warning and Not ready'
+    Assert-Equal (& $utc $saved.finished) $finished 'a re-run keeps the finish time'
 }
 finally {
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue

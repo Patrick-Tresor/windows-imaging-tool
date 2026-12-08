@@ -5,6 +5,28 @@
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'ImageVersions.psm1')
 
+function Get-MediaBuildMode {
+    # Interpret the existing CLI switches before the builder opens a password file or touches a disk.
+    param([Parameter(Mandatory)][ValidateSet('Usb', 'Wim')][string]$Target, [Parameter(Mandatory)][System.Collections.IDictionary]$Options)
+    if ($Target -eq 'Wim') {
+        $usbOnly = @('UsbDiskNumber', 'UsbDiskUniqueId', 'AnswerFiles', 'DriverPacks', 'NoDriverPacks', 'WinPEPasswordFile', 'UpdateOnly', 'ContentFromShare', 'Force', 'VerifyContent')
+        foreach ($name in $usbOnly) {
+            if ($Options.Keys -contains $name) { throw "-$name is only for -Target Usb." }
+        }
+        # ContentSource also supplies optional WinPE drivers to a network build.
+        return 'Network'
+    }
+    if ($Options.Keys -contains 'OutputPath') { throw '-OutputPath is only for -Target Wim.' }
+    if ($Options.ContentFromShare -and $Options.ContentSource) { throw 'Pass -ContentFromShare or -ContentSource, not both.' }
+    if ($Options.AnswerFiles -and -not $Options.ContentSource) { throw '-AnswerFiles needs -ContentSource.' }
+    if (($Options.DriverPacks -or $Options.NoDriverPacks) -and -not $Options.ContentSource) { throw '-DriverPacks and -NoDriverPacks need -ContentSource.' }
+    if ($Options.DriverPacks -and $Options.NoDriverPacks) { throw 'Pass -DriverPacks or -NoDriverPacks, not both.' }
+    if ($Options.VerifyContent -and -not ($Options.UpdateOnly -and $Options.ContentSource)) { throw '-VerifyContent needs an offline USB update.' }
+    if ($Options.ContentFromShare) { return 'ShareUsb' }
+    if ($Options.ContentSource) { return 'OfflineUsb' }
+    'BootOnlyUsb'
+}
+
 function ConvertTo-MediaRelative([string]$Path) {
     ($Path -replace '/', '\') -replace '^\\+|\\+$', ''
 }
@@ -302,4 +324,4 @@ function Get-NetworkStickProblems {
     }
 }
 
-Export-ModuleMember -Function Get-MediaSecretExcludes, Get-MediaContent, Get-MediaAnswerChoices, Get-MediaDriverPacks, Test-ToolStickLabels, Get-StickContentChoice, Test-NetworkStick, Get-NetworkStickProblems
+Export-ModuleMember -Function Get-MediaBuildMode, Get-MediaSecretExcludes, Get-MediaContent, Get-MediaAnswerChoices, Get-MediaDriverPacks, Test-ToolStickLabels, Get-StickContentChoice, Test-NetworkStick, Get-NetworkStickProblems

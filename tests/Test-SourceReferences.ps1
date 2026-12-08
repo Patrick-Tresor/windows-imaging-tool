@@ -1,0 +1,62 @@
+# Production reference check. Tests, export lists and help text do not count as runtime calls.
+[CmdletBinding()]
+param([string]$SourcePath)
+
+$ErrorActionPreference = 'Stop'
+if (-not $SourcePath) { $SourcePath = Join-Path (Split-Path $PSScriptRoot -Parent) 'src' }
+$sourceRoot = (Get-Item -LiteralPath $SourcePath).FullName.TrimEnd('/', '\') + [IO.Path]::DirectorySeparatorChar
+$calls = @{}
+$definitions = @()
+$unusedParameters = @()
+$unusedAssignments = @()
+# Explicitly list callbacks dispatched by name at runtime if a future addition cannot use a direct call.
+$dynamicFunctions = @()
+
+foreach ($file in Get-ChildItem -LiteralPath $SourcePath -Recurse -File | Where-Object Extension -in '.ps1', '.psm1') {
+    $tokens = $null
+    $parseErrors = $null
+    $tree = [Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$parseErrors)
+    if ($parseErrors) { throw "Cannot check references in $($file.FullName): $($parseErrors[0].Message)" }
+    $path = $file.FullName.Substring($sourceRoot.Length)
+    foreach ($call in $tree.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true)) {
+        $name = $call.GetCommandName()
+        if ($name) { $calls[($name -split '\\')[-1]] = $true }
+    }
+    foreach ($function in $tree.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+        $name = ($function.Name -split ':')[-1]
+        $definitions += [pscustomobject]@{ Name = $name; Location = "$($path):$($function.Extent.StartLineNumber)" }
+        $parameters = @($function.Parameters) + @($function.Body.ParamBlock.Parameters)
+        if ($function.Body.Extent.Text -match 'PSBoundParameters|MyInvocation|Get-Variable|variable:') { continue }
+        foreach ($parameter in $parameters | Where-Object { $_ }) {
+            $variable = $parameter.Name.VariablePath.UserPath
+            $uses = @($function.Body.FindAll({
+                param($n)
+                $n -is [Management.Automation.Language.VariableExpressionAst] -and
+                $n.Extent.StartOffset -ne $parameter.Name.Extent.StartOffset -and
+                $n.VariablePath.UserPath -eq $variable
+            }, $true))
+            if (-not $uses) { $unusedParameters += "$($path):$($parameter.Extent.StartLineNumber) $name -$variable" }
+        }
+    }
+    $counts = @{}
+    foreach ($variable in $tree.FindAll({ param($n) $n -is [Management.Automation.Language.VariableExpressionAst] }, $true)) {
+        $name = $variable.VariablePath.UserPath
+        $counts[$name] = 1 + [int]$counts[$name]
+    }
+    foreach ($assignment in $tree.FindAll({
+        param($n)
+        $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst]
+    }, $true)) {
+        $name = $assignment.Left.VariablePath.UserPath
+        if ($counts[$name] -eq 1 -and $name -notmatch ':|^(null|.*Preference)$') {
+            $unusedAssignments += "$($path):$($assignment.Extent.StartLineNumber) $name"
+        }
+    }
+}
+
+foreach ($item in $unusedParameters) { Write-Host "Unused parameter candidate: $item" }
+foreach ($item in $unusedAssignments) { Write-Host "Unused assignment candidate: $item" }
+$uncalled = @($definitions | Where-Object { -not $calls.ContainsKey($_.Name) -and $_.Name -notin $dynamicFunctions })
+foreach ($item in $uncalled) { Write-Host "$($item.Location): no production calls to $($item.Name)" }
+if ($uncalled) { exit 1 }
+Write-Host 'All production functions have a runtime caller.'

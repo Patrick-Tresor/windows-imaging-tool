@@ -47,10 +47,14 @@ if ($Here) {
         $configPath = [IO.Path]::Combine($PSScriptRoot, 'agent.json')
         if (-not [IO.File]::Exists($configPath)) { throw "No agent.json next to this script ($PSScriptRoot). Open the console once so it puts it there." }
         $config = [IO.File]::ReadAllText($configPath) | ConvertFrom-Json
+        Import-Module ([IO.Path]::Combine($PSScriptRoot, 'JsonFile.psm1')) -Force
         Import-Module ([IO.Path]::Combine($PSScriptRoot, 'RemoteReimage.psm1')) -Force
         Import-Module ([IO.Path]::Combine($PSScriptRoot, 'ImagingAgent.psm1')) -Force
 
         Write-Step "Installing the agent on $env:COMPUTERNAME; it will check in to $($config.statusFolder)" Cyan
+        $expectedKeys = @(Get-AgentKeyIds $config.publicKeys)
+        $installId = [guid]::NewGuid().ToString('N')
+        $config | Add-Member -NotePropertyName installId -NotePropertyValue $installId -Force
         $started = Get-Date
         $ch = Open-RemoteChannel -ComputerName $env:COMPUTERNAME -Method Local
         Install-AgentOnRemotePC -Channel $ch -SourceDir $PSScriptRoot -Config $config
@@ -62,11 +66,14 @@ if ($Here) {
         $ok = $false
         while (((Get-Date) - $started).TotalMinutes -lt $WaitMinutes) {
             Start-Sleep -Seconds 5
-            try { $fi = New-Object IO.FileInfo $checkIn; if ($fi.Exists -and $fi.LastWriteTime -ge $started.AddMinutes(-1)) { $ok = $true; break } } catch { }
-            # This account may not read the Status folder: the agent's own log says when it checked in.
-            $since = $started.AddMinutes(-1).ToString('yyyy-MM-dd HH:mm:ss')
-            $lines = @(if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 30 -Encoding UTF8 })
-            if (@($lines | Where-Object { $_ -match '^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) Checked in to ' -and $Matches[1] -ge $since }).Count) { $ok = $true; break }
+            try {
+                $fi = [IO.FileInfo]::new($checkIn)
+                if ($fi.Exists -and (Test-AgentInstallCheckIn -Agent (Read-JsonFile -Path $checkIn) -Since $started -KeyIds $expectedKeys -InstallId $installId -ReceivedAt $fi.LastWriteTimeUtc)) {
+                    $ok = $true; break
+                }
+            } catch { }
+            # This account may not read the Status folder. The agent persists proof after its first successful report.
+            if (Test-AgentInstallCheckIn -Agent (Get-LocalAgentCheckIn) -Since $started -KeyIds $expectedKeys -InstallId $installId) { $ok = $true; break }
         }
         if ($ok) {
             Write-Step "Done: $env:COMPUTERNAME checked in. The console's Computers tab shows it in the Agent column." Green
@@ -105,7 +112,7 @@ $targets = @(Get-ReimageTargetList -TargetsFile $TargetsFile -Computers $Compute
 if (-not $targets) { throw 'No computers to put the agent on.' }
 
 $pcs = @(for ($i = 0; $i -lt $targets.Count; $i++) {
-    [pscustomobject]@{ Id = "pc$i"; Name = "$($targets[$i].name)".ToUpperInvariant(); Address = $(if ($targets[$i].address) { "$($targets[$i].address)" } else { "$($targets[$i].name)" }); State = 'Pending'; Since = $null; Reached = $null; Method = $null }
+    [pscustomobject]@{ Id = "pc$i"; Name = "$($targets[$i].name)".ToUpperInvariant(); Address = $(if ($targets[$i].address) { "$($targets[$i].address)" } else { "$($targets[$i].name)" }); State = 'Pending'; Since = $null; Reached = $null; Method = $null; InstallId = [guid]::NewGuid().ToString('N') }
 })
 Start-BuildProgress -Path $ProgressFile -Title "Installing the agent on $($pcs.Count) PC$(if ($pcs.Count -ne 1) { 's' })" -LogPath $LogPath -Steps @($pcs | ForEach-Object { , @($_.Id, $_.Name) })
 
@@ -121,7 +128,8 @@ function Get-RemoteAgentProblem($p) {
 
 try {
     $publicKey = Get-AgentPublicKey -ContentRoot $ContentRoot -Create
-    Write-Host "Console key $(Get-AgentKeyId $publicKey); the agents check in to $StatusFolder every 30 s" -ForegroundColor Cyan
+    $expectedKey = Get-AgentKeyId $publicKey
+    Write-Host "Console key $expectedKey; the agents check in to $StatusFolder every 30 s" -ForegroundColor Cyan
     # The agents write there as their computer accounts: when the share is on this PC, make sure Domain Computers may.
     try { foreach ($l in (Grant-StatusFolderAccess -StatusFolder $StatusFolder).Lines) { Write-Host $l } }
     catch { Write-Host "Could not check the rights on ${StatusFolder}: $($_.Exception.Message)" -ForegroundColor Yellow }
@@ -139,15 +147,16 @@ try {
                 $next = if ($check.Smb) { 'Smb' } else { '' }
                 if ($method -ne 'WinRM' -or -not $next -or -not (Test-WinRMSignInError $_.Exception.Message)) { throw }
                 Write-Host "$($p.Name): WinRM would not sign in from this PC; going through its admin share instead"
-                $method = $next
                 $ch = Open-RemoteChannel -ComputerName $check.Address -Credential $credential -Method $next
             }
             Set-BuildStepProgress $p.Id -Percent 30 -Detail 'Copying the agent'
             $config = New-AgentConfig -StatusFolder $StatusFolder -PublicKeys @($publicKey) `
                 -Deploy ([pscustomobject]@{ answerFile = ''; image = ''; toolVersion = ''; deployedAt = '' })
+            $config | Add-Member -NotePropertyName installId -NotePropertyValue $p.InstallId
+            $p.Since = Get-Date
             Install-AgentOnRemotePC -Channel $ch -SourceDir $PSScriptRoot -Config $config
             Write-Host "$($p.Name): agent installed over $($ch.Method); waiting for its first check-in"
-            $p.State = 'Waiting'; $p.Since = Get-Date; $p.Reached = $ch.ComputerName; $p.Method = $ch.Method
+            $p.State = 'Waiting'; $p.Reached = $ch.ComputerName; $p.Method = $ch.Method
             Set-BuildStepProgress $p.Id -Percent 70 -Detail 'Waiting for its first check-in'
         } catch {
             Write-Host "$($p.Name): $($_.Exception.Message)"
@@ -155,13 +164,14 @@ try {
         } finally { Close-RemoteChannel $ch }
     }
 
+    $checkInCache = @{}
     while ($true) {
         $waiting = @($pcs | Where-Object State -eq 'Waiting')
         if (-not $waiting) { break }
-        $checkIns = @(try { Get-AgentCheckIns -StatusFolder $StatusFolder } catch { })
+        $index = Get-AgentCheckInIndex -CheckIns @(try { Get-AgentCheckIns -StatusFolder $StatusFolder -Cache $checkInCache } catch { })
         foreach ($p in $waiting) {
-            $a = Find-AgentCheckIn -CheckIns $checkIns -ComputerName $p.Name
-            if ($a -and $a.LastSeen -ge $p.Since.AddMinutes(-1)) {
+            $a = Find-AgentCheckIn -Index $index -ComputerName $p.Name
+            if ($a -and (Test-AgentInstallCheckIn -Agent $a -Since $p.Since -KeyIds $expectedKey -InstallId $p.InstallId -ReceivedAt $a.ReceivedAt)) {
                 $p.State = 'Done'
                 Write-Host "$($p.Name): checked in from $($a.ipAddress)" -ForegroundColor Green
                 Complete-BuildStep $p.Id -Detail "Checked in from $($a.ipAddress)"

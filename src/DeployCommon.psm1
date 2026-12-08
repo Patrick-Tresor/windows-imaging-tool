@@ -5,6 +5,15 @@ Import-Module (Join-Path $PSScriptRoot 'NetworkSignIn.psm1')   # Connect-WiredSi
 
 $script:LogPath = 'X:\Windows\Temp\Deploy.log'
 
+function New-ImagingWorkDirectory {
+    # Each job owns only this child, so its cleanup never removes a sibling job or the caller's parent folder.
+    param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][ValidateSet('build', 'service')][string]$Kind)
+    $fullRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
+    [void][IO.Directory]::CreateDirectory($fullRoot)
+    New-Item -ItemType Directory -Path (Join-Path $fullRoot "$Kind-$([guid]::NewGuid().ToString('N'))") -ErrorAction Stop |
+        Select-Object -ExpandProperty FullName
+}
+
 function Format-ConsoleText {
     <#
     .SYNOPSIS
@@ -154,7 +163,7 @@ function Get-NativeLogLines {
 
 function Read-SharedText([string]$Path) {
     # Reads a file another process still writes to. File.ReadAllText asks for FileShare.Read, which fails while
-    # cmd has the file open for writing, so the progress was never seen.
+    # the redirected stream has the file open for writing.
     try {
         $fs = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
         try { (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
@@ -168,24 +177,46 @@ function Invoke-NativeWithProgress {
     param(
         [Parameter(Mandatory)][string]$FilePath,
         [string[]]$ArgumentList = @(),
-        [Parameter(Mandatory)][scriptblock]$OnProgress
+        [Parameter(Mandatory)][scriptblock]$OnProgress,
+        [scriptblock]$OnLog,
+        [switch]$NoThrow
     )
-    Write-DeployLog "> $FilePath $($ArgumentList -join ' ')"
-    $out = Join-Path $env:TEMP ("native-{0}.txt" -f [guid]::NewGuid().ToString('N'))
-    # Quoted when cmd would split or act on it: spaces, and & | < > ^ ( ) (an image description like "Office&Teams").
-    $quoted = @($FilePath) + $ArgumentList | ForEach-Object { if ($_ -match '[\s&|<>^()]') { "`"$_`"" } else { $_ } }
-    # cmd's redirection keeps the output off the console; Read-SharedText reads it while the tool writes.
-    $p = Start-Process -FilePath 'cmd.exe' -ArgumentList "/c `"$($quoted -join ' ') > `"$out`" 2>&1`"" -NoNewWindow -PassThru
-    $null = $p.Handle   # PowerShell 5.1 only keeps ExitCode if the handle was read before exit
-    while (-not $p.WaitForExit(2000)) {
-        $info = Get-NativeProgress -Text (Read-SharedText $out)
-        try { & $OnProgress $(if ($info) { $info.Percent } else { $null }) $info } catch { }
+    $command = "> $FilePath $($ArgumentList -join ' ')"
+    if ($OnLog) { & $OnLog $command | Out-Null } else { Write-DeployLog $command }
+    $logBase = Join-Path $env:TEMP "native-$([guid]::NewGuid().ToString('N'))"
+    $stdout = "$logBase.out"
+    $stderr = "$logBase.err"
+    $start = @{
+        FilePath = $FilePath; RedirectStandardOutput = $stdout; RedirectStandardError = $stderr
+        NoNewWindow = $true; PassThru = $true; ErrorAction = 'Stop'
     }
-    if (Test-Path $out) {
-        Get-NativeLogLines -Text (Read-SharedText $out) | ForEach-Object { Add-Content -Path $script:LogPath -Value "  $_" }
-        Remove-Item $out -Force -ErrorAction SilentlyContinue
+    if ($ArgumentList.Count) {
+        # Start-Process joins arguments into a Windows command line. Escape embedded quotes and trailing backslashes.
+        $start.ArgumentList = (($ArgumentList | ForEach-Object {
+            if ($_ -and $_ -notmatch '[\s"]') { $_ }
+            else { '"' + ($_ -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"' }
+        }) -join ' ')
     }
-    if ($p.ExitCode -ne 0) { throw "$FilePath exited with code $($p.ExitCode)" }
+    $p = $null
+    try {
+        $p = Start-Process @start
+        $null = $p.Handle   # PowerShell 5.1 only keeps ExitCode if the handle was read before exit
+        while (-not $p.WaitForExit(2000)) {
+            $text = "$(Read-SharedText $stdout)`n$(Read-SharedText $stderr)"
+            $info = Get-NativeProgress -Text $text
+            try { & $OnProgress $(if ($info) { $info.Percent } else { $null }) $info $text | Out-Null } catch { }
+        }
+        $p.WaitForExit()
+        $code = $p.ExitCode
+        Get-NativeLogLines -Text "$(Read-SharedText $stdout)`n$(Read-SharedText $stderr)" | ForEach-Object {
+            if ($OnLog) { & $OnLog $_ | Out-Null } else { Add-Content -Path $script:LogPath -Value "  $_" }
+        }
+        if ($NoThrow) { return $code }
+        if ($code -ne 0) { throw "$FilePath exited with code $code" }
+    } finally {
+        if ($p) { $p.Dispose() }
+        Remove-Item -LiteralPath $stdout, $stderr -Force -ErrorAction SilentlyContinue
+    }
 }
 
 function Get-HardwareIdentity {
@@ -789,7 +820,9 @@ function Find-ContentRoot {
     if (Test-WiredSignInEnabled $settings) {
         if (-not $cred.User -or -not $cred.Password) {
             Write-DeployLog 'Network sign-in is on in Deploy Settings, but there is no share account and password to sign in with' -Level WARN
-        } elseif (Connect-WiredSignIn -Account $cred.User -Password $cred.Password -WorkDir $env:TEMP) {
+        } elseif (Connect-WiredSignIn -Account $cred.User -Password $cred.Password -WorkDir $env:TEMP `
+            -ServerNames @($settings.network.serverNames) -TrustedRootThumbprint $settings.network.trustedRootThumbprint `
+            -RootCertificatePath (Join-Path (Split-Path $SettingsPath -Parent) 'wired-root.cer')) {
             $net = Wait-DeployNetwork
             Write-DeployLog "Network after sign-in: $($net.Text)"
         }
@@ -1211,7 +1244,7 @@ function New-EraseReport {
 
 #endregion
 
-Export-ModuleMember -Function Get-WinPEDriverPlan, New-WinPEDriverStaging, Get-WinPEDriverResults, Get-WinPEBuildKey, Get-WinPEBuildCacheDir, Find-WinPEBuildCache, Save-WinPEBuildCache, Get-WinPEPackCopyPlan, Format-ConsoleText, Set-DeployConsole, Test-WinPE, Set-DeployConsoleWindow, Get-NativeProgress, Get-NativeLogLines, Read-SharedText, Get-AddDriverArgs, Get-WinPEDriverInfs, Import-WinPEDrivers, Format-WinPEDriverReport, Write-WinPEDriverReport, Get-DevicesWithoutDriver, Set-DeployLogPath, Write-DeployLog, Invoke-Native, Invoke-NativeWithProgress, Get-HardwareIdentity, Test-UefiBoot, New-DiskpartScript, Find-DriverCatalogMatch, Find-WinPEFallbackPack, Resolve-DriverPack,
+Export-ModuleMember -Function New-ImagingWorkDirectory, Get-WinPEDriverPlan, New-WinPEDriverStaging, Get-WinPEDriverResults, Get-WinPEBuildKey, Get-WinPEBuildCacheDir, Find-WinPEBuildCache, Save-WinPEBuildCache, Get-WinPEPackCopyPlan, Format-ConsoleText, Set-DeployConsole, Test-WinPE, Set-DeployConsoleWindow, Get-NativeProgress, Get-NativeLogLines, Read-SharedText, Get-AddDriverArgs, Get-WinPEDriverInfs, Import-WinPEDrivers, Format-WinPEDriverReport, Write-WinPEDriverReport, Get-DevicesWithoutDriver, Set-DeployLogPath, Write-DeployLog, Invoke-Native, Invoke-NativeWithProgress, Get-HardwareIdentity, Test-UefiBoot, New-DiskpartScript, Find-DriverCatalogMatch, Find-WinPEFallbackPack, Resolve-DriverPack,
     Find-ContentRoot, Mount-NetworkShare, Get-DeployNetworkState, Format-DeployNetwork, Wait-DeployNetwork, Get-NoNetworkMessage, Get-ShareCandidates, Connect-DeployShare, Get-ShareHosts, Get-ShareDomainHost, Get-NetUseErrorCode, Get-JoinCheckResult, Test-JoinAccount, Get-ShareCredential, Get-DiskConversionCommand, Get-OfflineImageState,
     Select-WindowsBootEntry, Get-WindowsBootNextArgs, Set-WindowsBootNext, New-DeployedMarker, Find-UnstartedDeployment,
     Get-EraseScript, Invoke-DiskErase, New-EraseReport, Get-MaxDeploysAtOnce, Enter-ImageCopySlot, Exit-ImageCopySlot, Get-DeployHardwareCheck, Get-ImageAppliedSize

@@ -127,11 +127,19 @@ function Dismount-VMDisks {
     foreach ($m in $Mount.Mounted) { Dismount-DiskImage -ImagePath $m -ErrorAction SilentlyContinue | Out-Null }
 }
 
-function Test-Generalized {
-    # True when the Windows at $Root has been sysprepped (generalized, resealed to OOBE).
-    param([Parameter(Mandatory)][string]$Root)
-    $setupState = Join-Path $Root 'Windows\Setup\State\State.ini'
-    (Test-Path $setupState) -and [bool](Select-String -Path $setupState -Pattern 'IMAGE_STATE_GENERALIZE_RESEAL_TO_OOBE' -Quiet)
+function Resolve-CaptureDisk {
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Disk file not found: $Path" }
+    $original = (Resolve-Path -LiteralPath $Path).ProviderPath
+    $folder = Split-Path -Parent $original
+    if (Test-VMwareFolderInUse -Folder $folder) {
+        throw "VMware has the VM in $folder open (there are .lck folders next to it). Shut the VM down or close it in VMware Workstation, then try again."
+    }
+    $current = Resolve-VmdkCurrentDisk -Path $original
+    if ($current -ne $original) {
+        Write-DeployLog "$(Split-Path -Leaf $original) has snapshots on top of it, so reading $(Split-Path -Leaf $current), the VM's current disk." -Level WARN
+    }
+    $current
 }
 
 function Test-NeedsConversion([string]$Path) { [IO.Path]::GetExtension($Path) -notin '.vhd', '.vhdx' }
@@ -139,8 +147,10 @@ function Test-NeedsConversion([string]$Path) { [IO.Path]::GetExtension($Path) -n
 function Get-DiskForCapture {
     # The VHD to mount for a disk file. Other formats are converted to $TempPath, which the caller deletes.
     # OnProgress gets the conversion's percent (or $null) every few seconds.
-    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$TempPath, [scriptblock]$OnProgress = { })
+    param([Parameter(Mandatory)][string]$Path, [string]$TempPath, [scriptblock]$OnProgress = { })
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Disk file not found: $Path" }
+    if (-not (Test-NeedsConversion $Path)) { return [pscustomobject]@{ Path = $Path; Temp = $null } }
+    if (-not $TempPath) { throw 'A temporary VHD path is required to convert the source disk.' }
     $conversion = Get-DiskConversionCommand -SourcePath $Path -DestinationPath $TempPath -QemuImg (Find-QemuImg)
     if (-not $conversion) { return [pscustomobject]@{ Path = $Path; Temp = $null } }
     Write-DeployLog "Converting $(Split-Path $Path -Leaf) to a temporary VHD. This copies the whole disk, so it needs free space."
@@ -220,10 +230,7 @@ if ($CheckOnly) {
     Write-CaptureCheckResult -Path $ResultPath -Result $check
     $mount = $null
     try {
-        if (-not (Test-Path -LiteralPath $DiskPath -PathType Leaf)) { throw "Disk file not found: $DiskPath" }
-        $DiskPath = (Resolve-Path -LiteralPath $DiskPath).ProviderPath
-        if (Test-VMwareFolderInUse -Folder (Split-Path -Parent $DiskPath)) { throw 'VMware still has the VM open. Shut it down, then click Check again.' }
-        $read = Resolve-VmdkCurrentDisk -Path $DiskPath
+        $read = Resolve-CaptureDisk -Path $DiskPath
         $check.readPath = $read
         Write-DeployLog "Checking $read"
         if (Test-NeedsConversion $read) {
@@ -231,13 +238,11 @@ if ($CheckOnly) {
             $check.convertedPath = Join-Path $env:TEMP ("capture-check-{0}.vhd" -f [guid]::NewGuid().ToString('N'))
             $check.detail = 'Copying the VM''s disk to read it (the capture reuses this copy)'
             Write-CaptureCheckResult -Path $ResultPath -Result $check
-            $disk = Get-DiskForCapture -Path $read -TempPath $check.convertedPath -OnProgress {
-                param($pct)
-                $check.percent = if ($null -ne $pct) { [int]$pct } else { -1 }
-                Write-CaptureCheckResult -Path $ResultPath -Result $check
-            }
-        } else {
-            $disk = [pscustomobject]@{ Path = $read; Temp = $null }
+        }
+        $disk = Get-DiskForCapture -Path $read -TempPath $check.convertedPath -OnProgress {
+            param($pct)
+            $check.percent = if ($null -ne $pct) { [int]$pct } else { -1 }
+            Write-CaptureCheckResult -Path $ResultPath -Result $check
         }
         $check.step = 'read'; $check.percent = -1; $check.detail = 'Reading Windows on the disk'
         Write-CaptureCheckResult -Path $ResultPath -Result $check
@@ -248,7 +253,7 @@ if ($CheckOnly) {
         $check.windowsName = $info.Name; $check.build = $info.Build
         $check.usedBytes = $info.UsedBytes; $check.totalBytes = $info.TotalBytes
         $check.imageState = "$($offline.ImageState)"; $check.lastError = "$($offline.LastError)"
-        $check.generalized = Test-Generalized -Root $mount.Root
+        $check.generalized = $offline.ImageState -eq 'IMAGE_STATE_GENERALIZE_RESEAL_TO_OOBE'
         $check.hibernated = Test-HibernatedWindows -Root $mount.Root
         Write-DeployLog "Found $($info.Name), $(Format-ByteSize $info.UsedBytes) used; generalized: $($check.generalized) ($($check.imageState)); hibernated: $($check.hibernated)"
         $check.state = 'done'; $check.detail = ''
@@ -320,17 +325,7 @@ try {
     # An image of the same name is kept as a version once the capture has succeeded (Publish-CapturedImage).
     $existing = @(Get-ExistingImageFiles -ImagesDir $imagesDir -Name $Name)
 
-    if (-not (Test-Path -LiteralPath $DiskPath -PathType Leaf)) { throw "Disk file not found: $DiskPath" }
-    $DiskPath = (Resolve-Path -LiteralPath $DiskPath).ProviderPath
-    if (Test-VMwareFolderInUse -Folder (Split-Path -Parent $DiskPath)) {
-        throw "VMware has the VM in $(Split-Path -Parent $DiskPath) open (there are .lck folders next to it). Shut the VM down, or close it in VMware Workstation, and run this again."
-    }
-    # A VMware disk with snapshots on top holds the VM as it was at the first snapshot; the newest delta is now.
-    $current = Resolve-VmdkCurrentDisk -Path $DiskPath
-    if ($current -ne $DiskPath) {
-        Write-DeployLog "$(Split-Path -Leaf $DiskPath) has snapshots on top of it, so reading $(Split-Path -Leaf $current), the VM's current disk." -Level WARN
-        $DiskPath = $current
-    }
+    $DiskPath = Resolve-CaptureDisk -Path $DiskPath
     if (-not $NoPrompt -and (Read-Host "Type YES to capture $(Split-Path $DiskPath -Leaf) (its VM must be shut down)") -ne 'YES') {
         Write-DeployLog 'Cancelled by operator' -Level WARN
         $status = 'CANCELLED'
@@ -355,7 +350,7 @@ try {
             }
             Complete-BuildStep 'convert'
         } else {
-            $disk = [pscustomobject]@{ Path = $DiskPath; Temp = $null }
+            $disk = Get-DiskForCapture -Path $DiskPath
             Complete-BuildStep 'convert' -State skipped -Detail 'VHD and VHDX disks are read in place'
         }
     }
@@ -367,8 +362,8 @@ try {
     $mount = Mount-VMDisks -Paths $paths
     if (-not $mount.Root) { throw 'No Windows install found on the disk. If BitLocker is on in the VM, turn it off there (manage-bde -off C:), wait until it is decrypted, and capture again.' }
     $windowsRoot = $mount.Root
-    if (-not (Test-Generalized -Root $windowsRoot)) {
-        $state = Get-OfflineImageState -Root $windowsRoot
+    $state = Get-OfflineImageState -Root $windowsRoot
+    if ($state.ImageState -ne 'IMAGE_STATE_GENERALIZE_RESEAL_TO_OOBE') {
         if (-not $SysprepAtDeploy) {
             $why = if ($state.LastError) { " Last sysprep error on this disk: $($state.LastError)" } else { '' }
             throw "Windows on this disk was not generalized (ImageState $($state.ImageState)). Boot the VM, run Prepare-Reference.ps1 in it as administrator, let sysprep shut the VM down, and run this again (or capture with -SysprepAtDeploy).$why"

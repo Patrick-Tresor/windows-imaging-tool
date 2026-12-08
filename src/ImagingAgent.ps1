@@ -67,7 +67,7 @@ Write-Log "Agent starting: PowerShell $($PSVersionTable.PSVersion) as $([Securit
 # TaskPack.psm1: run task jobs run a task library script as first boot does (Invoke-TaskPack).
 # AnswerFile.psm1: Test-UsableSerial (the check-in refuses a serial many PCs share).
 # Each one stops the agent with its reason in the log (an antivirus blocking a module says so here).
-foreach ($m in 'AnswerFile.psm1', 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1', 'PcHealth.psm1', 'TaskPack.psm1') {
+foreach ($m in 'JsonFile.psm1', 'AnswerFile.psm1', 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1', 'PcHealth.psm1', 'TaskPack.psm1') {
     try { Import-Module ([IO.Path]::Combine($dir, $m)) -Force -ErrorAction Stop }
     catch { Write-Log "Could not load ${m}: $($_.Exception.Message). The agent stops."; exit 1 }
 }
@@ -77,19 +77,19 @@ try { $config = [IO.File]::ReadAllText($configPath) | ConvertFrom-Json }
 catch { Write-Log "Could not read ${configPath}: $($_.Exception.Message). The agent stops."; exit 1 }
 $statusFolder = "$($config.statusFolder)"
 $keys = @($config.publicKeys | Where-Object { $_ })
+$installId = if ($config.PSObject.Properties['installId']) { "$($config.installId)" }
 # Seconds between check-ins. An agent.json from before (checkInMinutes, 5) is not read: an agent the console
 # updates checks in every 30 s from then on, so the console shows it close to real time.
 $every = if ($config.PSObject.Properties['checkInSeconds'] -and $config.checkInSeconds) { [Math]::Max(10, [int]$config.checkInSeconds) } else { 30 }
 
 # This install's id: new after every deploy, so a job signed for this PC before it was reimaged is never taken.
 $statePath = [IO.Path]::Combine($dir, 'state.json')
-$state = $null
-try { $state = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json } catch { }
+$state = Read-JsonFile -Path $statePath
 if (-not $state -or -not $state.agentId) { $state = [pscustomobject]@{ agentId = [guid]::NewGuid().ToString(); doneJobs = @(); lastJob = $null } }
 if (-not $state.PSObject.Properties['doneJobs']) { $state | Add-Member -NotePropertyName doneJobs -NotePropertyValue @() }
 if (-not $state.PSObject.Properties['lastJob']) { $state | Add-Member -NotePropertyName lastJob -NotePropertyValue $null }
 function Save-State {
-    try { [IO.File]::WriteAllText($statePath, (ConvertTo-Json -InputObject $state -Depth 4), (New-Object Text.UTF8Encoding $true)) }
+    try { Save-JsonFile -Path $statePath -InputObject $state -Depth 4 -ErrorAction Stop }
     catch { Write-Log "Could not save ${statePath}: $($_.Exception.Message)" }
 }
 Save-State
@@ -164,7 +164,7 @@ function Send-CheckIn {
     $deploy = if ($config.PSObject.Properties['deploy']) { $config.deploy } else { $null }
     $script:lastCheckIn = Get-Date
     # A problem building the record is logged (once) and tried again at the next check-in: the agent keeps running.
-    $record = try { New-AgentCheckIn -Identity $identity -Network $net -Deploy $deploy -AgentId $state.agentId -AgentVersion $script:agentVersion -AgentCode $script:agentCode -KeyIds $script:keyIds -CheckInSeconds $every `
+    $record = try { New-AgentCheckIn -Identity $identity -Network $net -Deploy $deploy -AgentId $state.agentId -AgentVersion $script:agentVersion -AgentCode $script:agentCode -KeyIds $script:keyIds -InstallId $installId -CheckInSeconds $every `
         -Account $script:account -AccountSid $script:accountSid -Os $(if ($os) { "$($os.Caption) $($os.Version)".Trim() }) -UserSignedIn "$($cs.UserName)" `
         -BootTime $(if ($os) { $os.LastBootUpTime }) -FreeC $free -Result (Get-DeployResultLine) -Job $state.lastJob -UserFiles $script:userFiles -Health $script:health -Patch $script:patch -ErrorAction Stop
     } catch {
@@ -176,7 +176,14 @@ function Send-CheckIn {
     try {
         Save-AgentCheckIn -StatusFolder $statusFolder -Record $record
         # The first one is logged: a check-in that works said nothing, so D2J14HL3's log looked like it never did.
-        if (-not $script:checkedIn) { Write-Log "Checked in to $(Get-AgentFolder $statusFolder) as $($record.serial).json"; $script:checkedIn = $true }
+        if (-not $script:checkedIn) {
+            Write-Log "Checked in to $(Get-AgentFolder $statusFolder) as $($record.serial).json"
+            $state | Add-Member -NotePropertyName lastCheckIn -NotePropertyValue ([pscustomobject]@{
+                agentId = $record.agentId; lastSeen = $record.lastSeen; keyIds = @($record.keyIds); installId = $record.installId
+            }) -Force
+            Save-State
+            $script:checkedIn = $true
+        }
         elseif ($script:lastError) { Write-Log 'Checked in again' }
         $script:lastError = ''
     } catch {

@@ -20,8 +20,8 @@ function Get-DeploySettingsView {
         The Deploy Settings page's view of config\deploy-settings.json: the network share (empty = USB only), the
         account and whether its password is saved (never the password itself).
     #>
-    param([Parameter(Mandatory)][string]$ContentRoot)
-    $s = Get-DeploySettings -ContentRoot $ContentRoot
+    param([Parameter(Mandatory)][string]$ContentRoot, $Settings)
+    $s = if ($Settings) { $Settings } else { Get-DeploySettings -ContentRoot $ContentRoot }
     $share = if ($s.PSObject.Properties['share'] -and $s.share) { $s.share } else { [pscustomobject]@{} }
     $get = { param($o, $n) if ($o.PSObject.Properties[$n]) { "$($o.$n)".Trim() } else { '' } }
     $path = & $get $share 'path'
@@ -101,10 +101,24 @@ function Save-DeploySettingsPage {
         [Parameter(Mandatory)][string]$ContentRoot,
         [string]$SharePath,
         [string]$ShareUser,
-        [string]$NewPassword
+        [string]$NewPassword,
+        [hashtable]$Options = @{}
     )
     $s = Get-DeploySettings -ContentRoot $ContentRoot
-    $before = ($s | ConvertTo-Json -Depth 5 -Compress)
+    $before = $s | ConvertTo-Json -Depth 5 -Compress
+    $winpe = {
+        param($o)
+        [ordered]@{
+            SharePath = "$($o.share.path)"
+            ShareUser = "$($o.share.user)"
+            MaxAtOnce = if ($o.share.maxDeploysAtOnce) { [int]$o.share.maxDeploysAtOnce } else { 0 }
+            Network = $o.network
+            ChecksEnabled = if ($o.checks -and $o.checks.PSObject.Properties['enabled']) { [bool]$o.checks.enabled } else { $true }
+            IgnoreDevices = @($o.checks.ignoreDevices | Where-Object { $_ })
+            Notify = $o.notify
+        } | ConvertTo-Json -Depth 5 -Compress
+    }
+    $oldWinpe = & $winpe $s
     $SharePath = "$SharePath".Trim().TrimEnd('\')
     if (-not $s.PSObject.Properties['share'] -or -not $s.share) { $s | Add-Member -NotePropertyName share -NotePropertyValue ([pscustomobject]@{}) -Force }
     $set = { param($o, $n, $v) if ($o.PSObject.Properties[$n]) { $o.$n = $v } else { $o | Add-Member -NotePropertyName $n -NotePropertyValue $v } }
@@ -117,13 +131,28 @@ function Save-DeploySettingsPage {
 
     & $set $s.share 'path' $SharePath
     & $set $s.share 'user' $(if ($SharePath) { "$ShareUser".Trim() } else { '' })
-    $winpe = { param($o) "$($o.share.path)|$($o.share.user)|$(if ($o.share.PSObject.Properties['encryptedPassword']) { $o.share.encryptedPassword })" }
-    $old = $before | ConvertFrom-Json
-    $oldWinpe = if ($old.PSObject.Properties['share'] -and $old.share) { & $winpe $old } else { '' }
-    $outOfDate = [bool]$NewPassword -or ((& $winpe $s) -replace '\|aes256:[^|]*', '|') -ne ($oldWinpe -replace '\|aes256:[^|]*', '|')
+    if ($Options.ContainsKey('MaxAtOnce')) {
+        if ($Options.MaxAtOnce -gt 0) { & $set $s.share 'maxDeploysAtOnce' $Options.MaxAtOnce }
+        else { $s.share.PSObject.Properties.Remove('maxDeploysAtOnce') }
+    }
+    if ($Options.ContainsKey('Network')) {
+        if ($Options.Network) { & $set $s 'network' $Options.Network }
+        else { $s.PSObject.Properties.Remove('network') }
+    }
+    if ($Options.ContainsKey('IgnoreDevices')) {
+        if (-not $s.checks) { & $set $s 'checks' ([pscustomobject]@{}) }
+        & $set $s.checks 'enabled' $true
+        & $set $s.checks 'ignoreDevices' @($Options.IgnoreDevices)
+    }
+    if ($Options.ContainsKey('Notify')) {
+        if ($Options.Notify) { & $set $s 'notify' $Options.Notify }
+        else { $s.PSObject.Properties.Remove('notify') }
+    }
+    if ($Options.ContainsKey('VersionsToKeep')) { & $set $s 'versionsToKeep' $Options.VersionsToKeep }
+    $outOfDate = [bool]$NewPassword -or (& $winpe $s) -ne $oldWinpe
     # When it changed something WinPE reads: a stick built before then turns the Media tab's Check / Update the stick button blue.
-    if ($outOfDate) { & $set $s 'winpeChangedAt' (Get-Date).ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) }
-    Save-DeploySettings -ContentRoot $ContentRoot -Settings $s
+    if ($outOfDate) { & $set $s 'winpeChangedAt' (Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fffffff', [Globalization.CultureInfo]::InvariantCulture) }
+    if ($before -ne ($s | ConvertTo-Json -Depth 5 -Compress)) { Save-DeploySettings -ContentRoot $ContentRoot -Settings $s }
     [pscustomobject]@{ MediaOutOfDate = $outOfDate }
 }
 

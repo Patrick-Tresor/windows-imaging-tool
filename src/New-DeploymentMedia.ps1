@@ -33,7 +33,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Usb', 'Wim')][string]$Target,
-    [string]$WorkDir = 'C:\WinPE_Build',
+    [string]$WorkDir = 'C:\WinPE_Build', # parent for isolated build jobs
     [int]$UsbDiskNumber = -1,
     [string]$ContentSource,          # content root to copy to the USB's DEPLOY partition (answer files, their images, drivers, apps, config)
     [string[]]$AnswerFiles,          # with -ContentSource: only these answer files and the images they name; default all
@@ -48,12 +48,31 @@ param(
     [string]$ProgressFile,           # JSON file the console's Build progress window reads: each step, its percent and time
     [string]$LogPath,                # transcript of the build (the progress window's Open log button)
     [switch]$Force,                  # skip the USB erase prompt (the console confirms before calling)
-    [string]$UsbDiskUniqueId          # device ID selected by the console, or read at the start of a command-line build
+    [string]$UsbDiskUniqueId,         # device ID selected by the console, or read at the start of a command-line build
+    [switch]$VerifyContent           # verify unchanged candidates by checksum on an offline USB update
 )
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 Import-Module (Join-Path $PSScriptRoot 'BuildSteps.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'MediaContent.psm1') -Force
+$buildMode = Get-MediaBuildMode -Target $Target -Options $PSBoundParameters
+$mediaJob = @{ Path = $null; Mount = $null }
+
+function Close-MediaBuild {
+    if ($mediaJob.Mount) {
+        try {
+            Dismount-WindowsImage -Path $mediaJob.Mount -Discard -ErrorAction Stop | Out-Null
+            $mediaJob.Mount = $null
+        } catch {
+            Write-Warning "WinPE is still mounted at $($mediaJob.Mount). The job directory was kept for recovery."
+        }
+    }
+    if ($mediaJob.Path -and -not $mediaJob.Mount) {
+        Remove-Item -LiteralPath $mediaJob.Path -Recurse -Force -ErrorAction SilentlyContinue
+        $mediaJob.Path = $null
+    }
+}
 
 if ($LogPath) {
     New-Item -ItemType Directory -Path (Split-Path $LogPath -Parent) -Force -ErrorAction SilentlyContinue | Out-Null
@@ -61,10 +80,10 @@ if ($LogPath) {
 }
 # The steps the progress window lists, in the order they run. Only the parameters decide them, so the list is
 # there before anything can fail.
-$appDownloads = $Target -eq 'Usb' -and $ContentSource
+$appDownloads = $buildMode -eq 'OfflineUsb'
 $steps = @(, @('check', 'Checking the ADK and the content'))
 if ($appDownloads) { $steps += , @('apps', 'Downloading online applications') }
-$packDrivers = $Target -eq 'Usb' -and $ContentSource
+$packDrivers = $buildMode -eq 'OfflineUsb'
 if ($packDrivers) { $steps += , @('packdrivers', 'Packing each driver pack into one file') }
 $steps += , @('copype', 'Copying WinPE files')
 $steps += , @('pedrivers', 'Getting the WinPE driver packs')
@@ -80,9 +99,9 @@ $steps += @(
 )
 switch ($Target) {
     'Usb' {
-        if ($UpdateOnly) { $steps += @(@('stick', 'Checking what changed on the stick'), @('bootfiles', 'Updating WinPE on the stick')) }
-        else { $steps += @(@('stick', 'Partitioning the USB stick'), @('bootfiles', 'Copying WinPE to the stick')) }
+        $steps += , @('stick', $(if ($UpdateOnly) { 'Checking what changed on the stick' } else { 'Partitioning the USB stick' }))
         if ($ContentSource) { $steps += , @('content', $(if ($UpdateOnly) { 'Copying changed images and content' } else { 'Copying images and content' })) }
+        $steps += , @('bootfiles', 'Writing WinPE to the stick')
         if (-not $ContentFromShare) { $steps += , @('packs', 'Copying WinPE driver packs to the stick') }
     }
     'Wim' { $steps += , @('wim', 'Writing boot.wim') }
@@ -95,13 +114,13 @@ Start-BuildProgress -Path $ProgressFile -Title $title -Steps $steps -LogPath $Lo
 # Any error from here on: the progress window shows the step that failed and one line, this window and the log the rest.
 trap {
     Stop-BuildProgress -Message $_.Exception.Message
+    Close-MediaBuild
     if ($LogPath) { Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red; try { Stop-Transcript | Out-Null } catch { } }
     break
 }
 Start-BuildStep 'check'
 Import-Module (Join-Path $PSScriptRoot 'AdkCheck.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'UsbDisk.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot 'MediaContent.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'MediaCopy.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Format.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'DeployStatus.psm1') -Force
@@ -132,11 +151,8 @@ $adk = $adkStatus.Root
 $peRoot = "$adk\Windows Preinstallation Environment"
 
 if (-not $SettingsPath) { $SettingsPath = "$repo\config\deploy-settings.json" }
-if ($AnswerFiles -and -not $ContentSource) { throw '-AnswerFiles needs -ContentSource.' }
 # The console passes the names as one comma-separated argument (powershell.exe -File doesn't take arrays).
 $AnswerFiles = @($AnswerFiles | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-if (($DriverPacks -or $NoDriverPacks) -and -not $ContentSource) { throw '-DriverPacks and -NoDriverPacks need -ContentSource.' }
-if ($DriverPacks -and $NoDriverPacks) { throw 'Pass -DriverPacks or -NoDriverPacks, not both.' }
 # Pack folders can contain commas, so the console joins them with | (not allowed in Windows file names).
 $DriverPacks = @($DriverPacks | ForEach-Object { $_ -split '\|' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 # The WinPE password: read now, and the console's temporary file removed, so it is not left on disk.
@@ -148,13 +164,9 @@ if ($WinPEPasswordFile) {
     if ([IO.Path]::GetFullPath($WinPEPasswordFile).StartsWith($tempFull, [StringComparison]::OrdinalIgnoreCase)) { Remove-Item -LiteralPath $WinPEPasswordFile -Force }
     if ($winPEPassword.Length -lt 8) { throw 'The WinPE password needs at least 8 characters.' }
 }
-if ($winPEPassword -and $Target -eq 'Wim') { throw '-WinPEPasswordFile is for USB sticks: the network boot image starts on PCs nobody is at to type it.' }
-if ($UpdateOnly -and $Target -ne 'Usb') { throw '-UpdateOnly needs -Target Usb.' }
 $stickShare = $null
-if ($ContentFromShare) {
+if ($buildMode -eq 'ShareUsb') {
     # WinPE only: the deploy maps the share, so the settings must name one, and nothing else goes on the stick.
-    if ($Target -ne 'Usb') { throw '-ContentFromShare needs -Target Usb (the network boot image always loads from the share).' }
-    if ($ContentSource) { throw 'Pass -ContentFromShare or -ContentSource, not both.' }
     $stickShare = "$((Get-Content -Raw $SettingsPath | ConvertFrom-Json).share.path)".Trim()
     if (-not $stickShare) { throw "No network share in $SettingsPath`: a WinPE-only stick loads everything from it. Set it on the Deploy Settings tab." }
     Write-Host "WinPE-only stick: at deploy it loads the answer files, images, drivers and apps from $stickShare"
@@ -162,7 +174,7 @@ if ($ContentFromShare) {
 $packArgs = @{}
 if ($NoDriverPacks) { $packArgs.DriverPacks = @() } elseif ($DriverPacks) { $packArgs.DriverPacks = $DriverPacks }
 $content = $null
-if ($Target -eq 'Usb' -and $ContentSource) {
+if ($buildMode -eq 'OfflineUsb') {
     # Check the content before the build and before the stick is erased: a stick without its answer file and
     # image boots, then fails on the PC ("Cannot find path D:\AnswerFiles").
     $content = Get-MediaContent -ContentRoot $ContentSource -AnswerFiles $AnswerFiles @packArgs
@@ -229,7 +241,8 @@ Start-BuildStep 'copype'
 $envBat = "$adk\Deployment Tools\DandISetEnv.bat"
 cmd /c "`"$envBat`" && set" | ForEach-Object { if ($_ -match '^(.*?)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] } }
 
-if (Test-Path $WorkDir) { Remove-Item $WorkDir -Recurse -Force }
+$mediaJob.Path = New-ImagingWorkDirectory -Root $WorkDir -Kind build
+$WorkDir = Join-Path $mediaJob.Path 'pe'
 & cmd /c "copype amd64 `"$WorkDir`""
 if ($LASTEXITCODE -ne 0) { throw 'copype failed' }
 Complete-BuildStep 'copype'
@@ -282,6 +295,7 @@ if ($peCached) {
 }
 
 Mount-WindowsImage -ImagePath $bootWim -Index 1 -Path $mount | Out-Null
+$mediaJob.Mount = $mount
 Complete-BuildStep 'mount'
 try {
     if ($peCached) {
@@ -315,26 +329,24 @@ try {
             $staging = Join-Path $WorkDir 'pedrivers'
             $staged = @(New-WinPEDriverStaging -Plan $pePlan -Destination $staging)
             Write-Host ('Adding {0} WinPE driver(s) from {1} in one DISM run{2}...' -f $staged.Count, (@($pePlan | ForEach-Object Name) -join ', '), $(if ($infSame) { " ($infSame already in another pack)" } else { '' }))
-            $dismOut = Join-Path $WorkDir 'dism-add-driver.txt'
             $dism = Join-Path $env:SystemRoot 'System32\dism.exe'
-            $dismArgs = "/Image:`"$mount`" /Add-Driver /Driver:`"$staging`" /Recurse /English"
-            $p = Start-Process -FilePath 'cmd.exe' -ArgumentList "/c `"`"$dism`" $dismArgs > `"$dismOut`" 2>&1`"" -NoNewWindow -PassThru
-            $null = $p.Handle   # PowerShell 5.1 only keeps ExitCode if the handle was read before exit
-            while (-not $p.WaitForExit(2000)) {
-                $text = Read-SharedText $dismOut
-                $info = Get-NativeProgress -Text $text
+            $dismArgs = Get-AddDriverArgs -ImageRoot $mount -DriverPath $staging
+            $dismCode = Invoke-NativeWithProgress -FilePath $dism -ArgumentList @($dismArgs + '/English') -NoThrow -OnProgress {
+                param($percent, $info, $text)
                 $last = [regex]::Matches($text, '(?m)- ([^\r\n]*?\.inf)\b')
                 $name = if ($last.Count) { Split-Path $last[$last.Count - 1].Groups[1].Value -Leaf } else { '' }
                 if ($info -and $info.Total) {
-                    Set-BuildStepProgress 'drivers' -Percent $info.Percent -Detail ('{0} of {1}: {2}' -f ($info.Done + 1), $info.Total, $name)
+                    Set-BuildStepProgress 'drivers' -Percent $percent -Detail ('{0} of {1}: {2}' -f ($info.Done + 1), $info.Total, $name)
                 } else { Set-BuildStepProgress 'drivers' -Detail 'DISM is reading the drivers' }
+            } -OnLog {
+                param($line)
+                if ($line -notmatch 'successfully installed') { Write-Host "  $line" }
             }
-            Get-NativeLogLines -Text (Read-SharedText $dismOut) | Where-Object { $_ -notmatch 'successfully installed' } | ForEach-Object { Write-Host "  $_" }
             $installed = $null
             try { $installed = @(Get-WindowsDriver -Path $mount -ErrorAction Stop | ForEach-Object { Split-Path "$($_.OriginalFileName)" -Leaf }) }
-            catch { Write-Warning "Could not list the drivers in boot.wim ($($_.Exception.Message)); using DISM's exit code $($p.ExitCode) instead." }
+            catch { Write-Warning "Could not list the drivers in boot.wim ($($_.Exception.Message)); using DISM's exit code $dismCode instead." }
             $peReport = @(if ($null -ne $installed) { Get-WinPEDriverResults -Plan $pePlan -Staged $staged -InstalledNames $installed }
-                          else { Get-WinPEDriverResults -Plan $pePlan -Staged $staged -ExitCode $p.ExitCode })
+                          else { Get-WinPEDriverResults -Plan $pePlan -Staged $staged -ExitCode $dismCode })
             Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
             foreach ($r in $peReport) {
                 $infAdded += $r.added
@@ -348,7 +360,7 @@ try {
         # A DISM run that added nothing (it failed as a whole) must not be cached: the next builds would reuse a
         # WinPE without its storage and network drivers while the key stays the same.
         $peCacheThis = -not $NoWinPECache -and -not ($infTotal -and $infAdded -eq 0)
-        if ($infTotal -and $infAdded -eq 0) { Write-Warning "No WinPE driver could be added (DISM exit code $($p.ExitCode)). This WinPE is not saved for the next build. DISM's log: $env:SystemRoot\Logs\DISM\dism.log" }
+        if ($infTotal -and $infAdded -eq 0) { Write-Warning "No WinPE driver could be added (DISM exit code $dismCode). This WinPE is not saved for the next build. DISM's log: $env:SystemRoot\Logs\DISM\dism.log" }
         if ($peCacheThis) {
             # Save now, before the scripts and settings of this build go in, and keep that boot.wim for the next build.
             Write-Host 'Saving WinPE with its components and drivers for the next build...'
@@ -394,9 +406,21 @@ try {
         Copy-Item -LiteralPath $newWallpaper -Destination $wallpaper -Force
     } catch { Write-Warning "WinPE keeps its plain blue background: $($_.Exception.Message)" }
     Copy-Item $SettingsPath "$deployDir\config\deploy-settings.json"
+    Import-Module (Join-Path $PSScriptRoot 'NetworkSignIn.psm1')
+    $stagedSettings = Get-Content -Raw -LiteralPath "$deployDir\config\deploy-settings.json" | ConvertFrom-Json
+    $versionRecord['winpeSettingsChangedAt'] = "$($stagedSettings.winpeChangedAt)"
+    if (Test-WiredSignInEnabled $stagedSettings) {
+        $trust = Get-WiredSignInTrust -ServerNames @($stagedSettings.network.serverNames) -TrustedRootThumbprint $stagedSettings.network.trustedRootThumbprint
+        $wiredRoot = Join-Path (Split-Path $SettingsPath -Parent) 'wired-root.cer'
+        if (Test-Path -LiteralPath $wiredRoot -PathType Leaf) {
+            $cert = Get-WiredRootCertificate -Path $wiredRoot -Thumbprint $trust.TrustedRootThumbprint
+            try { [IO.File]::WriteAllBytes("$deployDir\config\wired-root.cer", $cert.RawData) }
+            finally { $cert.Dispose() }
+        }
+    }
     # The share server's full name and addresses: WinPE tries them when the short name does not resolve there.
     try {
-        $shareHosts = Get-ShareHosts -SharePath "$((Get-Content -Raw $SettingsPath | ConvertFrom-Json).share.path)"
+        $shareHosts = Get-ShareHosts -SharePath "$($stagedSettings.share.path)"
         if ($shareHosts) {
             Save-JsonFile -Path "$deployDir\config\share-hosts.json" -InputObject $shareHosts
             Write-Host "WinPE can also reach the share as: $(@(@($shareHosts.fqdn) + $shareHosts.ips | Where-Object { $_ }) -join ', ')"
@@ -454,23 +478,22 @@ try {
     Complete-BuildStep 'configure' -Detail $(if ($vmdAdded) { 'Intel RST/VMD storage driver in' } else { 'No Intel RST/VMD storage driver, see the log' })
 }
 catch {
-    Dismount-WindowsImage -Path $mount -Discard -ErrorAction SilentlyContinue | Out-Null
+    Close-MediaBuild
     throw
 }
+$bakedShare = if ($buildMode -eq 'Network') { "$($stagedSettings.share.path)" }
 Start-BuildStep 'unmount' -Detail 'Saving the changes to boot.wim'
 Dismount-WindowsImage -Path $mount -Save | Out-Null
+$mediaJob.Mount = $null
 Complete-BuildStep 'unmount'
 
 switch ($Target) {
     'Wim' {
         $outWim = Join-Path $OutputPath 'boot.wim'
         Start-BuildStep 'wim' -Detail $outWim
-        Copy-Item $bootWim $outWim -Force
-        # What the console's Computers tab checks before it starts this image on PCs over the network: which share it maps.
-        Save-JsonFile -Path (Join-Path $OutputPath 'boot.json') -InputObject ([ordered]@{ built = (Get-Date).ToString('yyyy-MM-dd HH:mm')
-            share = "$((Get-Content -Raw $SettingsPath | ConvertFrom-Json).share.path)"; toolVersion = $toolVersion.Text })
-        # The console compares this with its own version and says when the network boot image needs rebuilding.
-        Save-JsonFile -Path (Join-Path $OutputPath 'tool-version.json') -InputObject $versionRecord
+        $bootRecord = [ordered]@{ built = (Get-Date).ToString('yyyy-MM-dd HH:mm'); share = $bakedShare; toolVersion = $toolVersion.Text
+            winpeSettingsChangedAt = $versionRecord.winpeSettingsChangedAt }
+        Publish-NetworkBootMedia -WimPath $bootWim -Destination $OutputPath -BootRecord $bootRecord -VersionRecord $versionRecord
         Complete-BuildStep 'wim'
         Write-Host "boot.wim written to $OutputPath."
     }
@@ -482,42 +505,31 @@ switch ($Target) {
         }
         $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
         $update = $null
-        # The content copy's percent, speed and time left for the progress window.
-        $onCopy = { param($p) Set-BuildStepProgress 'content' -Percent $p.Percent -Detail ('{0} of {1}, {2}/s, about {3} left' -f (Format-ByteSize $p.BytesDone), (Format-ByteSize $p.TotalBytes), (Format-ByteSize ([int64]$p.BytesPerSecond)), (Format-Duration $p.SecondsLeft)) }
+        $payload = $copyPlan
+        $onCopy = {
+            param($p)
+            Set-BuildStepProgress 'content' -Percent $p.Percent -Detail ('{0} of {1}, {2}/s, about {3} left' -f
+                (Format-ByteSize $p.BytesDone), (Format-ByteSize $p.TotalBytes), (Format-ByteSize ([int64]$p.BytesPerSecond)), (Format-Duration $p.SecondsLeft))
+        }
         if ($UpdateOnly) {
-            # A stick built before: keep its partitions, refresh WinPE, copy only what changed, delete what was dropped.
+            # Plan the differential copy before changing the stick.
             Start-BuildStep 'stick'
             $sticks = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
-            $bootLetter = $sticks.Boot.Letter; $dataLetter = $sticks.Data.Letter
+            $bootLetter = $sticks.Boot.Letter
+            $dataLetter = $sticks.Data.Letter
             $stickDetail = ''
-            if ($ContentFromShare) {
-                # The stick may hold images from a full build: they go, or WinPE would deploy them instead of the share's.
-                $freed = Clear-StickContent -Destination "${dataLetter}:\"
-                if ($freed) { Write-Host "Deleted the content on the stick ($(Format-ByteSize $freed)): it now loads everything from $stickShare"; $stickDetail = "Deleted $(Format-ByteSize $freed) of old content" }
-            }
             if ($copyPlan) {
-                $update = Get-MediaUpdatePlan -Plan $copyPlan -Destination "${dataLetter}:\"
-                Write-Host ('Update: {0} file(s) to copy ({1}), {2} unchanged, {3} to delete' -f $update.Copy.FileCount, (Format-ByteSize $update.Copy.TotalBytes), $update.Unchanged, @($update.Stale).Count)
-                if ($update.NeededBytes -gt ($sticks.Data.FreeBytes - 64MB)) {
-                    throw ('The update needs {0} more but the stick''s DEPLOY partition has {1} free. Use a bigger stick, or put fewer answer files or driver packs on it.' -f (Format-ByteSize $update.NeededBytes), (Format-ByteSize $sticks.Data.FreeBytes))
+                $update = Get-MediaUpdatePlan -Plan $copyPlan -Destination "${dataLetter}:\" -VerifyChecksum:$VerifyContent
+                $payload = $update.Copy
+                $stickDetail = '{0} file(s) to copy, {1} unchanged, {2} to delete' -f $payload.FileCount, $update.Unchanged, @($update.Stale).Count
+                Write-Host "Update: $stickDetail"
+                if ($update.StagingBytes -and $update.StagingBytes -gt ($sticks.Data.FreeBytes - 64MB)) {
+                    throw ('The update needs {0} of staging space but DEPLOY has {1} free. Use a bigger stick or select fewer answer files and drivers.' -f
+                        (Format-ByteSize $update.StagingBytes), (Format-ByteSize $sticks.Data.FreeBytes))
                 }
             }
-            Complete-BuildStep 'stick' -Detail $(if ($update) { '{0} file(s) to copy, {1} unchanged, {2} to delete' -f $update.Copy.FileCount, $update.Unchanged, @($update.Stale).Count } else { $stickDetail })
-            Write-Host "Updating WinPE on ${bootLetter}:..."
-            Start-BuildStep 'bootfiles' -Detail "${bootLetter}:"
-            robocopy "$WorkDir\media" "${bootLetter}:\" /MIR /NFL /NDL /NJH /NJS | Out-Null
-            if ($LASTEXITCODE -ge 8) { throw "Updating the WinPE boot files on ${bootLetter}: failed (robocopy exit code $LASTEXITCODE)." }
-            Complete-BuildStep 'bootfiles'
-            if ($update) {
-                Start-BuildStep 'content'
-                Disable-ShortNames $dataLetter
-                Remove-StaleMediaFiles -UpdatePlan $update -Destination "${dataLetter}:\"
-                $copied = Copy-MediaContent -Plan $update.Copy -Destination "${dataLetter}:\" -OnProgress $onCopy
-                Complete-BuildStep 'content' -Detail ('{0} files, {1}, in {2}' -f $copied.FileCount, (Format-ByteSize $copied.Bytes), (Format-Duration $copied.Seconds))
-                Write-Host ('Copied {0} files, {1}, in {2}; {3} file(s) were already up to date' -f $copied.FileCount, (Format-ByteSize $copied.Bytes), (Format-Duration $copied.Seconds), $update.Unchanged)
-            }
-        }
-        if (-not $UpdateOnly) {
+            Complete-BuildStep 'stick' -Detail $stickDetail
+        } else {
             if ($copyPlan) {
                 # 2 GB WINPE partition, plus a little for NTFS itself.
                 $room = [int64]$disk.Size - 2GB - [int64]($disk.Size * 0.02)
@@ -525,11 +537,14 @@ switch ($Target) {
                     throw ('The content is {0} but USB disk {1} only has room for about {2}. Use a bigger stick, or put fewer answer files or driver packs on it.' -f (Format-ByteSize $copyPlan.TotalBytes), $UsbDiskNumber, (Format-ByteSize ([Math]::Max(0, $room))))
                 }
             }
-            if (-not $Force -and (Read-Host "ERASE disk $UsbDiskNumber ($($disk.FriendlyName))? Type YES") -ne 'YES') { Stop-BuildProgress -Message 'Cancelled: the stick was not erased.'; return }
+            if (-not $Force -and (Read-Host "ERASE disk $UsbDiskNumber ($($disk.FriendlyName))? Type YES") -ne 'YES') {
+                Stop-BuildProgress -Message 'Cancelled: the stick was not erased.'
+                Close-MediaBuild
+                if ($LogPath) { try { Stop-Transcript | Out-Null } catch { } }
+                return
+            }
             Write-Host "Erasing and partitioning USB disk $UsbDiskNumber..."
             Start-BuildStep 'stick' -Detail "$($disk.FriendlyName): WINPE (FAT32) and DEPLOY (NTFS)"
-
-            # Two partitions on MBR: FAT32 that UEFI boots from, NTFS for images larger than 4 GB.
             Reset-UsbDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
             $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
             $boot = New-Partition -InputObject $disk -Size 2GB -IsActive -AssignDriveLetter
@@ -540,30 +555,38 @@ switch ($Target) {
             $partitions = @(Get-Partition -Disk $disk)
             $bootLetter = ($partitions | Where-Object PartitionNumber -eq $boot.PartitionNumber).DriveLetter
             $dataLetter = ($partitions | Where-Object PartitionNumber -eq $data.PartitionNumber).DriveLetter
-            Disable-ShortNames $dataLetter
             Complete-BuildStep 'stick' -Detail "WINPE on ${bootLetter}:, DEPLOY on ${dataLetter}:"
-            Write-Host "Copying WinPE boot files to ${bootLetter}:..."
-            Start-BuildStep 'bootfiles' -Detail "${bootLetter}:"
-            robocopy "$WorkDir\media" "${bootLetter}:\" /E /NFL /NDL /NJH /NJS | Out-Null
-            if ($LASTEXITCODE -ge 8) { throw "Copying the WinPE boot files to ${bootLetter}: failed (robocopy exit code $LASTEXITCODE)." }
-            Complete-BuildStep 'bootfiles'
-            # Find-ContentRoot recognizes the stick by its Images folder (a WinPE-only stick has none: it maps the share).
-            if (-not $ContentFromShare) { New-Item -ItemType Directory -Path "${dataLetter}:\Images" -Force | Out-Null }
-            if ($copyPlan) {
-                # The answer files, the image each one names, and what they use, copied in chunks with a progress bar: a 5 GB image takes minutes on a USB stick.
-                Start-BuildStep 'content'
-                $copied = Copy-MediaContent -Plan $copyPlan -Destination "${dataLetter}:\" -OnProgress $onCopy
-                Write-Host ('Copied {0} files, {1}, in {2} ({3}/s on average)' -f $copied.FileCount, (Format-ByteSize $copied.Bytes), (Format-Duration $copied.Seconds), (Format-ByteSize ([int64]($copied.Bytes / [Math]::Max(0.001, $copied.Seconds)))))
-                Complete-BuildStep 'content' -Detail ('{0} files, {1}, in {2}' -f $copied.FileCount, (Format-ByteSize $copied.Bytes), (Format-Duration $copied.Seconds))
-            }
+        }
+
+        $null = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+        if (-not $bootLetter -or -not $dataLetter) { throw 'The USB partitions need drive letters before files can be written.' }
+        $destination = "${dataLetter}:\"
+        if (-not $UpdateOnly -or $update) { Disable-ShortNames $dataLetter }
+        # An Images folder identifies offline media to Find-ContentRoot.
+        if (-not $ContentFromShare -and (-not $UpdateOnly -or $payload)) {
+            New-Item -ItemType Directory -Path (Join-Path $destination 'Images') -Force | Out-Null
+        }
+        if ($payload) {
+            Start-BuildStep 'content'
+            $copied = Copy-MediaContent -Plan $payload -Destination $destination -OnProgress $onCopy -StageFiles:$UpdateOnly
+            $copyDetail = '{0} files, {1}, in {2}' -f $copied.FileCount, (Format-ByteSize $copied.Bytes), (Format-Duration $copied.Seconds)
+            Write-Host "Copied $copyDetail"
+            Complete-BuildStep 'content' -Detail $copyDetail
+        }
+        $null = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+        Start-BuildStep 'bootfiles' -Detail "${bootLetter}:"
+        $bootCopyMode = if ($UpdateOnly) { '/MIR' } else { '/E' }
+        robocopy "$WorkDir\media" "${bootLetter}:\" $bootCopyMode /R:2 /W:1 /NFL /NDL /NJH /NJS | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw "Writing the WinPE boot files on ${bootLetter}: failed (robocopy exit code $LASTEXITCODE)." }
+        Complete-BuildStep 'bootfiles'
+        # Remove old content after its replacements and the boot files have been written.
+        $null = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+        if ($update) { Remove-StaleMediaFiles -UpdatePlan $update -Destination $destination }
+        if ($ContentFromShare -and $UpdateOnly) {
+            $freed = Clear-StickContent -Destination $destination
+            if ($freed) { Write-Host "Deleted the content on the stick ($(Format-ByteSize $freed)): it now loads everything from $stickShare" }
         }
         if ($content) { Write-Host "Answer files on the stick: $(($content.AnswerFiles | ForEach-Object Name) -join ', ')" }
-        # The version on the DEPLOY partition too, where the console can read it without opening boot.wim.
-        Save-JsonFile -Path "${dataLetter}:\tool-version.json" -InputObject $versionRecord
-        # network-stick.json marks a WinPE-only stick (Find-ContentRoot, the console's Media tab); a full build removes it.
-        $marker = "${dataLetter}:\network-stick.json"
-        if ($ContentFromShare) { Save-JsonFile -Path $marker -InputObject ([ordered]@{ share = $stickShare; built = (Get-Date).ToString('yyyy-MM-dd HH:mm') }) }
-        elseif (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
         # A WinPE-only stick needs no copy of the vendor WinPE packs: they are in boot.wim, and the rest comes from the share.
         if ($ContentFromShare) { $vendorPacks = @() }
         # The vendor WinPE packs on the stick too, so WinPE can load them with drvload when boot.wim lacks a driver.
@@ -572,16 +595,23 @@ switch ($Target) {
         $packCopied = 0
         for ($n = 0; $n -lt $vendorPacks.Count; $n++) {
             $pack = $vendorPacks[$n]
-            $packPlan = (Get-MediaUpdatePlan -Plan (Get-WinPEPackCopyPlan -PackPath $pack.Path) -Destination "${dataLetter}:\").Copy
+            $packPlan = (Get-MediaUpdatePlan -Plan (Get-WinPEPackCopyPlan -PackPath $pack.Path) -Destination $destination -VerifyChecksum:$VerifyContent).Copy
             if (-not $packPlan.FileCount) { Write-Host "$($pack.Source) is already on the stick."; continue }
             Write-Host ('Copying {0} to the stick: {1} files, {2}' -f $pack.Source, $packPlan.FileCount, (Format-ByteSize $packPlan.TotalBytes))
             $packBase = 100 * $n / $vendorPacks.Count; $packShare = 100 / $vendorPacks.Count; $packName = $pack.Source
             $onPack = { param($p) Set-BuildStepProgress 'packs' -Percent ($packBase + $packShare * $p.Percent / 100) -Detail ('{0}: {1} of {2}' -f $packName, (Format-ByteSize $p.BytesDone), (Format-ByteSize $p.TotalBytes)) }
-            $copied = Copy-MediaContent -Plan $packPlan -Destination "${dataLetter}:\" -OnProgress $onPack
+            $null = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+            $copied = Copy-MediaContent -Plan $packPlan -Destination $destination -OnProgress $onPack -StageFiles:$UpdateOnly
             $packCopied++
             Write-Host ('Copied in {0}' -f (Format-Duration $copied.Seconds))
         }
         if ($vendorPacks) { Complete-BuildStep 'packs' -Detail $(if ($packCopied) { "$packCopied pack(s) copied" } else { 'Already on the stick' }) }
+        $null = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+        # Write the mode and version at the end, so the console sees a finished build.
+        $marker = Join-Path $destination 'network-stick.json'
+        if ($ContentFromShare) { Save-JsonFile -Path $marker -InputObject ([ordered]@{ share = $stickShare; built = (Get-Date).ToString('yyyy-MM-dd HH:mm') }) }
+        elseif (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
+        Save-JsonFile -Path (Join-Path $destination 'tool-version.json') -InputObject $versionRecord
         Write-Host ''
         Write-Host '==============================================' -ForegroundColor Green
         Write-Host ' USB media ready' -ForegroundColor Green
@@ -594,4 +624,5 @@ switch ($Target) {
     }
 }
 Stop-BuildProgress
+Close-MediaBuild
 if ($LogPath) { try { Stop-Transcript | Out-Null } catch { } }

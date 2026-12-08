@@ -116,7 +116,7 @@ Assert-Equal @(Get-AnswerSecrets -Answer $bare).Count 0 'answer secrets: nothing
 Assert-Equal ($deploy -match '-MissingSecrets \$missingSecrets -SaveSecrets \$saveSecrets') $true 'wizard is given the missing passwords'
 Assert-Equal ($deploy.Contains('Show-SecretsPrompt') -or $deploy.Contains('Request-DeploySecrets')) $false 'no second password window'
 Assert-Equal ($deploy.Contains('-and -not $unstarted -and -not $needsPasswords) -or $job')) $true 'an unattended answer file that needs passwords opens the wizard'
-foreach ($m in [regex]::Matches($deploy, 'Get-DeploySecret(?:Path)? -Root \$\w+ -RelativePath \$(\w+(?:\.\w+)+)')) {
+foreach ($m in [regex]::Matches($deploy, 'Get-DeploySecret -RelativePath \$(\w+(?:\.\w+)+)')) {
     $field = ($m.Groups[1].Value -split '\.')[-1]
     Assert-Equal ((Get-Content -Raw (Join-Path $repo 'src/SecretVault.psm1')) -match [regex]::Escape(".$field")) $true "answer secrets cover $($m.Groups[1].Value)"
 }
@@ -199,6 +199,6 @@ Assert-Equal ($deploy.IndexOf('Add-AnswerPasswords -Root $Root -Answer $a', $rea
 Assert-Equal ($build.IndexOf('Get-AnswerKeyMismatch') -gt $build.IndexOf('$answerKey = Get-AnswerKey')) $true 'build: warns about answer file passwords saved with another key'
 $consoleData = [IO.File]::ReadAllText((Join-Path $repo 'src/Console/ConsoleData.psm1'))
 Assert-Equal ($consoleData.Contains('Get-AnswerKeyMismatch -Answer $a -Key')) $true 'console: Answer Files tab lists passwords saved with another key'
-Assert-Equal ([regex]::Matches($deploy, 'Get-DeploySecret -Root \$\w+ -RelativePath \S+ -Label').Count) 0 'deploy: every Get-DeploySecret is given the answer'
+Assert-Equal ([regex]::Matches($deploy, 'Get-DeploySecret -RelativePath \S+ -Label').Count) 0 'deploy: every Get-DeploySecret is given the answer'
 
 Complete-Tests 'All secret vault checks passed'

@@ -24,9 +24,9 @@ Assert-Equal "$($bad.Text)|$($bad.Warn)" 'Disk Warning|True' 'health: Windows sa
 Assert-Equal (Format-PcHealth $null).Text '' 'health: nothing reported yet'
 $low = Format-PcHealth ([pscustomobject]@{ disks = $rows; battery = 82 }) -FreeC ([int64]6.5GB)
 Assert-Equal "$($low.Text)|$($low.Warn)" 'C: 6 GB free|True' 'health: less than 10 GB free on C: is orange'
-Assert-Equal ($low.Detail -match 'C: drive: 6\.5 GB free \(less than 10 GB') $true 'health: the tooltip says why'
+Assert-Equal ($low.Detail.Contains(('C: drive: {0:N1} GB free (less than 10 GB' -f 6.5))) $true 'health: the tooltip says why'
 $roomy = Format-PcHealth ([pscustomobject]@{ disks = $rows; battery = 82 }) -FreeC ([int64]120GB)
-Assert-Equal "$($roomy.Text)|$($roomy.Warn)|$($roomy.Detail -match 'C: drive: 120\.0 GB free')" 'OK, battery 82%|False|True' 'health: enough room, free space in the tooltip'
+Assert-Equal "$($roomy.Text)|$($roomy.Warn)|$($roomy.Detail.Contains(('C: drive: {0:N1} GB free' -f 120)))" 'OK, battery 82%|False|True' 'health: enough room, free space in the tooltip'
 $onlyFree = Format-PcHealth $null -FreeC 4GB
 Assert-Equal "$($onlyFree.Text)|$($onlyFree.Warn)" 'C: 4 GB free|True' 'health: low space shows before the first health report'
 Assert-Equal "$((Format-PcHealth $null -FreeC '').Text)|$((Format-PcHealth $null -FreeC '').Warn)" '|False' 'health: free space not reported'

@@ -202,7 +202,6 @@ function Get-TaskLogName {
     "Task-$n$(if ($Suffix) { "-$Suffix" }).log"
 }
 
-function Get-LogonTaskFolder([string]$Name) { "$script:LogonTaskDir\$Name" }
 
 function Get-LogonTaskCommand {
     # The FirstLogonCommands line for the FIRSTLOGON task at $Index in logon-tasks.json. Run-LogonTask.ps1
@@ -273,5 +272,5 @@ function New-TaskFromTemplate {
 
 Export-ModuleMember -Function Get-TaskTypeFromFile, ConvertTo-TaskDefinition, ConvertTo-TaskJson, Read-TaskPack, Get-TaskPackNames, Test-TaskPack, Get-TaskLogName,
     Write-TaskScriptText, Save-TaskPack, Get-TaskScriptText, Get-TaskLaunch, Get-TaskCommandLine,
-    Resolve-DeployTasks, Get-LogonTaskFolder, Get-LogonTaskCommand, New-LogonTaskPlan, Invoke-TaskPack,
+    Resolve-DeployTasks, Get-LogonTaskCommand, New-LogonTaskPlan, Invoke-TaskPack,
     Get-TaskTemplates, New-TaskFromTemplate

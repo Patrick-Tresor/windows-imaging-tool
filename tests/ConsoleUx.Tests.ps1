@@ -58,16 +58,16 @@ foreach ($b in 'TxtAnswerIssues', 'TxtLibIssues') {
 
 # Find an app online is inside New application... (Patrick, 2026-12-07), like Driver Library's Add a pack...
 foreach ($n in 'TxtAppFind', 'BtnAppFind', 'CmbAppFound', 'BtnAppFoundAdd') { Assert-Equal $byName.ContainsKey($n) $false "Apps and Tasks: no $n on the page (New application... has it)" }
-$newApp = Get-Content -Raw -LiteralPath (Join-Path $console 'NewAppWindow.ps1')
-Assert-Equal ($newApp -match 'Find-WingetPackage' -and $code -match '(?s)function New-App \{.*?Show-NewAppDialog.*?New-AppFromWinget') $true 'New application... finds the app online and adds it, or opens the builder'
+$newApp = Get-Content -Raw -LiteralPath (Join-Path $console 'NewLibraryItemWindow.ps1')
+Assert-Equal ($newApp -match 'Find-WingetPackage' -and $code -match '(?s)function New-LibraryItem \{.*?Show-NewLibraryItemDialog.*?New-AppFromWinget') $true 'New application... finds the app online and adds it, or opens the builder'
 # One New... button for applications and tasks (Patrick, 2026-12-07); the window's third choice opens the task editor.
 Assert-Equal "$($byName.ContainsKey('BtnTaskNew'))|$($byName['BtnAppNew'].GetAttribute('Content'))" 'False|New...' 'Apps and Tasks: one New... button, no New task...'
-Assert-Equal ($newApp -match "From = 'task'" -and $code -match "(?s)function New-App \{.*?From -eq 'task'.*?Edit-Task") $true 'New... > A task (script) opens the task editor'
+Assert-Equal ($newApp -match "From = 'task'" -and $code -match "(?s)function New-LibraryItem \{.*?From -eq 'task'.*?Edit-LibraryItem -Kind Task") $true 'New... > A task (script) opens the task editor'
 # The Images grid has one date, Last updated (the Modified column folded into it, Patrick 2026-12-07).
 Assert-Equal ([bool]($xamlText -match 'Header="Modified"')) $false 'Images: no Modified column'
 # Versions to keep is a Deploy Settings field saved by the page's Save, not in the Versions window (Patrick, 2026-12-08).
 $versionsXaml = Get-Content -Raw -LiteralPath (Join-Path $console 'ImageVersions.xaml')
-Assert-Equal "$($byName.ContainsKey('TxtVersionsToKeep'))|$($versionsXaml -match 'TxtLimit|BtnLimitSave')|$($code -match '(?s)BtnSettingsSave\.Add_Click.*?Add-Member -NotePropertyName versionsToKeep.*?Save-DeploySettings -ContentRoot')" 'True|False|True' 'Versions to keep: on Deploy Settings, stored with the other settings'
+Assert-Equal "$($byName.ContainsKey('TxtVersionsToKeep'))|$($versionsXaml -match 'TxtLimit|BtnLimitSave')|$($code -match '(?s)BtnSettingsSave\.Add_Click.*?VersionsToKeep = \$keep.*?Save-DeploySettingsPage')" 'True|False|True' 'Versions to keep: on Deploy Settings, stored with the other settings'
 Assert-Equal ($code -match '\$keepText -and[^\r\n]*TryParse[^\r\n]*\$keep -lt 0\)\)') $true 'Versions to keep accepts older non-negative settings, including values above 99'
 Assert-Equal ((Get-Content -Raw -LiteralPath (Join-Path $console 'CaptureWizard.xaml')) -match 'BtnSaveToDefault') $false 'Capture wizard: no Default button next to Save to'
 
@@ -128,14 +128,14 @@ Assert-Equal ($shareCard -match 'x:Name="TxtSharePath"' -and $shareCard -match '
 foreach ($e in 'ExpSettingsShare', 'ExpSettingsMore') {
     Assert-Equal ($byName.ContainsKey($e) -and $byName[$e].LocalName -eq 'Expander') $true "Deploy Settings: $e folds"
 }
-Assert-Equal ($code -match '\$ui\.ExpSettingsMore\.IsExpanded = \$false') $true 'More settings starts folded'
+Assert-Equal $byName['ExpSettingsMore'].GetAttribute('IsExpanded') 'False' 'More settings starts folded and Save leaves its state alone'
 foreach ($n in 'TxtMaxAtOnce', 'ChkNetworkSignIn', 'TxtCheckIgnore', 'TxtNotifyTeams') {
     Assert-Equal ($byName[$n] -and $byName['ExpSettingsMore'].OuterXml.Contains("x:Name=`"$n`"")) $true "Deploy Settings: $n is under More settings"
 }
 
 Assert-Equal ($code -match "Show-Error '(Select |Choose the )") $false 'no pop-up only to say to select something first: the status line says it'
 $wizSrc = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/DeployWizard.psm1')
-Assert-Equal ($wizSrc -match "\`$eraseBtn\.ForeColor = Get-ThemeColor 'Bad'" -and $wizSrc -match 'Set-ButtonRow -Buttons @\(\$w\.EraseButton\)') $true 'WinPE: Erase this PC in red, apart from Command prompt and Copy logs'
+Assert-Equal ($wizSrc -match "\bTroubleshooting\b" -and $wizSrc -match '\$maintenance\.DropDownItems\.Add\(\$eraseItem\)' -and $wizSrc -match '\$w\.EraseConfirm\.Checked') $true 'WinPE: Erase this PC is behind Troubleshooting and Maintenance and still requires confirmation'
 
 # Rename asks in a console-style box that checks the name as it is typed, not the plain Visual Basic input box.
 Assert-Equal ($code -match 'Microsoft\.VisualBasic|InputBox\(') $false 'no Visual Basic input box in the console'
@@ -150,9 +150,9 @@ Assert-Equal ($code -match "Header = 'Installed apps'; Click = \{ Show-AdInstall
 
 # One Check / Update the stick button (Patrick, 2026-12-06): no banner; an old stick turns the button into the update.
 Assert-Equal ($byName.ContainsKey('BdrStickOld') -or $byName.ContainsKey('BtnStickOldUpdate')) $false 'no old-stick banner'
-Assert-Equal ($byName['BtnStickCheck'].GetAttribute('Content')) 'Check / Update the stick' 'Media tab: one Check / Update the stick button'
+Assert-Equal ($byName['BtnStickCheck'].GetAttribute('Content')) 'Check selected stick' 'Media tab: one button checks or updates the selected stick'
 $fused = [regex]::Match($code, '(?s)function Invoke-StickCheckOrUpdate \{.*?\n\}').Value
-Assert-Equal ($fused -match 'Select-StickForUpdate' -and $fused -match 'Show-StickCheck') $true 'the button updates an old stick, else checks it'
+Assert-Equal ($fused -match 'Get-SelectedDeployStickRoot' -and $fused -match 'Start-UsbMediaBuild' -and $fused -match 'Show-StickCheck') $true 'the button updates an old stick, else checks it'
 # Check the stick and Compare with current: their results in the Details window, not Notepad.
 $stickCheck = [regex]::Match($code, "(?s)function Show-StickCheck \{.*?\n\}").Value
 Assert-Equal ($stickCheck -match 'Show-DetailsWindow' -and $stickCheck -notmatch '(?i)notepad|MessageBox') $true 'Check the stick: its list in the Details window, WinPE-only stick in the status line'
@@ -171,9 +171,11 @@ Assert-Equal ($reimage -match 'Show-ReimageDialog' -and $reimage -notmatch 'Conf
 $reimageWin = Get-Content -Raw -LiteralPath (Join-Path $console 'ReimageWindow.ps1')
 Assert-Equal ($reimageWin -match 'Get-ReimageStartTime' -and $reimageWin -match 'BtnReimageGo\.IsEnabled') $true 'the Reimage window checks the answer file and time before Erase and reimage'
 
-# Computers tab: one box over the list filters as you type; Enter asks Active Directory again with it.
-foreach ($n in 'TxtAdName', 'BtnAdSearch') { Assert-Equal $byName.ContainsKey($n) $false "Computers tab: no $n (the box over the list searches)" }
-Assert-Equal ($code -match 'ConvertFrom-AdSearchText \$ui\.TxtFilterAd\.Text' -and $code -match "TxtFilterAd\.Add_KeyDown\(\{ param\(\`$sender, \`$e\) if \(\`$e\.Key -eq 'Return'\)") $true 'Enter in the Computers box searches Active Directory with its text'
-Assert-Equal ($byName['TxtFilterAd'].GetAttribute('Tag') -like 'Name or IP*') $true 'the Computers box says it takes a name or IP'
-
+# Computers uses a local filter and an explicit directory search.
+Assert-Equal $byName.ContainsKey('TxtAdName') $false 'no legacy search input'
+Assert-Equal ($code -match 'ConvertFrom-AdSearchText \$ui\.TxtAdSearch\.Text' -and $code -match 'BtnAdSearch\.Add_Click' -and $code -match 'TxtAdSearch\.Add_KeyDown') $true 'search uses the directory field'
+Assert-Equal ($byName['TxtFilterAd'].GetAttribute('Tag') -like 'Filter*') $true 'the local filter is labeled separately'
+Assert-Equal ($code -match 'CmbDashStatus\.Add_SelectionChanged[\s\S]+?Show-DashboardRows') $true 'the dashboard status selector renders the cached results'
+Assert-Equal ($code -match "Header = 'Open in Computers'") $true 'the Dashboard action describes navigation'
+Assert-Equal ($code -match "(?s)function Show-AdBitLockerKey.*?Show-PickList.*?-ClipboardText") $true 'the operator selects a BitLocker key before copying'
 Complete-Tests 'All console page tests passed.'

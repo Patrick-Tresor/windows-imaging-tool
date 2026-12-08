@@ -1,6 +1,17 @@
 # Images tab of the admin console. Dot-sourced by ImagingConsole.ps1 at script scope, after the shared
 # helpers and loaders, so it uses $ui, $window, $script:root and every function defined there.
 
+function Update-Images {
+    if (-not (Test-ContentRoot $script:root)) { $script:rowsImages = @(); $ui.GridImages.ItemsSource = $null; return }
+    $usage = Get-ImageUsage -ContentRoot $script:root
+    $script:rowsImages = @(Get-ImageList -ContentRoot $script:root | ForEach-Object {
+        $_ | Add-Member -NotePropertyName UsedBy -NotePropertyValue ($(if ($usage.ContainsKey($_.Name)) { $usage[$_.Name] -join ', ' } else { '' })) -PassThru
+    })
+    $ui.GridImages.ItemsSource = $script:rowsImages
+    # A capture, update or rollback running now shows in its image's Status (a captured image not here yet: a row on top).
+    Update-ImageRowJobs
+}
+
 $ui.BtnCapture.Add_Click({ Invoke-Safely {
     if (-not (Test-RootReady)) { return }
     if (Show-CaptureWizard -Owner $window -ContentRoot $script:root -SrcDir $srcDir) {
