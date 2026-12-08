@@ -37,15 +37,35 @@ $c['GridAd'].ItemsSource = @(
     [pscustomobject]@{ Name = 'DPF5VT945'; IpAddress = '10.10.64.77'; OUPath = 'corp.local/Workstations/Lab'; OperatingSystem = 'Windows 10 Pro'; LastLogonText = '2026-11-30'
         Agent = 'No agent'; AgentDetail = ''; Health = 'C: 6 GB free, updates behind'; HealthWarn = $true; Reimage = ''; Description = '' })
 $c['GridDash'].ItemsSource = @(
-    [pscustomobject]@{ ComputerName = 'GWHZLG3'; Model = 'Latitude 5521'; IpAddress = '10.10.64.51'; LastSeenText = '1 min ago'; State = 'Running'; Percent = 40; StatusText = 'Applying the image'; StatusTip = ''; Result = ''; ResultText = ''; ResultState = ''; Started = [datetime]'2026-12-04 10:00'; Duration = '12 min' }
-    [pscustomobject]@{ ComputerName = 'T14-0042'; Model = 'ThinkPad T14 Gen 6'; IpAddress = '10.10.64.90'; LastSeenText = '20 min ago'; State = 'Succeeded'; Percent = 100; StatusText = 'Done'; StatusTip = ''; Result = 'Ready'; ResultText = ''; ResultState = 'Ready'; Started = [datetime]'2026-12-04 08:40'; Duration = '41 min' })
-$c['CmbDashStatus'].Items[0].Content = 'All deployments (2)'; $c['CmbDashStatus'].Items[1].Content = 'Deploying (1)'; $c['CmbDashStatus'].Items[2].Content = 'Succeeded (1)'
-$c['TxtDashVerdict'].Text = 'Select a PC to see its details.'
+    [pscustomobject]@{ ComputerName = 'GWHZLG3'; Model = 'Latitude 5521'; IpAddress = '10.10.64.51'; LastSeenText = '1 min ago'; State = 'Running'; Percent = 40; ProgressValue = [double]40; StatusText = 'Applying the image'; StatusTip = ''; Result = ''; ResultText = ''; ResultState = ''; Started = [datetime]'2026-12-04 10:00'; Duration = '12 min' }
+    [pscustomobject]@{ ComputerName = 'ELB-017'; Model = 'EliteBook 840 G9'; IpAddress = '10.10.64.78'; LastSeenText = '3 min ago'; State = 'Not ready'; Percent = 100; StatusText = 'Not ready'; Result = 'Not ready: VPN client failed'; ResultState = 'NotReady'; Started = [datetime]'2026-12-04 09:10'; Duration = '36 min' }
+    [pscustomobject]@{ ComputerName = 'T14-0042'; Model = 'ThinkPad T14 Gen 6'; IpAddress = '10.10.64.90'; LastSeenText = '20 min ago'; State = 'Succeeded'; Percent = 100; StatusText = 'Succeeded'; StatusTip = ''; Result = 'Ready'; ResultText = ''; ResultState = 'Ready'; Started = [datetime]'2026-12-04 08:40'; Duration = '41 min' })
+$counts = @{ All = 3; Running = 1; Succeeded = 1; Warning = 0; Attention = 1; History = 24 }
+foreach ($tile in $c['LstDashStatus'].Items) { [Windows.Automation.AutomationProperties]::SetItemStatus($tile, [string]$counts[[string]$tile.Tag]) }
+$c['TxtDashRefresh'].Text = 'Updated 10:12:34'
+$c['GridDash'].SelectedIndex = 1
+$c['TxtDashVerdict'].Text = 'ELB-017 (EliteBook 840 G9) - Not ready: VPN client failed'
+$c['TxtDashInfo'].Text = 'Answer file Windows 11 Finance    Checked 2026-12-04 09:46'
+$c['PnlDashDetails'].Visibility = 'Visible'
+$c['DashDetailsSplitter'].Visibility = 'Visible'
+$c['DashDetailsRow'].Height = [Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)
+$c['DashDetailsRow'].MinHeight = 90
+$c['BtnDashOpenLog'].IsEnabled = $true
+$c['LstDashChecks'].ItemsSource = @(
+    [pscustomobject]@{ Item = 'Applications'; Result = 'Failed'; Detail = 'VPN client returned exit code 1603.' }
+    [pscustomobject]@{ Item = 'Domain join'; Result = 'OK'; Detail = 'Joined corp.local.' }
+    [pscustomobject]@{ Item = 'Device drivers'; Result = 'OK'; Detail = 'No device errors.' }
+)
 $c['CmbUsb'].ItemsSource = @([pscustomobject]@{ Label = 'Disk 2: Kingston DataTraveler 3.0 (57.7 GB)' }); $c['CmbUsb'].SelectedIndex = 0
 $c['LstMediaAnswers'].ItemsSource = @([pscustomobject]@{ Label = 'Windows 11 Finance (Win11-24H2-Base.wim)' }, [pscustomobject]@{ Label = 'Windows 11 Lab (Win11-24H2-Base.wim)' })
 $c['LstMediaPacks'].ItemsSource = @([pscustomobject]@{ Label = 'Dell Latitude 5521' }, [pscustomobject]@{ Label = 'Lenovo ThinkPad T14 Gen 6' })
 $c['TxtAdk'].Text = 'Windows ADK and the WinPE add-on are installed.'
 $c['BrdAdk'].Background = $win.FindResource('SuccessSoftBrush'); $c['BrdAdk'].BorderBrush = $win.FindResource('SuccessLineBrush')
+$c['BtnAdkDownload'].Visibility = 'Collapsed'
+$c['TxtUsbMode'].Text = 'Disk 2: Kingston DataTraveler 3.0 (57.7 GB) will be erased before building.'
+$c['TxtUsbMode'].Foreground = $win.FindResource('WarningBrush')
+$c['BtnBuild'].Content = 'Erase and build...'
+$c['BtnBuild'].IsEnabled = $true
 
 $win.Show()
 try {

@@ -14,12 +14,11 @@ names (its pinned version when it has one), drivers, applications and config.
 The build stops before erasing the stick when an answer file's image is missing.
 Pick the **USB disk** (only USB sticks under 150 GB are listed, never an internal disk or a big
 external drive, and the build refuses those even from the command line; a stick this tool built
-before is updated in place, any other is erased; the tab says which), check the **Driver packs on USB** you need (the packs for the
+before is updated in place, any other is erased), check the **Driver packs** you need (the packs for the
 models you have, from the Dashboard and the agents' check-ins, start checked), type the
 **WinPE password** (twice the first time; the console remembers it for your Windows
-account on this PC, encrypted) and click **Build media** (it stays at the bottom of the tab).
-**What goes on the stick** picks the kind of stick: **Everything** (above, deploys without a network)
-or **WinPE only**: no images, drivers or apps on it, so it builds in a few minutes on any PC. At deploy
+account on this PC, encrypted). The footer names the selected disk and shows **Update USB** or **Erase and build...**.
+Choose **Offline USB** to copy images, drivers, and apps. **Network USB** contains WinPE and loads deployment content from the share. At deploy
 WinPE maps the share from Deploy Settings and shows every answer file there, like the network boot
 image, so the PC needs a network cable. To build sticks on another PC from your server, run the console
 there with the server's share (`\\SERVER\Share`, never a mapped letter) as the content root: either
@@ -34,8 +33,7 @@ An administrator can use the list to review exclusions under the organization's 
 
 ## Building from the command line
 
-**Build media** (admin PC with the ADK + WinPE add-on) from the console's
-Media tab, or from the command line:
+Use the console's Media tab on a PC with the ADK and WinPE add-on, or build from the command line:
 `.\src\New-DeploymentMedia.ps1 -Target Usb -UsbDiskNumber 2 -ContentSource D:\DeployShare`
 (`-Target Wim -OutputPath <root>\Boot` builds the network boot image;
 `-ContentFromShare` instead of `-ContentSource` builds a WinPE-only stick that loads everything from the share in

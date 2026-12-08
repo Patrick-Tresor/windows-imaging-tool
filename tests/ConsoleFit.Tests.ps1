@@ -68,7 +68,7 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
     })
     $ui.Controls['GridDash'].ItemsSource = @([pscustomobject]@{
         ComputerName = 'GWHZLG3'; Model = 'Latitude 5521'; Serial = 'GWHZLG3'; IpAddress = '10.10.64.51'; LastSeenText = '1 min ago'
-        AnswerFile = 'Windows 11 Finance'; State = 'Running'; Percent = 40; Step = 'Applying the image'; StatusText = 'Applying the image'; StatusTip = 'Running: Applying the image (40 %)'; Result = ''; ResultText = ''
+        AnswerFile = 'Windows 11 Finance'; State = 'Running'; Percent = 40; ProgressValue = [double]40; Step = 'Applying the image'; StatusText = 'Applying the image'; StatusTip = 'Running: Applying the image (40 %)'; Result = ''; ResultText = ''
         ResultState = ''; Started = [datetime]'2026-11-25 10:00'; Duration = '12 min'
     })
     $win.Show()
@@ -123,6 +123,38 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
                 }
             }
         }
+
+        $win.Width = 960; $win.Height = 560
+        $ui.Controls.Tabs.SelectedItem = $ui.Controls.TabDashboard
+        $win.UpdateLayout()
+        $win.Dispatcher.Invoke([Action]{ }, [Windows.Threading.DispatcherPriority]::ContextIdle)
+        $win.UpdateLayout()
+        $tiles = $ui.Controls.LstDashStatus
+        $last = $tiles.Items[$tiles.Items.Count - 1]
+        $right = $last.TranslatePoint([Windows.Point]::new($last.ActualWidth,0), $tiles).X
+        Assert-Equal ($last.IsVisible -and $right -le $tiles.ActualWidth + 1) $true 'the History tile fits at the minimum window width'
+        $bar = Find-Visual $ui.Controls.GridDash ([Windows.Controls.ProgressBar])
+        Assert-Equal $bar.Value 40 'the active deployment progress bar binds to its numeric value'
+
+        $ui.Controls.Tabs.SelectedItem = $ui.Controls.TabMedia
+        $win.UpdateLayout()
+        $win.Dispatcher.Invoke([Action]{ }, [Windows.Threading.DispatcherPriority]::ContextIdle)
+        $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $console 'Tabs/Media.ps1'), [ref]$null, [ref]$null)
+        $usbMode = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Update-UsbMode' }, $true)
+        . ([scriptblock]::Create($usbMode.Extent.Text))
+        $preview = $ui
+        try {
+            $ui = $preview.Controls
+            Update-UsbMode
+            Assert-Equal $ui.BtnBuild.IsEnabled $false 'the USB action requires a selected disk'
+            $ui.CmbUsb.ItemsSource = @([pscustomobject]@{ Label = 'USB fixture'; Ours = $false }, [pscustomobject]@{ Label = 'Existing fixture'; Ours = $true })
+            $ui.CmbUsb.SelectedIndex = 0
+            Update-UsbMode
+            Assert-Equal "$($ui.BtnBuild.Content)|$($ui.TxtUsbMode.Text)" 'Erase and build...|USB fixture will be erased before building.' 'the footer names an erased USB before the operator acts'
+            $ui.CmbUsb.SelectedIndex = 1
+            Update-UsbMode
+            Assert-Equal "$($ui.BtnBuild.Content)|$($ui.TxtUsbMode.Text)" 'Update USB|Existing fixture will be updated in place.' 'the footer identifies updates in place'
+        } finally { $ui = $preview }
 
         # Rows arriving after the grid is on screen bring its vertical scroll bar, which narrows the room and runs
         # the ScrollChanged handler. That handler once lost its variables and showed an error box in the console.

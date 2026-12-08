@@ -109,10 +109,13 @@ function Update-WinPEPasswordAgain {
 function Update-UsbMode {
     # Says what Build media will do with the selected stick: update one this tool built, or erase any other.
     $d = $ui.CmbUsb.SelectedItem
+    $ui.BtnBuild.IsEnabled = [bool]$d -and $script:usbBuildReady -ne $false
+    $ui.BtnBuild.Content = if (-not $d) { 'Build USB' } elseif ($d.Ours) { 'Update USB' } else { 'Erase and build...' }
     $ui.TxtUsbMode.Text = if (-not $d -and $ui.CmbUsb.Items.Count) { 'Select the intended USB stick.' }
         elseif (-not $d) { 'Connect a USB stick under 150 GB.' }
-        elseif ($d.Ours) { 'Built by this tool before: it is updated in place. WinPE is replaced and only the files that changed are copied. To start it fresh, format it in File Explorer.' }
-        else { 'Not built by this tool: everything on it is erased.' }
+        elseif ($d.Ours) { "$($d.Label) will be updated in place." }
+        else { "$($d.Label) will be erased before building." }
+    $ui.TxtUsbMode.SetResourceReference([Windows.Controls.TextBlock]::ForegroundProperty, $(if ($d -and -not $d.Ours) { 'WarningBrush' } else { 'MutedBrush' }))
 }
 
 function Get-SettingsChangedAt {
@@ -156,6 +159,8 @@ function Update-AdkStatus {
     $ui.BrdAdk.SetResourceReference([Windows.Controls.Border]::BackgroundProperty, "${tone}SoftBrush")
     $ui.BrdAdk.SetResourceReference([Windows.Controls.Border]::BorderBrushProperty, "${tone}LineBrush")
     $ui.BtnAdkDownload.Visibility = if ($s.Ready) { 'Collapsed' } else { 'Visible' }
+    $script:usbBuildReady = [bool]$s.Ready
+    Update-UsbMode
     $s
 }
 

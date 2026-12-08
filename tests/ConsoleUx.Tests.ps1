@@ -80,7 +80,7 @@ foreach ($b in 'BtnBuild', 'BtnSettingsSave') {
 
 # One-line intros; the details are in the tooltip.
 $intros = @($xaml.SelectNodes('//*[local-name()="TextBlock"][@Style="{StaticResource HelpHint}"]'))
-Assert-Equal ($intros.Count -ge 8) $true "every page has a help intro ($($intros.Count))"
+Assert-Equal ($intros.Count -ge 7) $true "the guided pages have short intros ($($intros.Count))"
 foreach ($t in $intros) {
     $text = $t.GetAttribute('Text')
     Assert-Equal ($text.Length -le 130) $true "intro is short: '$text'"
@@ -175,7 +175,12 @@ Assert-Equal ($reimageWin -match 'Get-ReimageStartTime' -and $reimageWin -match 
 Assert-Equal $byName.ContainsKey('TxtAdName') $false 'no legacy search input'
 Assert-Equal ($code -match 'ConvertFrom-AdSearchText \$ui\.TxtAdSearch\.Text' -and $code -match 'BtnAdSearch\.Add_Click' -and $code -match 'TxtAdSearch\.Add_KeyDown') $true 'search uses the directory field'
 Assert-Equal ($byName['TxtFilterAd'].GetAttribute('Tag') -like 'Filter*') $true 'the local filter is labeled separately'
-Assert-Equal ($code -match 'CmbDashStatus\.Add_SelectionChanged[\s\S]+?Show-DashboardRows') $true 'the dashboard status selector renders the cached results'
+Assert-Equal ($code -match 'LstDashStatus\.Add_SelectionChanged[\s\S]+?Show-DashboardRows') $true 'the dashboard status tiles render the cached results'
+$filters = @($byName['LstDashStatus'].SelectNodes('./*[local-name()="ListBoxItem"]') | ForEach-Object { $_.GetAttribute('Tag') })
+Assert-Equal ($filters -join '|') 'All|Running|Succeeded|Warning|Attention|History' 'all six deployment views remain available'
+Assert-Equal ($code -match 'BtnDashOpenLog\.Add_Click[\s\S]+?Open-DashLog') $true 'the selected deployment exposes its log directly'
+Assert-Equal ($code -match 'BtnDashClearSearch\.Add_Click[\s\S]+?TxtFilterDash\.Clear') $true 'clearing search uses the same Dashboard refresh as typing'
+Assert-Equal ([object]::ReferenceEquals($byName['TxtUsbMode'].ParentNode, $byName['BtnBuild'].ParentNode)) $true 'the USB outcome is shown next to the build action'
 Assert-Equal ($code -match "Header = 'Open in Computers'") $true 'the Dashboard action describes navigation'
 Assert-Equal ($code -match "(?s)function Show-AdBitLockerKey.*?Show-PickList.*?-ClipboardText") $true 'the operator selects a BitLocker key before copying'
 Complete-Tests 'All console page tests passed.'
