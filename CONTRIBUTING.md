@@ -12,8 +12,8 @@ PowerShell 7. Locally:
 - Any OS with PowerShell 7: `TESTS_SHELL=pwsh ./tests/Run-All.ps1`
 - One suite only: `pwsh -File tests\<name>.Tests.ps1`
 
-CI parses every script and loads every XAML window in parallel with the two
-runtime suites. The aggregate Windows check requires all three jobs to pass.
+CI additionally parses every script and loads every XAML window, so a syntax
+error or a broken window fails the pull request without running anything else.
 It also fails on a function that is defined but never called: when you remove a
 feature, remove the helpers it leaves behind too.
 

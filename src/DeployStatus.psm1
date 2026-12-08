@@ -8,7 +8,6 @@ Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 $script:Folder   = $null   # where this deployment's status is written
 $script:Record   = $null   # the status record, kept in memory and rewritten on each update
 $script:LogPaths = @()     # logs concatenated into Status\<id>.log
-$script:NextLogAt = [datetime]::MinValue
 $script:Warned   = $false
 $script:LocalPath = $null  # this PC's own copy for the progress window in WinPE (DeployProgress.psm1), kept even without a dashboard
 $script:Local     = $null
@@ -97,7 +96,6 @@ function Start-DeployStatus {
     )
     $script:Folder = $Folder
     $script:LogPaths = $LogPath
-    $script:NextLogAt = [datetime]::MinValue
     $script:Record = New-StatusRecord -Identity $Identity -First ([ordered]@{ id = Get-StatusId -Serial $Identity.Serial -MacAddress $MacAddress }) `
         -Extra ([ordered]@{ macAddress = $MacAddress; ipAddress = $IpAddress; logFile = '' })
     try { New-Item -ItemType Directory -Path $Folder -Force -ErrorAction Stop | Out-Null } catch { Write-StatusWarning $_ }
@@ -110,7 +108,6 @@ function Resume-DeployStatus {
     param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Id, [string[]]$LogPath = @())
     $script:Folder = $Folder
     $script:LogPaths = $LogPath
-    $script:NextLogAt = [datetime]::MinValue
     try {
         $saved = Get-Content -Raw -Path (Join-Path $Folder "$Id.json") -ErrorAction Stop | ConvertFrom-Json
         $script:Record = [ordered]@{}
@@ -143,7 +140,7 @@ function Set-DeployStatus {
     }
     if ($LocalOnly -or -not $script:Record) { return }
     Update-StatusRecord -Record $script:Record @update
-    Save-DeployStatus -FlushLog:($State -in 'Succeeded', 'Warning', 'Failed', 'Cancelled')
+    Save-DeployStatus
 }
 
 function Update-StatusRecord {
@@ -221,21 +218,17 @@ function Set-DeployCheckResult {
 }
 
 function Save-DeployStatus {
-    param([switch]$FlushLog)
     if (-not $script:Folder -or -not $script:Record) { return }
     try {
         # Write then rename, so the console never reads a half-written file.
         $path = Join-Path $script:Folder "$($script:Record.id).json"
         Save-JsonFile -Path $path -InputObject ([pscustomobject]$script:Record) -Depth 6
 
-        if (-not $FlushLog -and [datetime]::UtcNow -lt $script:NextLogAt) { return }
-
         $text = foreach ($log in $script:LogPaths) {
             if (Test-Path $log) { [IO.File]::ReadAllText($log) }    # ReadAllText shares the file with the writer
         }
         $logFile = Join-Path $script:Folder "$($script:Record.id).log"
         if ($text) { Save-AtomicTextFile -Path $logFile -Text (($text -join [Environment]::NewLine) + [Environment]::NewLine) }
-        $script:NextLogAt = [datetime]::UtcNow.AddSeconds(30)
     } catch { Write-StatusWarning $_ }
 }
 
@@ -287,10 +280,6 @@ function Get-DeploymentStatus {
         $updated  = ConvertTo-StatusDate $s.updated
         $finished = ConvertTo-StatusDate $s.finished
         $state = $s.state
-        $percent = 0
-        $badPercent = $null -ne $s.percent -and -not [int]::TryParse("$($s.percent)", [ref]$percent)
-        $warnings = @($s.warnings | Where-Object { $_ })
-        if ($badPercent) { $warnings += 'The status record has an invalid progress value.' }
         if ($state -eq 'Running' -and $updated -and ($Now - $updated).TotalMinutes -ge $StaleMinutes) { $state = 'Stalled' }
         $end = if ($finished) { $finished } elseif ($state -eq 'Running') { $Now } else { $updated }
         $log = [IO.Path]::ChangeExtension($file.FullName, '.log')
@@ -320,9 +309,9 @@ function Get-DeploymentStatus {
             State        = $state
             Phase        = $s.phase
             Step         = $s.step
-            Percent      = [Math]::Max(0, [Math]::Min(100, $percent))
+            Percent      = [int]$s.percent
             Message      = $s.message
-            Warnings     = $warnings -join '; '
+            Warnings     = (@($s.warnings) | Where-Object { $_ }) -join '; '
             CheckResults = if ($s.PSObject.Properties['checks']) { @($s.checks | Where-Object { $_ }) } else { @() }
             Checked      = if ($s.PSObject.Properties['checked']) { ConvertTo-StatusDate $s.checked } else { $null }
             Started      = $started
@@ -462,7 +451,7 @@ function Get-DeployResultSummary {
         -Deploy holds what WinPE recorded (status record or firstboot.json's deploy part): computerName, maker, model,
         answerFile, image, driverPack, driversAdded, toolVersion, started, and when known finished, state, message.
         -Checks are the post-deploy check results ({ name, result, detail }). Returns { Verdict, Result, Lines, Text }:
-        Result is Ready, Warning, NotReady, Failed, Cancelled or Running; each line is { Item, Result (OK, Warning, Failed, Info), Detail }.
+        Result is Ready, Warning, NotReady, Failed or Running; each line is { Item, Result (OK, Warning, Failed, Info), Detail }.
     #>
     param([Parameter(Mandatory)]$Deploy, [object[]]$Checks = @(), [datetime]$Now = (Get-Date))
     $get = { param($n) if ($Deploy -and $Deploy.PSObject.Properties[$n]) { $Deploy.$n } else { $null } }
@@ -500,7 +489,7 @@ function Get-DeployResultSummary {
         }
         & $add $kind[0] $(if (@($bad | Where-Object result -eq 'Failed')) { 'Failed' } elseif ($bad) { 'Warning' } else { 'OK' }) $text
     }
-    foreach ($name in 'Computer name', 'Domain join', 'Workgroup', 'BitLocker', 'First boot') {
+    foreach ($name in 'Computer name', 'Domain join', 'Workgroup', 'BitLocker') {
         $c = @($Checks | Where-Object name -eq $name) | Select-Object -First 1
         if ($c) { & $add $name (& $fromCheck $c.result) $c.detail }
     }
@@ -514,8 +503,8 @@ function Get-DeployResultSummary {
     }
     if (& $get 'toolVersion') { & $add 'Tool version' 'Info' (& $get 'toolVersion') }
 
-    $result = if ($state -in 'Failed', 'Cancelled') { $state } elseif ($state -in 'Running', 'Stalled') { 'Running' }
-              elseif (@($lines | Where-Object Result -eq 'Failed')) { 'NotReady' } elseif ($state -eq 'Warning' -or @($lines | Where-Object Result -eq 'Warning')) { 'Warning' } else { 'Ready' }
+    $result = if ($state -eq 'Failed') { 'Failed' } elseif ($state -in 'Running', 'Stalled') { 'Running' }
+              elseif (@($lines | Where-Object Result -eq 'Failed')) { 'NotReady' } elseif (@($lines | Where-Object Result -eq 'Warning')) { 'Warning' } else { 'Ready' }
     # The parts with this result: an application or task line gives the names of those that did not pass.
     $parts = { param($r) @($lines | Where-Object Result -eq $r | ForEach-Object {
         $n = $named["$($_.Item)|$r"]
@@ -523,10 +512,9 @@ function Get-DeployResultSummary {
     }) -join ', ' }
     $verdict = switch ($result) {
         'Failed'   { "Deployment failed: $(& $get 'message')".TrimEnd(': ') }
-        'Cancelled' { 'Deployment cancelled' }
         'Running'  { if ($state -eq 'Stalled') { 'Not finished: the PC stopped reporting' } else { 'Still deploying' } }
         'NotReady' { 'Not ready: ' + (& $parts 'Failed') + ' failed' }
-        'Warning'  { ('Ready, with warnings: ' + (& $parts 'Warning')).TrimEnd(': ') }
+        'Warning'  { 'Ready, with warnings: ' + (& $parts 'Warning') }
         default    { 'Ready' }
     }
     $head = (@((& $get 'computerName'), $(if ($pc) { "($pc)" })) | Where-Object { $_ }) -join ' '
@@ -967,10 +955,10 @@ function Get-PcDeployHistory {
 }
 
 
-Export-ModuleMember -Function Get-PcDeployHistory, Get-StatusId, Resolve-StatusTarget, Start-DeployStatus, Resume-DeployStatus,
-    Set-DeployStatus, Set-DeployCheckResult, Start-LocalProgress, Get-ProgressCancelPath, Receive-ProgressCancel, Get-PrimaryNetworkAddress,
-    Get-StatusFolder, Get-DeploymentStatus, Get-DeploymentSummary, Get-DeployChecklist, Get-DeployNotices, Update-DeployAppResults,
-    Update-DeployCheckResults, Update-DeployResultText, Merge-CheckResults, ConvertTo-AppChecks, Read-LocalDeployResult,
-    Save-LocalDeployResult, Update-LocalDeployResult, Publish-AppRetryResults, Remove-DeploymentStatus, Get-ExpiredDeployments,
-    Import-StickDeployStatus, Get-DeployStickRoots, Format-Duration, Get-DeployResultSummary, ConvertTo-DeploymentReportRows,
-    Get-DeployNotifySettings, Test-DeployNotifyWanted, New-DeployNotice, ConvertTo-TeamsMessage, Send-DeployNotice
+Export-ModuleMember -Function Get-PcDeployHistory, Get-StatusId, Resolve-StatusTarget, Start-DeployStatus, Resume-DeployStatus, Set-DeployStatus, Set-DeployCheckResult,
+    Start-LocalProgress, Get-ProgressCancelPath, Receive-ProgressCancel,
+    Get-PrimaryNetworkAddress, Get-StatusFolder, Get-DeploymentStatus, Get-DeploymentSummary,
+    Get-DeployChecklist, Get-DeployNotices, Update-DeployAppResults, Update-DeployCheckResults, Update-DeployResultText,
+    Merge-CheckResults, ConvertTo-AppChecks, Get-LocalDeployResultPath, Read-LocalDeployResult, Save-LocalDeployResult, Update-LocalDeployResult, Publish-AppRetryResults,
+    Remove-DeploymentStatus, Get-ExpiredDeployments, Import-StickDeployStatus, Get-DeployStickRoots, Format-Duration, Get-DeployResultSummary,
+    ConvertTo-DeploymentReportRows, Get-DeployNotifySettings, Test-DeployNotifyWanted, New-DeployNotice, ConvertTo-TeamsMessage, Send-DeployNotice

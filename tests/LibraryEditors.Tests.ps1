@@ -31,20 +31,4 @@ foreach ($f in 'AppPackEditor.ps1', 'TaskEditor.ps1') {
     Assert-Equal ($text.Contains('OpenFileDialog') -or $text.Contains("-split '[,; ]+'")) $false "$f has no copy of its own"
 }
 
-Import-Module (Join-Path $repo 'src/LibraryPack.psm1')
-$root = Join-Path ([IO.Path]::GetTempPath()) ('pack-edit-' + [guid]::NewGuid().ToString('N'))
-$dest = New-Item -ItemType Directory -Path (Join-Path $root 'Existing') -Force
-try {
-    [IO.File]::WriteAllText((Join-Path $dest.FullName 'payload.txt'), 'original')
-    [IO.File]::WriteAllText((Join-Path $dest.FullName 'task.json'), '{"old":true}')
-    $write = { param($folder) [IO.File]::WriteAllText((Join-Path $folder 'payload.txt'), 'replacement') }
-    $edit = @{ Root = $root; Name = 'Existing'; Noun = 'task'; File = 'task.json'; JsonText = '{"new":true}'; Overwrite = $true; Fill = $write }
-    Assert-Throws { Save-PackFolder @edit -Problems { param($folder) if ($folder) { 'Validation refused the edit' } } } '*Validation refused*' 'rejects the staged edit'
-    Assert-Equal ([IO.File]::ReadAllText((Join-Path $dest.FullName 'payload.txt'))) 'original' 'a rejected edit keeps the previous payload'
-    Assert-Equal ([IO.File]::ReadAllText((Join-Path $dest.FullName 'task.json'))) '{"old":true}' 'a rejected edit keeps the previous metadata'
-    $null = Save-PackFolder @edit
-    Assert-Equal ([IO.File]::ReadAllText((Join-Path $dest.FullName 'payload.txt'))) 'replacement' 'a validated edit publishes the payload'
-    Assert-Equal ([IO.File]::ReadAllText((Join-Path $dest.FullName 'task.json'))) '{"new":true}' 'a validated edit publishes its metadata'
-} finally { [IO.Directory]::Delete($root, $true) }
-
 Complete-Tests 'All library editor checks passed.'

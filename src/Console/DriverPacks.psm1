@@ -4,7 +4,6 @@
 
 Import-Module (Join-Path $PSScriptRoot 'ConsoleData.psm1')
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'JsonFile.psm1')
-Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DownloadFile.psm1')
 $ErrorActionPreference = 'Stop'   # a failed download or extraction must stop that pack, not carry on
 
 $script:VendorCatalogs = @{
@@ -301,11 +300,28 @@ function Expand-CabFile {
 }
 
 function Save-WebFile {
+    # BITS survives large files and flaky links; Invoke-WebRequest is the fallback where BITS is unavailable.
+    # -OnProgress { param($percent) } gets the percent about twice a second (BITS only), for the console's progress
+    # window: the BITS job then runs in the background with no progress bar of its own.
     param([string]$Url, [string]$Destination, [string]$DisplayName, [scriptblock]$OnProgress)
-    $bits = if ($OnProgress) {
-        { param($Source, $Part, $Title, $Progress) Wait-BitsDownload -Url $Source -Destination $Part -DisplayName $Title -OnProgress $Progress }
+    # Downloads to .part and renames, so an interrupted download is never mistaken for a finished one.
+    New-Item -ItemType Directory -Path (Split-Path $Destination) -Force | Out-Null
+    $part = "$Destination.part"
+    Remove-Item $part -Force -ErrorAction SilentlyContinue
+    $done = $false
+    if (Get-Command Start-BitsTransfer -ErrorAction SilentlyContinue) {
+        try {
+            if ($OnProgress) { Wait-BitsDownload -Url $Url -Destination $part -DisplayName $DisplayName -OnProgress $OnProgress }
+            else { Start-BitsTransfer -Source $Url -Destination $part -DisplayName $DisplayName }
+            $done = $true
+        } catch { Write-Warning "BITS download failed ($($_.Exception.Message)), retrying with Invoke-WebRequest." }
     }
-    Save-StagedDownload -Url $Url -Destination $Destination -DisplayName $DisplayName -BitsTransfer $bits -BitsArguments @($OnProgress) -WarnOnBitsFailure
+    if (-not $done) {
+        $old = $ProgressPreference
+        $ProgressPreference = 'SilentlyContinue'   # the progress bar makes Invoke-WebRequest many times slower in PowerShell 5.1
+        try { Invoke-WebRequest -Uri $Url -OutFile $part -UseBasicParsing } finally { $ProgressPreference = $old }
+    }
+    Move-Item $part $Destination -Force
 }
 
 function Get-BitsPercent {
@@ -944,10 +960,8 @@ function Format-VendorDriverPack {
 
 #endregion
 
-Export-ModuleMember -Function Invoke-VendorExtract, Get-InnoSetupExtractFolder, ConvertFrom-DellDriverPackCatalog,
-    ConvertFrom-DellWinPEDriverPacks, Save-WinPEDriverPack, Test-VmdDriverPresent, ConvertFrom-HpWinPEPage, Save-HpWinPEDriverPack,
-    ConvertFrom-HpDriverPackCatalog, ConvertFrom-LenovoDriverPackCatalog, Select-LatestDriverPacks, Get-DownloadKind, Get-BitsPercent,
-    Resolve-CatalogDownload, Get-VendorDriverPacks, Get-DriverPackFolder, Get-InstalledDriverPack, Add-DriverPackLibraryStatus,
-    Get-DriverPackUpdates, Format-DriverPackUpdate, Register-DriverPack, Select-AutoDownloadPacks, Read-DriverPackJob,
-    Install-VendorDriverPack, Find-VendorDriverPack, Find-VendorDriverPackOnline, Find-DriverPackIds, Format-DriverPackName,
-    Format-VendorDriverPack
+Export-ModuleMember -Function Invoke-VendorExtract, Get-InnoSetupFailure, Get-InnoSetupExtractFolder, Get-DriverPackCacheDir, ConvertFrom-DellDriverPackCatalog, ConvertFrom-DellWinPEDriverPacks, Save-WinPEDriverPack, Test-VmdDriverPresent, ConvertFrom-HpWinPEPage, Save-HpWinPEDriverPack, ConvertFrom-HpDriverPackCatalog,
+    ConvertFrom-LenovoDriverPackCatalog, Select-LatestDriverPacks, Get-DownloadKind, Get-BitsPercent, Resolve-CatalogDownload, Update-VendorCatalog, Get-VendorDriverPacks,
+    Get-DriverPackFolder, Get-InstalledDriverPack, Add-DriverPackLibraryStatus, Get-DriverPackUpdates, Format-DriverPackUpdate, Register-DriverPack, Select-AutoDownloadPacks, Read-DriverPackJob,
+    Expand-VendorDriverPack, Install-VendorDriverPack,
+    Find-VendorDriverPack, Find-VendorDriverPackOnline, Find-DriverPackIds, Format-DriverPackName, Format-VendorDriverPack

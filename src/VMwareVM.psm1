@@ -139,5 +139,5 @@ function Get-VMwareInventory {
     @($unique)
 }
 
-Export-ModuleMember -Function Find-QemuImg, Test-VmxEncrypted, Get-VmxDiskPaths, Get-VmdkDescriptor, Get-VmdkDescriptorPaths,
+Export-ModuleMember -Function Find-QemuImg, Test-VmxEncrypted, Read-VmxSettings, Get-VmxDiskPaths, Get-VmdkDescriptor, Get-VmdkDescriptorPaths,
     Get-VmdkLeafPaths, Resolve-VmdkCurrentDisk, Test-VMwareFolderInUse, Get-VMwareInventory

@@ -65,11 +65,6 @@ Assert-Equal (@($s.Lines | Where-Object Item -eq 'Total time')[0].Detail) '2h 00
 $failed = $deploy.PSObject.Copy(); $failed.state = 'Failed'; $failed | Add-Member -NotePropertyName message -NotePropertyValue 'No internal disk found'
 $s = Get-DeployResultSummary -Deploy $failed -Checks @() -Now $now
 Assert-Equal $s.Verdict 'Deployment failed: No internal disk found' 'failed: the error'
-$cancelled = $deploy.PSObject.Copy(); $cancelled.state = 'Cancelled'
-$s = Get-DeployResultSummary -Deploy $cancelled -Checks @() -Now $now
-Assert-Equal "$($s.Result)|$($s.Verdict)" 'Cancelled|Deployment cancelled' 'a cancelled deployment never shows as ready'
-$warned = $deploy.PSObject.Copy(); $warned.state = 'Warning'
-Assert-Equal (Get-DeployResultSummary -Deploy $warned -Checks @() -Now $now).Result 'Warning' 'the stored warning survives without check details'
 
 # The dashboard row carries the result.
 $folder = Join-Path ([IO.Path]::GetTempPath()) ('DeployResult-' + [guid]::NewGuid().ToString('N'))

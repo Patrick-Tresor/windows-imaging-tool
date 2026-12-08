@@ -1244,13 +1244,7 @@ function New-EraseReport {
 
 #endregion
 
-Export-ModuleMember -Function New-ImagingWorkDirectory, Get-WinPEDriverPlan, New-WinPEDriverStaging, Get-WinPEDriverResults,
-    Get-WinPEBuildKey, Get-WinPEBuildCacheDir, Find-WinPEBuildCache, Save-WinPEBuildCache, Get-WinPEPackCopyPlan, Format-ConsoleText,
-    Set-DeployConsole, Set-DeployConsoleWindow, Get-NativeProgress, Get-NativeLogLines, Get-AddDriverArgs, Get-WinPEDriverInfs,
-    Import-WinPEDrivers, Format-WinPEDriverReport, Write-WinPEDriverReport, Get-DevicesWithoutDriver, Set-DeployLogPath, Write-DeployLog,
-    Invoke-Native, Invoke-NativeWithProgress, Get-HardwareIdentity, New-DiskpartScript, Find-DriverCatalogMatch, Find-WinPEFallbackPack,
-    Resolve-DriverPack, Find-ContentRoot, Mount-NetworkShare, Wait-DeployNetwork, Get-NoNetworkMessage, Get-ShareCandidates,
-    Connect-DeployShare, Get-ShareHosts, Get-ShareDomainHost, Get-NetUseErrorCode, Get-JoinCheckResult, Test-JoinAccount,
-    Get-ShareCredential, Get-DiskConversionCommand, Get-OfflineImageState, Select-WindowsBootEntry, Get-WindowsBootNextArgs,
-    Set-WindowsBootNext, New-DeployedMarker, Find-UnstartedDeployment, Get-EraseScript, Invoke-DiskErase, New-EraseReport,
-    Get-MaxDeploysAtOnce, Enter-ImageCopySlot, Exit-ImageCopySlot, Get-DeployHardwareCheck, Get-ImageAppliedSize
+Export-ModuleMember -Function New-ImagingWorkDirectory, Get-WinPEDriverPlan, New-WinPEDriverStaging, Get-WinPEDriverResults, Get-WinPEBuildKey, Get-WinPEBuildCacheDir, Find-WinPEBuildCache, Save-WinPEBuildCache, Get-WinPEPackCopyPlan, Format-ConsoleText, Set-DeployConsole, Test-WinPE, Set-DeployConsoleWindow, Get-NativeProgress, Get-NativeLogLines, Read-SharedText, Get-AddDriverArgs, Get-WinPEDriverInfs, Import-WinPEDrivers, Format-WinPEDriverReport, Write-WinPEDriverReport, Get-DevicesWithoutDriver, Set-DeployLogPath, Write-DeployLog, Invoke-Native, Invoke-NativeWithProgress, Get-HardwareIdentity, Test-UefiBoot, New-DiskpartScript, Find-DriverCatalogMatch, Find-WinPEFallbackPack, Resolve-DriverPack,
+    Find-ContentRoot, Mount-NetworkShare, Get-DeployNetworkState, Format-DeployNetwork, Wait-DeployNetwork, Get-NoNetworkMessage, Get-ShareCandidates, Connect-DeployShare, Get-ShareHosts, Get-ShareDomainHost, Get-NetUseErrorCode, Get-JoinCheckResult, Test-JoinAccount, Get-ShareCredential, Get-DiskConversionCommand, Get-OfflineImageState,
+    Select-WindowsBootEntry, Get-WindowsBootNextArgs, Set-WindowsBootNext, New-DeployedMarker, Find-UnstartedDeployment,
+    Get-EraseScript, Invoke-DiskErase, New-EraseReport, Get-MaxDeploysAtOnce, Enter-ImageCopySlot, Exit-ImageCopySlot, Get-DeployHardwareCheck, Get-ImageAppliedSize

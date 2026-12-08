@@ -26,8 +26,7 @@ function Save-AtomicTextFile {
         [Parameter(Mandatory)][string]$Path,
         [Parameter(Mandatory)][AllowEmptyString()][string]$Text,
         [switch]$NoBom,
-        [string]$StagingDirectory,
-        [switch]$IfMissing
+        [string]$StagingDirectory
     )
     $path = [IO.Path]::GetFullPath($Path)
     $directory = [IO.Path]::GetDirectoryName($path)
@@ -42,12 +41,10 @@ function Save-AtomicTextFile {
         try { $writer.Write($Text) } finally { $writer.Dispose() }
         for ($attempt = 1; ; $attempt++) {
             try {
-                if ($IfMissing) { [IO.File]::Move($tmp, $Path) }
-                elseif ([IO.File]::Exists($Path)) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) }
+                if ([IO.File]::Exists($Path)) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) }
                 else { [IO.File]::Move($tmp, $Path) }
                 return
             } catch [IO.IOException] {
-                if ($IfMissing -and [IO.File]::Exists($Path)) { return }
                 if ($attempt -ge 5) { throw }
                 Start-Sleep -Milliseconds 50
             }

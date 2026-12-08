@@ -216,15 +216,10 @@ $script:agentRetryAt = [datetime]::MinValue
 
 function Save-ConsoleAgentSnapshot($Folder, $Files, $Rows) {
     $script:agentFiles = [pscustomobject]@{ Folder = $Folder; Cache = $Files }
-    $script:agentCache = [pscustomobject]@{ Root = $script:root; Folder = $Folder; At = Get-Date; Rows = @($Rows); Index = Get-AgentCheckInIndex -CheckIns @($Rows) }
+    $script:agentCache = [pscustomobject]@{ Folder = $Folder; At = Get-Date; Rows = @($Rows) }
 }
 
 function Get-ConsoleAgentCheckIns {
-    param([switch]$Cached)
-    if ($Cached) {
-        if ($script:agentCache.Root -eq $script:root) { return $script:agentCache.Rows }
-        return
-    }
     $folder = Get-DashboardFolder
     if (-not $folder) { return @() }
     $current = $script:agentCache
@@ -250,28 +245,24 @@ function Test-AgentFolderChanged($Before, $After) {
 }
 
 function Start-ConsoleAgentRefresh {
-    $root = $script:root
-    if (-not $root -or $script:pendingAgentRefresh -or (Get-Date) -lt $script:agentRetryAt) { return }
-    $files = if ($script:agentFiles) { $script:agentFiles.Cache.Clone() } else { @{} }
-    $script:pendingAgentRefresh = Start-ConsoleCall -Arguments @($srcDir, $root, $script:agentFiles.Folder, $files) -Context $root -Work {
-        param($SourceDir, $Root, $PreviousFolder, $Files)
-        Import-Module (Join-Path $SourceDir 'Console\ConsoleData.psm1') -DisableNameChecking -ErrorAction Stop
-        Import-Module (Join-Path $SourceDir 'DeployStatus.psm1') -DisableNameChecking -ErrorAction Stop
-        Import-Module (Join-Path $SourceDir 'ImagingAgent.psm1') -DisableNameChecking -ErrorAction Stop
-        $folder = if (Test-ContentRoot $Root) { Get-StatusFolder -ContentRoot $Root -Settings (Get-DeploySettings -ContentRoot $Root) }
-        if ($folder -ne $PreviousFolder) { $Files = @{} }
-        [pscustomobject]@{ Folder = $folder; Files = $Files; Rows = @(if ($folder) { Get-AgentCheckIns -StatusFolder $folder -Cache $Files }) }
+    $folder = Get-DashboardFolder
+    if (-not $folder -or $script:pendingAgentRefresh -or (Get-Date) -lt $script:agentRetryAt) { return }
+    $files = if ($script:agentFiles.Folder -eq $folder) { $script:agentFiles.Cache.Clone() } else { @{} }
+    $script:pendingAgentRefresh = Start-ConsoleCall -Arguments @((Join-Path $srcDir 'ImagingAgent.psm1'), $folder, $files) -Context $folder -Work {
+        param($module, $folder, $files)
+        Import-Module $module -DisableNameChecking -ErrorAction Stop
+        [pscustomobject]@{ Files = $files; Rows = @(Get-AgentCheckIns -StatusFolder $folder -Cache $files) }
     } -Done {
-        param($result, $root)
+        param($result, $folder)
         $script:pendingAgentRefresh = $null
-        if ($script:root -ne $root) { return }
+        if ((Get-DashboardFolder) -ne $folder) { return }
         if ($result.Error) { $script:agentRetryAt = (Get-Date).AddSeconds(15); return }
         $snapshot = $result.Output | Select-Object -Last 1
         if (-not $snapshot) { return }
         $changed = Test-AgentFolderChanged $script:agentCache.Rows $snapshot.Rows
-        Save-ConsoleAgentSnapshot $snapshot.Folder $snapshot.Files $snapshot.Rows
+        Save-ConsoleAgentSnapshot $folder $snapshot.Files $snapshot.Rows
         if (-not $changed) { return }
-        if ($ui.Tabs.SelectedItem -eq $ui.TabComputers) { Update-AdRowsLive -CachedAgents }
+        if ($ui.Tabs.SelectedItem -eq $ui.TabComputers) { Update-AdRowsLive }
         elseif ($ui.Tabs.SelectedItem -eq $ui.TabDashboard) { Update-DashboardAgentRows @($snapshot.Rows) }
     }
 }

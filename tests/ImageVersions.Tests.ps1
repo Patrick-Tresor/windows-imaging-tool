@@ -160,26 +160,7 @@ try {
         Assert-Equal ([IO.File]::ReadAllText($serviced)) 'replacement while in use' 'the staged replacement is still available'
     }
     $updateCode = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Update-OfflineImage.ps1')
-    Assert-Equal ($updateCode -match '(?s)Add-ImageServicingRecord .*?-OutputPath.*?Publish-ImageReplacement .*?-SidecarFolder.*?Invoke-ImageVersionRetention') $true 'offline servicing stages metadata and publishes it with the image before applying retention'
-    if ($env:OS -eq 'Windows_NT') {
-        $currentImage = Join-Path $images 'Transaction.wim'
-        $currentMetadata = Join-Path $images 'Transaction.updates.json'
-        $incoming = Join-Path $images 'transaction.tmp'
-        $metadata = New-Item -ItemType Directory -Path (Join-Path $root 'StagedMetadata')
-        [IO.File]::WriteAllText($currentImage, 'old image')
-        [IO.File]::WriteAllText($currentMetadata, '{"revision":1}')
-        [IO.File]::WriteAllText($incoming, 'new image')
-        [IO.File]::WriteAllText((Join-Path $metadata.FullName 'Transaction.updates.json'), '{"revision":2}')
-        $lease = Enter-ImageWriteLease -ImagePath $currentImage
-        try { Assert-Throws { Enter-ImageWriteLease -ImagePath (Join-Path $images 'Transaction.esd') } '*Could not lock*' 'capture and servicing share a lease across output formats' }
-        finally { $lease.Dispose() }
-        $reader = [IO.File]::Open($currentMetadata, 'Open', 'Read', 'Read')
-        try {
-            Assert-Throws { Publish-ImageReplacement -ImagePath $currentImage -ReplacementPath $incoming -SidecarFolder $metadata.FullName -Reason 'Fixture' } 'a locked sidecar refuses publication'
-            Assert-Equal ([IO.File]::ReadAllText($currentImage)) 'old image' 'metadata failure rolls the image back'
-            Assert-Equal ([IO.File]::ReadAllText($currentMetadata)) '{"revision":1}' 'metadata failure retains the earlier metadata'
-        } finally { $reader.Dispose() }
-    }
+    Assert-Equal ($updateCode -match '(?s)Save-ImageVersion .*?-ReplacementPath.*?Add-ImageServicingRecord.*?Invoke-ImageVersionRetention') $true 'offline servicing applies retention after publishing and recording the update'
 
     # Command lines the console starts.
     $cmd = Get-ImageVersionArguments -ScriptPath 'C:\Tool\src\Invoke-ImageVersion.ps1' -ContentRoot $root -ImageName 'Win11.wim' -Version '20261015-1430'

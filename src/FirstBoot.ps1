@@ -152,10 +152,8 @@ foreach ($plain in $plan.applications) {
     $n++
     $step = "app:$n"
     $state = Get-FirstBootStepState -Progress $progress -Step $step
-    if ($state -eq 'Done') { continue }
-    if ($giveUp) {
-        $r = [pscustomobject]@{ Status = 'Skipped'; ExitCode = $null; RebootNeeded = $false; Message = 'First boot exhausted its restart limit' }
-    } elseif ($state -eq 'Interrupted') {
+    if ($state -eq 'Done' -or $giveUp) { continue }
+    if ($state -eq 'Interrupted') {
         Write-Log "$($app.name): the PC restarted during its install; not run again"
         $r = try { Get-InterruptedAppResult -Detection (Test-AppDetection -Definition $app -AppFolder $dir) }
              catch { Get-InterruptedAppResult -Detection ([pscustomobject]@{ HasRules = $false; Detected = $false }) }
@@ -242,12 +240,10 @@ foreach ($t in @($plan.tasks)) {
     $k++
     $step = "task:$k"
     $state = Get-FirstBootStepState -Progress $progress -Step $step
-    if ($state -eq 'Done') { continue }
+    if ($state -eq 'Done' -or $giveUp) { continue }
     $def = ConvertTo-TaskDefinition -Name $t.name -Json $t.task
     $label = $def.name
-    if ($giveUp) {
-        $taskResults += [pscustomobject]@{ name = $label; status = 'Skipped'; ok = $false; exitCode = $null; message = 'First boot exhausted its restart limit' }
-    } elseif ($state -eq 'Interrupted') {
+    if ($state -eq 'Interrupted') {
         Write-Log "FIRSTBOOT task ${label}: the PC restarted while it ran; not run again"
         $r = Get-InterruptedTaskResult
         $taskResults += [pscustomobject]@{ name = $label; status = $r.Status; ok = $false; exitCode = $null; message = $r.Message }
@@ -342,13 +338,6 @@ try {
         @(@($appResults) | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ name = "App: $($_.name)"; result = $(if ($_.ok) { 'Passed' } else { 'Failed' }); detail = "$($_.status): $($_.message)" } }) +
         @(@($taskResults) | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ name = "Task: $($_.name)"; result = $(if ($_.ok) { 'Passed' } else { 'Failed' }); detail = "$($_.message)" } })
     }
-    if ($giveUp) {
-        $unfinished = @(
-            if ($plan.enableAdministrator -and (Get-FirstBootStepState -Progress $progress -Step 'options') -ne 'Done') { 'Enable local Administrator' }
-            if ($plan.bitlocker -and (Get-FirstBootStepState -Progress $progress -Step 'bitlocker') -ne 'Done') { 'Enable BitLocker' }
-        )
-        if ($unfinished) { $checkResults += [pscustomobject]@{ name = 'First boot'; result = 'Failed'; detail = "Restart limit reached before: $($unfinished -join ', ')" } }
-    }
     $summary = Get-DeployResultSummary -Deploy $deployInfo -Checks $checkResults
     Save-AtomicTextFile -Path "$env:WINDIR\Temp\DeployResult.txt" -Text ($summary.Text + [Environment]::NewLine) -StagingDirectory $checkpointStage
     Write-Log ('Deployment result:' + [Environment]::NewLine + $summary.Text)
@@ -392,7 +381,6 @@ if ($reporting) {
     Set-DeployStatus -Step 'Deployment complete' -Percent 100 -State Succeeded -PreserveFinished -Fields @{
         computerName = $env:COMPUTERNAME
         finished = $progress.finishedAt
-        checks = @($checkResults)
     }
 }
 # Start the staged agent after its local result and retry queue are ready.

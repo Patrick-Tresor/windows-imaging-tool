@@ -128,4 +128,4 @@ function Enable-GridFit {
     foreach ($grid in @(Get-LogicalDataGrids $Window)) { Set-DataGridFit -Grid $grid }
 }
 
-Export-ModuleMember -Function Get-FitColumnWidths, Update-DataGridFit, Enable-GridFit
+Export-ModuleMember -Function Get-GridHeaderMinWidth, Get-FitColumnWidths, Set-DataGridFit, Update-DataGridFit, Enable-GridFit

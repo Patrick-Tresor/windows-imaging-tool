@@ -7,50 +7,39 @@ function Get-DashboardFolder {
 }
 
 function Import-StickDashboard([string]$Folder) {
-    $result = Import-DeploymentSticks -ContentRoot $script:root -Folder $Folder
-    if ($result.Errors) { Set-Status ($result.Errors -join ' ') }
-    elseif ($result.Count) { Set-Status "Added $($result.Count) deployment(s) from the USB stick to the dashboard" }
+    # PCs deployed from a USB stick with no network folder to report to left their status on the stick: move it into
+    # the dashboard whenever a DEPLOY stick is plugged into this PC. Never fails the refresh.
+    $n = 0
+    foreach ($stick in Get-DeployStickRoots) {
+        try { $n += Import-StickDeployStatus -StickRoot $stick -Folder $Folder -LogFolder (Join-Path $script:root 'Logs') }
+        catch { Set-Status "Could not read the deployments on the USB stick $stick : $($_.Exception.Message)" }
+    }
+    if ($n) {
+        Set-Status "Added $n deployment(s) from the USB stick to the dashboard"
+    }
 }
 
 $script:dashFilter = 'All'
 $script:dashboardLive = @()
 $script:dashboardHistory = @()
 $script:deploymentStatusCache = @{}
-$script:deploymentStatusCacheRoot = $null
-$script:dashboardSnapshot = $null
-$script:dashboardRefresh = $null
 
 function Get-ConsoleDeploymentRows {
-    if ($script:dashboardSnapshot -and $script:dashboardSnapshot.Root -eq $script:root) { return $script:dashboardSnapshot.Data }
-    Get-DeploymentSnapshot -ContentRoot $script:root -Cache @{}
-}
-
-function Update-Dashboard([switch]$NoticesOnly) {
-    if ($script:dashboardRefresh) { return }
-    $context = @{ Root = $script:root; NoticesOnly = [bool]$NoticesOnly }
-    $cache = if ($script:deploymentStatusCacheRoot -eq $context.Root) { $script:deploymentStatusCache.Clone() } else { @{} }
-    $module = Join-Path $srcDir 'Console\ConsoleData.psm1'
-    $script:dashboardRefresh = Start-ConsoleCall -Arguments @($module, $context.Root, $context.NoticesOnly, $cache) -Context $context -Work {
-        param($Module, $Root, $NoticesOnly, $Cache)
-        Import-Module $Module -ErrorAction Stop -DisableNameChecking
-        Get-DeploymentSnapshot -ContentRoot $Root -Cache $Cache -Housekeeping:(-not $NoticesOnly) -LiveOnly:$NoticesOnly
-    } -Done {
-        param($result, $context)
-        $script:dashboardRefresh = $null
-        if ($context.Root -ne $script:root) { Update-Dashboard; return }
-        if ($result.Error) { Set-Status $result.Error; return }
-        $data = $result.Output | Select-Object -Last 1
-        if (-not $data) { return }
-        $script:deploymentStatusCache = $data.Cache
-        $script:deploymentStatusCacheRoot = $context.Root
-        if ($context.NoticesOnly) { Show-DashboardNotices -Rows $data.Live; return }
-        $script:dashboardSnapshot = @{ Root = $context.Root; Data = $data }
-        if ($data.Import.Errors) { Set-Status ($data.Import.Errors -join ' ') }
-        Set-DashboardSnapshot $data
+    param([switch]$Housekeeping)
+    $folder = Get-DashboardFolder
+    if ($folder -and $Housekeeping) { Import-StickDashboard $folder }
+    $live = @(if ($folder) { Get-DeploymentStatus -Folder $folder -Cache $script:deploymentStatusCache })
+    if ($Housekeeping) {
+        $expired = @(Get-ExpiredDeployments -Rows $live)
+        if ($expired) { Remove-DeploymentStatus -Rows $expired; $live = @($live | Where-Object { $expired -notcontains $_ }) }
     }
+    $history = @(if (Test-ContentRoot $script:root) {
+        Get-DeploymentHistoryRows -ContentRoot $script:root -DashboardLogFiles @($live | ForEach-Object LogFile)
+    })
+    [pscustomobject]@{ Live = $live; History = $history }
 }
-
-function Set-DashboardSnapshot($data) {
+function Update-Dashboard {
+    $data = Get-ConsoleDeploymentRows -Housekeeping
     $script:dashboardLive = $data.Live
     $script:dashboardHistory = $data.History
     $sum = Get-DeploymentSummary -Rows $data.Live
@@ -63,7 +52,7 @@ function Set-DashboardSnapshot($data) {
 
     # One Last seen: the agent's last check-in (by serial) when it is newer than the deployment's last report,
     # otherwise that report; and the address the agent has now.
-    $checkIns = Get-ConsoleAgentCheckIns -Cached
+    $checkIns = Get-ConsoleAgentCheckIns
     Send-AgentUpdates $checkIns
     Update-DashboardAgentRows @($checkIns)
 }
@@ -76,7 +65,7 @@ function Update-DashboardAgentRows([object[]]$CheckIns) {
         "$($silent.Count) agent(s) have not checked in for over a day: $($names -join ', ')$(if ($silent.Count -gt 6) { ', ...' }). The PC is off or its agent stopped."
     } else { '' }
     $ui.TxtDashAgents.Visibility = if ($silent) { 'Visible' } else { 'Collapsed' }
-    $index = if ($checkIns -and $script:agentCache.Index) { $script:agentCache.Index } else { Get-AgentCheckInIndex -CheckIns @($checkIns) }
+    $index = Get-AgentCheckInIndex -CheckIns @($checkIns)
     foreach ($r in @($script:dashboardLive) + @($script:dashboardHistory)) {
         $a = if ($r.Serial) { Find-AgentCheckIn -Index $index -Serial "$($r.Serial)" } else { $null }
         $seen = if ($a -and $a.LastSeen -and (-not $r.Updated -or $a.LastSeen -gt $r.Updated)) { $a.LastSeenText }
@@ -321,11 +310,12 @@ $script:consoleRefreshTimer.Add_Tick({
             Update-Dashboard
         } elseif ($tab -ne $ui.TabDashboard -and $script:nextConsoleRefresh.Notices -le $now) {
             $script:nextConsoleRefresh.Notices = $now.AddSeconds(30)
-            Update-Dashboard -NoticesOnly
+            $folder = Get-DashboardFolder
+            if ($folder) { Show-DashboardNotices -Rows @(Get-DeploymentStatus -Folder $folder -Cache $script:deploymentStatusCache) }
         }
         if ($tab -eq $ui.TabComputers -and $script:nextConsoleRefresh.Computers -le $now) {
             $script:nextConsoleRefresh.Computers = $now.AddSeconds(30)
-            Update-AdRowsLive -CachedAgents
+            Update-AdRowsLive
         }
         if ($tab -in @($ui.TabDashboard, $ui.TabComputers) -and $script:nextConsoleRefresh.Agents -le $now) {
             $script:nextConsoleRefresh.Agents = $now.AddSeconds(3)

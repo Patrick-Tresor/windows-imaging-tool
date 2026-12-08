@@ -138,5 +138,5 @@ function Get-MountedImageInventory {
         -Programs $programs -Build $script:LastBuild
 }
 
-Export-ModuleMember -Function Get-ImageInventoryPath, Read-ImageInventory, Save-ImageInventory, ConvertTo-UpdateName,
-    ConvertTo-ImageInventory, Compare-ImageInventory, Format-ImageComparison, Get-MountedImageInventory
+Export-ModuleMember -Function Get-ImageInventoryKey, Get-ImageInventoryPath, Read-ImageInventory, Save-ImageInventory, ConvertTo-UpdateName, ConvertTo-ImageInventory,
+    Compare-ImageInventory, Format-ImageComparison, Get-OfflineProgramList, Get-MountedImageInventory
