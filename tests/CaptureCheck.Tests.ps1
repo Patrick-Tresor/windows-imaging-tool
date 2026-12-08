@@ -149,7 +149,7 @@ Assert-Equal ($captureText -match "'/Verify'") $false 'capture does not read the
 
 # Only Add-ScanExclusions.ps1 changes Microsoft Defender's settings. The build and the capture used to add temporary
 # exclusions inside CaptureCheck.psm1; on 2026-11-13 Defender blocked that module as malicious and the console could
-# not start. Now one separate script, run in its own process by the console, adds folder exclusions only.
+# not start. The separate administrator tool is only for explicit folder-exclusion changes.
 $src = Join-Path $repo 'src'
 $touching = @(Get-ChildItem -LiteralPath $src -Recurse -File -Include *.ps1, *.psm1 |
     Where-Object { (Get-Content -Raw -LiteralPath $_.FullName) -match '(?i)\b(Add|Set|Remove)-MpPreference\b|-Exclusion(Path|Process|Extension)\b' } | ForEach-Object Name)
@@ -157,6 +157,6 @@ Assert-Equal ($touching -join ', ') 'Add-ScanExclusions.ps1' 'only Add-ScanExclu
 $scanText = Get-Content -Raw -LiteralPath (Join-Path $src 'Add-ScanExclusions.ps1')
 Assert-Equal ($scanText -match '(?i)\b(Set|Remove)-MpPreference\b|-Exclusion(Process|Extension)\b|Disable') $false 'Defender exclusions: folders only, never a program or file type, never removed or turned off'
 $consoleText = (Get-ConsoleCode)
-Assert-Equal ($consoleText -match "Start-Process powershell\.exe[^\r\n]*-WindowStyle Hidden" -and $consoleText -match "'Add-ScanExclusions\.ps1'") $true 'Defender exclusions run in their own hidden process, so a Defender block cannot stop the console'
+Assert-Equal ($consoleText -match 'Start-ScanExclusions|Add-ScanExclusions\.ps1') $false 'the console may show Defender guidance without changing exclusions'
 
 Complete-Tests 'All capture check tests passed.'

@@ -35,10 +35,10 @@ param(
     [int[]]$Index,                                    # default: every edition in the image
     [switch]$Cleanup,                                 # DISM /StartComponentCleanup after the updates
     [switch]$ResetBase,                               # with -Cleanup: smaller, but the updates can no longer be removed
-    [string]$WorkDir = (Join-Path $env:ProgramData 'ImagingConsole\Servicing'),
+    [string]$WorkDir = (Join-Path $env:ProgramData 'ImagingConsole\Servicing'), # parent for per-job folders and the update cache
     [switch]$NoPrompt,
     [string]$ProgressFile,                            # step-by-step progress for the console's Progress window
-    [string]$LogPath                                  # default: Update-OfflineImage.log in -WorkDir
+    [string]$LogPath                                  # default: a job-specific log under -WorkDir
 )
 
 $ErrorActionPreference = 'Stop'
@@ -68,7 +68,7 @@ $isEsd = $image.Extension -eq '.esd'
 $contentRoot = Split-Path $imagesDir -Parent
 $logDir = if ((Split-Path $imagesDir -Leaf) -eq 'Images' -and (Test-Path (Join-Path $contentRoot 'Logs'))) { Join-Path $contentRoot 'Logs' } else { $WorkDir }
 New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
-$logPath = if ($LogPath) { $LogPath } else { Join-Path $WorkDir 'Update-OfflineImage.log' }
+$logPath = if ($LogPath) { $LogPath } else { Join-Path $WorkDir "Update-OfflineImage-$([guid]::NewGuid().ToString('N')).log" }
 Set-DeployLogPath -Path $logPath -New
 $steps = @()
 if ($LatestUpdate) { $steps += , @('download', 'Downloading the latest cumulative update') }
@@ -76,10 +76,7 @@ Start-BuildProgress -Path $ProgressFile -Title "Updating $($image.Name)" -LogPat
     @('copy', 'Copying the image to the work folder'), @('update', 'Adding the updates'),
     @('export', 'Exporting the updated image'), @('save', 'Saving it in Images')))
 
-$mountDir = Join-Path $WorkDir 'Mount'
-$scratchDir = Join-Path $WorkDir 'Scratch'
-$sourceWim = Join-Path $WorkDir 'source.wim'
-$outWim = Join-Path $WorkDir 'serviced.wim'
+$jobDir = $null
 $mounted = $false
 $backup = $null
 $published = $false
@@ -129,27 +126,23 @@ try {
         $f
     }
 
-    # A previous run that crashed can leave a mount behind; DISM refuses to mount over it.
-    Invoke-Native dism.exe -NoThrow -ArgumentList @('/Cleanup-Mountpoints') | Out-Null
-    if (Test-Path $mountDir) {
-        if (@(Get-ChildItem -LiteralPath $mountDir -Force).Count) {
-            Invoke-Native dism.exe -NoThrow -ArgumentList @('/Unmount-Image', "/MountDir:$mountDir", '/Discard') | Out-Null
-        }
-        Remove-Item -LiteralPath $mountDir -Recurse -Force
-    }
-    Remove-Item -LiteralPath $sourceWim, $outWim -Force -ErrorAction SilentlyContinue
+    $jobDir = New-ImagingWorkDirectory -Root $WorkDir -Kind service
+    $mountDir = Join-Path $jobDir 'Mount'
+    $scratchDir = Join-Path $jobDir 'Scratch'
+    $sourceWim = Join-Path $jobDir 'source.wim'
+    $outWim = Join-Path $jobDir 'serviced.wim'
     New-Item -ItemType Directory -Path $mountDir, $scratchDir -Force | Out-Null
 
     $imageBytes = $image.Length
-    $drive = Get-PSDrive -Name (Split-Path $WorkDir -Qualifier).TrimEnd(':')
+    $drive = Get-PSDrive -Name (Split-Path $jobDir -Qualifier).TrimEnd(':')
     if ($drive.Free -lt ($imageBytes * 3 + 10GB)) {
         throw ('{0} has {1:N0} GB free; servicing this {2:N1} GB image needs about {3:N0} GB. Use -WorkDir on a bigger drive.' -f `
             $drive.Root, ($drive.Free / 1GB), ($imageBytes / 1GB), (($imageBytes * 3 + 10GB) / 1GB))
     }
 
     # Work on a local copy.
-    Write-DeployLog "Copying $($image.Name) to $WorkDir"
-    Start-BuildStep 'copy' -Detail $WorkDir
+    Write-DeployLog "Copying $($image.Name) to $jobDir"
+    Start-BuildStep 'copy' -Detail $jobDir
     if ($isEsd) {
         foreach ($i in (Get-WindowsImage -ImagePath $image.FullName).ImageIndex) {
             Invoke-Native -FilePath 'dism.exe' -ArgumentList @('/Export-Image', "/SourceImageFile:$($image.FullName)", "/SourceIndex:$i",
@@ -243,12 +236,13 @@ try {
 catch {
     Write-DeployLog $_.Exception.Message -Level ERROR
     Stop-BuildProgress -Message $_.Exception.Message
-    if ($mounted) { Invoke-Native dism.exe -NoThrow -ArgumentList @('/Unmount-Image', "/MountDir:$mountDir", '/Discard') | Out-Null }
+    if ($mounted) { $mounted = (Invoke-Native dism.exe -NoThrow -ArgumentList @('/Unmount-Image', "/MountDir:$mountDir", '/Discard')) -ne 0 }
     if ($published) { Write-DeployLog "The image was replaced before the error. The previous version is in $backup." -Level WARN }
 }
 finally {
     if ($publishPath) { Remove-Item -LiteralPath $publishPath -Force -ErrorAction SilentlyContinue }
-    Remove-Item -LiteralPath $sourceWim, $outWim, ([IO.Path]::ChangeExtension($outWim, '.esd')), $scratchDir -Recurse -Force -ErrorAction SilentlyContinue
+    if ($jobDir -and -not $mounted) { Remove-Item -LiteralPath $jobDir -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($mounted) { Write-DeployLog "DISM still has an image mounted at $mountDir. The job directory was kept for recovery." -Level WARN }
     if ($status -ne 'CANCELLED') {
         Copy-Item $logPath (Join-Path $logDir ("SERVICE-{0}_{1:yyyyMMdd-HHmm}_{2}.log" -f $name, (Get-Date), $status)) -ErrorAction SilentlyContinue
     }

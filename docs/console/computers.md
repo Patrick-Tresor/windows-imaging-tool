@@ -7,8 +7,8 @@ the network (see [Reimage computers from Active Directory](#reimage-computers-fr
 Right-click PCs for **Reimage...**, **Cancel reimage**, **Install agent**,
 **On the PC** (**Install an app...**, **Run a task...**, **Restart...**, **Rename...**, through the PC's agent, see
 below), **Look up** (**Deploy history**: every deployment of that PC with date, result, answer file, image and
-time; **BitLocker recovery key** and **LAPS password**, read from the PC's computer account, the newest key or
-the password copied to the clipboard; your account needs the right to read them), **Delete old AD account...**,
+time; **BitLocker recovery key** and **LAPS password**, read from the PC's computer account. Copying a
+credential requires an explicit action; select the matching BitLocker Key ID. Your account needs lookup rights), **Delete old AD account...**,
 **Open the log** and **Clear the message**. Lookups open in a Details window whose text you can select, with
 **Copy all**. Right-click a column header to hide or show columns (remembered).
 **Installed apps** (double-click a PC, or right-click > **Look up**) lists every app installed on that
@@ -31,11 +31,10 @@ on the ones you pick, with nobody at the PCs.
    none is set there). Not joined to the domain? Type a **Domain controller**
    in Deploy Settings, section 1 (Network share and account). The domain comes from the domain controller's
    full name (`dc01.corp.local`), the account (`user@corp.local`) or the
-   console PC. If it could not connect, press Enter in the box over the list to try again.
-2. One box over the list (**Name or IP**): typing keeps only the rows that contain the text. Enter asks
-   Active Directory again with it: part of a name (`LAB` or `LAB-*`), an IP address, or a name
-   and its IP (`GWHZLG3 10.1.2.34`) when DNS has an old address; the list then shows what it found, the box
-   empties and the status line says what was searched (Enter on the empty box lists every PC again). The whole domain is searched. Servers, domain controllers and disabled accounts
+   console PC. If it could not connect, use **Search Active Directory** to try again.
+2. **Filter listed PCs** searches the list already on screen. Use **Name or IP** and **Search Active Directory**
+   to query the directory by name or pattern (`LAB` or `LAB-*`), IP address, or name and IP (`PC01 10.1.2.34`)
+   when DNS has an old address. A blank search lists every PC again. The whole domain is searched. Servers, domain controllers and disabled accounts
    are left out. Each row shows the IP address, OU, Windows version, last
    logon and its agent. A PC with no agent checking in gets a network check on
    every search (press Enter again to check again); a PC whose agent checks in is not
@@ -48,7 +47,7 @@ on the ones you pick, with nobody at the PCs.
    have the agent, so reimage it from the USB stick). The **Agent** column says
    what each PC's agent last reported, for example **v1.35, seen 2 min ago**
    (**updating** while the console sends it the new agent, **old** when it needs
-   **Install agent** once, **off** when it has not checked in for 15 minutes).
+   **Install agent** once, or **off** after three missed check-ins plus a 30-second grace period).
    For a PC with no agent it says how **Install agent** can reach it (point at it
    for details):
    - **None, PC online**: PowerShell remoting (WinRM) or file sharing answers.
@@ -128,7 +127,7 @@ reach the share: the agent checks in once Windows can): a SYSTEM scheduled task 
 Windows and keeps running. It opens no port: everything goes through files on
 the share, written as the computer account, like first boot's status.
 
-- **Check-in**: every 5 minutes it writes `Status\Agents\<serial>.json`: name,
+- **Check-in**: every 30 seconds by default it writes `Status\Agents\<serial>.json`: name,
   serial, IP addresses, model, image and answer file, deploy result, who is
   signed in, free space on C:, and about every 6 hours the disk and battery health and the last Windows
   update (the **Health** column), plus its installed programs in
@@ -153,11 +152,11 @@ the share, written as the computer account, like first boot's status.
   and restarts it. A domain may refuse a rename made by the PC itself: the row then says why, and renaming the
   account in Active Directory is the way.
 - **Reimage through the agent**: **Reimage...** needs an agent that checked in
-  within the last 15 minutes (it installs one first on a PC that has none), and
+  recently (it installs one first on a PC that has none), and
   no WinRM or file sharing. The console writes
   the usual `Reimage\<serial>.json` job for WinPE, then puts a job it signed and
   a copy of the network boot image in `Status\Agents\Jobs\<serial>\`. The agent
-  looks for a job every minute, copies the boot image, checks its SHA-256, and
+  looks for a job every 5 seconds, copies the boot image, checks its SHA-256, and
   restarts into WinPE from its own disk with the same 60 second notice. If the
   agent has not taken the job within 10 minutes, that PC is not reimaged and
   its row says why.

@@ -14,14 +14,48 @@ function Split-NetworkAccount {
     [pscustomobject]@{ User = $a; Domain = '' }
 }
 
+function Get-WiredSignInTrust {
+    param([string[]]$ServerNames, [string]$TrustedRootThumbprint)
+    $names = @($ServerNames | ForEach-Object { "$_".Trim().ToLowerInvariant() } | Where-Object { $_ } | Select-Object -Unique)
+    $dnsName = '^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'
+    if (-not $names -or @($names | Where-Object { $_ -notmatch $dnsName -or [Uri]::CheckHostName($_) -ne [UriHostNameType]::Dns }).Count) {
+        throw 'Wired network sign-in requires the exact DNS names of the RADIUS servers in Deploy Settings.'
+    }
+    $thumbprint = ($TrustedRootThumbprint -replace '[\s:-]', '').ToUpperInvariant()
+    if ($thumbprint -notmatch '^[A-F0-9]{40}$') {
+        throw 'Wired network sign-in requires a 40-digit trusted root certificate thumbprint in Deploy Settings.'
+    }
+    [pscustomobject]@{ ServerNames = $names; TrustedRootThumbprint = $thumbprint }
+}
+
+function Get-WiredRootCertificate {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Thumbprint)
+    if ([Security.Cryptography.X509Certificates.X509Certificate2]::GetCertContentType($Path) -ne 'Cert') {
+        throw 'wired-root.cer must contain one public CA certificate.'
+    }
+    $certificate = [Security.Cryptography.X509Certificates.X509Certificate2]::new($Path)
+    try {
+        $constraints = $certificate.Extensions['2.5.29.19']
+        $isCa = $constraints -and ([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($constraints, $constraints.Critical)).CertificateAuthority
+        if ($certificate.Thumbprint -ne $Thumbprint -or -not $isCa) {
+            throw 'wired-root.cer must be a CA certificate that matches the configured thumbprint.'
+        }
+        $certificate
+    } catch {
+        $certificate.Dispose()
+        throw
+    }
+}
+
 function Get-WiredSignInProfileXml {
     <#
     .SYNOPSIS
         The wired profile: 802.1X, PEAP with MS-CHAP v2, user sign-in with the name and password set by
-        Get-WiredSignInUserDataXml (not the Windows logon), no server certificate check (like the network's
-        Group Policy profile, so WinPE needs no certificate).
+        Get-WiredSignInUserDataXml. Authenticate the RADIUS server by name and trusted CA before sending credentials.
     #>
-    @'
+    param([string[]]$ServerNames, [string]$TrustedRootThumbprint)
+    $trust = Get-WiredSignInTrust -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
+    $profile = @'
 <?xml version="1.0"?>
 <LANProfile xmlns="http://www.microsoft.com/networking/LAN/profile/v1">
   <MSM>
@@ -31,12 +65,13 @@ function Get-WiredSignInProfileXml {
       <OneX xmlns="http://www.microsoft.com/networking/OneX/v1">
         <cacheUserData>true</cacheUserData>
         <authMode>user</authMode>
-        <EAPConfig><EapHostConfig xmlns="http://www.microsoft.com/provisioning/EapHostConfig"><EapMethod><Type xmlns="http://www.microsoft.com/provisioning/EapCommon">25</Type><VendorId xmlns="http://www.microsoft.com/provisioning/EapCommon">0</VendorId><VendorType xmlns="http://www.microsoft.com/provisioning/EapCommon">0</VendorType><AuthorId xmlns="http://www.microsoft.com/provisioning/EapCommon">0</AuthorId></EapMethod><Config xmlns="http://www.microsoft.com/provisioning/EapHostConfig"><Eap xmlns="http://www.microsoft.com/provisioning/BaseEapConnectionPropertiesV1"><Type>25</Type><EapType xmlns="http://www.microsoft.com/provisioning/MsPeapConnectionPropertiesV1"><ServerValidation><DisableUserPromptForServerValidation>true</DisableUserPromptForServerValidation><ServerNames></ServerNames></ServerValidation><FastReconnect>true</FastReconnect><InnerEapOptional>false</InnerEapOptional><Eap xmlns="http://www.microsoft.com/provisioning/BaseEapConnectionPropertiesV1"><Type>26</Type><EapType xmlns="http://www.microsoft.com/provisioning/MsChapV2ConnectionPropertiesV1"><UseWinLogonCredentials>false</UseWinLogonCredentials></EapType></Eap><EnableQuarantineChecks>false</EnableQuarantineChecks><RequireCryptoBinding>false</RequireCryptoBinding><PeapExtensions><PerformServerValidation xmlns="http://www.microsoft.com/provisioning/MsPeapConnectionPropertiesV2">false</PerformServerValidation><AcceptServerName xmlns="http://www.microsoft.com/provisioning/MsPeapConnectionPropertiesV2">false</AcceptServerName></PeapExtensions></EapType></Eap></Config></EapHostConfig></EAPConfig>
+        <EAPConfig><EapHostConfig xmlns="http://www.microsoft.com/provisioning/EapHostConfig"><EapMethod><Type xmlns="http://www.microsoft.com/provisioning/EapCommon">25</Type><VendorId xmlns="http://www.microsoft.com/provisioning/EapCommon">0</VendorId><VendorType xmlns="http://www.microsoft.com/provisioning/EapCommon">0</VendorType><AuthorId xmlns="http://www.microsoft.com/provisioning/EapCommon">0</AuthorId></EapMethod><Config xmlns="http://www.microsoft.com/provisioning/EapHostConfig"><Eap xmlns="http://www.microsoft.com/provisioning/BaseEapConnectionPropertiesV1"><Type>25</Type><EapType xmlns="http://www.microsoft.com/provisioning/MsPeapConnectionPropertiesV1"><ServerValidation><DisableUserPromptForServerValidation>true</DisableUserPromptForServerValidation><ServerNames>__RADIUS_SERVER_NAMES__</ServerNames><TrustedRootCA>__RADIUS_ROOT_THUMBPRINT__</TrustedRootCA></ServerValidation><FastReconnect>true</FastReconnect><InnerEapOptional>false</InnerEapOptional><Eap xmlns="http://www.microsoft.com/provisioning/BaseEapConnectionPropertiesV1"><Type>26</Type><EapType xmlns="http://www.microsoft.com/provisioning/MsChapV2ConnectionPropertiesV1"><UseWinLogonCredentials>false</UseWinLogonCredentials></EapType></Eap><EnableQuarantineChecks>false</EnableQuarantineChecks><RequireCryptoBinding>false</RequireCryptoBinding><PeapExtensions><PerformServerValidation xmlns="http://www.microsoft.com/provisioning/MsPeapConnectionPropertiesV2">true</PerformServerValidation><AcceptServerName xmlns="http://www.microsoft.com/provisioning/MsPeapConnectionPropertiesV2">true</AcceptServerName></PeapExtensions></EapType></Eap></Config></EapHostConfig></EAPConfig>
       </OneX>
     </security>
   </MSM>
 </LANProfile>
 '@
+    $profile.Replace('__RADIUS_SERVER_NAMES__', ($trust.ServerNames -join ';')).Replace('__RADIUS_ROOT_THUMBPRINT__', $trust.TrustedRootThumbprint)
 }
 
 function Get-WiredSignInUserDataXml {
@@ -98,11 +133,35 @@ function Connect-WiredSignIn {
         [scriptblock]$Run = { param($file, [string[]]$arguments) $out = & $file @arguments 2>&1; [pscustomobject]@{ Code = $LASTEXITCODE; Text = (@($out) -join "`n") } },
         [scriptblock]$Interfaces = { Get-WiredInterfaceNames },
         [scriptblock]$Sleep = { param($s) Start-Sleep -Seconds $s },
-        [int]$WaitSeconds = 30
+        [int]$WaitSeconds = 30,
+        [string[]]$ServerNames,
+        [string]$TrustedRootThumbprint,
+        [string]$RootCertificatePath
     )
     $ErrorActionPreference = 'Continue'
     $names = @(& $Interfaces)
     if (-not $names) { Write-DeployLog 'Network sign-in: no wired adapter' -Level WARN; return $false }
+    try {
+        $profile = Get-WiredSignInProfileXml -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
+        if ($RootCertificatePath -and [IO.File]::Exists($RootCertificatePath)) {
+            if (-not (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNT')) {
+                throw 'The media CA can only be installed inside WinPE.'
+            }
+            $trust = Get-WiredSignInTrust -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
+            $certificate = Get-WiredRootCertificate -Path $RootCertificatePath -Thumbprint $trust.TrustedRootThumbprint
+            $store = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
+            try {
+                $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+                $store.Add($certificate)
+            } finally {
+                $store.Close()
+                $certificate.Dispose()
+            }
+        }
+    } catch {
+        Write-DeployLog "Network sign-in: $($_.Exception.Message) Rebuild the media after saving Deploy Settings." -Level WARN
+        return $false
+    }
     $svc = & $Run 'net.exe' @('start', 'dot3svc')
     if ($svc.Code -ne 0 -and $svc.Text -notmatch '2182|already been started') {
         Write-DeployLog "Network sign-in: the Wired AutoConfig service did not start ($($svc.Text.Trim())). Rebuild the stick: the boot image needs WinPE-Dot3Svc." -Level WARN
@@ -110,19 +169,31 @@ function Connect-WiredSignIn {
     }
     $profilePath = [IO.Path]::Combine($WorkDir, 'wired-profile.xml')
     $userPath = [IO.Path]::Combine($WorkDir, 'wired-user.xml')
-    [IO.File]::WriteAllText($profilePath, (Get-WiredSignInProfileXml))
+    $configured = $false
     try {
+        [IO.File]::WriteAllText($profilePath, $profile)
         [IO.File]::WriteAllText($userPath, (Get-WiredSignInUserDataXml -Account $Account -Password $Password))
         foreach ($n in $names) {
             $add = & $Run 'netsh.exe' @('lan', 'add', 'profile', "filename=$profilePath", "interface=$n")
+            if ($add.Code -ne 0) {
+                Write-DeployLog "Network sign-in on $($n): trusted profile not added ($($add.Text.Trim())); skipping account setup." -Level WARN
+                continue
+            }
             $user = & $Run 'netsh.exe' @('lan', 'set', 'eapuserdata', "filename=$userPath", 'allusers=yes', "interface=$n")
+            if ($user.Code -ne 0) {
+                Write-DeployLog "Network sign-in on $($n): account not set ($($user.Text.Trim()))." -Level WARN
+                continue
+            }
+            $configured = $true
             [void](& $Run 'netsh.exe' @('lan', 'reconnect', "interface=$n"))
-            Write-DeployLog "Network sign-in on ${n} as ${Account}: profile $(if ($add.Code -eq 0) { 'added' } else { "not added ($($add.Text.Trim()))" }), account $(if ($user.Code -eq 0) { 'set' } else { "not set ($($user.Text.Trim()))" })"
+            Write-DeployLog "Network sign-in on ${n} as ${Account}: trusted profile added, account set"
         }
     } finally {
         # The account file holds the password in clear text.
         try { [IO.File]::Delete($userPath) } catch { }
+        try { [IO.File]::Delete($profilePath) } catch { }
     }
+    if (-not $configured) { return $false }
     # The switch answers in a few seconds; then DHCP again for the address on the normal network.
     $ok = $false
     for ($t = 0; $t -lt $WaitSeconds -and -not $ok; $t += 3) {
@@ -138,5 +209,5 @@ function Connect-WiredSignIn {
     $ok
 }
 
-Export-ModuleMember -Function Split-NetworkAccount, Get-WiredSignInProfileXml, Get-WiredSignInUserDataXml, Test-WiredSignInEnabled,
+Export-ModuleMember -Function Split-NetworkAccount, Get-WiredSignInTrust, Get-WiredRootCertificate, Get-WiredSignInProfileXml, Get-WiredSignInUserDataXml, Test-WiredSignInEnabled,
     Get-WiredInterfaceNames, Connect-WiredSignIn

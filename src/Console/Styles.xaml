@@ -543,7 +543,7 @@
   </Style>
 
   <!-- The main window's dark side bar: the page list with an icon per page and a small heading over each group
-       (the item's Tag), the selected page lit with an accent bar. -->
+       (from its TabItem's help text), the selected page lit with an accent bar. -->
   <Style x:Key="SideNav" TargetType="ListBox">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
@@ -563,7 +563,7 @@
             <Setter.Value>
               <ControlTemplate TargetType="ListBoxItem">
                 <StackPanel>
-                  <TextBlock x:Name="Group" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Margin="12,16,0,6"
+                  <TextBlock x:Name="Group" Text="{Binding (AutomationProperties.HelpText)}" Margin="12,16,0,6"
                              FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource SidebarMutedBrush}" IsHitTestVisible="False"/>
                   <Border x:Name="Bd" Background="Transparent" CornerRadius="7" Padding="{TemplateBinding Padding}" Margin="0,1" SnapsToDevicePixels="True">
                     <Grid>
@@ -574,9 +574,9 @@
                   </Border>
                 </StackPanel>
                 <ControlTemplate.Triggers>
-                  <Trigger Property="Tag" Value="{x:Null}">
+                  <DataTrigger Binding="{Binding (AutomationProperties.HelpText)}" Value="">
                     <Setter TargetName="Group" Property="Visibility" Value="Collapsed"/>
-                  </Trigger>
+                  </DataTrigger>
                   <Trigger SourceName="Bd" Property="IsMouseOver" Value="True">
                     <Setter TargetName="Bd" Property="Background" Value="{StaticResource SidebarHoverBrush}"/>
                   </Trigger>

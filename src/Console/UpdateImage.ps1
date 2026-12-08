@@ -38,8 +38,7 @@ function Show-UpdateImageDialog {
 
     $d.BtnStart.Add_Click({
         try {
-            # The latest cumulative update is always looked for; when the catalog fails, the packages below still go in.
-            $latest = $true
+            $latest = $d.ChkLatestUpdate.IsChecked -eq $true
             # Checked now, so a mistake shows here; the job builds the same command with its progress file and log.
             $getArgs = {
                 param($ProgressFile, $LogPath)

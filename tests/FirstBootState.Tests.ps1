@@ -75,7 +75,7 @@ $deploy = [IO.File]::ReadAllText((Join-Path $repo 'src/Deploy-Image.ps1'))
 $lockApps = $deploy.IndexOf("Protect-StagedItem -Path `$f -Folder")
 Assert-Equal ($lockApps -gt 0 -and $lockApps -lt $deploy.IndexOf("Copy-Item -Path `$appSource -Destination 'W:\Temp\Apps\'")) $true 'Apps and Tasks are locked before anything is copied in'
 $staged = @(Get-FirstBootFileNames)
-foreach ($f in 'FirstBoot.ps1', 'FirstBootState.psm1', 'AppPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1', 'firstboot.json', 'firstboot-progress.json', 'firstboot.lock', 'deployed.json') {
+foreach ($f in 'FirstBoot.ps1', 'FirstBootState.psm1', 'AppPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1', 'JsonFile.psm1', 'firstboot.json', 'firstboot-progress.json', 'firstboot.lock', 'deployed.json') {
     Assert-Equal ($staged -contains $f) $true "the first boot file list has $f"
 }
 Assert-Equal (@(Get-FirstBootFileNames -Scripts | Where-Object { $_ -notmatch '\.ps1$|\.psm1$' }).Count) 0 '-Scripts lists only code'
@@ -86,9 +86,13 @@ Assert-Equal ($deploy.Contains("Protect-StagedItem -Path 'W:\Temp\deployed.json'
 
 # FirstBoot.ps1: the startup task stays until first boot has finished, and the PIN file goes at the end.
 $fb = [IO.File]::ReadAllText((Join-Path $repo 'src/FirstBoot.ps1'))
-$firstDelete = $fb.IndexOf('schtasks.exe /Delete /TN $taskName')
-Assert-Equal ($firstDelete -gt $fb.IndexOf("Get-FirstBootStepState -Progress `$progress -Step 'finished'")) $true 'the task is only deleted once first boot finished (or had finished)'
-Assert-Equal ($fb.IndexOf('schtasks.exe /Delete /TN $taskName', $firstDelete + 1) -gt $fb.IndexOf('Enable-DeployBitLocker $plan.bitlocker')) $true 'the task stays while apps, tasks and BitLocker run'
+$finished = $fb.LastIndexOf('Complete-FirstBootStep -Progress $progress -Step ''finished''')
+$cleanupCall = $fb.LastIndexOf('Complete-FirstBootCleanup')
+Assert-Equal ($fb.IndexOf('New-AppRetryPlan') -lt $finished -and $fb.IndexOf("'Deployment complete'") -lt $finished -and
+    $finished -lt $cleanupCall) $true 'publication and retry staging precede the completion checkpoint and cleanup'
+Assert-Equal ($fb -match '(?s)if \(\(Get-FirstBootStepState -Progress \$progress -Step ''finished''\) -eq ''Done''\) \{[^}]+Complete-FirstBootCleanup') $true 'a restart after completion resumes cleanup'
+Assert-Equal ($fb.IndexOf('[IO.File]::Delete($planPath)') -lt $fb.IndexOf('schtasks.exe /Delete /TN $taskName')) $true 'the deployment plan is removed before the recovery task'
+Assert-Equal ($cleanupCall -gt $fb.IndexOf('Enable-DeployBitLocker $plan.bitlocker')) $true 'the task stays while apps, tasks and BitLocker run'
 Assert-Equal ($fb.Contains('firstboot.started')) $false 'no one-shot claim file any more'
 foreach ($s in "'app:", "'task:", "'options'", "'bitlocker'", "'finished'") {
     Assert-Equal ($fb.Contains($s) -or $fb.Contains("`"$($s.Trim("'"))")) $true "first boot records the $s step"
@@ -98,10 +102,10 @@ $fnStart = $fb.IndexOf('function Get-FirstBootCleanupCommand')
 $fnEnd = $fb.IndexOf("`nImport-Module", $fnStart)
 . ([scriptblock]::Create($fb.Substring($fnStart, $fnEnd - $fnStart)))
 $clean = Get-FirstBootCleanupCommand 'C:\Temp'
-Assert-Equal ($clean.Contains('del /f /q "C:\Temp\firstboot.json"')) $true 'cleanup removes firstboot.json (the PIN)'
 Assert-Equal "$($clean.Contains('"C:\Temp\FirstBoot.ps1"'))|$($clean.Contains('firstboot-progress.json'))" 'True|False' 'cleanup removes the script and keeps the finished record'
 $keep = Get-FirstBootCleanupCommand 'C:\Temp' -KeepScript
-Assert-Equal "$($keep.Contains('"C:\Temp\FirstBoot.ps1"'))|$($keep.Contains('firstboot.json'))" 'False|True' 'when the task could not be deleted, its script stays (admins only) but the PIN goes'
+Assert-Equal ($keep.Contains('"C:\Temp\FirstBoot.ps1"')) $false 'when the task could not be deleted, its script stays (admins only)'
+Assert-Equal "$($keep.Contains('firstboot.lock'))|$($keep.Contains('ScriptLog.psm1'))" 'False|False' 'pending cleanup retains its protected lock and logging module'
 
 # unattend.xml on the deployed PC: Clear-UnattendPasswords.ps1 blanks every password once OOBE is over.
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('unattend-' + [guid]::NewGuid().ToString('N'))
@@ -156,8 +160,8 @@ Assert-Equal ($null -eq (New-AppRetryPlan -Applications $apps -AppResults @($res
 $fb = Get-Content -Raw (Join-Path $repo 'src/FirstBoot.ps1')
 Assert-Equal ($fb -match '(?s)\$agentHere = .{0,200}no agent on this PC to install them again') $true 'no agent: no retry, the log says so'
 Assert-Equal ($fb -notmatch 'schtasks[^\r\n]*RetryApps') $true 'no logon task'
-Assert-Equal ($fb.IndexOf('New-AppRetryPlan') -lt $fb.IndexOf('Get-FirstBootCleanupCommand $deployDir')) $true 'the failed packs move before C:\Temp is cleared'
-Assert-Equal ($fb -match '(?s)\$retryDir = .{0,300}Get-AdminOnlyAclArgs -Path \$retryDir -Folder') $true 'the retry folder is for admins only before anything goes in'
+Assert-Equal ($fb.IndexOf('New-AppRetryPlan') -lt $cleanupCall) $true 'the failed packs move before C:\Temp is cleared'
+Assert-Equal ($fb -match '(?s)Get-AdminOnlyAclArgs -Path \$retryDir -Folder\s+& icacls.exe @acl[^\r\n]*\s+if \(\$LASTEXITCODE -ne 0\) \{ throw') $true 'the retry folder is for admins only before anything goes in'
 $dp = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
 $agentText = Get-Content -Raw (Join-Path $repo 'src/ImagingAgent.ps1')
 Assert-Equal ($agentText -match "Invoke-AppRetryPlan -By 'the agent' -WaitMinutes 0 -MinMinutes 60") $true 'the agent retries hourly and never waits on another install'

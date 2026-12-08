@@ -8,6 +8,16 @@ $script:DeploySteps = 'Answer file', 'Passwords', 'Name and disk', 'Applications
 
 function Get-DeploySteps { $script:DeploySteps }
 
+function Get-DeployWizardStepIndexes {
+    # The fixed indexes also name the panels; optional steps are removed from the display and navigation.
+    param([switch]$NeedsPasswords, [switch]$CustomizeApps)
+    0
+    if ($NeedsPasswords) { 1 }
+    2
+    if ($CustomizeApps) { 3 }
+    4; 5; 6
+}
+
 # Colours of the WinPE windows: the same palette as the admin console (src\Console\Styles.xaml).
 $script:ThemeColors = @{
     Accent = '#2563EB'; AccentHover = '#1D4ED8'; AccentPressed = '#1E40AF'; AccentOff = '#93C5FD'
@@ -268,8 +278,22 @@ function Set-ButtonRow {
 
 function Set-DeploySidebarStep {
     # Steps before Current are done, Current is bold and white on a highlight, the rest are dimmed.
-    param([Parameter(Mandatory)][object[]]$Labels, [Parameter(Mandatory)][int]$Current)
+    param(
+        [Parameter(Mandatory)][object[]]$Labels,
+        [Parameter(Mandatory)][int]$Current,
+        [AllowEmptyCollection()][int[]]$VisibleIndexes
+    )
+    $filtered = $PSBoundParameters.ContainsKey('VisibleIndexes')
+    $top = $Labels[0].Top
+    $number = 0
     for ($i = 0; $i -lt $Labels.Count; $i++) {
+        if ($filtered) {
+            $Labels[$i].Visible = $i -in $VisibleIndexes
+            if ($i -notin $VisibleIndexes) { continue }
+            $Labels[$i].Top = $top + 36 * $number
+            $number++
+            $Labels[$i].Text = '{0}   {1}' -f $number, $script:DeploySteps[$i]
+        }
         $Labels[$i].Font = New-Object Drawing.Font('Segoe UI', 10, $(if ($i -eq $Current) { [Drawing.FontStyle]::Bold } else { [Drawing.FontStyle]::Regular }))
         $Labels[$i].ForeColor = Get-ThemeColor $(if ($i -eq $Current) { 'SidebarText' } elseif ($i -lt $Current) { 'SidebarDone' } else { 'SidebarTodo' })
         $Labels[$i].BackColor = Get-ThemeColor $(if ($i -eq $Current) { 'SidebarSelected' } else { 'Sidebar' })
@@ -376,7 +400,7 @@ function Show-DeployWizard {
         Shows the wizard and returns the operator's choices, or $null when they cancel.
     .OUTPUTS
         Answer (with DiskNumber, OrganizationalUnit and Applications set to the choices), Plan, ComputerName.
-        Or, from Erase this PC: Erase = $true and Disks (every internal disk, to wipe instead of deploying).
+        Or, from Troubleshooting > Maintenance: Erase = $true and Disks (every internal disk, to wipe instead of deploying).
     #>
     param(
         [Parameter(Mandatory)]$Hardware,
@@ -421,24 +445,28 @@ function Show-DeployWizard {
     $back   = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(584, 456)); Size = (New-Object Drawing.Size(100, 32)); Text = '< Back' }
     $next   = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(690, 456)); Size = (New-Object Drawing.Size(100, 32)); Text = 'Next >' }
     $cancel = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(796, 456)); Size = (New-Object Drawing.Size(100, 32)); Text = 'Cancel'; DialogResult = 'Cancel' }
-    # Bottom left: a command prompt and the logs, for when an answer file or a disk is not found.
-    $cmdBtn  = New-Object Windows.Forms.Button -Property @{ Text = 'Command prompt' }
-    $logsBtn = New-Object Windows.Forms.Button -Property @{ Text = 'Copy logs' }
-    # Erase this PC (a PC given away or recycled): its own page, with the disks and a confirmation box.
-    $eraseBtn = New-Object Windows.Forms.Button -Property @{ Text = 'Erase this PC...' }
-    $eraseBtn.add_Click({
+    $tools = New-Object Windows.Forms.Button -Property @{ Text = 'Troubleshooting' }
+    $toolsMenu = New-Object Windows.Forms.ContextMenuStrip
+    $cmdItem = New-Object Windows.Forms.ToolStripMenuItem -Property @{ Text = 'Command prompt' }
+    $logsItem = New-Object Windows.Forms.ToolStripMenuItem -Property @{ Text = 'Copy logs' }
+    $maintenance = New-Object Windows.Forms.ToolStripMenuItem -Property @{ Text = 'Maintenance' }
+    $eraseItem = New-Object Windows.Forms.ToolStripMenuItem -Property @{ Text = 'Erase this PC...'; ForeColor = (Get-ThemeColor 'Bad') }
+    [void]$maintenance.DropDownItems.Add($eraseItem)
+    $toolsMenu.Items.AddRange(@($cmdItem, $logsItem, $maintenance))
+    $eraseItem.add_Click({
         $w = $script:wiz
         if (-not $w.Disks) { $w.Error.Text = 'This PC has no internal disk to erase.'; return }
         $w.EraseConfirm.Checked = $false
         $w.Page = 5; & $w.Show
     })
-    $cmdBtn.add_Click({ Start-Process -FilePath 'cmd.exe' })
-    $logsBtn.add_Click({
+    $cmdItem.add_Click({ Start-Process -FilePath 'cmd.exe' })
+    $logsItem.add_Click({
         $r = try { Copy-DeployLogs -Serial $script:wiz.Serial } catch { $null }
         $script:wiz.Error.Text = if ($r) { "Logs copied to $($r.Path) ($($r.Count) file(s))." } else { 'No USB stick or share to copy the logs to.' }
     })
+    $tools.add_Click({ $w = $script:wiz; $w.ToolsMenu.Show($w.Tools, 0, $w.Tools.Height) })
     $form.CancelButton = $cancel
-    $form.Controls.AddRange(@($title, $hwLabel, $err, $back, $next, $cancel, $cmdBtn, $logsBtn, $eraseBtn))
+    $form.Controls.AddRange(@($title, $hwLabel, $err, $back, $next, $cancel, $tools))
     $w.Sidebar = New-DeploySidebar -Form $form
 
     $pages = foreach ($i in 0..5) {
@@ -480,7 +508,8 @@ function Show-DeployWizard {
         $w.DiskLabel.Text = 'Windows is installed on this disk, which is erased'
     }
     $w.DiskBox.Visible = -not $w.OneDisk; $w.DiskText.Visible = $w.OneDisk
-    $pages[2].Controls.AddRange(@($w.NameLabel, $w.NameBox, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.OuBox, $w.DiskLabel, $w.DiskBox, $w.DiskText))
+    $w.CustomizeApps = New-Object Windows.Forms.CheckBox -Property @{ Text = 'Customize applications for this PC'; Visible = $false }
+    $pages[2].Controls.AddRange(@($w.NameLabel, $w.NameBox, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.OuBox, $w.DiskLabel, $w.DiskBox, $w.DiskText, $w.CustomizeApps))
 
     # Page 3: applications.
     $w.Apps = New-Object Windows.Forms.CheckedListBox -Property @{ Location = (New-Object Drawing.Point(0, 24)); Size = (New-Object Drawing.Size(672, 290)); CheckOnClick = $true; IntegralHeight = $false }
@@ -504,21 +533,25 @@ function Show-DeployWizard {
     $w.EraseConfirm.add_CheckedChanged({ if ($script:wiz.Page -eq 5) { $script:wiz.Next.Enabled = $script:wiz.EraseConfirm.Checked } })
 
     $w.Pages = $pages; $w.Title = $title; $w.Error = $err; $w.Back = $back; $w.Next = $next; $w.Cancel = $cancel; $w.Form = $form
-    $w.HwLabel = $hwLabel; $w.IsDomain = $true; $w.Cmd = $cmdBtn; $w.CopyLogs = $logsBtn; $w.EraseButton = $eraseBtn; $w.Serial = $Hardware.Serial
+    $w.HwLabel = $hwLabel; $w.IsDomain = $true; $w.Tools = $tools; $w.ToolsMenu = $toolsMenu; $w.Maintenance = $maintenance; $w.Serial = $Hardware.Serial
     $w.Layout = { Update-DeployWizardLayout -Wiz $script:wiz }
     Set-ModernLook -Root $form -Primary $next
-    # Erase this PC in red, set apart at the end of its row, so nobody clicks it for Command prompt or Copy logs.
-    $eraseBtn.ForeColor = Get-ThemeColor 'Bad'
+    $w.UpdateSteps = {
+        $w = $script:wiz
+        $visible = @(if ($w.Page -ne 5) { Get-DeployWizardStepIndexes -NeedsPasswords:([bool]$w.SecretRows.Count) -CustomizeApps:$w.CustomizeApps.Checked })
+        Set-DeploySidebarStep -Labels $w.Sidebar -Current $w.Page -VisibleIndexes $visible
+    }
+    $w.CustomizeApps.add_CheckedChanged({ & $script:wiz.UpdateSteps })
 
     $w.Show = {
         $w = $script:wiz
         for ($i = 0; $i -lt $w.Pages.Count; $i++) { $w.Pages[$i].Visible = $i -eq $w.Page }
         $w.Title.Text = @('Choose an answer file', 'Type the passwords', $(if ($w.OneDisk) { 'Name this computer' } else { 'Name this computer and pick the disk' }), 'Choose applications', 'Ready to deploy', 'Erase this PC')[$w.Page]
-        Set-DeploySidebarStep -Labels $w.Sidebar -Current $(if ($w.Page -eq 5) { -1 } else { $w.Page })
+        & $w.UpdateSteps
         $w.Back.Enabled = $w.Page -gt 0
         $w.Next.Text = if ($w.Page -eq 4) { 'Deploy' } elseif ($w.Page -eq 5) { 'Erase' } else { 'Next >' }
         $w.Next.Enabled = if ($w.Page -eq 4) { $w.Confirm.Checked } elseif ($w.Page -eq 5) { $w.EraseConfirm.Checked } else { $true }
-        $w.EraseButton.Visible = $w.Page -eq 0
+        $w.Maintenance.Visible = $w.Page -eq 0
         $w.Error.Text = ''
         & $w.Layout
         if ($w.Page -eq 1) {
@@ -549,11 +582,31 @@ function Show-DeployWizard {
         foreach ($c in Get-AppChoices -Selected $a.Applications -Available $w.Plan.AvailableApps) {
             [void]$w.Apps.Items.Add($c.Name, $c.Checked)
         }
+        $w.HasApps = $w.Apps.Items.Count -gt 0
+        $w.CustomizeApps.Checked = $false
+        $w.CustomizeApps.Visible = $w.HasApps
+    }
+
+    $w.PrepareSummary = {
+        $w = $script:wiz
+        $w.Disk = $w.Disks[$w.DiskBox.SelectedIndex]
+        $a = $w.Answer.PSObject.Copy()
+        $a.DiskNumber = $w.Disk.Number
+        $a.OrganizationalUnit = $w.OuBox.Text.Trim()
+        if ($w.CustomizeApps.Checked) { $a.Applications = @($w.Apps.CheckedItems | ForEach-Object { "$_" }) }
+        $w.Chosen = $a
+        Set-SummaryRows -Wiz $w -Lines ([string[]](Get-DeploySummary -Answer $a -Plan $w.Plan -ComputerName $w.NameBox.Text.Trim() -Disk $w.Disk -Applications $a.Applications))
+        $w.Confirm.Checked = $false
+        $w.Confirm.Text = "Erase disk $($w.Disk.Number) and everything on it, then deploy"
     }
 
     $w.List.add_SelectedIndexChanged({
         $w = $script:wiz
         $w.Answer = $null; $w.Plan = $null
+        $w.Secrets = @()
+        Set-SecretRows -Wiz $w
+        $w.CustomizeApps.Checked = $false
+        & $w.UpdateSteps
         try {
             $a = & $w.ReadAnswer $w.List.SelectedItem
             $w.Answer = $a
@@ -583,6 +636,7 @@ function Show-DeployWizard {
         $w.Page--
         # The Passwords page only when the answer file needed some.
         if ($w.Page -eq 1 -and -not $w.SecretRows) { $w.Page = 0 }
+        if ($w.Page -eq 3 -and -not $w.CustomizeApps.Checked) { $w.Page = 2 }
         & $w.Show
     })
 
@@ -616,17 +670,10 @@ function Show-DeployWizard {
                     $problem = Test-UnattendComputerName $w.NameBox.Text.Trim()   # AnswerFile.psm1: the same rules as the unattend
                     if ($problem) { [void]$w.NameBox.Focus(); throw $problem }
                     if ($w.DiskBox.SelectedIndex -lt 0) { throw 'Pick the disk to install Windows on.' }
+                    if (-not $w.CustomizeApps.Checked) { & $w.PrepareSummary; $w.Page = 3 }
                 }
                 3 {
-                    $w.Disk = $w.Disks[$w.DiskBox.SelectedIndex]
-                    $a = $w.Answer.PSObject.Copy()
-                    $a.DiskNumber = $w.Disk.Number
-                    $a.OrganizationalUnit = $w.OuBox.Text.Trim()
-                    $a.Applications = @($w.Apps.CheckedItems | ForEach-Object { "$_" })
-                    $w.Chosen = $a
-                    Set-SummaryRows -Wiz $w -Lines ([string[]](Get-DeploySummary -Answer $a -Plan $w.Plan -ComputerName $w.NameBox.Text.Trim() -Disk $w.Disk -Applications $a.Applications))
-                    $w.Confirm.Checked = $false
-                    $w.Confirm.Text = "Erase disk $($w.Disk.Number) and everything on it, then deploy"
+                    & $w.PrepareSummary
                 }
                 4 {
                     $w.Result = [pscustomobject]@{ Answer = $w.Chosen; Plan = $w.Plan; ComputerName = $w.NameBox.Text.Trim() }
@@ -658,6 +705,7 @@ function Show-DeployWizard {
     $form.Add_Shown({ $f = $script:wiz.Form; $f.TopMost = $true; $f.Activate(); $f.TopMost = $false })
     $null = $form.ShowDialog()
     $result = $w.Result
+    $toolsMenu.Dispose()
     $form.Dispose()
     $script:wiz = $null
     $result
@@ -706,15 +754,7 @@ function Update-DeployWizardLayout {
     $headerBottom = Set-StackLayout -Controls @($w.Title, $w.HwLabel) -Top 12 -Gap 2
 
     $buttonsTop = Set-ButtonRow -Buttons @($w.Back, $w.Next, $w.Cancel) -Right ($client.Width - 24) -Bottom ($client.Height - 12)
-    if ($w.Cmd) {
-        [void](Set-ButtonRow -Buttons @(@($w.Cmd, $w.CopyLogs) | Where-Object { $_ }) -Right $left -Bottom ($client.Height - 12) -FromLeft)
-        # Erase stands apart from the two everyday buttons: a wider gap (up to 28), never reaching Back.
-        if ($w.EraseButton) {
-            Set-FittedButton -Button $w.EraseButton
-            $gap = [Math]::Max(6, [Math]::Min(28, $w.Back.Left - 12 - $w.CopyLogs.Right - $w.EraseButton.Width))
-            [void](Set-ButtonRow -Buttons @($w.EraseButton) -Right ($w.CopyLogs.Right + $gap) -Bottom ($client.Height - 12) -FromLeft)
-        }
-    }
+    if ($w.Tools) { [void](Set-ButtonRow -Buttons @($w.Tools) -Right $left -Bottom ($client.Height - 12) -FromLeft) }
     Set-FittedHeight -Control $w.Error -MinLines 2 -MaxLines 2
     $w.Error.Top = $buttonsTop - 6 - $w.Error.Height
     $pagesBottom = $w.Error.Top
@@ -752,6 +792,11 @@ function Update-DeployWizardLayout {
         $w.DiskText.Width = $width; Set-FittedHeight -Control $w.DiskText -MaxLines 1
         $rows += $w.DiskLabel, $w.DiskText
     } else { $rows += $w.DiskLabel, $w.DiskBox }
+    if ($w.HasApps) {
+        $w.CustomizeApps.Width = $width
+        Set-FittedHeight -Control $w.CustomizeApps -MaxLines 2
+        $rows += $w.CustomizeApps
+    }
     $gaps = @{}; foreach ($c in $w.NameHint, $w.JoinLabel, $w.OuBox) { $gaps[$c] = 12 }
     [void](Set-StackLayout -Controls $rows -Top 0 -Gap 2 -GapAfter $gaps)
 
@@ -904,5 +949,5 @@ function Copy-DeployLogs {
     [pscustomobject]@{ Path = $folder; Count = $count }
 }
 
-Export-ModuleMember -Function Get-DeploySteps, New-DeploySidebar, Set-SummaryRows, Update-SummaryLayout, Set-FullScreen, Set-FittingFont, Get-TextHeight, Set-FittedHeight, Set-FittedButton, Set-StackLayout, Set-ButtonRow, Update-DeployWizardLayout, Get-WizardErrorText, Set-DeploySidebarStep, Format-DiskChoice, Select-TargetDisks, Get-TargetDisks, Resolve-TargetDisk, Get-AppChoices, Get-DeploySummary,
+Export-ModuleMember -Function Get-DeploySteps, Get-DeployWizardStepIndexes, New-DeploySidebar, Set-SummaryRows, Update-SummaryLayout, Set-FullScreen, Set-FittingFont, Get-TextHeight, Set-FittedHeight, Set-FittedButton, Set-StackLayout, Set-ButtonRow, Update-DeployWizardLayout, Get-WizardErrorText, Set-DeploySidebarStep, Format-DiskChoice, Select-TargetDisks, Get-TargetDisks, Resolve-TargetDisk, Get-AppChoices, Get-DeploySummary,
     Show-DeployWizard, Show-PasswordPrompt, Get-ThemeColor, Get-LogoImage, New-WinPEWallpaper, Set-ThemeButton, Set-ModernLook, Set-SecretRows, Get-LogCopyTarget, Copy-DeployLogs

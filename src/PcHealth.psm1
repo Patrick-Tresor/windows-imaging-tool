@@ -4,6 +4,8 @@
 # console's Computers tab shows them in its Health column (Patrick, 2026-12-01). The Get-* functions read
 # the PC; the ConvertTo-*/Format-* functions only work on what they are given, so tests run anywhere.
 
+Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
+
 # A disk is worn at this percentage of its rated writes; a battery is worn below this percentage of its design capacity.
 $script:DiskWornPercent = 80
 $script:BatteryWornPercent = 60
@@ -195,7 +197,7 @@ function Save-AgentPrograms {
     $path = Get-ProgramListPath $StatusFolder $Serial
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
     $o = [pscustomobject][ordered]@{ computerName = "$ComputerName".ToUpperInvariant(); serial = $Serial.Trim(); checkedAt = $Now.ToUniversalTime().ToString('o'); programs = @($Programs) }
-    [IO.File]::WriteAllText($path, ($o | ConvertTo-Json -Depth 4 -Compress), (New-Object Text.UTF8Encoding $false))
+    Save-JsonFile -Path $path -InputObject $o -Depth 4 -Compress -NoBom
 }
 
 function Get-PcProgramList {

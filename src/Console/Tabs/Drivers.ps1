@@ -1,6 +1,56 @@
 # Driver library tab of the admin console. Dot-sourced by ImagingConsole.ps1 at script scope, after the shared
 # helpers and loaders, so it uses $ui, $window, $script:root and every function defined there.
 
+function Update-Drivers {
+    $script:driversEdited = $false
+    $script:drivers.Clear()
+    if (Test-ContentRoot $script:root) {
+        foreach ($r in Get-DriverCatalogRows -ContentRoot $script:root) {
+            $row = New-Object ImagingTool.DriverRow
+            foreach ($p in 'Maker', 'Model', 'Sku', 'MachineType', 'ModelPattern', 'Path', 'Status') { $row.$p = $r.$p }
+            $script:drivers.Add($row)
+        }
+        # Models PCs were deployed with (or check in with) that have no pack: "Not in library" rows on top, before the
+        # downloads, so a download for one of them shows on its row (Patrick, 2026-12-06: no Unknown models panel).
+        Add-UnknownModelRows
+        Start-DriverUpdateCheck
+    }
+    # Packs downloading now show in their rows again (a new row on top for a model not in the library yet).
+    Update-DriverDownloadRows
+    $script:rowsDrivers = $script:drivers
+    Set-ListFilter -Grid $ui.GridDrivers -Rows $script:rowsDrivers -Box $ui.TxtFilterDrivers
+    Show-DriverPackUpdates   # after the download rows: a pack downloading now is not offered again
+    Update-MediaPacks
+}
+
+function Add-UnknownModelRows {
+    # One row per model deployed (or checking in through the agent) without its driver pack: Status "Not in library".
+    # Not saved in the catalog (IsDownloadEntry); the background check finds each one's pack and downloads it once a
+    # day at most (Start-MissingDriverDownloads), then the library refresh shows the real row. Right-click:
+    # No pack needed, for a model that deploys fine with Windows inbox drivers.
+    $unknown = @(try { Get-UnknownModels -ContentRoot $script:root } catch { })
+    foreach ($m in @($unknown | Where-Object { "$($_.Drivers)" -ne 'Folder missing' })) {
+        $row = New-Object ImagingTool.DriverRow
+        $row.Maker = "$($m.Maker)"; $row.Model = "$($m.Model)"; $row.Sku = "$($m.Sku)"; $row.MachineType = "$($m.MachineType)"
+        $row.Status = "Not in library ($($m.PCs) PC$(if ($m.PCs -ne 1) { 's' }))"
+        $row.StatusTip = "Deployed without its driver pack ($($m.Drivers)): $($m.Computers). The console looks for its pack at the maker and downloads it by itself. Right-click: No pack needed, when Windows inbox drivers are enough."
+        $row.IsDownloadEntry = $true
+        $row.UnknownModel = $m
+        $script:drivers.Insert(0, $row)
+    }
+}
+
+function Set-UnknownRowsInbox {
+    # Right-click a "Not in library" row: No pack needed. The model deploys with Windows inbox drivers, without a warning.
+    if (-not (Test-RootReady)) { return }
+    $rows = @($ui.GridDrivers.SelectedItems | Where-Object { $_ -is [ImagingTool.DriverRow] -and $_.UnknownModel })
+    if (-not $rows) { return }
+    if (-not (Confirm-Action ("Deploy these with Windows inbox drivers only, without a warning?`n`n" + (($rows | ForEach-Object { "$($_.Maker) $($_.Model)" }) -join "`n")))) { return }
+    foreach ($r in $rows) { Set-UnknownModelInbox -ContentRoot $script:root -Model $r.UnknownModel }
+    Update-Drivers
+    Set-Status "$($rows.Count) model(s) set to Windows inbox drivers"
+}
+
 function Remove-DriverRow {
     $row = $ui.GridDrivers.SelectedItem
     if ($row -isnot [ImagingTool.DriverRow]) { return }
@@ -47,43 +97,41 @@ $window.Add_Closing({
 # at most once a day (Patrick, 2026-12-05: when the files are missing, look online and download them).
 $script:driverUpdates = @{}
 $script:driverUpdateCheck = $null
-$script:driverUpdateTimer = [Windows.Threading.DispatcherTimer]::new()
-$script:driverUpdateTimer.Interval = [timespan]::FromMilliseconds(500)
-$script:driverUpdateTimer.Add_Tick({ try { Complete-DriverUpdateCheck } catch { $script:driverUpdateTimer.Stop(); $script:driverUpdateCheck = $null } })
+$script:driverUpdateRoot = ''
 
 function Start-DriverUpdateCheck {
-    if ($script:driverUpdateCheck -or -not (Test-ContentRoot $script:root)) { return }
-    $ps = [powershell]::Create()
-    [void]$ps.AddScript({
+    if (-not (Test-ContentRoot $script:root)) { return }
+    if ($script:driverUpdateRoot -ne $script:root) {
+        Stop-ConsoleCall $script:driverUpdateCheck
+        $script:driverUpdateCheck = $null
+        $script:driverUpdateRoot = $script:root
+        $script:driverUpdates = @{}
+    }
+    if ($script:driverUpdateCheck) { return }
+    $argsForCheck = @((Join-Path $script:consoleDir 'DriverPacks.psm1'), (Join-Path $script:consoleDir 'DriverReport.psm1'), $script:root)
+    $script:driverUpdateCheck = Start-ConsoleCall -Context $script:root -Arguments $argsForCheck -Work {
         param($Module, $Report, $Root)
-        Import-Module $Module -Force
-        Import-Module $Report -Force
+        Import-Module $Module -DisableNameChecking -ErrorAction Stop
+        Import-Module $Report -DisableNameChecking -ErrorAction Stop
         $u = Get-DriverPackUpdates -ContentRoot $Root
         $unknown = @(try { Get-UnknownModels -ContentRoot $Root } catch { })
         $missing = try { Get-MissingDriverPacks -ContentRoot $Root -UnknownModels $unknown } catch { [pscustomobject]@{ Packs = @(); NotFound = @(); Errors = @("$($_.Exception.Message)") } }
-        [pscustomobject]@{ Updates = @($u.Updates); Errors = @($u.Errors); Missing = $missing }
-    }).AddArgument((Join-Path $script:consoleDir 'DriverPacks.psm1')).AddArgument((Join-Path $script:consoleDir 'DriverReport.psm1')).AddArgument($script:root)
-    $script:driverUpdateCheck = [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke(); Root = $script:root }
-    $script:driverUpdateTimer.Start()
+        [pscustomobject]@{ Updates = @($u.Updates); Missing = $missing }
+    } -Done { param($result, $root) Complete-DriverUpdateCheck $result $root }
 }
 
-function Complete-DriverUpdateCheck {
-    $c = $script:driverUpdateCheck
-    if (-not $c) { $script:driverUpdateTimer.Stop(); return }
-    if (-not $c.Handle.IsCompleted) { return }
-    $script:driverUpdateTimer.Stop()
+function Complete-DriverUpdateCheck($Result, [string]$Root) {
     $script:driverUpdateCheck = $null
-    try {
-        $r = @($c.PS.EndInvoke($c.Handle))[0]
-        if (-not $r -or $c.Root -ne $script:root) { return }
-        $found = @{}
-        foreach ($u in @($r.Updates)) { $found["$($u.Path)"] = $u }
-        $script:driverUpdates = $found
-    } catch { return } finally { try { $c.PS.Dispose() } catch { } }
+    if ($Root -ne $script:root) { return }
+    $r = $Result.Output | Select-Object -Last 1
+    if (-not $r -or $Result.Error) { return }
+    $found = @{}
+    foreach ($u in @($r.Updates)) { $found["$($u.Path)"] = $u }
+    $script:driverUpdates = $found
     Show-DriverPackUpdates
     if (Start-MissingDriverDownloads -Missing $r.Missing) { return }
     if ($script:driverUpdates.Count -and $ui.Tabs.SelectedItem -eq $ui.TabDrivers) {
-        Set-Status "$($script:driverUpdates.Count) driver pack(s) have a newer version from their maker. Click Update above the library."
+        Set-Status "$($script:driverUpdates.Count) driver pack(s) have a newer version. Click Update above the library."
     }
 }
 

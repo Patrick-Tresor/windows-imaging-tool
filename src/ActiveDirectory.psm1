@@ -259,16 +259,15 @@ function ConvertFrom-LapsProperties {
         Encrypted: Windows LAPS keeps it in msLAPS-EncryptedPassword, which only Get-LapsADPassword can read.
     #>
     param([Parameter(Mandatory)]$Properties)
-    $fromFileTime = { param($v) $n = [int64]0; if ([int64]::TryParse("$v", [ref]$n) -and $n -gt 0) { [datetime]::FromFileTimeUtc($n).ToLocalTime() } else { $null } }
     $json = "$(Get-AdValue $Properties 'msLAPS-Password')"
     if ($json) {
         try { $o = $json | ConvertFrom-Json } catch { $o = $null }
-        if ($o) { return [pscustomobject]@{ Account = "$($o.n)"; Password = "$($o.p)"; Expires = (& $fromFileTime (Get-AdValue $Properties 'msLAPS-PasswordExpirationTime')); Encrypted = $false; Kind = 'Windows LAPS' } }
+        if ($o) { return [pscustomobject]@{ Account = "$($o.n)"; Password = "$($o.p)"; Expires = (ConvertFrom-AdFileTime (Get-AdValue $Properties 'msLAPS-PasswordExpirationTime')); Encrypted = $false; Kind = 'Windows LAPS' } }
     }
     $enc = Get-AdValue $Properties 'msLAPS-EncryptedPassword'
-    if ($enc) { return [pscustomobject]@{ Account = ''; Password = ''; Expires = (& $fromFileTime (Get-AdValue $Properties 'msLAPS-PasswordExpirationTime')); Encrypted = $true; Kind = 'Windows LAPS (encrypted)' } }
+    if ($enc) { return [pscustomobject]@{ Account = ''; Password = ''; Expires = (ConvertFrom-AdFileTime (Get-AdValue $Properties 'msLAPS-PasswordExpirationTime')); Encrypted = $true; Kind = 'Windows LAPS (encrypted)' } }
     $legacy = "$(Get-AdValue $Properties 'ms-Mcs-AdmPwd')"
-    if ($legacy) { return [pscustomobject]@{ Account = 'Administrator'; Password = $legacy; Expires = (& $fromFileTime (Get-AdValue $Properties 'ms-Mcs-AdmPwdExpirationTime')); Encrypted = $false; Kind = 'Legacy LAPS' } }
+    if ($legacy) { return [pscustomobject]@{ Account = 'Administrator'; Password = $legacy; Expires = (ConvertFrom-AdFileTime (Get-AdValue $Properties 'ms-Mcs-AdmPwdExpirationTime')); Encrypted = $false; Kind = 'Legacy LAPS' } }
     $null
 }
 

@@ -53,6 +53,15 @@ try {
     Assert-Equal $pc1.LastSeenText '4 min ago' 'when it last checked in'
     Assert-Equal (Find-AgentCheckIn -CheckIns $rows -ComputerName 'PC02').Online $false 'checked in 30 hours ago: not online'
     Assert-Equal (Find-AgentCheckIn -CheckIns $rows -Serial 'ABC123').computerName 'PC01' 'found by serial too (Dashboard)'
+    $index = Get-AgentCheckInIndex -CheckIns $rows
+    Assert-Equal (Find-AgentCheckIn -Index $index -Serial 'abc123').computerName 'PC01' 'a shared index also matches serials'
+    Assert-Equal (Find-AgentCheckIn -Index $index -ComputerName 'pc02').serial 'OLD1' 'a shared index also matches names'
+    $installReport = [pscustomobject]@{ agentId = 'new'; installId = 'attempt'; lastSeen = $now.AddSeconds(1); keyIds = @('expected') }
+    Assert-Equal (Test-AgentInstallCheckIn -Agent $installReport -Since $now -InstallId 'attempt' -KeyIds 'expected' -ReceivedAt $now.AddSeconds(2)) $true 'fresh install check-in reports the expected key'
+    Assert-Equal (Test-AgentInstallCheckIn -Agent $installReport -Since $now -InstallId 'attempt' -KeyIds 'another') $false 'a fresh report with the old key is refused'
+    Assert-Equal (Test-AgentInstallCheckIn -Agent $installReport -Since $now -InstallId 'previous' -KeyIds 'expected') $false 'a previous install that checked in with the current key is refused'
+    Assert-Equal (Test-AgentInstallCheckIn -Agent $installReport -Since $now.AddSeconds(62) -InstallId 'attempt' -KeyIds 'expected') $false 'an earlier report with the right key is still stale'
+    Assert-Equal (Test-AgentInstallCheckIn -Agent $installReport -Since $now -InstallId 'attempt' -KeyIds 'expected' -ReceivedAt $now.AddSeconds(-61)) $false 'an older file is stale even if its client clock was ahead'
     Assert-Equal ((Get-AgentCheckIns -StatusFolder $status -Now $now.AddMinutes(17)) | Where-Object computerName -eq 'PC01').Online $false 'three missed check-ins: not online'
     # Close to real time: every 30 s by default, offline after 3 missed check-ins (+30 s for a slow share).
     $fast = New-AgentCheckIn -Identity ([pscustomobject]@{ serial = 'FAST1'; uuid = 'U3' }) -AgentId 'agent-3' -ComputerName 'PC03' -Now $now
@@ -505,7 +514,7 @@ Assert-Equal ($start -match "Not reimaged: it has no agent") $true 'a PC without
 $console = (Get-ConsoleCode)
 Assert-Equal ($console -match 'Start-AgentInstall -Rows \$noAgent') $true 'Reimage installs the agent first on a PC without one'
 Assert-Equal ($console -match 'if \(\$script:bootBuilding -or \$p\.WaitingAgent\) \{ return \}') $true 'and starts the reimage only once the agent install and the boot image build are both done'
-Assert-Equal ($console -match 'Find-AgentCheckIn -CheckIns \$checkIns -ComputerName \$_\.Name; \$a -and \$a\.Online') $true 'only the PCs whose agent checks in then are reimaged'
+Assert-Equal ($console -match 'Find-AgentCheckIn -(?:CheckIns|Index) \$\w+ -ComputerName \$_\.Name; \$a -and \$a\.Online') $true 'only the PCs whose agent checks in then are reimaged'
 Assert-Equal ($console -match "is not a computer in Active Directory: reimage it from the USB stick") $true 'a PC outside the domain is not listed (USB stick)'
 Assert-Equal ($console -match "'-StatusFolder'.*'-KeyRoot'") $true 'the console tells the reimage where the agents check in and which key signs'
 Assert-Equal ($console -match 'Install-RemoteAgent\.ps1') $true 'Install agent puts it on PCs imaged before'
@@ -520,8 +529,8 @@ $toolFunctions = @{}
 foreach ($m in Get-ChildItem (Join-Path $repo 'src') -Filter *.psm1) {
     foreach ($x in [regex]::Matches([IO.File]::ReadAllText($m.FullName), '(?m)^function\s+([\w-]+)')) { $toolFunctions[$x.Groups[1].Value] = $m.Name }
 }
-foreach ($s in @(@{ File = 'src/ImagingAgent.ps1'; Modules = @('ScriptLog.psm1', 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1', 'PcHealth.psm1', 'TaskPack.psm1') },
-                 @{ File = 'src/Install-RemoteAgent.ps1'; Modules = @('RemoteReimage.psm1', 'ImagingAgent.psm1', 'BuildSteps.psm1') })) {
+foreach ($s in @(@{ File = 'src/ImagingAgent.ps1'; Modules = @('ScriptLog.psm1', 'JsonFile.psm1', 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1', 'PcHealth.psm1', 'TaskPack.psm1') },
+                 @{ File = 'src/Install-RemoteAgent.ps1'; Modules = @('JsonFile.psm1', 'RemoteReimage.psm1', 'ImagingAgent.psm1', 'BuildSteps.psm1') })) {
     $text = [IO.File]::ReadAllText((Join-Path $repo $s.File))
     foreach ($m in $s.Modules) { Assert-Equal ($text -match [regex]::Escape("'$m'")) $true "$($s.File) imports $m" }
     $ast = [Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$null)

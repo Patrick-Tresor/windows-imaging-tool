@@ -619,8 +619,7 @@ function Get-ScanExclusionFolders {
     .SYNOPSIS
         The folders the media build and the VM capture write many files to, which Microsoft Defender scans one by one
         and so slows down: the WinPE work folder, the WinPE build cache and the content root's Images folder. The
-        console adds them to Defender's exclusions itself when it starts (src\Add-ScanExclusions.ps1, a separate
-        script so a Defender block can't stop the console) and shows them on the Media tab only if that fails.
+        console lists these paths for troubleshooting without changing security settings.
         Folders only, never a drive root or a program, so nothing else on the PC goes unscanned.
     #>
     param([string]$ContentRoot, [string]$WorkDir = 'C:\WinPE_Build')
@@ -635,49 +634,6 @@ function Get-ScanExclusionFolders {
         $out += [IO.Path]::Combine("$ContentRoot".Trim(), 'Images')
     }
     @($out | Where-Object { $_ } | Select-Object -Unique)
-}
-
-function Get-ScanExclusionTodo {
-    # The folders the console still has to add, worked out again at each start and each content root change, so a
-    # moved content root gets its new Images folder added (console.json scanExclusionsDone keeps the ones Defender
-    # took). The old scanTipDone flag from the manual-only banner is ignored: it must not stop the automatic add.
-    param([string]$ContentRoot, $Config = (Get-ConsoleConfig))
-    $done = @(if ($Config -and $Config.PSObject.Properties['scanExclusionsDone']) { @($Config.scanExclusionsDone) | ForEach-Object { "$_".TrimEnd('\').ToLowerInvariant() } })
-    @(Get-ScanExclusionFolders -ContentRoot $ContentRoot | Where-Object { $done -notcontains "$_".TrimEnd('\').ToLowerInvariant() })
-}
-
-function Add-ScanExclusionsDone {
-    # Remembers folders Defender now skips (or all of them when Defender is not the antivirus), so they aren't added again.
-    param([Parameter(Mandatory)]$Config, [string[]]$Folders)
-    $all = @(@(if ($Config.PSObject.Properties['scanExclusionsDone']) { @($Config.scanExclusionsDone) }) + @($Folders) |
-        Where-Object { $_ } | Select-Object -Unique)
-    $Config | Add-Member -NotePropertyName scanExclusionsDone -NotePropertyValue $all -Force
-    $Config
-}
-
-function Read-ScanExclusionResult {
-    # Add-ScanExclusions.ps1's JSON result. No file means the script never ran: Defender may have blocked it.
-    param([string]$Path)
-    if (-not $Path -or -not [IO.File]::Exists($Path)) {
-        return [pscustomobject]@{ Ok = $false; NoDefender = $false; Added = @(); Message = 'the helper script did not run (Defender may have blocked it)' }
-    }
-    try { [IO.File]::ReadAllText($Path) | ConvertFrom-Json }
-    catch { [pscustomobject]@{ Ok = $false; NoDefender = $false; Added = @(); Message = 'its result could not be read' } }
-}
-
-function Get-ScanExclusionTip {
-    # The Media tab's tip, shown only when the console could not add the folders itself: one line and the folders,
-    # or $null when there is nothing left to add.
-    param([string]$ContentRoot, $Config = (Get-ConsoleConfig), [string]$Reason)
-    $folders = @(Get-ScanExclusionTodo -ContentRoot $ContentRoot -Config $Config)
-    # Done, hide this hides the tip for these folders only; a new location shows it again if Windows refuses again.
-    $hidden = @(if ($Config -and $Config.PSObject.Properties['scanTipDismissed']) { @($Config.scanTipDismissed) | ForEach-Object { "$_".TrimEnd('\').ToLowerInvariant() } })
-    if (-not @($folders | Where-Object { $hidden -notcontains "$_".TrimEnd('\').ToLowerInvariant() }).Count) { return $null }
-    $why = if ($Reason) { " ($($Reason.TrimEnd('.')))" } else { '' }
-    [pscustomobject]@{
-        Text    = "The console could not add these folders to Microsoft Defender's exclusions$why. Builds and captures are faster when Defender skips them. Add them once in Windows Security (Virus & threat protection settings, Exclusions, Add an exclusion, Folder): $($folders -join '; ')"
-        Folders = $folders
-    }
 }
 
 #endregion
@@ -809,7 +765,7 @@ foreach ($part in 'ImageUpkeep.ps1', 'DeploySettingsPage.ps1') { . ([IO.Path]::C
 Export-ModuleMember -Function Test-VirtualMachineModel, Get-ImageFreshness, Filter-ConsoleRows, Get-ListFilterSource, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot,
     Get-ImageList, Get-DriverCatalog, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
     Get-DeploySettings, Save-DeploySettings, Get-WinPEPasswordPath, Save-WinPEPassword, Read-WinPEPassword,
-    Get-ScanExclusionFolders, Get-ScanExclusionTodo, Add-ScanExclusionsDone, Read-ScanExclusionResult, Get-ScanExclusionTip,
+    Get-ScanExclusionFolders,
     Get-UncRoot, Test-ExampleShare, ConvertTo-NotifySettings, Get-DeploySettingsView, Get-SharePasswordState, Get-SharePassword, Get-DeploySettingsProblems, Save-DeploySettingsPage, Get-ShareErrorText, Test-ShareConnection,
     Get-DeploymentLogs, Get-DeploymentHistoryRows, Get-ImageLogPath,
     Update-ContentTools, Test-ImageName,

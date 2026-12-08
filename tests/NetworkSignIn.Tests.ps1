@@ -18,13 +18,19 @@ Assert-Equal "$($a.User)|$($a.Domain)" 'image|borealc.on.ca' 'user@domain'
 $a = Split-NetworkAccount 'image'
 Assert-Equal "$($a.User)|$($a.Domain)" 'image|' 'user alone'
 
-# The profile: PEAP (25) with MS-CHAP v2 (26), our own name and password, no certificate check.
-$p = [xml](Get-WiredSignInProfileXml)
+# The profile: PEAP (25) with MS-CHAP v2 (26), pinned RADIUS names and CA.
+$trustArgs = @{ ServerNames = @('radius1.example.org', 'radius2.example.org'); TrustedRootThumbprint = 'A' * 40 }
+$p = [xml](Get-WiredSignInProfileXml @trustArgs)
 $text = $p.OuterXml
 Assert-Equal ($p.LANProfile.MSM.security.OneXEnabled) 'true' '802.1X on'
 Assert-Equal ($p.LANProfile.MSM.security.OneX.authMode) 'user' 'user sign-in'
 Assert-Equal ($text -match '<UseWinLogonCredentials>false</UseWinLogonCredentials>') $true 'not the Windows logon (WinPE has none)'
-Assert-Equal ($text -match 'PerformServerValidation[^>]*>false<') $true 'no server certificate check, like the network''s profile'
+Assert-Equal ($text -match 'PerformServerValidation[^>]*>true<' -and $text -match 'AcceptServerName[^>]*>true<') $true 'server name and certificate checks are enabled'
+Assert-Equal ($text.Contains('<ServerNames>radius1.example.org;radius2.example.org</ServerNames>') -and
+    $text.Contains("<TrustedRootCA>$($trustArgs.TrustedRootThumbprint)</TrustedRootCA>")) $true 'the RADIUS names and CA are included'
+Assert-Throws { Get-WiredSignInProfileXml -ServerNames '*.example.org' -TrustedRootThumbprint ('A' * 40) } '*exact DNS names*' 'a broad RADIUS wildcard is rejected'
+Assert-Throws { Get-WiredSignInProfileXml -ServerNames '192.0.2.1' -TrustedRootThumbprint ('A' * 40) } '*exact DNS names*' 'an IP address cannot replace the RADIUS name'
+Assert-Throws { Get-WiredSignInProfileXml -ServerNames 'radius1.example.org' } '*trusted root certificate*' 'a missing CA thumbprint is rejected'
 Assert-Equal ($text -match '<Type>25</Type>' -and $text -match '<Type>26</Type>') $true 'PEAP with MS-CHAP v2'
 
 # The account data: escaped, so a password with < & " still makes valid XML.
@@ -54,7 +60,7 @@ try {
         $text = if ($line -like '*show interfaces*') { "    Name : Ethernet`n    State : Connected. Authentication succeeded." } else { 'ok' }
         [pscustomobject]@{ Code = 0; Text = $text }
     }.GetNewClosure()
-    $ok = Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work -Run $run -Interfaces { 'Ethernet' } -Sleep { }
+    $ok = Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work @trustArgs -Run $run -Interfaces { 'Ethernet' } -Sleep { }
     Assert-Equal $ok $true 'a signed-in port: success'
     Assert-Equal ($calls[0]) 'net.exe start dot3svc' 'starts Wired AutoConfig first'
     Assert-Equal (@($calls | Where-Object { $_ -like 'netsh.exe lan add profile filename=*wired-profile.xml interface=Ethernet' }).Count) 1 'adds the profile to the adapter'
@@ -64,11 +70,21 @@ try {
     Assert-Equal (@($calls | Where-Object { $_ -eq 'ipconfig.exe /renew' }).Count) 1 'asks DHCP again for the normal network'
 
     $refused = { param($file, [string[]]$arguments) [pscustomobject]@{ Code = 0; Text = $(if ("$arguments" -like '*show interfaces*') { 'State : Connected. Authentication failed.' } else { '' }) } }
-    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work -Run $refused -Interfaces { 'Ethernet' } -Sleep { }) $false 'a refused account: no success'
+    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work @trustArgs -Run $refused -Interfaces { 'Ethernet' } -Sleep { }) $false 'a refused account: no success'
 
     $noService = { param($file, [string[]]$arguments) [pscustomobject]@{ Code = 2; Text = 'The service name is invalid.' } }
-    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work -Run $noService -Interfaces { 'Ethernet' } -Sleep { }) $false 'an old boot image without Dot3Svc: no success'
-    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work -Run $run -Interfaces { } -Sleep { }) $false 'no wired adapter: no success'
+    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work @trustArgs -Run $noService -Interfaces { 'Ethernet' } -Sleep { }) $false 'an old boot image without Dot3Svc: no success'
+    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work @trustArgs -Run $run -Interfaces { } -Sleep { }) $false 'no wired adapter: no success'
+    $calls.Clear()
+    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work -Run $run -Interfaces { 'Ethernet' } -Sleep { }) $false 'legacy settings without trust details fail closed'
+    Assert-Equal $calls.Count 0 'legacy trust settings never start network sign-in'
+    $rejectProfile = {
+        param($file, [string[]]$arguments)
+        $calls.Add("$file $($arguments -join ' ')")
+        [pscustomobject]@{ Code = [int]("$arguments" -like '*add profile*'); Text = 'profile install failed' }
+    }.GetNewClosure()
+    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work @trustArgs -Run $rejectProfile -Interfaces { 'Ethernet' } -Sleep { }) $false 'failed trusted profile install stops sign-in'
+    Assert-Equal (@($calls | Where-Object { $_ -like '*eapuserdata*' })).Count 0 'credentials are never set on a stale profile'
 } finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
 
 # Wiring: the boot image gets Dot3Svc, Find-ContentRoot signs in before it looks for the share.

@@ -87,8 +87,6 @@ function Start-ConsoleJob {
 
 function Get-ProgressHub {
     # The one Progress window, made the first time something runs and again after it was really closed.
-    # -Owner is the console window: the console closes this window when it closes (Close-ProgressHub).
-    param([Parameter(Mandatory)]$Owner)
     if ($script:ProgressHub) { return $script:ProgressHub }
     $form = New-ConsoleWindow 'BuildProgress.xaml'
     $dlg = $form.Window
@@ -143,8 +141,6 @@ function Show-BuildProgress {
         [string]$Title = 'Building media',
         # What runs, for the card's wording: 'build' (media), 'download' (driver packs), 'reimage'.
         [string]$Noun = 'build',
-        # The process runs hidden (driver pack downloads): no window of its own on the taskbar.
-        [switch]$Hidden,
         # Run once when it finishes (OK or failed), in the console: the driver download refreshes the library.
         [scriptblock]$OnFinished,
         # A job that worked takes its card off after this many seconds, and the window closes once no card is left
@@ -156,7 +152,7 @@ function Show-BuildProgress {
         [switch]$NoWindow,
         [scriptblock]$OnUpdate
     )
-    $hub = if ($NoWindow) { $null } else { Get-ProgressHub -Owner $Owner }
+    $hub = if ($NoWindow) { $null } else { Get-ProgressHub }
     $view = New-Object ImagingTool.BuildJobView
     $view.Title = $Title
     $view.Summary = 'Starting...'
@@ -169,7 +165,7 @@ function Show-BuildProgress {
     # Show() returns at once, so the handlers can't see this function's variables: everything they need rides on
     # the timer's Tag, and each job keeps its own.
     $ctx = @{ View = $view; Rows = $rows; ProgressFile = $ProgressFile; Process = $Process; LogPath = $LogPath; Timer = $timer; Started = [DateTime]::UtcNow
-        Noun = $Noun; Hidden = [bool]$Hidden; OnFinished = $OnFinished; Window = $(if ($hub) { $hub.Window } else { $Owner })
+        Noun = $Noun; OnFinished = $OnFinished; Window = $(if ($hub) { $hub.Window } else { $Owner })
         RemoveWhenDoneSeconds = $RemoveWhenDoneSeconds; RemoveTimer = $null; NoWindow = [bool]$NoWindow; OnUpdate = $OnUpdate }
     $timer.Tag = $ctx
     $timer.Add_Tick({ param($sender) Update-BuildProgressWindow $sender.Tag })
@@ -333,8 +329,8 @@ function Update-BuildProgressWindow {
             # Nothing yet: the job is still starting, or it stopped before its first line (a bad parameter).
             $gone = $proc -and $proc.HasExited
             $n = $Ctx.Noun
-            $v.Summary = if ($gone) { $(if ($Ctx.Hidden) { "The $n stopped before it started. Click Open log to see why." } else { "The $n window closed before the $n started." }) }
-                elseif (([DateTime]::UtcNow - $Ctx.Started).TotalSeconds -gt 60) { $(if ($Ctx.Hidden) { "The $n has not started. Click Open log to see why." } else { ("The $n has not started. Click Open log, or open its PowerShell window on the taskbar, to see why.") }) }
+            $v.Summary = if ($gone) { "The $n stopped before it started. Click Open log to see why." }
+                elseif (([DateTime]::UtcNow - $Ctx.Started).TotalSeconds -gt 60) { "The $n has not started. Click Open log to see why." }
                 else { 'Starting...' }
             if ($gone) { $v.SummaryState = 'error'; Stop-ProgressJob $Ctx }
             return
@@ -347,7 +343,7 @@ function Update-BuildProgressWindow {
         if ($view.Finished) {
             Stop-ProgressJob $Ctx
         } elseif ($proc -and $proc.HasExited) {
-            $v.Summary = if ($Ctx.Hidden) { "The $($Ctx.Noun) stopped before the end. Click Open log to see why." } else { "The $($Ctx.Noun) window was closed before the $($Ctx.Noun) finished." }
+            $v.Summary = "The $($Ctx.Noun) stopped before the end. Click Open log to see why."
             $v.SummaryState = 'error'
             Stop-ProgressJob $Ctx
         }

@@ -119,14 +119,14 @@ try {
     Assert-Equal ((Get-ImageVersions -ImagePath $wim).Version -join ',') "20261023-1700,$($ten.Version),20261015-1430" 'the protected version is still listed'
     Remove-ImageVersion -ImagePath $wim -Version $ten.Version
 
-    # One keep count for every image, saved by the Versions window; an old per-image file is not read.
-    Set-VersionsToKeep -ContentRoot $root -Keep 5
-    Assert-Equal (Get-VersionsToKeep -ContentRoot $root) 5 'the keep count is saved in deploy-settings.json'
-    Assert-Equal ((Get-Content -Raw $settingsPath | ConvertFrom-Json).versionsToKeep) 5 'next to the other settings'
+    # Deploy Settings stores one keep count for the content root, not one file per image.
+    $settings.versionsToKeep = 5
+    $settings | ConvertTo-Json | Set-Content $settingsPath
+    Assert-Equal (Get-VersionsToKeep -ContentRoot $root) 5 'the keep count is read from deploy-settings.json'
     Set-Content (Join-Path $images 'Win11.versions.json') '{"keep":9}'
     Assert-Equal (Get-VersionsToKeep -ContentRoot $root -ImagePath $wim) 5 'an old per-image limit is ignored'
-    Assert-Throws { Set-VersionsToKeep -ContentRoot $root -Keep -1 } '*0 or more*' 'a negative count is refused'
-    Set-VersionsToKeep -ContentRoot $root -Keep 1
+    $settings.versionsToKeep = 1
+    $settings | ConvertTo-Json | Set-Content $settingsPath
     Assert-Equal ((Get-ImageList -ContentRoot $root | Where-Object Name -eq 'Win11.wim').Name) 'Win11.wim' 'limit files do not show up as images'
     Assert-Equal (Test-ImageHardLinks -Path $images) $true 'the hard link check runs on the images folder'
 
@@ -194,6 +194,12 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $root 'Images') -Force | Out-Null
     Set-Content (Join-Path $root 'Images/Tiny.esd') 'x'
     Assert-Equal (@(Get-ImageList -ContentRoot $root | Where-Object { $_.Name -eq 'Tiny.esd' }).Count) 1 'the Images tab lists .esd images'
+    $literalImage = Join-Path $images 'Tiny[old].wim'
+    Set-Content -LiteralPath $literalImage 'literal'
+    Assert-Equal (Get-ImageFileItem -ImagePath $literalImage).Name 'Tiny[old].wim' 'image lookup treats brackets as literal'
+    $notAnImage = Join-Path $images 'Directory.wim'
+    New-Item -ItemType Directory -Path $notAnImage | Out-Null
+    Assert-Equal @(Get-ImageFileItem -ImagePath $notAnImage).Count 0 'a directory is not an image'
 
     $imageModule = Get-Module ImageVersions
     & $imageModule { function script:Save-JsonFile { throw 'simulated archive metadata failure' } }

@@ -55,6 +55,6 @@ try {
 # unless the variable is set.
 $text = Get-Content -Raw -LiteralPath $console
 Assert-Equal ($text -match '(?s)function Show-Error.*?if \(\$script:selfTest\) \{ Write-SelfTestLine') $true 'in the startup check, errors go to the result file'
-Assert-Equal ($text -match '(?s)function Start-ScanExclusions[^{]*\{\s*if \(\$script:selfTest\) \{ return \}') $true 'the startup check never adds Defender exclusions'
+Assert-Equal ($text -match 'Start-ScanExclusions|Add-ScanExclusions\\.ps1') $false 'console startup does not change Defender exclusions'
 
 Complete-Tests

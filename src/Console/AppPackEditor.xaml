@@ -9,11 +9,11 @@
   <DockPanel>
     <!-- Sections -->
     <Border DockPanel.Dock="Left" Width="190" Background="{DynamicResource SidebarBrush}">
-      <ListBox x:Name="LstSections" Style="{StaticResource NavList}" ItemContainerStyle="{StaticResource NavItem}">
-        <ListBoxItem Content="Installer"/>
-        <ListBoxItem Content="Install command"/>
-        <ListBoxItem Content="Detection"/>
-        <ListBoxItem Content="Which PCs"/>
+      <ListBox Style="{StaticResource NavList}" ItemContainerStyle="{StaticResource NavItem}">
+        <ListBoxItem x:Name="NavInstaller" Content="Installer" IsSelected="True"/>
+        <ListBoxItem x:Name="NavInstallCommand" Content="Install command"/>
+        <ListBoxItem x:Name="NavDetection" Content="Detection"/>
+        <ListBoxItem x:Name="NavRequirements" Content="Which PCs"/>
       </ListBox>
     </Border>
 
@@ -30,7 +30,7 @@
 
     <Grid Margin="24,18">
       <!-- 0 Installer -->
-      <ScrollViewer x:Name="Sec0" VerticalScrollBarVisibility="Auto">
+      <ScrollViewer Visibility="{Binding IsSelected, ElementName=NavInstaller, Converter={StaticResource BoolToVisibility}}" VerticalScrollBarVisibility="Auto">
         <StackPanel>
           <TextBlock Style="{StaticResource Title}" Text="Installer"/>
           <TextBlock Style="{StaticResource Hint}" Text="Pick the installer file, or a folder when it needs other files next to it. It is read at once: type, name, version, publisher and MSI product code, then the silent command and a detection rule. A template gives known settings for common applications."/>
@@ -51,7 +51,6 @@
             <Label Grid.Row="4" Content="Name"/>
             <TextBox x:Name="TxtDisplayName" Grid.Row="4" Grid.Column="1" ToolTip="The name shown in the console and the logs."/>
             <!-- The folder under Applications: made from the name for a new application, fixed once saved. -->
-            <TextBox x:Name="TxtName" Visibility="Collapsed"/>
             <TextBlock x:Name="TxtFolderNote" Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource Hint}" Margin="0,0,0,10"/>
             <Label Grid.Row="6" Content="Version"/>
             <TextBox x:Name="TxtVersion" Grid.Row="6" Grid.Column="1" Width="200" HorizontalAlignment="Left" IsReadOnly="True" Foreground="{DynamicResource MutedBrush}" ToolTip="Read from the installer."/>
@@ -67,7 +66,7 @@
       </ScrollViewer>
 
       <!-- 1 Install command -->
-      <ScrollViewer x:Name="Sec1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+      <ScrollViewer Visibility="{Binding IsSelected, ElementName=NavInstallCommand, Converter={StaticResource BoolToVisibility}}" VerticalScrollBarVisibility="Auto">
         <StackPanel>
           <TextBlock Style="{StaticResource Title}" Text="Install command"/>
           <TextBlock Style="{StaticResource Hint}" Text="Runs with cmd /c in the application's folder, as SYSTEM, the first time the PC starts. Nobody can click through it, so it must be silent. Exit codes not in the success list mark the app as failed in C:\Windows\Temp\FirstBoot.log."/>
@@ -89,7 +88,7 @@
       </ScrollViewer>
 
       <!-- 2 Detection -->
-      <DockPanel x:Name="Sec2" Visibility="Collapsed">
+      <DockPanel Visibility="{Binding IsSelected, ElementName=NavDetection, Converter={StaticResource BoolToVisibility}}">
         <StackPanel DockPanel.Dock="Top">
           <TextBlock Style="{StaticResource Title}" Text="Detection"/>
           <TextBlock Style="{StaticResource Hint}" Text="How to tell the app is installed. Checked before installing (skipped when every rule matches, e.g. already in the image) and after (fail when the installer exited 0 but installed nothing). Target: MSI product code, program name in Programs and Features (wildcards), file path (%ProgramFiles% works), registry key (HKLM\...), MSIX package name, or a .ps1 in the app folder that exits 0 when installed."/>
@@ -114,7 +113,7 @@
       </DockPanel>
 
       <!-- 3 Which PCs -->
-      <ScrollViewer x:Name="Sec3" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+      <ScrollViewer Visibility="{Binding IsSelected, ElementName=NavRequirements, Converter={StaticResource BoolToVisibility}}" VerticalScrollBarVisibility="Auto">
         <StackPanel>
           <TextBlock Style="{StaticResource Title}" Text="Which PCs"/>
           <TextBlock Style="{StaticResource Hint}" Text="Leave both empty to install on every PC. Otherwise the app is only installed when the PC's maker and model match (comma-separated, wildcards allowed: Latitude*, ThinkPad T14*). Lenovo models also match their 4-character machine type (21HD). Checked in WinPE, so skipped apps are not even copied."/>

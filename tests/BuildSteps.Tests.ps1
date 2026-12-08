@@ -216,7 +216,7 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
         # A second job goes into the same window as a second card (Patrick: one window, not one per reimage).
         $file2 = Join-Path $dir 'reimage.json'
         Copy-Item -LiteralPath $file -Destination $file2   # a second job's progress file, still running
-        Show-BuildProgress -Owner $owner -ProgressFile $file2 -Title 'Downloading the Dell Latitude 5531 driver pack' -Noun 'download' -Hidden -RemoveWhenDoneSeconds 5
+        Show-BuildProgress -Owner $owner -ProgressFile $file2 -Title 'Downloading the Dell Latitude 5531 driver pack' -Noun 'download' -RemoveWhenDoneSeconds 5
         $dlg.Dispatcher.Invoke([action]{}, 'Background')
         Assert-Equal ($script:ProgressHub.Window -eq $dlg) $true 'window: still one window for two jobs'
         Assert-Equal @($dlg.FindName('LstJobs').ItemsSource).Count 2 'window: two cards'
@@ -260,7 +260,7 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
         Start-BuildProgress -Path $file3 -Title 'x' -Steps @(, @('pack1', 'HP EliteBook 840 G9'))
         Start-BuildStep 'pack1'; Complete-BuildStep 'pack1' -State failed -Detail 'hash check failed'
         Stop-BuildProgress -Message '1 of 1 packs failed.'
-        Show-BuildProgress -Owner $owner -ProgressFile $file3 -Title 'Downloading the HP driver pack' -Noun 'download' -Hidden -RemoveWhenDoneSeconds 5
+        Show-BuildProgress -Owner $owner -ProgressFile $file3 -Title 'Downloading the HP driver pack' -Noun 'download' -RemoveWhenDoneSeconds 5
         $ctx3 = $script:ProgressWindows[0]
         Assert-Equal "$($ctx3.View.SummaryState)|$($null -eq $ctx3.RemoveTimer)" 'error|True' 'window: a failed download stays listed'
 
@@ -285,7 +285,7 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
         Start-Sleep -Milliseconds 350   # progress writes are spaced out: the second one is written
         Set-BuildStepProgress 'pack1' -Percent 40 -Detail 'Downloading 900 MB'
         $script:updates = 0
-        $ctx5 = Show-BuildProgress -Owner $owner -ProgressFile $file5 -Title 'Downloading' -Noun 'download' -Hidden -RemoveWhenDoneSeconds 5 -NoWindow -OnUpdate { param($j) $script:updates++ }
+        $ctx5 = Show-BuildProgress -Owner $owner -ProgressFile $file5 -Title 'Downloading' -Noun 'download' -RemoveWhenDoneSeconds 5 -NoWindow -OnUpdate { param($j) $script:updates++ }
         Assert-Equal "$($null -eq $script:ProgressHub)|$($script:ProgressWindows.Count)|$($script:WindowlessJobs.Contains($ctx5))" 'True|0|True' 'no window: no Progress window, the job is tracked'
         Assert-Equal "$($script:updates -ge 1)|$(@($ctx5.Rows)[0].Percent)" 'True|40' 'no window: OnUpdate runs after each read, rows have the percent'
         Complete-BuildStep 'pack1'; Stop-BuildProgress

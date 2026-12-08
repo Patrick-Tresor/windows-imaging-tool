@@ -11,17 +11,6 @@ function Get-AdSettings {
     [pscustomobject]@{ server = '' }
 }
 
-function Save-AdSettings {
-    param([string]$Server)
-    $c = Get-ConsoleConfig
-    $old = Get-AdSettings
-    $ad = [pscustomobject]@{
-        server = $(if ($PSBoundParameters.ContainsKey('Server')) { $Server.Trim() } else { "$($old.server)" })
-    }
-    $c | Add-Member -NotePropertyName activeDirectory -NotePropertyValue $ad -Force
-    Save-ConsoleConfig $c
-}
-
 function Get-ShareAccount {
     # The account on the Deploy Settings tab, or $null when none is set there.
     if (-not (Test-ContentRoot $script:root)) { return $null }
@@ -54,51 +43,40 @@ function Get-AdCredential {
     [pscredential]::new($share.ShareUser, (ConvertTo-SecureString $pw -AsPlainText -Force))
 }
 
-function Get-ReimageShare {
-    # Reimage jobs go on the deployment share, where WinPE looks for them. None before a content root is chosen (first
-    # start on a new PC), which stopped the console at start (found by tests/ConsoleStartup.Tests.ps1).
-    if (-not (Test-ContentRoot $script:root)) { return '' }
-    "$((Get-DeploySettings -ContentRoot $script:root).share.path)".Trim()
-}
-
 function Get-NetworkBootRebuild {
     # Why Reimage must build the network boot image first, or $null when it is ready (Get-NetworkBootRebuildReason).
     $stale = try { Get-StaleBootImageMessage -Console $script:toolVersion -ContentRoot $script:root } catch { $null }
     $boot = Get-NetworkBootImage -ContentRoot $script:root
-    $settingsFile = Join-Path $script:root 'config\deploy-settings.json'
-    $newer = $boot.Exists -and (Test-Path -LiteralPath $settingsFile) -and
-        (Get-Item -LiteralPath $settingsFile).LastWriteTime -gt (Get-Item -LiteralPath $boot.Path).LastWriteTime
-    Get-NetworkBootRebuildReason -Settings (Get-DeploySettings -ContentRoot $script:root) -Boot $boot -Stale "$stale" -SettingsNewer:$newer
+    $settings = Get-DeploySettings -ContentRoot $script:root
+    $newer = $boot.Exists -and (Test-WinPESettingsStale -CurrentChange "$($settings.winpeChangedAt)" -AppliedChange $boot.WinpeSettingsChangedAt -Built $boot.Built)
+    Get-NetworkBootRebuildReason -Settings $settings -Boot $boot -Stale "$stale" -SettingsNewer:$newer
+}
+
+$script:reimageFileCache = @{}
+function Get-ConsoleReimageIndex {
+    if (-not (Test-ContentRoot $script:root)) { return $null }
+    $share = Get-ConfiguredShare
+    if ($share) {
+        [pscustomobject]@{ Share = $share; Index = (Get-ReimageJobIndex -ContentRoot $share -Cache $script:reimageFileCache) }
+    }
 }
 
 function Show-AdRows {
-    $states = @{}
-    if ($script:adRows -and (Test-ContentRoot $script:root)) {
-        $share = Get-ReimageShare
-        if ($share) { try { $states = Get-ReimageStates -ContentRoot $share } catch { } }
-    }
     $checkIns = @(if ($script:adRows) { Get-ConsoleAgentCheckIns })
     Send-AgentUpdates $checkIns
-    # Keep the selected PCs selected when the Agent column fills in.
     $picked = @($ui.GridAd.SelectedItems | ForEach-Object Name)
-    $script:rowsAd = @(Set-AdRowValues -States $states -CheckIns $checkIns)
+    $script:rowsAd = @(Set-AdRowValues -CheckIns $checkIns)
     Set-ListFilter -Grid $ui.GridAd -Rows $script:rowsAd -Box $ui.TxtFilterAd
     if ($picked) { foreach ($row in @($ui.GridAd.ItemsSource | Where-Object { $picked -contains $_.Name })) { [void]$ui.GridAd.SelectedItems.Add($row) } }
-    # Install agent and Reimage running now: in each PC's Agent and Reimage columns.
     Update-AdRowJobs
 }
 
 function Update-AdRowsLive {
-    # While the Computers tab is open, each time an agent checks in (and every 30 s, for PCs that went offline): the
-    # Agent, IP and Reimage columns from the latest check-ins, on the
-    # same rows (no new list: the scroll position, sort and selection stay). The network check is not run again.
+    # Refresh the same rows so the sort, selection and scroll position stay.
     if (-not $script:adRows -or $script:adCheck -or -not $ui.GridAd.ItemsSource) { return }
-    $states = @{}
-    $share = Get-ReimageShare
-    if ($share) { try { $states = Get-ReimageStates -ContentRoot $share } catch { } }
     $checkIns = @(Get-ConsoleAgentCheckIns)
     Send-AgentUpdates $checkIns
-    $null = Set-AdRowValues -States $states -CheckIns $checkIns
+    $null = Set-AdRowValues -CheckIns $checkIns
     Update-AdRowJobs
     try { $ui.GridAd.Items.Refresh() } catch { }
 }
@@ -106,20 +84,23 @@ function Update-AdRowsLive {
 # The columns Set-AdRowValues writes on each Computers row. They are added once per row, then only set: Add-Member
 # for each value of each row made the tab slow with hundreds of PCs (Patrick, 2026-12-01).
 $script:adRowColumns = @('IpAddress', 'Agent', 'AgentDetail', 'HasAgent', 'Health', 'HealthDetail', 'HealthWarn',
-    'Serial', 'AgentOtherKey', 'RenamedTo', 'Reimage')
+    'Serial', 'AgentOtherKey', 'RenamedTo', 'Reimage', 'ReimagePending')
 
-function Set-AdRowValues($States, $CheckIns) {
-    $checkIns = @($CheckIns)
-    $states = if ($States) { $States } else { @{} }
+function Set-AdRowValues($CheckIns) {
+    if (-not $script:adRows) { return }
     $keyId = Get-ConsoleKeyId
-    # PCs a reimage renamed (the answer file names them): their old computer account is still in Active Directory.
-    $share = Get-ReimageShare
+    $states = @{}
     $renames = @{}
-    if ($share) { try { $renames = Get-ReimageRenames -ContentRoot $share -CheckIns $checkIns } catch { } }
-    # Each PC's check-in by name from one table (the first one for a name, in any case), not a search through every
-    # check-in for every PC.
-    $byName = @{}
-    foreach ($c in $checkIns) { $n = "$($c.computerName)"; if ($n -and -not $byName.ContainsKey($n)) { $byName[$n] = $c } }
+    $pending = @{}
+    try {
+        $jobs = Get-ConsoleReimageIndex
+        if ($jobs) {
+            $states = Get-ReimageStates -ContentRoot $jobs.Share -Index $jobs.Index
+            $renames = Get-ReimageRenames -ContentRoot $jobs.Share -CheckIns @($CheckIns) -Index $jobs.Index
+            $pending = $jobs.Index.PendingByName
+        }
+    } catch { }
+    $byName = (Get-AgentCheckInIndex -CheckIns @($CheckIns)).ByName
     $checking = [bool]$script:adCheck
     @(foreach ($row in @($script:adRows)) {
         $props = $row.PSObject.Properties
@@ -145,6 +126,7 @@ function Set-AdRowValues($States, $CheckIns) {
         $row.AgentOtherKey = [bool]($agent -and $agent.Online -and (Test-AgentKeyMismatch -Agent $agent -KeyId $keyId))
         $renamedTo = if ($renames.ContainsKey($row.Name) -and -not $agent) { $renames[$row.Name] } else { '' }
         $row.RenamedTo = $renamedTo
+        $row.ReimagePending = $pending.ContainsKey($row.Name)
         $row.Reimage = $(if ($states.ContainsKey($row.Name)) { $states[$row.Name] } elseif ($renamedTo) { "Renamed to ${renamedTo}: old account" } else { '' })
         $row
     })
@@ -158,10 +140,11 @@ function Update-Computers {
 function Update-AgentInstaller {
     # <share>\Agent\Install-Agent.cmd: for a PC the console cannot reach, run on it as administrator. Never fails the tab.
     try {
-        $share = Get-ReimageShare
+        $share = Get-ConfiguredShare
         $statusFolder = Get-DashboardFolder
         if (-not $share -or $share -notlike '\\*' -or -not $statusFolder -or $statusFolder -notlike '\\*') { return }
         $key = Get-AgentPublicKey -ContentRoot $script:root -Create
+        $script:consoleKeyId = $null
         $config = New-AgentConfig -StatusFolder $statusFolder -PublicKeys @($key) `
             -Deploy ([pscustomobject]@{ answerFile = ''; image = ''; toolVersion = ''; deployedAt = '' })
         $folder = Publish-AgentInstaller -Folder "$($share.TrimEnd('\'))\Agent" -SourceDir $srcDir -Config $config
@@ -182,13 +165,16 @@ function Search-AdComputers {
     # -Select: the PC to select once the list shows. -Quiet: a failure is one line in the status bar, not a message.
     param([string]$Select, [switch]$Quiet)
     Stop-AdSearch
+    Stop-AdOnlineCheck
     # The Name box takes a name or pattern, an IP address, or both (GWHZLG3 10.1.2.34). With an IP, the PC is
     # reached at that address, so an old DNS record doesn't matter.
-    $find = ConvertFrom-AdSearchText $ui.TxtFilterAd.Text
+    $find = ConvertFrom-AdSearchText $ui.TxtAdSearch.Text
     $ad = Get-AdSettings
     $cred = Get-AdCredential; $share = Get-ShareAccount
-    $ps = [powershell]::Create()
-    [void]$ps.AddScript({
+    $context = @{ Root = $script:root; Select = $Select; Quiet = [bool]$Quiet; Text = "$($ui.TxtAdSearch.Text)".Trim() }
+    $argList = @((Join-Path $srcDir 'ActiveDirectory.psm1'), "$($find.Name)", "$($find.Ip)", "$($ad.server)".Trim(),
+        $(if ($share) { "$($share.ShareUser)" } else { '' }), $cred)
+    $script:adSearch = Start-ConsoleCall -Context $context -Arguments $argList -Work {
         param($Module, $Name, $Ip, $Server, $Account, $Cred)
         try {
             Import-Module $Module -Force
@@ -210,39 +196,25 @@ function Search-AdComputers {
             }
             [pscustomobject]@{ Rows = $found; Note = $note; Error = '' }
         } catch { [pscustomobject]@{ Rows = @(); Note = ''; Error = $_.Exception.Message } }
-    })
-    $argList = @((Join-Path $srcDir 'ActiveDirectory.psm1'), "$($find.Name)", "$($find.Ip)", "$($ad.server)".Trim(),
-        $(if ($share) { "$($share.ShareUser)" } else { '' }), $cred)
-    foreach ($a in $argList) { [void]$ps.AddArgument($a) }
-    $script:adSearch = [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke(); Select = $Select; Quiet = [bool]$Quiet; Text = "$($ui.TxtFilterAd.Text)".Trim() }
+    } -Done { param($result, $context) Complete-AdSearch $result $context }
     $window.Cursor = 'AppStarting'
     Set-Status $(if ($find.Ip -and -not $find.Name) { "Asking $($find.Ip) for its name..." } else { 'Searching Active Directory...' })
-    $script:adSearchTimer.Start()
 }
 
 $script:adSearch = $null
-$script:adSearchTimer = [Windows.Threading.DispatcherTimer]::new()
-$script:adSearchTimer.Interval = [timespan]::FromMilliseconds(150)
-$script:adSearchTimer.Add_Tick({ try { Complete-AdSearch } catch { Stop-AdSearch; Set-Status "Search failed: $($_.Exception.Message)" } })
-
 function Stop-AdSearch {
-    # A new search replaces the one still running: its answer is dropped.
-    $s = $script:adSearch
+    Stop-ConsoleCall $script:adSearch
     $script:adSearch = $null
-    $script:adSearchTimer.Stop()
     $window.Cursor = $null
-    if ($s) { try { [void]$s.PS.BeginStop($null, $null) } catch { } }
 }
 
-function Complete-AdSearch {
-    # Timer tick: when Active Directory answered, the list shows; the PCs with no agent are then checked in the background.
-    $s = $script:adSearch
-    if (-not $s) { $script:adSearchTimer.Stop(); return }
-    if (-not $s.Handle.IsCompleted) { return }
-    $script:adSearchTimer.Stop()
+function Complete-AdSearch($Result, $Context) {
     $script:adSearch = $null
     $window.Cursor = $null
-    $r = try { @($s.PS.EndInvoke($s.Handle))[0] } catch { [pscustomobject]@{ Rows = @(); Note = ''; Error = $_.Exception.Message } } finally { try { $s.PS.Dispose() } catch { } }
+    if ($Context.Root -ne $script:root) { return }
+    $s = $Context
+    $r = $Result.Output | Select-Object -Last 1
+    if ($Result.Error) { $r = [pscustomobject]@{ Error = $Result.Error } }
     if (-not $r) { $r = [pscustomobject]@{ Rows = @(); Note = ''; Error = 'Active Directory gave no answer.' } }
     if ("$($r.Error)") {
         if ($s.Quiet) { Set-Status "Could not connect to Active Directory by itself: $($r.Error)" } else { Show-Error "$($r.Error)" }
@@ -253,9 +225,8 @@ function Complete-AdSearch {
     # The list shows now; the Agent column of PCs with no agent fills in when the check in the background is done (Patrick, 2026-11-25: the
     # tab waited for every PC's network check before it showed anything).
     Start-AdOnlineCheck -Note $localNote
-    # The box searched (a pattern such as LAB-* or an IP would filter out every row it found): it is emptied, and the
-    # status line says what was searched. Enter on the empty box lists every PC again.
-    if ($s.Text -and $ui.TxtFilterAd.Text.Trim() -eq $s.Text) { $ui.TxtFilterAd.Text = '' }
+    # Clear the local result filter when the submitted directory search completes.
+    if ($ui.TxtAdSearch.Text.Trim() -eq $s.Text) { $ui.TxtFilterAd.Text = '' }
     Show-AdRows
     Set-Status "$($script:adRows.Count) computer(s) found$(if ($s.Text) { " for '$($s.Text)'" }).$(if ($script:adCheck) { ' Checking the PCs with no agent...' } elseif ($script:adRows) { " $(Get-AdOnlineSummary)" })$localNote"
     if ($s.Select) { Select-AdRow $s.Select }
@@ -272,16 +243,9 @@ function Select-AdRow([string]$Name) {
 }
 
 $script:adCheck = $null
-$script:adCheckTimer = [Windows.Threading.DispatcherTimer]::new()
-$script:adCheckTimer.Interval = [timespan]::FromMilliseconds(250)
-$script:adCheckTimer.Add_Tick({ try { Complete-AdOnlineCheck } catch { $script:adCheckTimer.Stop(); $script:adCheck = $null; Set-Status "Online check failed: $($_.Exception.Message)" } })
-
 function Stop-AdOnlineCheck {
-    # A new search replaces the check still running: it is told to stop and its answer is dropped.
-    $c = $script:adCheck
+    Stop-ConsoleCall $script:adCheck
     $script:adCheck = $null
-    $script:adCheckTimer.Stop()
-    if ($c) { try { [void]$c.PS.BeginStop($null, $null) } catch { } }
 }
 
 function Start-AdOnlineCheck {
@@ -297,38 +261,26 @@ function Start-AdOnlineCheck {
     $targets = @(Select-RowsWithoutAgent -Rows $script:adRows -CheckIns $checkIns)
     if (-not $targets) { return }
     $known = Get-AgentKnownAddresses -CheckIns $checkIns -Targets $targets
-    $ps = [powershell]::Create()
-    [void]$ps.AddScript({
+    $context = @{ Root = $script:root; Note = $Note }
+    $script:adCheck = Start-ConsoleCall -Context $context -Arguments @((Join-Path $srcDir 'RemoteReimage.psm1'), @($targets | ForEach-Object Address), $known) -Work {
         param($Module, $Names, $Known)
-        Import-Module $Module -Force
+        Import-Module $Module -DisableNameChecking -ErrorAction Stop
         Get-RemoteOnlineState -ComputerName $Names -KnownAddress $Known
-    }).AddArgument((Join-Path $srcDir 'RemoteReimage.psm1')).AddArgument([string[]]@($targets | ForEach-Object Address)).AddArgument($known)
-    $script:adCheck = [pscustomobject]@{ PS = $ps; Handle = $ps.BeginInvoke(); Note = $Note }
-    $script:adCheckTimer.Start()
+    } -Done { param($result, $context) Complete-AdOnlineCheck $result $context }
 }
 
-function Complete-AdOnlineCheck {
-    # Timer tick: when the background check is done, its answer fills the Agent column (PCs with no agent) and IP address.
-    $c = $script:adCheck
-    if (-not $c) { $script:adCheckTimer.Stop(); return }
-    if (-not $c.Handle.IsCompleted) { return }
-    $script:adCheckTimer.Stop()
+function Complete-AdOnlineCheck($Result, $Context) {
     $script:adCheck = $null
-    try {
-        $out = @($c.PS.EndInvoke($c.Handle))
-        $h = if ($out) { $out[0] } else { $null }
-        # Every object is -is [psobject], and .BaseObject on a hashtable is a key lookup: unwrap through .PSObject.
-        if ($null -ne $h) { $h = $h.PSObject.BaseObject }
-        $script:adOnline = if ($h -is [hashtable]) { $h } else { @{} }
-        if (-not ($h -is [hashtable]) -and $c.PS.Streams.Error.Count) { throw $c.PS.Streams.Error[0].Exception }
-    } catch {
-        $script:adOnline = @{}
-        Show-AdRows
-        Set-Status "$($script:adRows.Count) computer(s) found. Online check failed: $($_.Exception.Message)$($c.Note)"
-        return
-    } finally { try { $c.PS.Dispose() } catch { } }
+    if ($Context.Root -ne $script:root) { return }
+    $h = $Result.Output | Select-Object -First 1
+    if ($null -ne $h) { $h = $h.PSObject.BaseObject }
+    $script:adOnline = if ($h -is [hashtable]) { $h } else { @{} }
     Show-AdRows
-    Set-Status "$($script:adRows.Count) computer(s) found. $(Get-AdOnlineSummary)$($c.Note)"
+    if ($Result.Error) {
+        Set-Status "$($script:adRows.Count) computer(s) found. Online check failed: $($Result.Error)$($Context.Note)"
+        return
+    }
+    Set-Status "$($script:adRows.Count) computer(s) found. $(Get-AdOnlineSummary)$($Context.Note)"
 }
 
 function Get-AdOnlineSummary {
@@ -351,5 +303,6 @@ function Invoke-AdAutoConnect {
     }
 }
 
-# One box over the list: typing filters it (Dashboard.ps1 wires that), Enter asks Active Directory again with the text.
-$ui.TxtFilterAd.Add_KeyDown({ param($sender, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Invoke-Safely { Search-AdComputers } } })
+# Text filtering stays local; the Search button and Enter in the directory field query Active Directory.
+$ui.BtnAdSearch.Add_Click({ Invoke-Safely { Search-AdComputers } })
+$ui.TxtAdSearch.Add_KeyDown({ param($sender, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Invoke-Safely { Search-AdComputers } } })

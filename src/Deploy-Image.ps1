@@ -108,12 +108,12 @@ function Get-ContentDiskNumber([string]$Root) {
     try { (Get-Partition -DriveLetter $Matches[1] -ErrorAction Stop).DiskNumber } catch { }
 }
 
-function Assert-JoinAccount($Root, $Answer) {
+function Assert-JoinAccount($Answer) {
     # Signs in to the domain with the join account now (Test-JoinAccount). A refused account stops the deploy before
     # the disk is wiped; a domain WinPE cannot reach is only logged, and the join is left to Windows as before.
     if ($Answer.Membership -ne 'Domain' -or -not $Answer.JoinPasswordFile) { return }
     $account = (Resolve-JoinAccount -Answer $Answer).Account
-    $password = Get-DeploySecret -Root $Root -RelativePath $Answer.JoinPasswordFile -Answer $Answer -Label "password of the join account $account"
+    $password = Get-DeploySecret -RelativePath $Answer.JoinPasswordFile -Answer $Answer -Label "password of the join account $account"
     $check = Test-JoinAccount -Domain $Answer.Domain -Account $account -Password $password
     if (-not $check.Cached) {
         switch ($check.Result) {
@@ -139,7 +139,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware) {
         $imagePath = Get-ImageVersionPath -ImagePath $imagePath -Version $Answer.ImageVersion
         Write-DeployLog "Image version $($Answer.ImageVersion): $imagePath"
     }
-    if (-not (Test-Path $imagePath)) { throw "Image not found: $imagePath" }
+    if (-not (Test-Path -LiteralPath $imagePath -PathType Leaf)) { throw "Image not found: $imagePath" }
 
     # The disk Windows goes on: the first internal disk, never the USB stick or the disk holding the content.
     # The wizard preselects it; the operator can still pick another (kept here on the next pass).
@@ -163,11 +163,10 @@ function Get-DeployPlan($Root, $Answer, $Hardware) {
     }
     if ($Answer.DiskNumber -ge 0 -and $target.Disk.Number -ne $Answer.DiskNumber) {
         if ($script:DiskNotes[$Answer.Name] -ne $target.Reason) { Write-DeployLog "Target disk: $($target.Reason)" -Level WARN }
-        $Answer.DiskNumber = $target.Disk.Number
     } else {
         if ($script:DiskNotes[$Answer.Name] -ne $target.Reason) { Write-DeployLog "Target disk: $(Format-DiskChoice $target.Disk), $($target.Reason)" }
-        $Answer.DiskNumber = $target.Disk.Number
     }
+    $Answer.DiskNumber = $target.Disk.Number
     $script:DiskNotes[$Answer.Name] = $target.Reason
 
     # Hardware check before anything is erased: the disk must hold the image; little memory or room only warns.
@@ -186,7 +185,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware) {
 
     # The domain join account is checked now, before the disk is wiped: a wrong password would otherwise only show
     # after the restart.
-    Assert-JoinAccount -Root $Root -Answer $Answer
+    Assert-JoinAccount -Answer $Answer
 
     $driverRoot = Resolve-ContentPath $Root $Answer.DriverRoot
     $driverMatch = Resolve-DriverPack -Identity $Hardware -CatalogPath (Join-Path $Root 'config\driver-catalog.json') -DriverRoot $driverRoot -WinPEDriverRoot (Join-Path $Root 'Drivers\_WinPE') -Detailed
@@ -247,7 +246,7 @@ function Unlock-DeployMedia {
     exit 3
 }
 
-function Get-DeploySecret([string]$Root, [string]$RelativePath, $Answer, [string]$Label) {
+function Get-DeploySecret([string]$RelativePath, $Answer, [string]$Label) {
     # A password the answer file needs (named by its passwordFile path): decrypted from the answer file, or typed on
     # the wizard's Passwords page. Throws when it is neither, before anything is erased.
     if (-not $RelativePath) { throw "No password file is set for $Label in the answer file." }
@@ -260,20 +259,20 @@ function Get-DeploySecret([string]$Root, [string]$RelativePath, $Answer, [string
     throw "The $Label ($RelativePath) is not on this media. Type it in the answer file editor and rebuild the stick (it is saved encrypted in the answer file)."
 }
 
-function Test-DeploySecretKnown([string]$Root, [string]$RelativePath, $Answer) {
+function Test-DeploySecretKnown([string]$RelativePath, $Answer) {
     # True when Get-DeploySecret can return this password without asking anyone.
     $key = ConvertTo-SecretKey $RelativePath
     $inAnswer = $Answer -and $Answer.PSObject.Properties['Passwords'] -and $Answer.Passwords.ContainsKey($key)
     $inAnswer -or $script:Vault.ContainsKey($key) -or $script:TypedSecrets.ContainsKey($key)
 }
 
-function Get-MissingDeploySecrets([string]$Root, $Answer) {
+function Get-MissingDeploySecrets($Answer) {
     # The passwords this answer file needs that are not on the media, in the vault or typed already: the wizard's
     # Passwords page asks for exactly these, all at once, so nothing pops up once Windows starts installing.
     # Nothing when nobody is at the PC to type them (Get-DeploySecret then says what is missing).
     if (-not $script:CanAskSecrets) { return @() }
     @(Get-AnswerSecrets -Answer $Answer | Where-Object {
-        -not (Test-DeploySecretKnown -Root $Root -RelativePath $_.RelativePath -Answer $Answer)
+        -not (Test-DeploySecretKnown -RelativePath $_.RelativePath -Answer $Answer)
     })
 }
 
@@ -536,7 +535,7 @@ try {
         elseif ($NoPrompt) { throw "There are $($names.Count) answer files ($($names -join ', ')): pass -AnswerFile to choose one." }
     }
     $readAnswer  = { param($Name) Read-DeployAnswer -Root $root -Name $Name -JobOU $jobOU }
-    $missingSecrets = { param($Answer) Get-MissingDeploySecrets -Root $root -Answer $Answer }
+    $missingSecrets = { param($Answer) Get-MissingDeploySecrets -Answer $Answer }
     $saveSecrets = { param($Values, $Secrets) Save-TypedSecrets -Values $Values -Secrets $Secrets }
     $preparePlan = { param($Answer) Get-DeployPlan -Root $root -Answer $Answer -Hardware $hw }
 
@@ -638,13 +637,13 @@ try {
     $deployTasks = @(Resolve-DeployTasks -Answer $answer -TaskRoot $taskRoot -Identity $hw -OnSkip { param($m) Write-DeployLog $m })
     if ($deployTasks) { Write-DeployLog "Tasks: $(($deployTasks | ForEach-Object { "$($_.Name) ($($_.Phase))" }) -join ', ')" }
 
-    $joinPassword  = if ($answer.Membership -eq 'Domain') { Get-DeploySecret -Root $root -RelativePath $answer.JoinPasswordFile -Answer $answer -Label 'join account password' } else { $null }
+    $joinPassword  = if ($answer.Membership -eq 'Domain') { Get-DeploySecret -RelativePath $answer.JoinPasswordFile -Answer $answer -Label 'join account password' } else { $null }
     if ($answer.Membership -eq 'Domain') {
         # CORP\svc typed as the user name with another account's domain: the user name wins (Resolve-JoinAccount).
         $joinNote = (Resolve-JoinAccount -Answer $answer).Note
         if ($joinNote) { Write-DeployLog $joinNote -Level WARN }
     }
-    $adminPassword = if ($answer.EnableAdministrator) { Get-DeploySecret -Root $root -RelativePath $answer.AdminPasswordFile -Answer $answer -Label 'local Administrator password' } else { $null }
+    $adminPassword = if ($answer.EnableAdministrator) { Get-DeploySecret -RelativePath $answer.AdminPasswordFile -Answer $answer -Label 'local Administrator password' } else { $null }
 
     # The unattend is built and checked now, before the disk is wiped: a setting Windows Setup rejects would only show
     # after the restart, as "could not parse or process the unattend answer file" at Getting ready.
@@ -844,6 +843,12 @@ try {
     Save-JsonFile -Path 'W:\Temp\firstboot.json' -InputObject $plan -Depth 8
     # Made here so they get the same rights: first boot only writes into them (its progress, and the file it holds
     # open so only one run goes at a time).
+    $checkpointPath = 'W:\Temp\.firstboot-state'
+    if (Test-Path -LiteralPath $checkpointPath) { throw 'The reference image already contains the first-boot staging directory. Remove it from the reference image before capturing again.' }
+    $checkpointStage = New-Item -Path $checkpointPath -ItemType Directory -ErrorAction Stop
+    $checkpointAcl = Get-AdminOnlyAclArgs -Path $checkpointStage.FullName -Folder
+    $null = & icacls.exe @checkpointAcl 2>&1
+    if ($LASTEXITCODE -ne 0) { throw 'Could not protect the first-boot staging directory.' }
     Set-Content -Path 'W:\Temp\firstboot-progress.json' -Value '{}' -Encoding ascii
     Set-Content -Path 'W:\Temp\firstboot.lock' -Value '' -Encoding ascii
     foreach ($f in Get-FirstBootFileNames | Where-Object { $_ -ne 'deployed.json' }) { Protect-StagedItem -Path "W:\Temp\$f" }

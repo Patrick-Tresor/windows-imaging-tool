@@ -29,7 +29,7 @@ function Show-AppPackEditor {
     $win = $form.Window
     $e = $form.Controls
     $win.Title = if ($isNew) { 'New application' } else { "Application: $Name" }
-    $state = @{ Saved = $null; Template = $null; AppFolder = if ($isNew) { $null } else { Join-Path $appRoot $Name } }
+    $state = @{ Saved = $null; AppFolder = if ($isNew) { $null } else { Join-Path $appRoot $Name } }
     $templates = @(Get-AppTemplates)
 
     # --- Choices -------------------------------------------------------------------------------------------
@@ -54,9 +54,11 @@ function Show-AppPackEditor {
 
     # --- Load ------------------------------------------------------------------------------------------------
     $rules = [Collections.ObjectModel.ObservableCollection[DetectionRow]]::new()
+    $folderNote = { $e.TxtFolderNote.Text = if ($state.Name) { "Saved in Applications\$($state.Name)" } else { '' } }
     $load = {
         param($d)
-        $e.TxtName.Text = $d.name
+        $state.Name = $d.name
+        & $folderNote
         $e.TxtDisplayName.Text = $d.displayName
         $e.TxtVersion.Text = $d.version
         $e.TxtPublisher.Text = $d.publisher
@@ -79,28 +81,21 @@ function Show-AppPackEditor {
     }
     & $load $def
     $e.GridRules.ItemsSource = $rules
-    $e.TxtName.IsEnabled = $isNew
     # One Name box: the folder under Applications follows it for a new application, and stays once saved.
-    $folderNote = { $e.TxtFolderNote.Text = if ($e.TxtName.Text) { "Saved in Applications\$($e.TxtName.Text)" } else { '' } }
     $e.TxtDisplayName.Add_TextChanged({
-        if ($isNew -and $e.TxtDisplayName.IsKeyboardFocusWithin) { $e.TxtName.Text = ($e.TxtDisplayName.Text -replace '[^A-Za-z0-9._-]+', '-').Trim('-') }
-        & $folderNote
+        if ($isNew -and $e.TxtDisplayName.IsKeyboardFocusWithin) {
+            $state.Name = ($e.TxtDisplayName.Text -replace '[^A-Za-z0-9._-]+', '-').Trim('-')
+            & $folderNote
+        }
     })
-    $e.TxtName.Add_TextChanged({ & $folderNote })
-    & $folderNote
     $e.CmbInstaller.ItemsSource = @(& $folderFiles)
     if ($isNew -and $SuggestedName) {
-        # Rebuilding an imported .spk pack by name: preselect its template.
+        # A missing application in an answer file already has a name. Preselect its template.
         $t = Find-AppTemplate -Name $SuggestedName -Templates $templates
         if ($t) { $e.CmbTemplate.SelectedIndex = [array]::IndexOf(@($templates), $t) + 1 }
     }
 
     # --- Behaviour -------------------------------------------------------------------------------------------
-    $e.LstSections.Add_SelectionChanged({
-        for ($i = 0; $i -lt 4; $i++) { $e["Sec$i"].Visibility = if ($i -eq $e.LstSections.SelectedIndex) { 'Visible' } else { 'Collapsed' } }
-    })
-    $e.LstSections.SelectedIndex = 0
-
     $collect = {
         $e.GridRules.CommitEdit('Row', $true) | Out-Null
         $n = 0
@@ -124,13 +119,16 @@ function Show-AppPackEditor {
             skipIfDetected   = $true             # always skipped when every detection rule matches
             notes            = "$($state.Notes)"
         }
-        ConvertTo-AppDefinition -Name $e.TxtName.Text.Trim() -Json $json
+        ConvertTo-AppDefinition -Name $state.Name.Trim() -Json $json
     }
 
     $applyInfo = {
         # Fills the empty fields (and the command and detection when there are none) from an inspected installer.
         param($info)
-        if ($isNew -and ($e.TxtName.Text -in '', 'NewApp')) { $e.TxtName.Text = ($info.DisplayName -replace '[^A-Za-z0-9._-]+', '-').Trim('-') }
+        if ($isNew -and ($state.Name -in '', 'NewApp')) {
+            $state.Name = ($info.DisplayName -replace '[^A-Za-z0-9._-]+', '-').Trim('-')
+            & $folderNote
+        }
         if (-not $e.TxtDisplayName.Text -or $e.TxtDisplayName.Text -eq 'NewApp') { $e.TxtDisplayName.Text = $info.DisplayName }
         if ($info.Version) { $e.TxtVersion.Text = $info.Version }
         if ($info.Publisher -and -not $e.TxtPublisher.Text) { $e.TxtPublisher.Text = $info.Publisher }
@@ -186,12 +184,11 @@ function Show-AppPackEditor {
     $applyTemplate = {
         $t = Get-PickedTemplate -Controls $e -Templates $templates
         if (-not $t) { return }
-        $typed = $e.TxtName.Text.Trim()
+        $typed = $state.Name.Trim()
         $name = if (-not $isNew) { $Name } elseif ($typed -and $typed -ne 'NewApp') { $typed } else { $t.name }
         # No installer picked and the template has a download: the PC downloads it at first boot.
         $online = -not $e.TxtSource.Text.Trim() -and -not $e.CmbInstaller.Text.Trim() -and $t.PSObject.Properties['download'] -and $t.download.url
         $d = New-AppDefinitionFromTemplate -Template $t -Installer $e.CmbInstaller.Text.Trim() -Name $name -Online:$online
-        $state.Template = $t
         if (-not $d.version) { $d.version = $e.TxtVersion.Text.Trim() }
         if (-not $d.command -and $e.CmbInstaller.Text) {
             # Templates without known switches: use the inspected installer type.
@@ -241,8 +238,8 @@ function Show-AppPackEditor {
             if ($warnings -and [Windows.MessageBox]::Show($win, "$($warnings -join "`n")`n`nSave anyway?", 'Application', 'YesNo', 'Warning') -ne 'Yes') { return }
             $win.Cursor = 'Wait'
             try {
-                $dest = if ($isNew) { New-Application -ContentRoot $ContentRoot -Name $d.name -Source $src -Definition $d }
-                        else { Save-Application -ContentRoot $ContentRoot -Definition $d -Source $src }
+                if ($isNew) { $null = New-Application -ContentRoot $ContentRoot -Name $d.name -Source $src -Definition $d }
+                else { $null = Save-Application -ContentRoot $ContentRoot -Definition $d -Source $src }
             } finally { $win.Cursor = $null }
             $state.Saved = $d.name
             $win.Close()

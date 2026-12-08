@@ -415,7 +415,6 @@ function Resolve-JoinAccount {
 
 # FirstBoot.ps1's backup start: a SYSTEM task at startup, created in specialize (New-UnattendXml).
 $script:FirstBootTaskName = 'ImagingTool\FirstBoot'
-function Get-FirstBootTaskName { $script:FirstBootTaskName }
 function Get-FirstBootTaskCommand {
     # Five minutes after startup, so SetupComplete.cmd, when Windows runs it, starts FirstBoot.ps1 first.
     "schtasks.exe /Create /F /TN `"$script:FirstBootTaskName`" /SC ONSTART /DELAY 0005:00 /RU SYSTEM /RL HIGHEST /TR `"powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Temp\FirstBoot.ps1 -FromTask`""
@@ -845,5 +844,5 @@ function Get-DeployShareProblems {
 
 Export-ModuleMember -Function ConvertTo-LanguageList, Get-LanguagePackPlan, Get-DeployShareProblems, Read-AnswerFile, Get-ComputerNameExample, Get-AnswerFileNames, Get-AnswerFileUsage, Join-ContentPath, Test-AnswerFile, Resolve-ComputerName, Get-WmiNamingValue, Test-UsableSerial, Select-UsableSerial, Get-PcSerial,
     ConvertFrom-SecretBytes, Resolve-JoinAccount, New-UnattendXml, Test-UnattendXml, Test-UnattendComputerName,
-    Test-ProductKeyValue, Test-TimeZoneId, Get-FirstBootTaskName, Get-FirstBootTaskCommand, New-FirstBootPlan, Get-AppDefinition, Export-AnswerFile,
+    Test-ProductKeyValue, Test-TimeZoneId, Get-FirstBootTaskCommand, New-FirstBootPlan, Get-AppDefinition, Export-AnswerFile,
     Join-InputLocale, Get-DefaultKeyboardId, Get-RegionalSettings

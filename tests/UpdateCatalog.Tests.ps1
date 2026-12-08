@@ -88,6 +88,9 @@ finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyCon
 $script = Get-Content -Raw (Join-Path $repo 'src/Update-OfflineImage.ps1')
 Assert-Equal ($script -match 'Save-LatestCumulativeUpdate') $true 'Update-OfflineImage -LatestUpdate downloads the update'
 $window = Get-Content -Raw (Join-Path $repo 'src/Console/UpdateImage.ps1')
-Assert-Equal ($window -match '\$latest = \$true') $true 'Update image always looks for the latest cumulative update'
+[xml]$layout = Get-Content -Raw (Join-Path $repo 'src/Console/UpdateImage.xaml')
+$latest = $layout.SelectSingleNode('//*[@*[local-name()="Name"]="ChkLatestUpdate"]')
+Assert-Equal ($latest.GetAttribute('IsChecked') -eq 'True' -and $latest.ParentNode.LocalName -eq 'Expander') $true 'catalog lookup defaults on and can be changed under Advanced update sources'
+Assert-Equal ($window -match 'ChkLatestUpdate\.IsChecked') $true 'Update image uses the operator''s catalog lookup choice'
 
 Complete-Tests

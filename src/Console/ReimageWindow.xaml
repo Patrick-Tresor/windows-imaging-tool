@@ -9,7 +9,7 @@
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
           <Button x:Name="BtnReimageGo" Content="Erase and reimage" Style="{StaticResource Primary}" IsEnabled="False"/>
-          <Button x:Name="BtnReimageCancel" Content="Cancel" Margin="0" IsCancel="True"/>
+          <Button Content="Cancel" Margin="0" IsCancel="True"/>
         </StackPanel>
         <TextBlock x:Name="TxtReimageProblem" VerticalAlignment="Center" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" Margin="0,0,12,0"/>
       </DockPanel>

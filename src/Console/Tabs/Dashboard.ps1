@@ -1,18 +1,226 @@
 # Dashboard tab of the admin console. Dot-sourced by ImagingConsole.ps1 at script scope, after the shared
 # helpers and loaders, so it uses $ui, $window, $script:root and every function defined there.
 
-# The count boxes filter the list (PCs listed: all; History: deployments removed or cleared from here, a box like the
-# others since 2026-12-06, no separate button).
-foreach ($card in $ui.CardDashRunning, $ui.CardDashSucceeded, $ui.CardDashWarning, $ui.CardDashFailed, $ui.CardDashTotal, $ui.CardDashHistory) {
-    $card.Add_MouseLeftButtonUp({ param($sender, $e) Invoke-Safely { $script:dashFilter = "$($sender.Tag)"; Update-Dashboard } })
+function Get-DashboardFolder {
+    if (-not (Test-ContentRoot $script:root)) { return $null }
+    Get-StatusFolder -ContentRoot $script:root -Settings (Get-DeploySettings -ContentRoot $script:root)
 }
+
+function Import-StickDashboard([string]$Folder) {
+    # PCs deployed from a USB stick with no network folder to report to left their status on the stick: move it into
+    # the dashboard whenever a DEPLOY stick is plugged into this PC. Never fails the refresh.
+    $n = 0
+    foreach ($stick in Get-DeployStickRoots) {
+        try { $n += Import-StickDeployStatus -StickRoot $stick -Folder $Folder -LogFolder (Join-Path $script:root 'Logs') }
+        catch { Set-Status "Could not read the deployments on the USB stick $stick : $($_.Exception.Message)" }
+    }
+    if ($n) {
+        Set-Status "Added $n deployment(s) from the USB stick to the dashboard"
+    }
+}
+
+$script:dashFilter = 'All'
+$script:dashboardLive = @()
+$script:dashboardHistory = @()
+$script:deploymentStatusCache = @{}
+
+function Get-ConsoleDeploymentRows {
+    param([switch]$Housekeeping)
+    $folder = Get-DashboardFolder
+    if ($folder -and $Housekeeping) { Import-StickDashboard $folder }
+    $live = @(if ($folder) { Get-DeploymentStatus -Folder $folder -Cache $script:deploymentStatusCache })
+    if ($Housekeeping) {
+        $expired = @(Get-ExpiredDeployments -Rows $live)
+        if ($expired) { Remove-DeploymentStatus -Rows $expired; $live = @($live | Where-Object { $expired -notcontains $_ }) }
+    }
+    $history = @(if (Test-ContentRoot $script:root) {
+        Get-DeploymentHistoryRows -ContentRoot $script:root -DashboardLogFiles @($live | ForEach-Object LogFile)
+    })
+    [pscustomobject]@{ Live = $live; History = $history }
+}
+function Update-Dashboard {
+    $data = Get-ConsoleDeploymentRows -Housekeeping
+    $script:dashboardLive = $data.Live
+    $script:dashboardHistory = $data.History
+    $sum = Get-DeploymentSummary -Rows $data.Live
+    $counts = @{ Running = $sum.Running; Succeeded = $sum.Succeeded; Warning = $sum.Warning; Attention = $sum.Failed
+        All = $sum.Total; History = $data.History.Count }
+    foreach ($item in $ui.CmbDashStatus.Items) {
+        $item.Content = '{0} ({1})' -f $item.ToolTip, $counts[[string]$item.Tag]
+    }
+    Show-DashboardNotices -Rows $data.Live
+
+    # One Last seen: the agent's last check-in (by serial) when it is newer than the deployment's last report,
+    # otherwise that report; and the address the agent has now.
+    $checkIns = Get-ConsoleAgentCheckIns
+    Send-AgentUpdates $checkIns
+    Update-DashboardAgentRows @($checkIns)
+}
+
+function Update-DashboardAgentRows([object[]]$CheckIns) {
+    # Agents gone quiet for over a day: a reimage or an app install would not reach those PCs.
+    $silent = @(Get-SilentAgents -CheckIns @($checkIns))
+    $ui.TxtDashAgents.Text = if ($silent) {
+        $names = @($silent | Select-Object -First 6 | ForEach-Object { "$($_.computerName) ($("$($_.LastSeenText)".ToLowerInvariant()))" })
+        "$($silent.Count) agent(s) have not checked in for over a day: $($names -join ', ')$(if ($silent.Count -gt 6) { ', ...' }). The PC is off or its agent stopped."
+    } else { '' }
+    $ui.TxtDashAgents.Visibility = if ($silent) { 'Visible' } else { 'Collapsed' }
+    $index = Get-AgentCheckInIndex -CheckIns @($checkIns)
+    foreach ($r in @($script:dashboardLive) + @($script:dashboardHistory)) {
+        $a = if ($r.Serial) { Find-AgentCheckIn -Index $index -Serial "$($r.Serial)" } else { $null }
+        $seen = if ($a -and $a.LastSeen -and (-not $r.Updated -or $a.LastSeen -gt $r.Updated)) { $a.LastSeenText }
+                elseif ($r.Updated) { Format-AgentLastSeen -LastSeen $r.Updated } else { '' }
+        $r | Add-Member -NotePropertyName LastSeenText -NotePropertyValue $seen -Force
+        if (-not $r.PSObject.Properties['ReportedIpAddress']) { $r | Add-Member -NotePropertyName ReportedIpAddress -NotePropertyValue "$($r.IpAddress)" }
+        $address = if ($a -and $a.Online -and $a.ipAddress) { "$($a.ipAddress)" } else { $r.ReportedIpAddress }
+        $r | Add-Member -NotePropertyName IpAddress -NotePropertyValue $address -Force
+        $r | Add-Member -NotePropertyName Agent -NotePropertyValue $a -Force
+        # The Status column: the step while it deploys, the state once it ends; the tooltip has both and the percent.
+        $step = "$(if ($r.PSObject.Properties['Step']) { $r.Step })"
+        $text = switch ("$($r.State)") { 'Running' { $step } 'Stalled' { "Stalled: $step" } default { "$($r.State)" } }
+        $r | Add-Member -NotePropertyName StatusText -NotePropertyValue $text -Force
+        $r | Add-Member -NotePropertyName StatusTip -NotePropertyValue ("$($r.State): $step ($($r.Percent) %)".Replace(':  (', ': (')) -Force
+    }
+
+    Show-DashboardRows
+}
+
+function Show-DashboardRows {
+    $selectedId = $ui.GridDash.SelectedItem.Id
+    $rows = $script:dashboardLive
+    if ($script:dashFilter -eq 'History') { $rows = $script:dashboardHistory }
+    else {
+        $states = @(Get-DashboardFilterStates $script:dashFilter)
+        if ($states) { $rows = @($rows | Where-Object State -in $states) }
+    }
+    $script:rowsDash = @($rows)
+    Set-ListFilter -Grid $ui.GridDash -Rows $script:rowsDash -Box $ui.TxtFilterDash
+    if ($selectedId) { $ui.GridDash.SelectedItem = $ui.GridDash.ItemsSource | Where-Object Id -eq $selectedId | Select-Object -First 1 }
+    Update-DashboardDetail
+}
+
+function Get-DashboardFilterStates([string]$Filter) {
+    switch ($Filter) {
+        'Running'   { 'Running' }
+        'Succeeded' { 'Succeeded' }
+        'Warning'   { 'Warning' }
+        'Attention' { 'Failed', 'Stalled', 'Not ready' }
+    }
+}
+
+function Update-DashboardDetail {
+    $r = $ui.GridDash.SelectedItem
+    $history = $r -and $r.PSObject.Properties['IsHistory']
+    if (-not $r) {
+        $ui.TxtDashVerdict.Text = 'Select a PC to see its details.'; $ui.TxtDashInfo.Text = ''
+        $ui.LstDashChecks.ItemsSource = $null; $ui.TxtDashLog.Text = ''; return
+    }
+    if ($history) {
+        $ui.TxtDashVerdict.Text = "Final log of $($r.Serial), $($r.State), $($r.Started.ToString('yyyy-MM-dd HH:mm'))"
+        $ui.TxtDashInfo.Text = ''
+        $ui.LstDashChecks.ItemsSource = $null
+        Set-DashboardLogVisible $true
+    } else {
+        $name = (@($r.ComputerName, $(if ($r.Model) { "($($r.Model))" })) | Where-Object { $_ }) -join ' '
+        $ui.TxtDashVerdict.Text = (@($name, $(if ($r.Result) { $r.Result } else { $r.StatusText })) | Where-Object { $_ }) -join ' - '
+        $info = @()
+        if ($r.Serial)     { $info += "Serial $($r.Serial)" }
+        if ($r.AnswerFile) { $info += "Answer file $($r.AnswerFile)" }
+        if ($r.MacAddress) { $info += "MAC $($r.MacAddress)" }
+        if ($r.Phase)      { $info += "Phase $($r.Phase)" }
+        if ($r.Updated)    { $info += "Updated $($r.Updated.ToString('yyyy-MM-dd HH:mm'))" }
+        if ($r.Checked)    { $info += "Checked $($r.Checked.ToString('yyyy-MM-dd HH:mm'))" }
+        if ($r.Agent -and $r.Agent.PSObject.Properties['job'] -and $r.Agent.job -and $r.Agent.job.state) {
+            $info += "Agent job: $($r.Agent.job.action) $($r.Agent.job.state)$(if ($r.Agent.job.message) { " ($($r.Agent.job.message))" })"
+        }
+        $ui.TxtDashInfo.Text = $info -join '    '
+        $lines = @(Get-DeployChecklist -Row $r)
+        if ($r.Message)  { $lines = @([pscustomobject]@{ Item = 'Error'; Result = 'Failed'; Detail = "$($r.Message)" }) + $lines }
+        if ($r.Warnings) { $lines += [pscustomobject]@{ Item = 'Warnings'; Result = 'Warning'; Detail = "$($r.Warnings)" } }
+        if (-not $lines) { $lines = @([pscustomobject]@{ Item = 'Progress'; Result = 'Info'; Detail = "$($r.StatusText) ($($r.Percent) %)" }) }
+        $ui.LstDashChecks.ItemsSource = $lines
+        # The details only; the whole log opens with Open log (History shows the final log here).
+        Set-DashboardLogVisible $false
+    }
+    if ($ui.TxtDashLog.Visibility -eq 'Visible') {
+        $text = if ($r.LogPath) { try { [IO.File]::ReadAllText($r.LogPath) } catch { '' } } else { 'No log reported yet.' }
+        if ($text -ne $ui.TxtDashLog.Text) { $ui.TxtDashLog.Text = $text; $ui.TxtDashLog.ScrollToEnd() }
+    }
+}
+
+function Set-DashboardLogVisible([bool]$Show) {
+    $ui.TxtDashLog.Visibility = if ($Show) { 'Visible' } else { 'Collapsed' }
+    $ui.ScrDashChecks.Visibility = if ($Show) { 'Collapsed' } else { 'Visible' }
+}
+
+#region Dashboard notices
+
+# A Windows notification (tray balloon: it needs no Start menu shortcut) and a flashing taskbar button when a PC
+# finishes or fails, while the console is not in front on the Dashboard.
+$script:dashLastStates = $null
+$script:dashNotifyIcon = $null
+# Deploy Settings > Tell me > Nowhere (console.json deployNotices = off): no notification, no flashing button.
+$script:deployNoticesOff = $config.PSObject.Properties['deployNotices'] -and "$($config.deployNotices)" -eq 'off'
+Add-Type -Namespace ImagingTool -Name TaskbarFlash -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)] public struct FLASHWINFO { public uint cbSize; public IntPtr hwnd; public uint dwFlags; public uint uCount; public uint dwTimeout; }
+[DllImport("user32.dll")] public static extern bool FlashWindowEx(ref FLASHWINFO pwfi);
+public static void Flash(IntPtr hwnd) {
+    FLASHWINFO f = new FLASHWINFO(); f.cbSize = (uint)Marshal.SizeOf(f); f.hwnd = hwnd; f.dwFlags = 3 | 12; f.uCount = 0; f.dwTimeout = 0;
+    FlashWindowEx(ref f);
+}
+'@ -ErrorAction SilentlyContinue
+
+function Show-DashboardNotices([object[]]$Rows) {
+    $notices = @(Get-DeployNotices -Rows $Rows -Previous $script:dashLastStates)
+    $script:dashLastStates = @{}
+    foreach ($r in $Rows) { $script:dashLastStates["$($r.Id)"] = "$($r.State)" }
+    if (-not $notices -or $script:deployNoticesOff) { return }
+    if ($window.IsActive -and $ui.Tabs.SelectedItem -eq $ui.TabDashboard) { return }
+    try {
+        if (-not $script:dashNotifyIcon) {
+            $icon = New-Object Windows.Forms.NotifyIcon
+            $ico = Join-Path $srcDir 'Assets\logo.ico'
+            $icon.Icon = if (Test-Path $ico) { New-Object Drawing.Icon $ico } else { [Drawing.SystemIcons]::Information }
+            $icon.Text = 'Imaging Console'
+            $icon.Add_BalloonTipClicked({ Invoke-Safely { Open-DashboardFromNotice } })
+            $icon.Add_MouseClick({ Invoke-Safely { Open-DashboardFromNotice } })
+            $script:dashNotifyIcon = $icon
+        }
+        $script:dashNotifyIcon.Visible = $true
+        $n = $notices[-1]
+        $title = if ($notices.Count -gt 1) { "$($notices.Count) PCs finished or need attention" } else { $n.Title }
+        $text = if ($notices.Count -gt 1) { ($notices | ForEach-Object Title) -join "`n" } else { $n.Text }
+        $script:dashNoticeId = $n.Id
+        $script:dashNotifyIcon.ShowBalloonTip(10000, $title, $(if ($text) { $text } else { ' ' }), $(if (@($notices | Where-Object Bad)) { 'Warning' } else { 'Info' }))
+    } catch { }
+    try {
+        if (-not $window.IsActive) { [ImagingTool.TaskbarFlash]::Flash((New-Object Windows.Interop.WindowInteropHelper $window).Handle) }
+    } catch { }
+}
+
+function Open-DashboardFromNotice {
+    if ($window.WindowState -eq 'Minimized') { $window.WindowState = 'Normal' }
+    [void]$window.Activate()
+    $ui.Tabs.SelectedItem = $ui.TabDashboard
+    if ($script:dashNoticeId) {
+        $row = @($ui.GridDash.ItemsSource | Where-Object { "$($_.Id)" -eq $script:dashNoticeId })[0]
+        if ($row) { $ui.GridDash.SelectedItem = $row; $ui.GridDash.ScrollIntoView($row) }
+    }
+}
+
+#endregion
+
+$ui.CmbDashStatus.Add_SelectionChanged({
+    Invoke-Safely {
+        $script:dashFilter = "$($ui.CmbDashStatus.SelectedItem.Tag)"
+        Show-DashboardRows
+    }
+})
 $ui.BtnDashExport.Add_Click({ Invoke-Safely {
     # Every deployment, on the Dashboard and in History, to a CSV for Excel (its list separator: ; on a French PC).
     if (-not (Test-RootReady)) { return }
-    $folder = Get-DashboardFolder
-    $live = @(if ($folder) { Get-DeploymentStatus -Folder $folder })
-    $history = @(Get-DeploymentHistoryRows -ContentRoot $script:root -DashboardLogFiles @($live | ForEach-Object LogFile))
-    $report = @(ConvertTo-DeploymentReportRows -Rows (@($live) + @($history)))
+    $deployments = Get-ConsoleDeploymentRows
+    $report = @(ConvertTo-DeploymentReportRows -Rows (@($deployments.Live) + @($deployments.History)))
     if (-not $report) { Show-Error 'There is no deployment to export yet.'; return }
     $dlg = New-Object Microsoft.Win32.SaveFileDialog
     $dlg.Filter = 'CSV file (*.csv)|*.csv'
@@ -34,9 +242,9 @@ function Show-DashPcOnComputers {
     if (-not $r -or -not $r.ComputerName) { return }
     $name = "$($r.ComputerName)".ToUpperInvariant()
     $ui.Tabs.SelectedItem = $ui.TabComputers
-    if (@($ui.GridAd.ItemsSource | Where-Object { "$($_.Name)" -eq $name })) { Select-AdRow $name; return }
+    if (@($script:rowsAd | Where-Object Name -eq $name)) { Select-AdRow $name; return }
     # Not listed yet: searched in the background, selected when the list shows.
-    $ui.TxtFilterAd.Text = $name
+    $ui.TxtAdSearch.Text = $name
     Search-AdComputers -Select $name
 }
 
@@ -58,7 +266,7 @@ $dashLive = { param($r) [bool]($r -and -not $r.PSObject.Properties['IsHistory'])
     @{ Header = 'Open log'; Click = { Open-DashLog }; When = { param($r) [bool]($r -and $r.LogPath) } }
     @{ Header = 'Deploy history'; Click = { Show-DashDeployHistory }; When = { param($r) [bool]($r -and ($r.Serial -or $r.ComputerName)) }
        ToolTip = 'Every deployment of this PC: date, result, answer file, image and time. The same window as Look up > Deploy history on the Computers tab.' }
-    @{ Header = 'Reimage...'; Click = { Show-DashPcOnComputers }; Data = $dashLive
+    @{ Header = 'Open in Computers'; Click = { Show-DashPcOnComputers }; Data = $dashLive
        ToolTip = 'Opens this PC on the Computers tab, where you choose the answer file and reimage it.'
        When = { param($r, $live) [bool]((& $live $r) -and $r.ComputerName -and $r.State -ne 'Running') } }
     @{ Separator = $true }
@@ -66,43 +274,56 @@ $dashLive = { param($r) [bool]($r -and -not $r.PSObject.Properties['IsHistory'])
 ))
 Add-RowDeleteKey -DataGrid $ui.GridDash -Action { Remove-DashRow }
 
-$ui.BtnDashOpen.Add_Click({ Invoke-Safely {
+$ui.BtnDashActions.ContextMenu = New-Object Windows.Controls.ContextMenu
+$openStatusFolder = New-Object Windows.Controls.MenuItem -Property @{ Header = 'Open status folder' }
+[void]$ui.BtnDashActions.ContextMenu.Items.Add($openStatusFolder)
+$ui.BtnDashActions.Add_Click({
+    $menu = $ui.BtnDashActions.ContextMenu
+    $menu.PlacementTarget = $ui.BtnDashActions
+    $menu.IsOpen = $true
+})
+$openStatusFolder.Add_Click({ Invoke-Safely {
     if (-not (Test-RootReady)) { return }
     $folder = Get-DashboardFolder
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
     Invoke-Item $folder
 } })
 
-# Live refresh while the Dashboard tab is open. Errors go to the status bar, not a dialog every 10 seconds.
-$script:dashTimer = [Windows.Threading.DispatcherTimer]::new()
-$script:dashTimer.Interval = [timespan]::FromSeconds(10)
-$script:dashTick = 0
-$script:dashTimer.Add_Tick({
-    $script:dashTick++
-    if ($ui.Tabs.SelectedItem -eq $ui.TabComputers -and -not ($script:dashTick % 3)) {
-        try { Update-AdRowsLive } catch { Set-Status "Computers refresh failed: $($_.Exception.Message)" }
-    }
-    if ($ui.Tabs.SelectedItem -ne $ui.TabDashboard) {
-        # On another tab: every 30 seconds, only look for PCs that finished or failed, to tell you.
-        if ($script:dashTick % 3) { return }
-        try { $f = Get-DashboardFolder; if ($f) { Show-DashboardNotices -Rows @(Get-DeploymentStatus -Folder $f) } } catch { }
-        return
-    }
-    try { Update-Dashboard } catch { Set-Status "Dashboard refresh failed: $($_.Exception.Message)" }
-})
-$script:dashTimer.Start()
-# Close to real time: every 3 seconds, while the Dashboard or Computers tab is open, a new check-in refreshes it.
-$script:agentTimer = [Windows.Threading.DispatcherTimer]::new()
-$script:agentTimer.Interval = [timespan]::FromSeconds(3)
-$script:agentTimer.Add_Tick({
-    $tab = $ui.Tabs.SelectedItem
-    if ($tab -ne $ui.TabComputers -and $tab -ne $ui.TabDashboard) { return }
+# Coordinate periodic refreshes without resetting the selection or blocking inactive views.
+$script:consoleRefreshTimer = [Windows.Threading.DispatcherTimer]::new()
+$script:consoleRefreshTimer.Interval = [timespan]::FromSeconds(1)
+$script:nextConsoleRefresh = @{}
+$script:consoleRefreshTimer.Add_Tick({
     try {
-        if (-not (Test-AgentFolderChanged)) { return }
-        if ($tab -eq $ui.TabComputers) { Update-AdRowsLive } else { Update-Dashboard }
+        $tab = $ui.Tabs.SelectedItem
+        $now = Get-Date
+        if ($tab -eq $ui.TabMedia -and $script:nextConsoleRefresh.Usb -le $now) {
+            $script:nextConsoleRefresh.Usb = $now.AddSeconds(5)
+            try { Update-UsbDisks }
+            catch {
+                $script:nextConsoleRefresh.Usb = $now.AddSeconds(15)
+                Set-Status "USB device refresh failed. Retrying: $($_.Exception.Message)"
+            }
+        }
+        if ($tab -eq $ui.TabDashboard -and $script:nextConsoleRefresh.Dashboard -le $now) {
+            $script:nextConsoleRefresh.Dashboard = $now.AddSeconds(10)
+            Update-Dashboard
+        } elseif ($tab -ne $ui.TabDashboard -and $script:nextConsoleRefresh.Notices -le $now) {
+            $script:nextConsoleRefresh.Notices = $now.AddSeconds(30)
+            $folder = Get-DashboardFolder
+            if ($folder) { Show-DashboardNotices -Rows @(Get-DeploymentStatus -Folder $folder -Cache $script:deploymentStatusCache) }
+        }
+        if ($tab -eq $ui.TabComputers -and $script:nextConsoleRefresh.Computers -le $now) {
+            $script:nextConsoleRefresh.Computers = $now.AddSeconds(30)
+            Update-AdRowsLive
+        }
+        if ($tab -in @($ui.TabDashboard, $ui.TabComputers) -and $script:nextConsoleRefresh.Agents -le $now) {
+            $script:nextConsoleRefresh.Agents = $now.AddSeconds(3)
+            Start-ConsoleAgentRefresh
+        }
     } catch { Set-Status "Refresh failed: $($_.Exception.Message)" }
 })
-$script:agentTimer.Start()
+$script:consoleRefreshTimer.Start()
 # The "Filter rows" boxes: narrow the grid as you type; the full list stays in the $script:rows* variable.
 $ui.TxtFilterDrivers.Add_TextChanged({ Set-ListFilter -Grid $ui.GridDrivers -Rows $script:rowsDrivers -Box $ui.TxtFilterDrivers })
 $ui.TxtFilterLibrary.Add_TextChanged({ Set-ListFilter -Grid $ui.GridLibrary -Rows $script:rowsLibrary -Box $ui.TxtFilterLibrary })
@@ -148,17 +369,6 @@ $window.Dispatcher.Add_UnhandledException({
 })
 # Progress windows hide instead of closing while their work runs; when the console closes, they close with it.
 $window.Add_Closing({ $script:ConsoleClosing = $true })
-$window.Add_Closed({ Close-ProgressHub })
+$window.Add_Closed({ Close-ProgressHub; Close-ConsoleCalls })
 $window.Add_Closed({ if ($script:dashNotifyIcon) { try { $script:dashNotifyIcon.Visible = $false; $script:dashNotifyIcon.Dispose() } catch { } } })
-$window.Add_Closed({ $script:dashTimer.Stop(); $script:agentTimer.Stop(); $script:scanTimer.Stop(); $script:stickTimer.Stop(); Stop-AdOnlineCheck; Stop-AdSearch })
-
-# A stick can be plugged in at any time: look every 5 seconds (DriveInfo only, no disk queries).
-$script:stickTimer = [Windows.Threading.DispatcherTimer]::new()
-$script:stickTimer.Interval = [timespan]::FromSeconds(5)
-$script:usbKey = Get-RemovableDriveKey
-$script:stickTimer.Add_Tick({ try {
-    Update-StickButton
-    $k = Get-RemovableDriveKey
-    if ($k -ne $script:usbKey) { $script:usbKey = $k; Update-UsbDisks }
-} catch { $script:stickTimer.Stop(); Set-Status "USB stick version check failed: $($_.Exception.Message)" } })
-$script:stickTimer.Start()
+$window.Add_Closed({ $script:consoleRefreshTimer.Stop(); Stop-AdOnlineCheck; Stop-AdSearch })

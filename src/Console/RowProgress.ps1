@@ -26,7 +26,7 @@ function Start-RowJob {
         $Owner = $script:window
     )
     $ctx = Show-BuildProgress -Owner $Owner -ProgressFile $Job.ProgressFile -LogPath $Job.LogPath -Process $Job.Process -Title $Title `
-        -Noun $Noun -Hidden -RemoveWhenDoneSeconds 5 -NoWindow -OnFinished $OnFinished -OnUpdate { param($j) Update-RowJobs -Grid $j.RowTarget.Grid }
+        -Noun $Noun -RemoveWhenDoneSeconds 5 -NoWindow -OnFinished $OnFinished -OnUpdate { param($j) Update-RowJobs -Grid $j.RowTarget.Grid }
     $ctx.RowTarget = @{ Grid = $Grid; Keys = @($Keys); Column = $Column; FailedWord = $FailedWord }
     $ctx.Dismissed = @{}
     Update-RowJobs -Grid $Grid
@@ -227,6 +227,7 @@ function Add-RowMenu {
         $row = $t.DataGrid.SelectedItem
         foreach ($e in $t.Entries) {
             $m = $e.MenuItem
+            $m.Visibility = if ($e.VisibleWhen -and -not [bool]$(try { & $e.VisibleWhen $t.DataGrid $row $e.Data } catch { $false })) { 'Collapsed' } else { 'Visible' }
             $m.IsEnabled = if ($e.When) { [bool]$(try { & $e.When $row $e.Data } catch { $false }) } else { [bool]$row }
             if ($e.Text) { $m.Header = try { & $e.Text $row $e.Data } catch { $e.Header } }
         }
@@ -258,7 +259,7 @@ function Add-RowMenuItem {
     $m = New-Object Windows.Controls.MenuItem -Property @{ Header = $Item.Header }
     if ($Item.ToolTip) { $m.ToolTip = $Item.ToolTip; [Windows.Controls.ToolTipService]::SetShowOnDisabled($m, $true) }
     [void]$into.Add($m)
-    [void]$Menu.Tag.Entries.Add(@{ MenuItem = $m; Header = $Item.Header; When = $Item.When; Text = $Item.Text; Data = $Item.Data })
+    [void]$Menu.Tag.Entries.Add(@{ MenuItem = $m; Header = $Item.Header; When = $Item.When; VisibleWhen = $Item.VisibleWhen; Text = $Item.Text; Data = $Item.Data })
     if ($Item.Items) {
         foreach ($c in @($Item.Items | Where-Object { $_ })) { Add-RowMenuItem -Menu $Menu -Item $c -Parent $m }
         return

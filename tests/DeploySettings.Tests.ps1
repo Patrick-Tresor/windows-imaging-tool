@@ -64,7 +64,7 @@ try {
     Assert-Equal (Get-SharePassword -ContentRoot $root) 'Old-Pass1' 'saving again keeps the password'
     $r = Save-DeploySettingsPage -ContentRoot $root -SharePath '\\SRV01\Deploy' -ShareUser 'CORP\svc-deploy' -NewPassword 'N3w-Pass!'
     Assert-Equal $r.MediaOutOfDate $true 'a new password means the stick needs updating'
-    Assert-Equal ("$((Get-DeploySettings -ContentRoot $root).winpeChangedAt)" -match '^\d{4}-\d\d-\d\d \d\d:\d\d$') $true 'and the time of that change is saved, for the stick banner'
+    Assert-Equal ("$((Get-DeploySettings -ContentRoot $root).winpeChangedAt)" -match '^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{7}$') $true 'the setting change time has enough precision to distinguish saves within a minute'
     Assert-Equal (Get-SharePassword -ContentRoot $root) 'N3w-Pass!' 'the typed password is saved'
 
     # deploy-settings.json copied to a new content root (new key, Patrick 2026-12-07): the old password can't be read,
@@ -98,6 +98,35 @@ try {
     $s = Get-DeploySettings -ContentRoot $root
     Assert-Equal "$($s.share.path)|$($s.share.user)" '\\SRV01\Deploy|CORP\svc-deploy' 'the share is saved'
     Assert-Equal $r.MediaOutOfDate $true 'which WinPE reads, so the stick needs updating'
+
+    $share = @{ ContentRoot = $root; SharePath = '\\SRV01\Deploy'; ShareUser = 'CORP\svc-deploy' }
+    $settingsTime = $s.winpeChangedAt
+    $r = Save-DeploySettingsPage @share -Options @{ VersionsToKeep = 3 }
+    $s = Get-DeploySettings -ContentRoot $root
+    Assert-Equal $s.versionsToKeep 3 'the version retention choice is saved with the other settings'
+    Assert-Equal $r.MediaOutOfDate $false 'image-retention changes do not need a WinPE rebuild'
+    Assert-Equal $s.winpeChangedAt $settingsTime 'retention-only saves preserve the WinPE change time'
+
+    $options = @{
+        MaxAtOnce = 5
+        IgnoreDevices = @('Test device')
+        Network = [pscustomobject]@{ signIn = $true; serverNames = @('radius.corp.example.com'); trustedRootThumbprint = 'A' * 40 }
+        Notify = (ConvertTo-NotifySettings -Only 'problems' -To 'support@corp.example.com' -SmtpServer 'mail.corp.example.com').Settings
+    }
+    $r = Save-DeploySettingsPage @share -Options $options
+    $s = Get-DeploySettings -ContentRoot $root
+    Assert-Equal $r.MediaOutOfDate $true 'changes read by WinPE mark the media outdated'
+    Assert-Equal $s.share.maxDeploysAtOnce 5 'the deploy limit is saved'
+    Assert-Equal $s.checks.ignoreDevices[0] 'Test device' 'the hardware check exception is saved'
+    Assert-Equal $s.network.serverNames[0] 'radius.corp.example.com' 'the wired network server name is saved'
+    Assert-Equal $s.notify.to 'support@corp.example.com' 'deployment notification settings are saved'
+    Assert-Equal $s.versionsToKeep 3 'a partial settings save leaves the other choices intact'
+
+    $knownWriteTime = [datetime]::new(2024, 1, 1, 12, 0, 0, [DateTimeKind]::Utc)
+    [IO.File]::SetLastWriteTimeUtc($settingsFile, $knownWriteTime)
+    $r = Save-DeploySettingsPage @share -Options $options
+    Assert-Equal $r.MediaOutOfDate $false 'resubmitting identical settings keeps the media current'
+    Assert-Equal ([IO.File]::GetLastWriteTimeUtc($settingsFile)) $knownWriteTime 'resubmitting identical settings does not rewrite the site file'
 
     if ($onWindows) {
         # The connection test on a local folder (no account): the Status folder is created and written.

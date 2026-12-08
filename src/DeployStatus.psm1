@@ -3,6 +3,8 @@
 # Status\<id>.log; the console reads them. PowerShell 5.1 compatible, no UI code, so it can be tested without Windows.
 # Reporting is best effort: a failed write is a warning and never stops a deployment.
 
+Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
+
 $script:Folder   = $null   # where this deployment's status is written
 $script:Record   = $null   # the status record, kept in memory and rewritten on each update
 $script:LogPaths = @()     # logs concatenated into Status\<id>.log
@@ -127,7 +129,8 @@ function Set-DeployStatus {
         [string]$Message,
         [string]$Warning,       # appended to the warnings list; the deployment finishes as Warning instead of Succeeded
         [hashtable]$Fields = @{},
-        [switch]$LocalOnly
+        [switch]$LocalOnly,
+        [switch]$PreserveFinished
     )
     $update = @{}
     foreach ($k in $PSBoundParameters.Keys) { if ($k -ne 'LocalOnly') { $update[$k] = $PSBoundParameters[$k] } }
@@ -149,7 +152,8 @@ function Update-StatusRecord {
         [string]$Phase,
         [string]$Message,
         [string]$Warning,
-        [hashtable]$Fields = @{}
+        [hashtable]$Fields = @{},
+        [switch]$PreserveFinished
     )
     if ($Step)    { $Record.step = $Step }
     if ($null -ne $Percent) { $Record.percent = [Math]::Max(0, [Math]::Min(100, [int]$Percent)) }
@@ -160,7 +164,7 @@ function Update-StatusRecord {
     if ($State) {
         if ($State -eq 'Succeeded' -and @($Record.warnings).Count) { $State = 'Warning' }
         $Record.state = $State
-        if ($State -ne 'Running') { $Record.finished = (Get-Date).ToString('o') }
+        if ($State -ne 'Running' -and (-not $PreserveFinished -or -not $Record.finished)) { $Record.finished = (Get-Date).ToString('o') }
     }
     $Record.updated = (Get-Date).ToString('o')
 }
@@ -182,9 +186,7 @@ function Start-LocalProgress {
 function Save-LocalProgress {
     if (-not $script:LocalPath -or -not $script:Local) { return }
     try {
-        $tmp = "$($script:LocalPath).tmp"
-        [pscustomobject]$script:Local | ConvertTo-Json -Depth 6 | Set-Content -Path $tmp -Encoding utf8 -ErrorAction Stop
-        Move-Item -Path $tmp -Destination $script:LocalPath -Force -ErrorAction Stop
+        Save-JsonFile -Path $script:LocalPath -InputObject ([pscustomobject]$script:Local) -Depth 6
     } catch { }   # the window just shows the previous step
 }
 
@@ -209,11 +211,7 @@ function Set-DeployCheckResult {
     if ($Warning) { $script:Record.warnings = @($script:Record.warnings) + $Warning }
     $fields = @{ checks = @($Results); checkResult = $Summary.Result; checkSummary = $Summary.Text; checked = (Get-Date).ToString('o') }
     if ($script:Record.state -in 'Succeeded', 'Warning') {
-        foreach ($k in $fields.Keys) { $script:Record[$k] = $fields[$k] }
-        $finished = $script:Record.finished
-        Set-DeployStatus -State Succeeded      # becomes Warning while any warning remains
-        $script:Record.finished = $finished    # a re-run does not change when the deployment finished
-        Save-DeployStatus
+        Set-DeployStatus -State Succeeded -Fields $fields -PreserveFinished
     } else {
         Set-DeployStatus -Fields $fields
     }
@@ -224,15 +222,13 @@ function Save-DeployStatus {
     try {
         # Write then rename, so the console never reads a half-written file.
         $path = Join-Path $script:Folder "$($script:Record.id).json"
-        $tmp = "$path.tmp"
-        [pscustomobject]$script:Record | ConvertTo-Json -Depth 6 | Set-Content -Path $tmp -Encoding utf8 -ErrorAction Stop
-        Move-Item -Path $tmp -Destination $path -Force -ErrorAction Stop
+        Save-JsonFile -Path $path -InputObject ([pscustomobject]$script:Record) -Depth 6
 
         $text = foreach ($log in $script:LogPaths) {
             if (Test-Path $log) { [IO.File]::ReadAllText($log) }    # ReadAllText shares the file with the writer
         }
         $logFile = Join-Path $script:Folder "$($script:Record.id).log"
-        if ($text) { Set-Content -Path $logFile -Value ($text -join "`r`n") -Encoding utf8 -ErrorAction Stop }
+        if ($text) { Save-AtomicTextFile -Path $logFile -Text (($text -join [Environment]::NewLine) + [Environment]::NewLine) }
     } catch { Write-StatusWarning $_ }
 }
 
@@ -242,8 +238,6 @@ function Write-StatusWarning($ErrorRecord) {
     $script:Warned = $true
     Write-Warning "Status reporting to $($script:Folder) failed: $($ErrorRecord.Exception.Message). The deployment continues."
 }
-
-function Get-DeployStatusRecord { if ($script:Record) { [pscustomobject]$script:Record } }
 
 function Get-PrimaryNetworkAddress {
     # MAC and IPv4 of the first adapter with an address, for the dashboard. WinPE has WMI, so this works there too.
@@ -276,10 +270,12 @@ function Get-DeploymentStatus {
     param(
         [Parameter(Mandatory)][string]$Folder,
         [int]$StaleMinutes = 45,
-        [datetime]$Now = (Get-Date)
+        [datetime]$Now = (Get-Date),
+        [hashtable]$Cache
     )
-    $rows = foreach ($file in Get-ChildItem -Path $Folder -Filter *.json -File -ErrorAction SilentlyContinue) {
-        try { $s = Get-Content -Raw -Path $file.FullName -ErrorAction Stop | ConvertFrom-Json } catch { continue }
+    $rows = foreach ($entry in Get-JsonFileSnapshot -Folder $Folder -Cache $Cache) {
+        $file = $entry.File
+        $s = $entry.Record
         $started  = ConvertTo-StatusDate $s.started
         $updated  = ConvertTo-StatusDate $s.updated
         $finished = ConvertTo-StatusDate $s.finished
@@ -316,8 +312,6 @@ function Get-DeploymentStatus {
             Percent      = [int]$s.percent
             Message      = $s.message
             Warnings     = (@($s.warnings) | Where-Object { $_ }) -join '; '
-            CheckResult  = if ($s.PSObject.Properties['checkResult']) { $s.checkResult } else { '' }
-            Checks       = if ($s.PSObject.Properties['checkSummary']) { $s.checkSummary } else { '' }
             CheckResults = if ($s.PSObject.Properties['checks']) { @($s.checks | Where-Object { $_ }) } else { @() }
             Checked      = if ($s.PSObject.Properties['checked']) { ConvertTo-StatusDate $s.checked } else { $null }
             Started      = $started
@@ -374,7 +368,6 @@ function Get-DeploymentSummary {
         Succeeded = & $count @('Succeeded')
         Warning   = & $count @('Warning')
         Failed    = & $count @('Failed', 'Stalled', 'Not ready')
-        Cancelled = & $count @('Cancelled')
     }
 }
 
@@ -609,16 +602,15 @@ function Update-DeployCheckResults {
     & $set 'updated' $Now.ToString('o')
     & $set 'checked' $Now.ToString('o')
     if ("$($r.state)" -in 'Succeeded', 'Warning') { & $set 'state' $(if ($warnings) { 'Warning' } else { 'Succeeded' }) }
-    $tmp = "$path.tmp"
-    [IO.File]::WriteAllText($tmp, (ConvertTo-Json -InputObject $r -Depth 8), (New-Object Text.UTF8Encoding $false))
-    [IO.File]::Copy($tmp, $path, $true); [IO.File]::Delete($tmp)
+    Save-JsonFile -Path $path -InputObject $r -Depth 8 -NoBom
     if ($LogLines) { try { [IO.File]::AppendAllText([IO.Path]::ChangeExtension($path, '.log'), (($LogLines -join "`r`n") + "`r`n")) } catch { } }
     $r
 }
 
 function Get-LocalDeployResultPath {
     # The one file where a deployed PC keeps its result: C:\ProgramData\ImagingTool\deploy-result.json.
-    [IO.Path]::Combine([Environment]::GetFolderPath('CommonApplicationData'), 'ImagingTool\deploy-result.json')
+    $dataRoot = if ($env:ProgramData) { $env:ProgramData } else { [Environment]::GetFolderPath('CommonApplicationData') }
+    [IO.Path]::Combine($dataRoot, 'ImagingTool\deploy-result.json')
 }
 
 function Read-LocalDeployResult {
@@ -644,7 +636,7 @@ function Save-LocalDeployResult {
     if ($PSBoundParameters.ContainsKey('Deploy')) { & $set 'deploy' $Deploy }
     if ($PSBoundParameters.ContainsKey('Checks')) { & $set 'checks' @($Checks | Where-Object { $_ }) }
     foreach ($k in $Fields.Keys) { & $set $k $Fields[$k] }
-    [IO.File]::WriteAllText($Path, (ConvertTo-Json -InputObject $data -Depth 8), (New-Object Text.UTF8Encoding $true))
+    Save-JsonFile -Path $Path -InputObject $data -Depth 8
 }
 
 function Update-LocalDeployResult {
@@ -663,17 +655,20 @@ function Update-LocalDeployResult {
     $Results = @($Results | Where-Object { $_ })
     if (-not $Results) { return $null }
     $data = Read-LocalDeployResult -Path $DataPath
+    $fields = @{}
     if ($data -and @($AppResults | Where-Object { $_ })) {
         $runs = [Collections.Generic.List[object]]::new()
         foreach ($a in @(if ($data.PSObject.Properties['appResults']) { @($data.appResults) })) { if ($a -and @($AppResults | Where-Object { $_ -and "$($_.name)" -eq "$($a.name)" }).Count -eq 0) { $runs.Add($a) } }
         foreach ($a in @($AppResults | Where-Object { $_ })) { $runs.Add([pscustomobject]@{ name = "$($a.name)"; status = "$($a.status)"; ok = [bool]$a.ok; exitCode = $null; message = "$($a.message)" }) }
-        Save-LocalDeployResult -Fields @{ appResults = $runs.ToArray() } -Path $DataPath
+        $fields.appResults = $runs.ToArray()
+    }
+    if ($data) {
+        $checks = Merge-CheckResults -Checks @(if ($data.PSObject.Properties['checks']) { @($data.checks) }) -Results $Results
+        Save-LocalDeployResult -Checks $checks -Fields $fields -Path $DataPath
     }
     if ($data -and $data.PSObject.Properties['deploy'] -and $data.deploy) {
-        $checks = Merge-CheckResults -Checks @(if ($data.PSObject.Properties['checks']) { @($data.checks) }) -Results $Results
-        Save-LocalDeployResult -Deploy $data.deploy -Checks $checks -Path $DataPath
         $summary = Get-DeployResultSummary -Deploy $data.deploy -Checks $checks
-        [IO.File]::WriteAllText($ResultPath, $summary.Text, (New-Object Text.UTF8Encoding $true))
+        Save-AtomicTextFile -Path $ResultPath -Text $summary.Text
         return ($summary.Text -split '\r?\n')[0]
     }
     if (-not [IO.File]::Exists($ResultPath)) { return $null }
@@ -682,7 +677,7 @@ function Update-LocalDeployResult {
         $mark = switch ("$($x.result)") { 'Passed' { 'OK' } 'Failed' { 'Failed' } default { 'Warning' } }
         $text = Update-DeployResultText -Text $text -Item "$($x.name)" -Result $mark -Detail "$($x.detail)"
     }
-    [IO.File]::WriteAllText($ResultPath, $text, (New-Object Text.UTF8Encoding $true))
+    Save-AtomicTextFile -Path $ResultPath -Text $text
     ($text -split '\r?\n')[0]
 }
 
@@ -938,9 +933,18 @@ function Get-PcDeployHistory {
     $mine = @($Rows | Where-Object {
         $_ -and (($sn -and (& $get $_ 'Serial').Trim().ToUpperInvariant() -eq $sn) -or (-not $sn -and $name -and (& $get $_ 'ComputerName').ToUpperInvariant() -eq $name))
     })
-    # History keeps the final log of a row that is on the Dashboard too: one line per deployment.
-    $mine = @($mine | Group-Object { if ($_.Started -is [datetime]) { ([datetime]$_.Started).ToString('yyyyMMddHHmm') } else { [guid]::NewGuid() } } |
-        ForEach-Object { @($_.Group | Sort-Object { [bool]$_.PSObject.Properties['IsHistory'] })[0] })
+    # A dashboard row and its archived copy can point to the same final log. Never merge distinct deploys just
+    # because they started in the same minute, and keep rows with no reliable shared identity.
+    $liveLogs = @{}
+    foreach ($row in $mine) {
+        $log = & $get $row 'LogFile'
+        if (-not $row.IsHistory -and $log) { $liveLogs[[IO.Path]::GetFileName($log)] = $true }
+    }
+    $mine = @($mine | Where-Object {
+        if (-not $_.IsHistory) { return $true }
+        $log = & $get $_ 'LogPath'
+        -not $log -or -not $liveLogs.ContainsKey([IO.Path]::GetFileName($log))
+    })
     @($mine | Sort-Object { if ($_.Started -is [datetime]) { $_.Started } else { [datetime]::MinValue } } -Descending | ForEach-Object {
         $when = if ($_.Started -is [datetime]) { ([datetime]$_.Started).ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) } else { 'date unknown' }
         $verdict = if (& $get $_ 'Result') { (& $get $_ 'Result') } else { (& $get $_ 'State') }
@@ -953,7 +957,7 @@ function Get-PcDeployHistory {
 
 Export-ModuleMember -Function Get-PcDeployHistory, Get-StatusId, Resolve-StatusTarget, Start-DeployStatus, Resume-DeployStatus, Set-DeployStatus, Set-DeployCheckResult,
     Start-LocalProgress, Get-ProgressCancelPath, Receive-ProgressCancel,
-    Get-DeployStatusRecord, Get-PrimaryNetworkAddress, Get-StatusFolder, Get-DeploymentStatus, Get-DeploymentSummary,
+    Get-PrimaryNetworkAddress, Get-StatusFolder, Get-DeploymentStatus, Get-DeploymentSummary,
     Get-DeployChecklist, Get-DeployNotices, Update-DeployAppResults, Update-DeployCheckResults, Update-DeployResultText,
     Merge-CheckResults, ConvertTo-AppChecks, Get-LocalDeployResultPath, Read-LocalDeployResult, Save-LocalDeployResult, Update-LocalDeployResult, Publish-AppRetryResults,
     Remove-DeploymentStatus, Get-ExpiredDeployments, Import-StickDeployStatus, Get-DeployStickRoots, Format-Duration, Get-DeployResultSummary,

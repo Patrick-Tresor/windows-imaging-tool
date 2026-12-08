@@ -54,9 +54,9 @@ if (-not $targets) { throw 'No computers to reimage.' }
 $pcs = @(for ($i = 0; $i -lt $targets.Count; $i++) {
     $t = $targets[$i]
     [pscustomobject]@{
-        Id = "pc$i"; Name = "$($t.name)".ToUpperInvariant(); Address = $(if ($t.address) { "$($t.address)" } else { "$($t.name)" }); OU = "$($t.ou)"
+        Id = "pc$i"; Name = "$($t.name)".ToUpperInvariant(); OU = "$($t.ou)"
         State = 'Pending'; Serial = $null; RequestedAt = $null; RestartAt = $null
-        Agent = $null; AgentJob = $null; QueuedAt = $null
+        AgentJob = $null; QueuedAt = $null
     }
 })
 $reimageSteps = @($pcs | ForEach-Object { , @($_.Id, $_.Name) })
@@ -67,19 +67,22 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $ContentRoot "AnswerFiles\$AnswerFile.xml"))) { throw "Answer file $AnswerFile is not on $ContentRoot." }
     # The agents that checked in lately, and the console's key to sign their jobs.
     $checkIns = @(); $bootHash = $null
+    $checkInCache = @{}
+    $startedJobCache = @{}
     if (-not $StatusFolder) { $StatusFolder = Join-Path $ContentRoot 'Status' }
     $agentKey = Get-AgentSigningKey -ContentRoot $(if ($KeyRoot) { $KeyRoot } else { $ContentRoot })
     if (-not $agentKey) { throw 'No agent signing key (config\secrets\agent-key.xml) on this content root: click Install agent on the Computers tab once, it makes the key.' }
     $keyId = Get-AgentKeyId (ConvertTo-AgentPublicKey $agentKey)
     Write-Host "Jobs are signed with console key $keyId ($(if ($KeyRoot) { $KeyRoot } else { $ContentRoot })\config\secrets\agent-key.xml)"
-    try { $checkIns = @(Get-AgentCheckIns -StatusFolder $StatusFolder) } catch { Write-Host "Could not read the agents' check-ins in ${StatusFolder}: $($_.Exception.Message)" }
+    try { $checkIns = @(Get-AgentCheckIns -StatusFolder $StatusFolder -Cache $checkInCache) } catch { Write-Host "Could not read the agents' check-ins in ${StatusFolder}: $($_.Exception.Message)" }
     # The agents write their job's progress there as their computer accounts.
     if ($checkIns) { try { $null = Grant-StatusFolderAccess -StatusFolder $StatusFolder } catch { } }
+    $index = Get-AgentCheckInIndex -CheckIns $checkIns
 
     # One PC at a time up to its restart: each copy of boot.wim is a few hundred MB.
     foreach ($p in $pcs) {
         Start-BuildStep $p.Id -Detail 'Reading the PC'
-        $agent = Find-AgentCheckIn -CheckIns $checkIns -ComputerName $p.Name
+        $agent = Find-AgentCheckIn -Index $index -ComputerName $p.Name
         if (-not $agent -or -not $agent.agentId) {
             Write-Host "$($p.Name): no agent has checked in from it. Select it and click Install agent on the Computers tab (or run <share>\Agent\Install-Agent.cmd on it as administrator), then reimage it."
             Stop-PcStep $p 'Not reimaged: it has no agent; click Install agent first (see the log)'; continue
@@ -115,7 +118,7 @@ try {
                 -ComputerName $p.Name -OU "$($p.OU)" -ExpiresHours ([Math]::Max(2, [Math]::Ceiling($TimeoutMinutes / 60) + 1)) -StartAt $startTime)
             $p.RequestedAt = "$($queued.requestedAt)"
             $p.AgentJob = New-AgentJob -StatusFolder $StatusFolder -PrivateKey $agentKey -CheckIn $agent -BootWim $BootWim -BootWimSha256 $bootHash -DelaySeconds $RestartDelay -StartAt $startTime
-            $p.Agent = $agent; $p.State = 'AgentQueued'; $p.QueuedAt = Get-Date
+            $p.State = 'AgentQueued'; $p.QueuedAt = Get-Date
             Write-Host "$($p.Name): job given to its agent (last check-in $($agent.LastSeenText), $($agent.ipAddress))"
             Set-BuildStepProgress $p.Id -Percent 40 -Detail 'Waiting for its agent to take the job'
         } catch {
@@ -129,11 +132,13 @@ try {
     while ($true) {
         $waiting = @($pcs | Where-Object { $_.State -in 'Restarting', 'AgentQueued' })
         if (-not $waiting) { break }
-        if (@($waiting | Where-Object State -eq 'AgentQueued')) { $checkIns = @(try { Get-AgentCheckIns -StatusFolder $StatusFolder } catch { }) }
+        if (@($waiting | Where-Object State -eq 'AgentQueued')) {
+            $index = Get-AgentCheckInIndex -CheckIns @(try { Get-AgentCheckIns -StatusFolder $StatusFolder -Cache $checkInCache } catch { })
+        }
         foreach ($p in $waiting) {
             if ($p.State -eq 'AgentQueued') {
                 # The agent says what it did with the job in its check-in.
-                $now = Find-AgentCheckIn -CheckIns $checkIns -Serial $p.Serial
+                $now = Find-AgentCheckIn -Index $index -Serial $p.Serial
                 $js = if ($now -and $now.job -and "$($now.job.id)" -eq "$($p.AgentJob.id)") { $now.job } else { $null }
                 if ($js -and $js.state -eq 'Scheduled') {
                     # Its agent has the job and restarts the PC at that time by itself: nothing more to wait for here.
@@ -164,7 +169,7 @@ try {
                 }
                 continue
             }
-            if (Get-StartedJob -ContentRoot $ContentRoot -Serial $p.Serial -RequestedAt $p.RequestedAt) {
+            if (Get-StartedJob -ContentRoot $ContentRoot -Serial $p.Serial -RequestedAt $p.RequestedAt -Cache $startedJobCache) {
                 $p.State = 'Started'
                 Write-Host "$($p.Name): deploy started" -ForegroundColor Green
                 Complete-BuildStep $p.Id -Detail 'Deploy started: follow it on the Dashboard'

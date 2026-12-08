@@ -8,6 +8,7 @@ $root = Join-Path ([IO.Path]::GetTempPath()) ('imaging-json-' + [guid]::NewGuid(
 [void][IO.Directory]::CreateDirectory($root)
 $path = Join-Path $root 'shared.json'
 $other = "$path.tmp"
+$staging = Join-Path $root 'private'
 try {
     [IO.File]::WriteAllText($other, 'another writer')
     $lock = [IO.File]::Open($other, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
@@ -25,10 +26,16 @@ try {
         finally { $lock.Dispose() }
         Assert-Equal (Read-JsonFile $path).name 'second' 'a failed replacement leaves the prior file readable'
     }
+    [void][IO.Directory]::CreateDirectory($staging)
+    Save-JsonFile -Path $path -InputObject @{ name = 'private-stage' } -StagingDirectory $staging -NoBom -Compress
+    Assert-Equal ([IO.File]::ReadAllText($path)) '{"name":"private-stage"}' 'JSON can use a separate staging directory, without a BOM, in compact form'
+    Assert-Equal ([IO.File]::ReadAllBytes($path)[0]) 123 'the no-BOM file starts with its opening brace'
+    Assert-Equal (@(Get-ChildItem -LiteralPath $staging -File).Count) 0 'a successful write cleans up the private staging file'
     Assert-Equal (@(Get-ChildItem -LiteralPath $root -File).Count) 2 'only the destination and the unrelated staging file remain'
 } finally {
     [IO.File]::Delete($other)
     [IO.File]::Delete($path)
+    if ([IO.Directory]::Exists($staging)) { [IO.Directory]::Delete($staging) }
     [IO.Directory]::Delete($root)
 }
 Complete-Tests 'All shared JSON save tests passed.'

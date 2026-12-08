@@ -1,28 +1,44 @@
-# Saving JSON files the same way everywhere. Used by the console, the media build, the capture and WinPE; the
-# modules that run on the deployed PC (DeployStatus, FirstBootState, AppPack, TaskPack...) do not depend on it,
-# because only the files Deploy-Image.ps1 copies reach the PC.
+# Atomic JSON and text writes for the console, deployment media, WinPE, and the deployed PC.
 
 function Save-JsonFile {
     <#
     .SYNOPSIS
-        Writes -InputObject as JSON to -Path. Each writer stages a temporary file beside -Path and then swaps it in, so a reader
+        Writes -InputObject as JSON to -Path. Each writer stages a temporary file on the destination volume and swaps it in, so a reader
         (the console, a progress window, another PC on the share) never reads half a file. A reader that has the
         file open can block the swap for a moment, so it is tried a few times.
     .DESCRIPTION
-        UTF-8 with a BOM, as Set-Content -Encoding utf8 writes it in Windows PowerShell 5.1, so 5.1's Get-Content
-        reads accented letters right. -Depth is ConvertTo-Json's (2 by default, like ConvertTo-Json).
+        UTF-8 with a BOM by default, so 5.1's Get-Content reads accented letters right. -StagingDirectory lets callers
+        stage the file in a protected directory on the same volume. -Depth is ConvertTo-Json's (2 by default).
     #>
     param(
         [Parameter(Mandatory)][string]$Path,
         [Parameter(Mandatory)][AllowNull()]$InputObject,
-        [int]$Depth = 2
+        [int]$Depth = 2,
+        [switch]$Compress,
+        [switch]$NoBom,
+        [string]$StagingDirectory
     )
-    $json = ConvertTo-Json -InputObject $InputObject -Depth $Depth
-    $tmp = [IO.Path]::Combine([IO.Path]::GetDirectoryName($Path), ([IO.Path]::GetRandomFileName() + '.tmp'))
+    Save-AtomicTextFile -Path $Path -Text (ConvertTo-Json -InputObject $InputObject -Depth $Depth -Compress:$Compress) -NoBom:$NoBom -StagingDirectory $StagingDirectory
+}
+
+function Save-AtomicTextFile {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Text,
+        [switch]$NoBom,
+        [string]$StagingDirectory
+    )
+    $path = [IO.Path]::GetFullPath($Path)
+    $directory = [IO.Path]::GetDirectoryName($path)
+    if ($StagingDirectory) {
+        $directory = [IO.Path]::GetFullPath($StagingDirectory)
+        if ([IO.Path]::GetPathRoot($directory) -ne [IO.Path]::GetPathRoot($path)) { throw 'The staging directory must be on the destination volume.' }
+    }
+    $tmp = [IO.Path]::Combine($directory, ([IO.Path]::GetRandomFileName() + '.tmp'))
     $stream = [IO.File]::Open($tmp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
     try {
-        $writer = [IO.StreamWriter]::new($stream, [Text.UTF8Encoding]::new($true))
-        try { $writer.Write($json) } finally { $writer.Dispose() }
+        $writer = [IO.StreamWriter]::new($stream, [Text.UTF8Encoding]::new(-not $NoBom))
+        try { $writer.Write($Text) } finally { $writer.Dispose() }
         for ($attempt = 1; ; $attempt++) {
             try {
                 if ([IO.File]::Exists($Path)) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) }
@@ -44,9 +60,40 @@ function Read-JsonFile {
     param([string]$Path)
     if (-not $Path) { return $null }
     try {
-        if (-not [IO.File]::Exists($Path)) { return $null }
-        [IO.File]::ReadAllText($Path) | ConvertFrom-Json
+        $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::Read -bor [IO.FileShare]::Delete))
+        try {
+            $reader = [IO.StreamReader]::new($stream)
+            try { $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+        } finally { $stream.Dispose() }
     } catch { $null }
 }
 
-Export-ModuleMember -Function Save-JsonFile, Read-JsonFile
+function Get-JsonFileSnapshot {
+    # Return parsed files and their metadata; a caller's cache can be shared across folders. Skip corrupt files.
+    param([Parameter(Mandatory)][string]$Folder, [hashtable]$Cache, [string]$Filter = '*.json')
+    $dir = [IO.DirectoryInfo]::new($Folder)
+    try { $files = @(if ($dir.Exists) { $dir.GetFiles($Filter) }) }
+    catch [IO.IOException] { return }
+    catch [UnauthorizedAccessException] { return }
+    if ($null -ne $Cache -and $Filter -eq '*.json') {
+        $present = @{}
+        foreach ($file in $files) { $present[$file.FullName] = $true }
+        foreach ($key in @($Cache.Keys)) {
+            if ($Cache[$key].Folder -eq $dir.FullName -and -not $present.ContainsKey($key)) { $Cache.Remove($key) }
+        }
+    }
+    foreach ($file in $files) {
+        $key = $file.FullName
+        $stamp = "$($file.Length):$($file.LastWriteTimeUtc.Ticks)"
+        $entry = if ($null -ne $Cache) { $Cache[$key] }
+        if (-not $entry -or $entry.Stamp -ne $stamp) {
+            $record = Read-JsonFile -Path $key
+            if (-not $record) { continue }
+            $entry = [pscustomobject]@{ Folder = $dir.FullName; Stamp = $stamp; Record = $record }
+            if ($null -ne $Cache) { $Cache[$key] = $entry }
+        }
+        [pscustomobject]@{ File = $file; Record = $entry.Record }
+    }
+}
+
+Export-ModuleMember -Function Save-JsonFile, Save-AtomicTextFile, Read-JsonFile, Get-JsonFileSnapshot

@@ -5,11 +5,17 @@ name: Tests
 on:
   pull_request:
   push:
-    branches: [main, initial-imaging-tool]
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      screenshots_in_log:
+        description: Include base64 screenshots in the log
+        type: boolean
+        default: false
 
 jobs:
-  windows:
+  layout:
+    name: Windows layout and source checks
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -59,7 +65,7 @@ jobs:
       # On a manual run, the pictures also go into the log as base64 (SHOT <file> <part>), for readers that can
       # reach the run's log but not its artifacts.
       - name: Screenshots in the log
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.screenshots_in_log
         continue-on-error: true
         shell: powershell
         run: |
@@ -68,43 +74,37 @@ jobs:
               for ($i = 0; $i -lt $b.Length; $i += 3000) { Write-Host "SHOT $($f.Name) $($b.Substring($i, [Math]::Min(3000, $b.Length - $i)))" }
           }
 
-      - name: Check for unused functions
+      - name: Check production references
         shell: powershell
-        run: |
-          # A function defined in src/ or tests/ whose name appears nowhere else (outside comments) is dead code.
-          $files = @(Get-ChildItem src, tests -Recurse -Include *.ps1, *.psm1)
-          $defCount = @{}
-          foreach ($f in $files) {
-              foreach ($line in [IO.File]::ReadAllLines($f.FullName)) {
-                  if ($line -match '^\s*function\s+([A-Za-z0-9_-]+)') { $defCount[$Matches[1]] = 1 + [int]$defCount[$Matches[1]] }
-              }
-          }
-          $refCount = @{}
-          foreach ($f in $files) {
-              foreach ($line in [IO.File]::ReadAllLines($f.FullName)) {
-                  if ($line -match '^\s*#') { continue }
-                  foreach ($m in [regex]::Matches($line, '\b[A-Za-z_][A-Za-z0-9_-]*\b')) {
-                      $t = $m.Value
-                      if ($defCount.ContainsKey($t)) { $refCount[$t] = 1 + [int]$refCount[$t] }
-                  }
-              }
-          }
-          $bad = 0
-          foreach ($name in @($defCount.Keys)) {
-              # The definition line itself matches, so only definitions means never called.
-              $refs = if ($refCount.ContainsKey($name)) { $refCount[$name] } else { 0 }
-              if ($refs -le $defCount[$name]) { $bad++; Write-Host "unused function: $name" }
-          }
-          if ($bad) { Write-Host "$bad unused function(s)"; exit 1 }
-          Write-Host 'No unused functions.'
+        run: .\tests\Test-SourceReferences.ps1
 
-      - name: Tests (Windows PowerShell 5.1)
-        shell: powershell
-        run: .\tests\Run-All.ps1
-
-      - name: Tests (PowerShell 7)
-        if: always()
+  suites:
+    name: Tests (${{ matrix.runtime }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runtime: Windows PowerShell 5.1
+            runner: powershell.exe
+          - runtime: PowerShell 7
+            runner: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run test suites
         shell: pwsh
-        run: |
-          $env:TESTS_SHELL = 'pwsh'
-          ./tests/Run-All.ps1
+        env:
+          TESTS_SHELL: ${{ matrix.runner }}
+        run: ./tests/Run-All.ps1
+
+  # Keep the existing check name for repositories that require it before merging.
+  windows:
+    if: always()
+    runs-on: ubuntu-latest
+    needs: [layout, suites]
+    steps:
+      - name: Require layout and both runtimes
+        env:
+          LAYOUT_RESULT: ${{ needs.layout.result }}
+          SUITES_RESULT: ${{ needs.suites.result }}
+        run: test "$LAYOUT_RESULT" = success && test "$SUITES_RESULT" = success

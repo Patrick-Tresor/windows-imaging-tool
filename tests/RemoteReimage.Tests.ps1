@@ -77,11 +77,11 @@ try {
     $settings = [pscustomobject]@{ share = [pscustomobject]@{ path = '\\srv\Deploy' } }
     $boot = Get-NetworkBootImage -ContentRoot $root
     Assert-Equal $boot.Exists $false 'no network boot image yet'
-    Assert-Equal @(Get-RemoteReimageProblems -Settings $settings -Boot $boot).Count 0 'a missing boot image does not stop the reimage (it is built first)'
+    Assert-Equal @(Get-RemoteReimageProblems -Settings $settings).Count 0 'a missing boot image does not stop the reimage (it is built first)'
     Assert-Equal (Get-NetworkBootRebuildReason -Settings $settings -Boot $boot) 'there is none yet' 'a missing boot image is built first'
-    Assert-Equal (@(Get-RemoteReimageProblems -Settings ([pscustomobject]@{ share = [pscustomobject]@{ path = '' } }) -Boot $boot)[0] -like 'No network share*') $true 'no share stops the reimage'
-    Assert-Equal (@(Get-RemoteReimageProblems -Settings ([pscustomobject]@{ share = [pscustomobject]@{ path = 'Z:\Deploy' } }) -Boot $boot)[0] -like '*not a \\SERVER\Share path*') $true 'a drive letter stops the reimage too (same check as the WinPE-only stick)'
-    Assert-Equal (@(Get-RemoteReimageProblems -Settings ([pscustomobject]@{ share = [pscustomobject]@{ path = '\\IMAGER\Imager'; user = 'DOM\svc' } }) -Boot $boot)[0] -like '*no saved password*') $true 'a share account without its password stops the reimage'
+    Assert-Equal (@(Get-RemoteReimageProblems -Settings ([pscustomobject]@{ share = [pscustomobject]@{ path = '' } }))[0] -like 'No network share*') $true 'no share stops the reimage'
+    Assert-Equal (@(Get-RemoteReimageProblems -Settings ([pscustomobject]@{ share = [pscustomobject]@{ path = 'Z:\Deploy' } }))[0] -like '*not a \\SERVER\Share path*') $true 'a drive letter stops the reimage too (same check as the WinPE-only stick)'
+    Assert-Equal (@(Get-RemoteReimageProblems -Settings ([pscustomobject]@{ share = [pscustomobject]@{ path = '\\IMAGER\Imager'; user = 'DOM\svc' } }))[0] -like '*no saved password*') $true 'a share account without its password stops the reimage'
     New-Item -ItemType Directory -Path (Join-Path $root 'Boot') -Force | Out-Null
     Set-Content -Path (Join-Path $root 'Boot/boot.wim') -Value 'x'
     '{ "built": "2026-11-11 10:00", "share": "\\\\old\\Deploy" }' | Set-Content -Path (Join-Path $root 'Boot/boot.json')
@@ -90,6 +90,12 @@ try {
     Assert-Equal ((Get-NetworkBootRebuildReason -Settings $settings -Boot $boot) -like '*maps \\old\Deploy*') $true 'a boot image for another share is rebuilt first'
     '{ "built": "2026-11-11 10:00", "share": "\\\\srv\\Deploy" }' | Set-Content -Path (Join-Path $root 'Boot/boot.json')
     Assert-Equal (Get-NetworkBootRebuildReason -Settings $settings -Boot (Get-NetworkBootImage -ContentRoot $root)) $null 'a boot image for the current share is ready'
+    Assert-Equal (Get-NetworkBootImage -ContentRoot $root).WinpeSettingsChangedAt $null 'legacy boot metadata can still use the build date for freshness'
+    '{ "built": "2026-11-11 10:00", "share": "\\\\srv\\Deploy", "winpeSettingsChangedAt": "2026-11-11 10:00:21.0000000" }' | Set-Content -Path (Join-Path $root 'Boot/boot.json')
+    Assert-Equal (Get-NetworkBootImage -ContentRoot $root).WinpeSettingsChangedAt '2026-11-11 10:00:21.0000000' 'network boot metadata records the exact settings revision included in boot.wim'
+    New-Item -ItemType File -Path (Join-Path $root 'Boot/.boot-publish.lock') | Out-Null
+    Assert-Equal ((Get-NetworkBootRebuildReason -Settings $settings -Boot (Get-NetworkBootImage -ContentRoot $root)) -like '*publication*') $true 'incomplete boot publication prevents reimaging with stale metadata'
+    Remove-Item -LiteralPath (Join-Path $root 'Boot/.boot-publish.lock')
     Assert-Equal (Get-NetworkBootRebuildReason -Settings $settings -Boot (Get-NetworkBootImage -ContentRoot $root) -Stale 'older') 'it was built with an older version of the tool' 'an older boot image is rebuilt first'
     Assert-Equal (Get-NetworkBootRebuildReason -Settings $settings -Boot (Get-NetworkBootImage -ContentRoot $root) -SettingsNewer) 'the deploy settings changed since it was built' 'settings saved after the build: rebuilt first'
 } finally {
@@ -332,14 +338,16 @@ Assert-Equal ($consoleText -match 'Get-RemoteOnlineState -ComputerName \$Names -
 $search = $consoleText.Substring($consoleText.IndexOf('function Search-AdComputers'))
 $search = $search.Substring(0, $search.IndexOf("`nfunction "))
 Assert-Equal ($search -match 'Get-RemoteOnlineState') $false 'Search does not wait for the online check'
-Assert-Equal ($search -match '\$ps\.BeginInvoke\(\)' -and $search -match 'Get-AdComputers') $true 'Active Directory is asked in the background: the tab shows at once (Patrick, 2026-12-01)'
+Assert-Equal ($search -match 'Start-ConsoleCall' -and $search -match 'Get-AdComputers') $true 'Active Directory is asked in the background: the tab shows at once (Patrick, 2026-12-01)'
 $completeSearch = $consoleText.Substring($consoleText.IndexOf('function Complete-AdSearch'))
 $completeSearch = $completeSearch.Substring(0, $completeSearch.IndexOf("`nfunction "))
 Assert-Equal ($completeSearch -match 'Start-AdOnlineCheck') $true 'the list shows, then the online check starts in the background'
 $rowValues = $consoleText.Substring($consoleText.IndexOf('function Set-AdRowValues'))
 $rowValues = $rowValues.Substring(0, $rowValues.IndexOf("`nfunction "))
 Assert-Equal ($rowValues -match 'Add-Member' -or $rowValues -match 'Find-AgentCheckIn') $false 'the rows are filled from one check-in table, without Add-Member for each value'
-Assert-Equal ($consoleText -match '\$ps\.BeginInvoke\(\)') $true 'the online check runs asynchronously'
+$onlineCheck = $consoleText.Substring($consoleText.IndexOf('function Start-AdOnlineCheck'))
+$onlineCheck = $onlineCheck.Substring(0, $onlineCheck.IndexOf("`nfunction "))
+Assert-Equal ($onlineCheck -match 'Start-ConsoleCall' -and $onlineCheck -match 'Get-RemoteOnlineState') $true 'the online check runs asynchronously'
 Assert-Equal ($consoleText -match 'Get-AgentRowView[^\r\n]*-Checking:') $true 'the Agent column says None, checking... until the check is done'
 Assert-Equal ($consoleText -match 'Stop-AdOnlineCheck; Stop-AdSearch \}\)') $true 'closing the console stops a check or search still running'
 Assert-Equal ($consoleText -match '\$check\.Ip -and \(\$check\.Online -or -not \$agentIp\)') $true 'a PC the network check could not get into shows the address its agent reported'
@@ -350,6 +358,7 @@ Assert-Equal (Get-ReimageStartTime -At 'Now' -Now $base) $null 'When Now: no tim
 Assert-Equal (Get-ReimageStartTime -At '20:00' -Now $base) ([datetime]'2026-11-30T20:00:00') 'a time later today'
 Assert-Equal (Get-ReimageStartTime -At '06:00' -Now $base) ([datetime]'2026-12-01T06:00:00') 'a time that passed: tomorrow'
 Assert-Throws { Get-ReimageStartTime -At 'tonight' -Now $base } '*20:00*' 'a time that is not a time'
+Assert-Throws { Get-ReimageStartTime -At '20:00 later' -Now $base } '*20:00*' 'a valid time prefix with trailing text is rejected'
 Assert-Equal "$(Format-ReimageStartTime ([datetime]'2026-11-30T20:00:00') -Now $base)|$(Format-ReimageStartTime ([datetime]'2026-12-01T06:00:00') -Now $base)" '20:00|tomorrow 06:00' 'start time text'
 
 Complete-Tests 'All remote reimage tests passed.'

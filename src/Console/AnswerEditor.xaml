@@ -10,15 +10,15 @@
     <!-- Sections -->
     <Border DockPanel.Dock="Left" Width="190" Background="{DynamicResource SidebarBrush}">
       <ListBox x:Name="LstSections" Style="{StaticResource NavList}" ItemContainerStyle="{StaticResource NavItem}">
-        <ListBoxItem Content="General"/>
-        <ListBoxItem Content="Image and disk"/>
-        <ListBoxItem Content="Applications"/>
-        <ListBoxItem Content="Windows settings"/>
-        <ListBoxItem Content="Computer name"/>
-        <ListBoxItem Content="Domain or workgroup"/>
-        <ListBoxItem Content="Tasks"/>
-        <ListBoxItem Content="BitLocker"/>
-        <ListBoxItem Content="Advanced"/>
+        <ListBoxItem x:Name="NavGeneral" Content="General" IsSelected="True"/>
+        <ListBoxItem x:Name="NavImageDisk" Content="Image and disk"/>
+        <ListBoxItem x:Name="NavApplications" Content="Applications"/>
+        <ListBoxItem x:Name="NavWindows" Content="Windows settings"/>
+        <ListBoxItem x:Name="NavComputerName" Content="Computer name"/>
+        <ListBoxItem x:Name="NavDomain" Content="Domain or workgroup"/>
+        <ListBoxItem x:Name="NavTasks" Content="Tasks"/>
+        <ListBoxItem x:Name="NavBitLocker" Content="BitLocker"/>
+        <ListBoxItem x:Name="NavAdvanced" Content="Advanced"/>
       </ListBox>
     </Border>
 
@@ -35,7 +35,7 @@
 
     <Grid Margin="24,18">
       <!-- 0 General -->
-      <ScrollViewer x:Name="Sec0" VerticalScrollBarVisibility="Auto">
+      <ScrollViewer Visibility="{Binding IsSelected, ElementName=NavGeneral, Converter={StaticResource BoolToVisibility}}" VerticalScrollBarVisibility="Auto">
         <StackPanel>
           <TextBlock Style="{StaticResource Title}" Text="General"/>
           <TextBlock Style="{StaticResource Hint}" Text="How the deployment starts and ends on the PC."/>
@@ -54,7 +54,7 @@
       </ScrollViewer>
 
       <!-- 1 Image and disk -->
-      <ScrollViewer x:Name="Sec1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+      <ScrollViewer Visibility="{Binding IsSelected, ElementName=NavImageDisk, Converter={StaticResource BoolToVisibility}}" VerticalScrollBarVisibility="Auto">
         <StackPanel>
           <TextBlock Style="{StaticResource Title}" Text="Image and disk"/>
           <TextBlock Style="{StaticResource Hint}" Text="Which image goes on the PC. It goes on the first internal disk (NVMe, then SATA, never the USB stick), which is erased and repartitioned; the technician can pick another disk in the deploy wizard."/>
@@ -73,7 +73,7 @@
       </ScrollViewer>
 
       <!-- 2 Applications -->
-      <DockPanel x:Name="Sec2" Visibility="Collapsed">
+      <DockPanel Visibility="{Binding IsSelected, ElementName=NavApplications, Converter={StaticResource BoolToVisibility}}">
         <StackPanel DockPanel.Dock="Top">
           <TextBlock Style="{StaticResource Title}" Text="Applications"/>
           <TextBlock Style="{StaticResource Hint}" Text="Installed in this order the first time the PC starts, before anyone logs on. Apps limited to other makers or models are skipped on that PC. New application opens the application pack builder; manage packs on the Apps and Tasks tab."/>
@@ -101,7 +101,7 @@
       </DockPanel>
 
       <!-- 3 Windows settings -->
-      <ScrollViewer x:Name="Sec3" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+      <ScrollViewer Visibility="{Binding IsSelected, ElementName=NavWindows, Converter={StaticResource BoolToVisibility}}" VerticalScrollBarVisibility="Auto">
         <StackPanel>
           <TextBlock Style="{StaticResource Title}" Text="Windows settings"/>
           <TextBlock Style="{StaticResource Hint}" Text="Owner, time zone and languages for the new Windows. The product key, language packs and built-in Administrator are on the Advanced page."/>
@@ -125,7 +125,7 @@
       </ScrollViewer>
 
       <!-- 4 Computer name -->
-      <ScrollViewer x:Name="Sec4" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+      <ScrollViewer Visibility="{Binding IsSelected, ElementName=NavComputerName, Converter={StaticResource BoolToVisibility}}" VerticalScrollBarVisibility="Auto">
         <StackPanel>
           <TextBlock Style="{StaticResource Title}" Text="Computer name"/>
           <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Text="How new PCs are named. Names keep letters, digits and dashes and are cut to 15 characters. A PC reimaged from the Computers tab is named this way too and keeps its OU."/>
@@ -162,7 +162,7 @@
       </ScrollViewer>
 
       <!-- 5 Domain or workgroup -->
-      <ScrollViewer x:Name="Sec5" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+      <ScrollViewer Visibility="{Binding IsSelected, ElementName=NavDomain, Converter={StaticResource BoolToVisibility}}" VerticalScrollBarVisibility="Auto">
         <StackPanel>
           <TextBlock Style="{StaticResource Title}" Text="Domain or workgroup"/>
           <TextBlock Style="{StaticResource Hint}" Text="To join a domain, fill in the domain, the user name of the account that joins PCs to it, and that account's password. The password is saved in the answer file, encrypted with the key in config\secrets\answer-key.txt; WinPE decrypts it without asking. Use an account that can only join computers to the OU."/>
@@ -193,7 +193,7 @@
       </ScrollViewer>
 
       <!-- 6 Tasks -->
-      <DockPanel x:Name="Sec6" Visibility="Collapsed">
+      <DockPanel Visibility="{Binding IsSelected, ElementName=NavTasks, Converter={StaticResource BoolToVisibility}}">
         <StackPanel DockPanel.Dock="Top">
           <TextBlock Style="{StaticResource Title}" Text="Tasks"/>
           <TextBlock Style="{StaticResource Hint}" Text="Tasks from the Apps and Tasks tab, run in this order. POSTIMAGE: in WinPE once the image and drivers are applied (%OSDRIVE% is the new Windows drive, %DEPLOYROOT% the content root). FIRSTBOOT: on the PC as SYSTEM, after the applications. FIRSTLOGON: when the first user logs on. Arguments are optional. New task opens the task builder."/>
@@ -227,7 +227,7 @@
       </DockPanel>
 
       <!-- 7 BitLocker -->
-      <ScrollViewer x:Name="Sec7" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+      <ScrollViewer Visibility="{Binding IsSelected, ElementName=NavBitLocker, Converter={StaticResource BoolToVisibility}}" VerticalScrollBarVisibility="Auto">
         <StackPanel>
           <TextBlock Style="{StaticResource Title}" Text="BitLocker"/>
           <TextBlock Style="{StaticResource Hint}" Text="Turned on at first boot, after the applications and tasks. The recovery password is backed up before anything is encrypted. The PC needs a TPM that is turned on in its firmware settings."/>
@@ -246,7 +246,7 @@
       </ScrollViewer>
 
       <!-- 8 Advanced: settings most answer files leave empty (Patrick, 2026-12-06). -->
-      <ScrollViewer x:Name="Sec8" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+      <ScrollViewer Visibility="{Binding IsSelected, ElementName=NavAdvanced, Converter={StaticResource BoolToVisibility}}" VerticalScrollBarVisibility="Auto">
         <StackPanel>
           <TextBlock Style="{StaticResource Title}" Text="Advanced"/>
           <TextBlock Style="{StaticResource Hint}" Text="Settings most answer files leave empty."/>

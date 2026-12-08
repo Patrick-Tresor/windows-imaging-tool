@@ -68,7 +68,6 @@ try {
     Assert-Equal "$($l.FilePath) $($l.Arguments)" 'cmd.exe /c ""W:\x\Cleanup\clean.cmd" /q"' 'a .cmd runs with cmd /c and its own arguments'
     $exe = ConvertTo-TaskDefinition -Name 'Tool' -Json @{ script = 'tool.exe'; arguments = '/s' }
     Assert-Equal (Get-TaskCommandLine -Definition $exe -Folder 'C:\Program Data\T') '"C:\Program Data\T\tool.exe" /s' 'an .exe path with spaces is quoted in a command line'
-    Assert-Equal (Get-LogonTaskFolder 'Wallpaper') 'C:\ProgramData\ImagingTool\Tasks\Wallpaper' 'FIRSTLOGON tasks live under ProgramData'
 
     # Answer files: script tasks round-trip in order (an older file's plain command still reads, and is refused).
     $path = Join-Path $root 'AnswerFiles/Default.xml'
@@ -120,13 +119,13 @@ try {
     Assert-Equal "$($again.script)|$($again.type)|$($fbJson.tasks[0].arguments)" 'set.ps1|powershell|-Path X.jpg' 'FirstBoot.ps1 can rebuild the task from firstboot.json'
     Assert-Equal @((New-FirstBootPlan -Answer $b).tasks).Count 0 'without resolved tasks the plan has none'
 
-    $logon = @($plan | Where-Object Phase -eq 'FIRSTLOGON' | ForEach-Object {
-        Get-TaskCommandLine -Definition $_.Definition -Folder (Get-LogonTaskFolder $_.Name) -ExtraArguments $_.Arguments
+    $logon = @(for ($idx = 0; $idx -lt @($plan | Where-Object Phase -eq 'FIRSTLOGON').Count; $idx++) {
+        Get-LogonTaskCommand -Index $idx
     })
     [xml]$u = New-UnattendXml -Answer $b -ComputerName 'PC-01' -LogonCommands $logon
     $ns = [Xml.XmlNamespaceManager]::new($u.NameTable); $ns.AddNamespace('u', 'urn:schemas-microsoft-com:unattend')
     $cmds = @($u.SelectNodes('//u:FirstLogonCommands/u:SynchronousCommand/u:CommandLine', $ns) | ForEach-Object InnerText)
-    Assert-Equal ($cmds -join '|') 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\ProgramData\ImagingTool\Tasks\Rename\Rename-Pc.ps1"' 'FIRSTLOGON tasks run from ProgramData'
+    Assert-Equal ($cmds -join '|') 'conhost.exe --headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\ProgramData\ImagingTool\Tasks\Run-LogonTask.ps1" -Index 0' 'FIRSTLOGON commands use the runtime dispatcher under ProgramData'
     [xml]$u2 = New-UnattendXml -Answer $b -ComputerName 'PC-01'
     Assert-Equal (@($u2.SelectNodes('//u:FirstLogonCommands/u:SynchronousCommand', $ns)).Count) 0 'without resolved tasks nothing is written as a command'
 
