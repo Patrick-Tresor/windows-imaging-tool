@@ -229,43 +229,66 @@ function Get-ImageVersionPath {
 function Save-ImageVersion {
     <#
     .SYNOPSIS
-        Archives the current image as a version. -Move empties the current slot (before a recapture or rollback);
-        otherwise the image is copied, as a snapshot. Returns the new version.
+        Archives the current image as a version. -Move empties the current slot; -ReplacementPath atomically installs
+        a staged image on the same volume. With neither option the current image is copied. Returns the new version.
     #>
     param(
         [Parameter(Mandatory)][string]$ImagePath,
         [string]$Reason = 'Kept a copy',
         [string]$Note,
         [switch]$Move,
-        [datetime]$Date = (Get-Date)
+        [datetime]$Date = (Get-Date),
+        [string]$ReplacementPath
     )
+    if ($Move -and $ReplacementPath) { throw 'Use -Move or -ReplacementPath, not both.' }
     $parts = @(Get-ImageFileItem -ImagePath $ImagePath)
     if (-not $parts) { throw "Image not found: $ImagePath" }
+    $current = $parts[0]
+    $ImagePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ImagePath)
+    if ($ReplacementPath) { $ReplacementPath = (Get-Item -LiteralPath $ReplacementPath -ErrorAction Stop).FullName }
 
     $stamp = $Date.ToString($script:StampFormat, [Globalization.CultureInfo]::InvariantCulture)
     $version = $stamp
     $n = 1
     while (Test-Path -LiteralPath (Get-ImageVersionFolder -ImagePath $ImagePath -Version $version)) { $n++; $version = "$stamp-$n" }
     $folder = Get-ImageVersionFolder -ImagePath $ImagePath -Version $version
-    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    $archivedPath = Join-Path $folder $current.Name
+    $result = [pscustomobject]@{
+        Version   = $version
+        Archived  = [datetime]::ParseExact($stamp, $script:StampFormat, [Globalization.CultureInfo]::InvariantCulture)
+        Reason    = $Reason
+        Note      = "$Note"
+        SizeGB    = [Math]::Round($current.Length / 1GB, 2)
+        ImagePath = $archivedPath
+        Folder    = $folder
+    }
+    New-Item -ItemType Directory -Path $folder -ErrorAction Stop | Out-Null
 
-    $moved = @()
     try {
-        foreach ($f in $parts) {
-            if ($Move) { Move-Item -LiteralPath $f.FullName -Destination $folder; $moved += $f }
-            else { Copy-Item -LiteralPath $f.FullName -Destination $folder }
+        # Finish the archive metadata before moving any image data out of the current slot.
+        Save-JsonFile -Path (Join-Path $folder 'version.json') -InputObject ([pscustomobject]@{ image = (Split-Path $ImagePath -Leaf)
+            archived = $Date.ToString('yyyy-MM-dd HH:mm'); reason = $Reason; note = "$Note" })
+        foreach ($f in Get-ImageSidecarFiles -ImagePath $ImagePath) {
+            Copy-Item -LiteralPath $f.FullName -Destination $folder -ErrorAction Stop
         }
-        # The update history is copied, not moved: it stays with the image slot and the version gets a snapshot.
-        foreach ($f in Get-ImageSidecarFiles -ImagePath $ImagePath) { Copy-Item -LiteralPath $f.FullName -Destination $folder }
+        if ($ReplacementPath) {
+            [IO.File]::Replace($ReplacementPath, $current.FullName, $archivedPath)
+        } elseif ($Move) {
+            [IO.File]::Move($current.FullName, $archivedPath)
+        } else {
+            [IO.File]::Copy($current.FullName, $archivedPath)
+        }
     } catch {
-        # Put back the parts that were moved, and drop the half-made version.
-        foreach ($f in $moved) { Move-Item -LiteralPath (Join-Path $folder $f.Name) -Destination (Split-Path $ImagePath -Parent) -ErrorAction SilentlyContinue }
-        Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
+        if ($ReplacementPath -and [IO.File]::Exists($archivedPath) -and -not [IO.File]::Exists($current.FullName)) {
+            try { [IO.File]::Move($archivedPath, $current.FullName) } catch { }
+        }
+        # Preserve any archive that contains an image, even if the file system reported an error during the swap.
+        if ((-not $Move -and -not $ReplacementPath) -or -not [IO.File]::Exists($archivedPath)) {
+            Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
+        }
         throw
     }
-    Save-JsonFile -Path (Join-Path $folder 'version.json') -InputObject ([pscustomobject]@{ image = (Split-Path $ImagePath -Leaf)
-        archived = $Date.ToString('yyyy-MM-dd HH:mm'); reason = $Reason; note = "$Note" })
-    Get-ImageVersions -ImagePath $ImagePath | Where-Object Version -eq $version
+    $result
 }
 
 function Set-ImageFileLink {
@@ -274,7 +297,7 @@ function Set-ImageFileLink {
     # files), so the two names can share the data safely. Don't add an in-place writer for the current image.
     param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Destination)
     try { New-Item -ItemType HardLink -Path $Destination -Target $Source -ErrorAction Stop | Out-Null }
-    catch { Copy-Item -LiteralPath $Source -Destination $Destination -Force }
+    catch { Copy-Item -LiteralPath $Source -Destination $Destination -Force -ErrorAction Stop }
 }
 
 function Restore-ImageVersion {
@@ -289,24 +312,24 @@ function Restore-ImageVersion {
     $dir = Split-Path $ImagePath -Parent
     $sourceParts = @(Get-ImageFileItem -ImagePath $source)
     $sourceSidecars = @(Get-ImageSidecarFiles -ImagePath $source)
+    $currentSidecars = @(Get-ImageSidecarFiles -ImagePath $ImagePath)
 
     $archived = $null
     if (@(Get-ImageFileItem -ImagePath $ImagePath).Count) {
         $archived = Save-ImageVersion -ImagePath $ImagePath -Move -Date $Date -Reason "Replaced by a rollback to $Version"
-    } else {
-        Get-ImageSidecarFiles -ImagePath $ImagePath | Remove-Item -Force
     }
     try {
-        # The image files are linked. The update history is copied, because it is rewritten in place after a rollback.
+        # The image is linked. Metadata is copied or cleared, so the rolled-back image has exactly its own metadata.
         foreach ($f in $sourceParts) { Set-ImageFileLink -Source $f.FullName -Destination (Join-Path $dir $f.Name) }
-        foreach ($f in $sourceSidecars) { Copy-Item -LiteralPath $f.FullName -Destination $dir -Force }
+        foreach ($f in $sourceSidecars) { Copy-Item -LiteralPath $f.FullName -Destination $dir -Force -ErrorAction Stop }
+        $currentSidecars | Where-Object Name -notin $sourceSidecars.Name | Remove-Item -Force -ErrorAction Stop
     } catch {
         # Undo: drop the partial copy and put the image that was current back.
         foreach ($f in $sourceParts + $sourceSidecars) { Remove-Item -LiteralPath (Join-Path $dir $f.Name) -Force -ErrorAction SilentlyContinue }
         if ($archived) {
             $archivedImage = Join-Path $archived.Folder (Split-Path $ImagePath -Leaf)
-            foreach ($f in Get-ImageFileItem -ImagePath $archivedImage) { Move-Item -LiteralPath $f.FullName -Destination $dir -Force }
-            foreach ($f in Get-ImageSidecarFiles -ImagePath $archivedImage) { Copy-Item -LiteralPath $f.FullName -Destination $dir -Force }
+            foreach ($f in Get-ImageFileItem -ImagePath $archivedImage) { Move-Item -LiteralPath $f.FullName -Destination $dir -Force -ErrorAction Stop }
+            foreach ($f in Get-ImageSidecarFiles -ImagePath $archivedImage) { Copy-Item -LiteralPath $f.FullName -Destination $dir -Force -ErrorAction Stop }
             Remove-Item -LiteralPath $archived.Folder -Recurse -Force
         }
         throw
@@ -331,12 +354,11 @@ function Get-ImageVersionsToPrune {
 function Publish-CapturedImage {
     <#
     .SYNOPSIS
-        After a capture into -Staging: keeps the image it replaces (-Existing) as a version, moves the new files into
+        After a capture into -Staging: keeps the image it replaces (-Existing) as a version, publishes the new image to
         -ImagesDir and applies the image's keep limit. Returns the new file name (Name.wim or Name.esd).
     .DESCRIPTION
         Used by Capture-VMImage.ps1, which imports DeployCommon.psm1 for Write-DeployLog.
-        $State.Swapping turns true once the old image starts moving: from then on the staging folder may hold the
-        only copy of the new capture, so the caller must not delete it.
+        $State.Swapping turns true when publication begins. On failure the caller keeps the staging folder for recovery.
     #>
     param(
         [Parameter(Mandatory)][string]$Staging,
@@ -347,18 +369,37 @@ function Publish-CapturedImage {
         [string]$ContentRoot,
         [Parameter(Mandatory)][hashtable]$State
     )
-    if ($Existing) {
-        $State.Swapping = $true
-        foreach ($old in $Existing) {
-            $v = Save-ImageVersion -ImagePath $old -Move -Reason 'Replaced by a new capture'
-            Write-DeployLog "Kept the previous $(Split-Path $old -Leaf) as version $($v.Version)"
-        }
-    }
-    if ($Staging -ne $ImagesDir) {
-        Get-ChildItem -LiteralPath $Staging -File | Move-Item -Destination $ImagesDir
-        Remove-Item -LiteralPath $Staging -Recurse -Force
-    }
+    $ImagesDir = (Get-Item -LiteralPath $ImagesDir -ErrorAction Stop).FullName
+    $Staging = (Get-Item -LiteralPath $Staging -ErrorAction Stop).FullName
     $newLeaf = $Name + (Get-ImageFileExtension -Compression $Compression)
+    $destination = Join-Path $ImagesDir $newLeaf
+    if ($Staging -ne $ImagesDir) {
+        $incoming = Join-Path $Staging $newLeaf
+        $destinationStage = $null
+        $State.Swapping = $true
+        try {
+            if ((Split-Path $Staging -Parent) -ne $ImagesDir.TrimEnd('\', '/')) {
+                $destinationStage = Join-Path $ImagesDir ".capture-$([guid]::NewGuid().ToString('N')).tmp"
+                [IO.File]::Copy($incoming, $destinationStage)
+                $incoming = $destinationStage
+            }
+            if ([IO.File]::Exists($destination)) {
+                $v = Save-ImageVersion -ImagePath $destination -ReplacementPath $incoming -Reason 'Replaced by a new capture'
+                Write-DeployLog "Kept the previous $newLeaf as version $($v.Version)"
+            } else {
+                [IO.File]::Move($incoming, $destination)
+            }
+            # A compression change uses a new filename. Publish that file before archiving the previous extension.
+            foreach ($old in $Existing | Where-Object { (Split-Path $_ -Leaf) -ne $newLeaf }) {
+                if (-not (Test-Path -LiteralPath $old -PathType Leaf)) { continue }
+                $v = Save-ImageVersion -ImagePath $old -Move -Reason 'Replaced by a new capture'
+                Write-DeployLog "Kept the previous $(Split-Path $old -Leaf) as version $($v.Version)"
+            }
+        } finally {
+            if ($destinationStage) { Remove-Item -LiteralPath $destinationStage -Force -ErrorAction SilentlyContinue }
+        }
+        Remove-Item -LiteralPath $Staging -Recurse -Force -ErrorAction SilentlyContinue
+    }
     if ($Existing) {
         if ($Existing | Where-Object { (Split-Path $_ -Leaf) -ne $newLeaf }) {
             Write-DeployLog "The new version is $newLeaf but the old one was $(($Existing | ForEach-Object { Split-Path $_ -Leaf }) -join ', '). Point answer files at Images\$newLeaf." -Level WARN

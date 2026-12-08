@@ -386,9 +386,10 @@ try {
     # drive or a network share that folder is on the PC's own disk instead (when it has room): DISM writes the
     # image in many small pieces, which those drives take very slowly, and one copy at the end is much quicker.
     $target = Get-ImageTargetInfo -Folder $imagesDir
-    $staging = Join-Path $imagesDir ".capture-$Name"
+    $stagingName = ".capture-$Name-$([IO.Path]::GetRandomFileName().Replace('.', ''))"
+    $staging = Join-Path $imagesDir $stagingName
     if (Test-SlowImageTarget -DriveType $target.DriveType -BusType $target.BusType) {
-        $local = Join-Path $env:TEMP ".capture-$Name"
+        $local = Join-Path $env:TEMP $stagingName
         $free = try { [double](New-Object IO.DriveInfo([IO.Path]::GetPathRoot($local))).AvailableFreeSpace } catch { 0 }
         # A max-compressed image is usually under 60% of the space Windows uses on the disk.
         $need = if ($windowsInfo) { $windowsInfo.UsedBytes * 0.6 } else { 0 }
@@ -399,8 +400,7 @@ try {
             Write-DeployLog "The Images folder is on a slow drive ($($target.Text)) and $env:TEMP has too little free space to capture there first, so the capture will be slow." -Level WARN
         }
     }
-    Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory -Path $staging -Force | Out-Null
+    New-Item -ItemType Directory -Path $staging | Out-Null
     $wim = Join-Path $staging "$Name.wim"
 
     Write-DeployLog "Capturing the disk ($windowsRoot) to $imagesDir$(if ($target.Text) { " ($($target.Text))" })."
@@ -408,7 +408,7 @@ try {
     # still stores checksums, so a damaged .wim is refused when it is applied.
     # Leave out junk Windows makes again by itself (update downloads, recycle bin, old Windows, crash dumps), so the
     # image is smaller. The list is in ImageVersions.psm1 (Get-CaptureExclusionList).
-    $captureConfig = New-CaptureConfigFile -Path ([IO.Path]::Combine([IO.Path]::GetTempPath(), "Capture-$Name-exclusions.ini"))
+    $captureConfig = New-CaptureConfigFile -Path ([IO.Path]::Combine([IO.Path]::GetTempPath(), "$stagingName-exclusions.ini"))
     Write-DeployLog "Leaving out of the image: $((Get-CaptureExclusionList) -join ', ')"
     $captureArgs = Get-CaptureImageArgs -WimPath $wim -CaptureDir $windowsRoot -Name $Name -Compression $Compression -Description $Description -ConfigFile $captureConfig
     # DISM first scans every file on the disk with no percent (half an hour on a big disk), so say so under the bar.
@@ -446,7 +446,7 @@ try {
 catch {
     Write-DeployLog $_.Exception.Message -Level ERROR
     Stop-BuildProgress -Message $_.Exception.Message
-    if ($swap.Swapping) { Write-DeployLog "Failed while replacing the old image. The new capture is in $staging and the old one in $imagesDir\Previous." -Level WARN }
+    if ($swap.Swapping) { Write-DeployLog "Image publication failed. Check $imagesDir and $imagesDir\Previous for the current and archived images. Any remaining staged files are in $staging." -Level WARN }
 }
 finally {
     # Release the disk before the temporary copy's deletion, which needs it free.

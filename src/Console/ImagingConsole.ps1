@@ -763,6 +763,7 @@ function Get-UsbDiskChoices {
         $labels = @(try { Get-Partition -DiskNumber $n -ErrorAction Stop | Get-Volume -ErrorAction SilentlyContinue | ForEach-Object FileSystemLabel } catch { })
         [pscustomobject]@{
             Number = $n
+            UniqueId = "$($_.UniqueId)".Trim()
             Ours   = Test-ToolStickLabels $labels
             Label  = '{0}: {1} ({2:N1} GB)' -f $n, $_.FriendlyName, ($_.Size / 1GB)
         }
@@ -775,7 +776,7 @@ function Update-UsbDisks {
     $was = $ui.CmbUsb.SelectedItem
     $disks = @(Get-UsbDiskChoices)
     $ui.CmbUsb.ItemsSource = $disks
-    $keep = @(if ($was) { $disks | Where-Object { $_.Number -eq $was.Number } })
+    $keep = @(if ($was) { $disks | Where-Object { $_.UniqueId -eq $was.UniqueId } })
     if ($keep) { $ui.CmbUsb.SelectedItem = $keep[0] } elseif ($ui.CmbUsb.Items.Count) { $ui.CmbUsb.SelectedIndex = 0 }
     Update-UsbMode
 }

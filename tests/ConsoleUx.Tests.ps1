@@ -67,7 +67,8 @@ Assert-Equal ($newApp -match "From = 'task'" -and $code -match "(?s)function New
 Assert-Equal ([bool]($xamlText -match 'Header="Modified"')) $false 'Images: no Modified column'
 # Versions to keep is a Deploy Settings field saved by the page's Save, not in the Versions window (Patrick, 2026-12-08).
 $versionsXaml = Get-Content -Raw -LiteralPath (Join-Path $console 'ImageVersions.xaml')
-Assert-Equal "$($byName.ContainsKey('TxtVersionsToKeep'))|$($versionsXaml -match 'TxtLimit|BtnLimitSave')|$($code -match '(?s)BtnSettingsSave\.Add_Click.*?Set-VersionsToKeep')" 'True|False|True' 'Versions to keep: on Deploy Settings, saved by Save'
+Assert-Equal "$($byName.ContainsKey('TxtVersionsToKeep'))|$($versionsXaml -match 'TxtLimit|BtnLimitSave')|$($code -match '(?s)BtnSettingsSave\.Add_Click.*?Add-Member -NotePropertyName versionsToKeep.*?Save-DeploySettings -ContentRoot')" 'True|False|True' 'Versions to keep: on Deploy Settings, stored with the other settings'
+Assert-Equal ($code -match '\$keepText -and[^\r\n]*TryParse[^\r\n]*\$keep -lt 0\)\)') $true 'Versions to keep accepts older non-negative settings, including values above 99'
 Assert-Equal ((Get-Content -Raw -LiteralPath (Join-Path $console 'CaptureWizard.xaml')) -match 'BtnSaveToDefault') $false 'Capture wizard: no Default button next to Save to'
 
 # Build media and Save: outside the page's scrolling part, so always visible.

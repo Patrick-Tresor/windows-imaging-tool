@@ -65,6 +65,14 @@ try {
     Remove-ReimageJob -ContentRoot $root -Serial 'cancel1'
     Assert-Equal (Test-Path (Join-Path $root 'Reimage/CANCEL1.json')) $false 'a cancelled job is gone'
 
+    $startAt = $now.AddHours(2)
+    $null = New-ReimageJob -ContentRoot $root -Serial 'SCHED1' -AnswerFile 'Staff-W11' -Now $now -StartAt $startAt
+    $scheduledPath = Join-Path $root 'Reimage/SCHED1.json'
+    Assert-Equal ($null -eq (Receive-ReimageJob -ContentRoot $root -Serial 'SCHED1' -Now $startAt.AddSeconds(-1))) $true 'WinPE refuses an early scheduled reimage even within the expiry clock allowance'
+    Assert-Equal ([IO.File]::Exists($scheduledPath)) $true 'an early WinPE boot leaves the scheduled job queued'
+    Assert-Equal (Receive-ReimageJob -ContentRoot $root -Serial 'SCHED1' -Now $startAt.ToUniversalTime()).answerFile 'Staff-W11' 'WinPE accepts the job at its scheduled instant'
+    Assert-Equal ([IO.File]::Exists($scheduledPath)) $false 'the due job is consumed'
+
     # Network boot image and the checks before a reimage
     $settings = [pscustomobject]@{ share = [pscustomobject]@{ path = '\\srv\Deploy' } }
     $boot = Get-NetworkBootImage -ContentRoot $root

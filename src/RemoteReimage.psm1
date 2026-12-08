@@ -37,13 +37,14 @@ function ConvertTo-SerialKey {
 
 function Get-JobFolder { param([string]$ContentRoot) Join-ContentPath $ContentRoot 'Reimage' }
 
-function ConvertFrom-JobTime([string]$Value) {
+function ConvertFrom-JobTime($Value) {
+    if ($Value -is [datetime]) { return $Value }
     [datetime]::Parse($Value, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
 }
 
 function New-ReimageJob {
-    # Queues a reimage for one PC. WinPE takes it by BIOS serial (and checks the UUID), uses its answer file without
-    # asking, and moves it to Started, so a later boot of WinPE does not reimage the PC again. Jobs expire.
+    # Queues a reimage for one PC. WinPE takes it by BIOS serial (and checks the UUID) once it is due,
+    # uses its answer file without asking, and moves it to Started. Jobs expire.
     param(
         [Parameter(Mandatory)][string]$ContentRoot,
         [Parameter(Mandatory)][string]$Serial,
@@ -52,7 +53,7 @@ function New-ReimageJob {
         [string]$ComputerName,          # the PC's name now: the console shows and cancels the job by it
         [string]$OU,                    # the OU to join it to; empty = the answer file's OU
         [int]$ExpiresHours = 4,
-        [Nullable[datetime]]$StartAt,   # a scheduled reimage: its agent restarts the PC then (the job is only shown here)
+        [Nullable[datetime]]$StartAt,   # the agent restarts the PC then, and WinPE enforces the start time
         [datetime]$Now = (Get-Date)
     )
     if (-not (Test-Path -LiteralPath (Join-ContentPath $ContentRoot "AnswerFiles\$AnswerFile.xml"))) { throw "No answer file named $AnswerFile on $ContentRoot." }
@@ -90,7 +91,7 @@ function Remove-ReimageJob {
 function Receive-ReimageJob {
     <#
     .SYNOPSIS
-        In WinPE: takes the job for this PC's serial, if one is waiting and has not expired. A job that names a UUID is
+        In WinPE: takes the job for this PC's serial, if it is due and has not expired. A job that names a UUID is
         only taken by the PC with that UUID. Returns the job, or $null. OnNote gets a line for the log when a job is
         there but not taken.
     #>
@@ -115,6 +116,14 @@ function Receive-ReimageJob {
     if ($job.uuid -and $Uuid -and $job.uuid.Trim() -ne $Uuid.Trim()) {
         & $OnNote "A reimage job for serial $Serial is for another PC (UUID $($job.uuid), this PC has $Uuid); not used."
         return $null
+    }
+    if ($job.PSObject.Properties['startAt']) {
+        try { $startAt = ConvertFrom-JobTime $job.startAt }
+        catch { & $OnNote 'The scheduled reimage has an invalid start time; not used.'; return $null }
+        if ($Now.ToUniversalTime() -lt $startAt.ToUniversalTime()) {
+            & $OnNote "The reimage is scheduled for $($job.startAt); it stays queued."
+            return $null
+        }
     }
     $job | Add-Member -NotePropertyName startedAt -NotePropertyValue $Now.ToString('o') -Force
     $started = Join-ContentPath $dir 'Started'

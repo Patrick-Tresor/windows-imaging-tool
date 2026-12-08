@@ -82,7 +82,8 @@ $sourceWim = Join-Path $WorkDir 'source.wim'
 $outWim = Join-Path $WorkDir 'serviced.wim'
 $mounted = $false
 $backup = $null
-$swapping = $false
+$published = $false
+$publishPath = $null
 $status = 'FAILED'
 $results = @()
 
@@ -216,18 +217,24 @@ try {
 
     Complete-BuildStep 'export' -Detail "build $($builds -join ', ')"
     Start-BuildStep 'save' -Detail $imagesDir
-    $swapping = $true
-    # Archived as a version (with version.json), so the Versions dialog shows why and with what.
-    $kept = Save-ImageVersion -ImagePath $image.FullName -Move -Reason 'Replaced by an offline update' -Note ($packages.Name -join ', ')
+    # Copy to the destination volume before touching the current image. One swap publishes the new image and archives the old.
+    $publishPath = Join-Path $imagesDir ".serviced-$([guid]::NewGuid().ToString('N')).tmp"
+    Write-DeployLog "Staging the updated image in $imagesDir"
+    [IO.File]::Copy($outFile, $publishPath)
+    $kept = Save-ImageVersion -ImagePath $image.FullName -ReplacementPath $publishPath -Reason 'Replaced by an offline update' -Note ($packages.Name -join ', ')
+    $published = $true
     $backup = $kept.Folder
-    Write-DeployLog "Moved the previous version to $backup"
+    Write-DeployLog "Kept the previous version in $backup"
 
-    Write-DeployLog "Copying the updated image to $imagesDir"
-    Copy-Item -LiteralPath $outFile -Destination (Join-Path $imagesDir $image.Name)
-
-    Add-ImageServicingRecord -ImagePath (Join-Path $imagesDir $image.Name) -Results $results `
+    Add-ImageServicingRecord -ImagePath $image.FullName -Results $results `
         -Builds $builds `
         -Cleanup:$Cleanup -ResetBase:$ResetBase
+    if ((Split-Path $imagesDir -Leaf) -eq 'Images') {
+        try {
+            $pruned = @(Invoke-ImageVersionRetention -ContentRoot $contentRoot -ImagePath $image.FullName)
+            if ($pruned) { Write-DeployLog "Deleted older versions beyond the keep limit: $(($pruned.Version) -join ', ')" }
+        } catch { Write-DeployLog "Could not apply the keep limit: $($_.Exception.Message)" -Level WARN }
+    }
     Write-DeployLog "Updated $($image.Name). Answer files that use it get the updates on the next deploy."
     Complete-BuildStep 'save' -Detail $(if ($backup) { 'Previous version kept' } else { '' })
     Stop-BuildProgress
@@ -237,10 +244,10 @@ catch {
     Write-DeployLog $_.Exception.Message -Level ERROR
     Stop-BuildProgress -Message $_.Exception.Message
     if ($mounted) { Invoke-Native dism.exe -NoThrow -ArgumentList @('/Unmount-Image', "/MountDir:$mountDir", '/Discard') | Out-Null }
-    if (-not $swapping) { Write-DeployLog 'The original image was not changed.' -Level WARN }
-    elseif ($backup) { Write-DeployLog "Failed while replacing the image. The previous version is in $backup; move it back to $imagesDir." -Level WARN }
+    if ($published) { Write-DeployLog "The image was replaced before the error. The previous version is in $backup." -Level WARN }
 }
 finally {
+    if ($publishPath) { Remove-Item -LiteralPath $publishPath -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $sourceWim, $outWim, ([IO.Path]::ChangeExtension($outWim, '.esd')), $scratchDir -Recurse -Force -ErrorAction SilentlyContinue
     if ($status -ne 'CANCELLED') {
         Copy-Item $logPath (Join-Path $logDir ("SERVICE-{0}_{1:yyyyMMdd-HHmm}_{2}.log" -f $name, (Get-Date), $status)) -ErrorAction SilentlyContinue
