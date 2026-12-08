@@ -12,6 +12,42 @@
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Margin" Value="0,0,0,4"/>
     </Style>
+    <Style x:Key="DeploymentFilterTile" TargetType="ListBoxItem">
+      <Setter Property="Margin" Value="0,0,6,0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="Tile" Padding="10,6" CornerRadius="8" BorderThickness="1"
+                    Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}">
+              <StackPanel>
+                <TextBlock x:Name="Count" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
+                           Text="{Binding Path=(AutomationProperties.ItemStatus), RelativeSource={RelativeSource TemplatedParent}}"/>
+                <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource BodyBrush}" TextTrimming="CharacterEllipsis"
+                           Text="{TemplateBinding Content}"/>
+              </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Tile" Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
+                <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource ControlBorderHoverBrush}"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Tile" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                <Setter TargetName="Count" Property="Foreground" Value="{DynamicResource AccentPressedBrush}"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource AccentPressedBrush}"/>
+                <Setter TargetName="Tile" Property="Padding" Value="9,5"/>
+                <Setter TargetName="Tile" Property="BorderThickness" Value="2"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
 
   <DockPanel>
@@ -64,7 +100,8 @@
 
     <!-- Status bar: one quiet line under the page. -->
     <Border DockPanel.Dock="Bottom" Padding="20,0,20,8">
-      <TextBlock x:Name="TxtStatus" Text="Ready" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+      <TextBlock x:Name="TxtStatus" Text="Ready" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis"
+                 ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
     </Border>
 
     <TabControl x:Name="Tabs" Margin="14,14,14,8" Padding="22,20" Style="{StaticResource PageTabs}">
@@ -218,14 +255,17 @@
         <DockPanel>
         <!-- Build media stays at the bottom of the page, visible without scrolling. -->
         <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,8,0,0">
-          <StackPanel Orientation="Horizontal">
-            <Button x:Name="BtnBuild" Content="Build media" Style="{StaticResource Primary}"/>
-          </StackPanel>
+          <DockPanel>
+            <Button x:Name="BtnBuild" DockPanel.Dock="Right" IsEnabled="False" Content="Build USB"
+                    Margin="14,0,0,0" Style="{StaticResource Primary}" VerticalAlignment="Center"/>
+            <TextBlock x:Name="TxtUsbMode" Text="Connect a USB stick under 150 GB." TextWrapping="Wrap"
+                       VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"/>
+          </DockPanel>
         </Border>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel>
           <TextBlock Style="{StaticResource SectionTitle}" Text="Build deployment media"/>
-          <TextBlock Style="{StaticResource HelpHint}" Text="Builds a USB stick with WinPE and the deploy tool. &#x24D8;"
+          <TextBlock Style="{StaticResource HelpHint}" Text="For network boot without a USB stick, use Computers. &#x24D8;"
                      ToolTip="Builds WinPE with the deploy tool inside, using the settings from this content root. Needs the Windows ADK and the WinPE add-on on this PC. The build shows in the Progress window and takes several minutes. A full USB stick deploys offline: WinPE plus the answer files, their images and drivers. A WinPE-only stick is quick to build on any PC and loads all of that from the share at deploy. For a VM or a PC without a stick, Reimage on the Computers tab builds the network boot image, which also makes Boot\Deploy-WinPE.iso: it loads everything from the share."/>
 
           <Border x:Name="BrdAdk" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,14">
@@ -241,31 +281,30 @@
             <Grid.ColumnDefinitions><ColumnDefinition Width="170"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
 
-            <Label Content="USB disk"/>
-            <ComboBox x:Name="CmbUsb" Grid.Column="1" DisplayMemberPath="Label"/>
+            <Label Content="_USB disk" Target="{Binding ElementName=CmbUsb}"/>
+            <ComboBox x:Name="CmbUsb" Grid.Column="1" DisplayMemberPath="Label" AutomationProperties.Name="USB destination"/>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
               <Button x:Name="BtnStickCheck" Content="Check selected stick" Margin="8,0,0,0"
                       ToolTip="Compares a plugged-in stick built by this tool with the content root (files missing, older or no longer needed), and offers to update it. Blue when a plugged-in stick is out of date: a click updates it."/>
             </StackPanel>
 
-            <Label Grid.Row="2" Content="What goes on the stick" VerticalAlignment="Top"/>
+            <Label Grid.Row="2" Content="Deployment mode" VerticalAlignment="Top"/>
             <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2">
-              <TextBlock x:Name="TxtUsbMode" Margin="0,0,0,8" TextWrapping="Wrap" FontWeight="SemiBold"/>
-              <RadioButton x:Name="RdoMediaFull" GroupName="MediaKind" IsChecked="True" Content="Everything: images, drivers and apps (deploys without a network)"/>
-              <RadioButton x:Name="RdoMediaShare" GroupName="MediaKind" Margin="0,6,0,0" Content="WinPE only: everything comes from the share at deploy (needs a network cable)"/>
-              <TextBlock x:Name="TxtMediaShare" Style="{StaticResource Hint}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+              <RadioButton x:Name="RdoMediaFull" GroupName="MediaKind" IsChecked="True" Content="Offline USB (images, drivers and apps)"/>
+              <RadioButton x:Name="RdoMediaShare" GroupName="MediaKind" Margin="0,6,0,0" Content="Network USB (WinPE only)"/>
+              <TextBlock x:Name="TxtMediaShare" Style="{StaticResource Hint}" Margin="0,4,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
             </StackPanel>
 
-            <Label x:Name="LblMediaAnswers" Grid.Row="4" Content="Copy content to USB" VerticalAlignment="Top"/>
+            <Label x:Name="LblMediaAnswers" Grid.Row="4" Content="Answer files" VerticalAlignment="Top" Target="{Binding ElementName=LstMediaAnswers}"/>
             <DockPanel x:Name="PnlMediaAnswers" Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2">
-              <TextBlock DockPanel.Dock="Top" Style="{StaticResource HelpHint}" Margin="0,0,0,4" Text="Only the images of the checked answer files go on the stick. Click a line to check it. &#x24D8;"
+              <TextBlock DockPanel.Dock="Top" Style="{StaticResource HelpHint}" Margin="0,0,0,4" Text="Select answer files to include their images. &#x24D8;"
                          ToolTip="The stick gets the answer files checked below, the image each one deploys, drivers, applications and config. An answer file names the image it deploys (Answer Files tab, Image page)."/>
               <ListBox x:Name="LstMediaAnswers" SelectionMode="Multiple" MaxHeight="160" ItemTemplate="{DynamicResource CheckItemTemplate}"/>
             </DockPanel>
 
-            <Label x:Name="LblMediaPacks" Grid.Row="6" Content="Driver packs on USB" VerticalAlignment="Top"/>
+            <Label x:Name="LblMediaPacks" Grid.Row="6" Content="Driver packs" VerticalAlignment="Top" Target="{Binding ElementName=LstMediaPacks}"/>
             <DockPanel x:Name="PnlMediaPacks" Grid.Row="6" Grid.Column="1" Grid.ColumnSpan="2">
-              <TextBlock DockPanel.Dock="Top" Style="{StaticResource HelpHint}" Margin="0,0,0,4" Text="The packs for the models you have are checked; check others this stick will image. &#x24D8;"
+              <TextBlock DockPanel.Dock="Top" Style="{StaticResource HelpHint}" Margin="0,0,0,4" Text="Select packs for the PCs you plan to image. &#x24D8;"
                          ToolTip="The packs for the models you have are checked (from the Dashboard and the agents); check others for models this stick will image. A PC whose pack is left off gets its maker's fallback pack if that is checked, otherwise Windows inbox drivers. Packs come from the Driver Library tab."/>
               <DockPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
                 <TextBlock x:Name="TxtMediaPacks" VerticalAlignment="Center" TextWrapping="Wrap"/>
@@ -274,13 +313,13 @@
             </DockPanel>
 
 
-            <Label Grid.Row="8" Content="WinPE password" VerticalAlignment="Top"/>
+            <Label Grid.Row="8" Content="WinPE password" VerticalAlignment="Top" Target="{Binding ElementName=PwdWinPE}"/>
             <StackPanel Grid.Row="8" Grid.Column="1" Grid.ColumnSpan="2">
               <StackPanel Orientation="Horizontal">
                 <PasswordBox x:Name="PwdWinPE" Width="200"/>
                 <StackPanel x:Name="PnlWinPEAgain" Orientation="Horizontal">
                   <TextBlock Text="Again" VerticalAlignment="Center" Margin="12,0,8,0"/>
-                  <PasswordBox x:Name="PwdWinPE2" Width="200"/>
+                  <PasswordBox x:Name="PwdWinPE2" Width="200" AutomationProperties.Name="Confirm WinPE password"/>
                 </StackPanel>
               </StackPanel>
               <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"
@@ -347,32 +386,44 @@
       <!-- Dashboard -->
       <TabItem x:Name="TabDashboard" Header="Dashboard" Tag="&#xE9D2;">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-          <DockPanel MinHeight="480" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
-            <StackPanel DockPanel.Dock="Top">
-              <DockPanel>
-                <TextBox x:Name="TxtFilterDash" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4"
-                         ToolTip="Type to keep only the PCs whose row contains the text (any column, case-insensitive); empty shows all rows"/>
-                <TextBlock Style="{StaticResource SectionTitle}" Text="Deployment dashboard"/>
-              </DockPanel>
-              <TextBlock Style="{StaticResource HelpHint}" Text="Track deployments and review their results. Choose a status to filter the list."/>
-            </StackPanel>
+          <DockPanel MinHeight="420" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="BtnDashExport" Content="Export CSV..." ToolTip="Export current and historical deployments."/>
+                <Button x:Name="BtnDashActions" Content="Status folder" Margin="0" ToolTip="Open the deployment status folder in File Explorer."/>
+              </StackPanel>
+              <TextBlock Style="{StaticResource SectionTitle}" Text="Deployment dashboard" VerticalAlignment="Center" Margin="0"/>
+            </DockPanel>
+            <ListBox x:Name="LstDashStatus" DockPanel.Dock="Top" Margin="0,0,0,10" Padding="0" BorderThickness="0"
+                     Background="Transparent" ItemContainerStyle="{StaticResource DeploymentFilterTile}" SelectedIndex="0"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Filter deployments by status">
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
+              <ListBoxItem Tag="All" Content="All" AutomationProperties.Name="All deployments" AutomationProperties.ItemStatus="0"/>
+              <ListBoxItem Tag="Running" Content="Deploying" AutomationProperties.ItemStatus="0"/>
+              <ListBoxItem Tag="Succeeded" Content="Succeeded" AutomationProperties.ItemStatus="0"/>
+              <ListBoxItem Tag="Warning" Content="With warnings" AutomationProperties.ItemStatus="0"/>
+              <ListBoxItem Tag="Attention" Content="Need attention" AutomationProperties.ItemStatus="0"/>
+              <ListBoxItem Tag="History" Content="History" AutomationProperties.ItemStatus="0" Margin="0"/>
+            </ListBox>
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-              <Button x:Name="BtnDashActions" DockPanel.Dock="Right" Content="More actions" Margin="8,0,0,0"/>
-              <Button x:Name="BtnDashExport" DockPanel.Dock="Right" Content="Export..." Margin="8,0,0,0" ToolTip="Export current and historical deployments as CSV."/>
-              <ComboBox x:Name="CmbDashStatus" DockPanel.Dock="Left" Width="230" SelectedIndex="0" AutomationProperties.Name="Deployment status filter">
-                <ComboBoxItem Tag="All" ToolTip="All deployments" Content="All deployments"/>
-                <ComboBoxItem Tag="Running" ToolTip="Deploying" Content="Deploying"/>
-                <ComboBoxItem Tag="Succeeded" ToolTip="Succeeded" Content="Succeeded"/>
-                <ComboBoxItem Tag="Warning" ToolTip="With warnings" Content="With warnings"/>
-                <ComboBoxItem Tag="Attention" ToolTip="Need attention" Content="Need attention"/>
-                <ComboBoxItem Tag="History" ToolTip="History" Content="History"/>
-              </ComboBox>
-              <TextBlock/>
+              <TextBlock x:Name="TxtDashRefresh" DockPanel.Dock="Right" Foreground="{DynamicResource MutedBrush}" FontSize="11"
+                         VerticalAlignment="Center" Margin="12,0,0,0"/>
+              <StackPanel Orientation="Horizontal">
+                <TextBox x:Name="TxtFilterDash" Style="{StaticResource FilterBox}" Width="238" Tag="Filter deployments"
+                         AutomationProperties.Name="Filter the shown deployments" ToolTip="Filter by computer, model, status or other row text. Press Esc to clear."/>
+                <Button x:Name="BtnDashClearSearch" Content="Clear" MinWidth="0" Margin="8,0,0,0" Visibility="Collapsed"
+                        AutomationProperties.Name="Clear the deployment filter"/>
+              </StackPanel>
             </DockPanel>
             <TextBlock x:Name="TxtDashAgents" DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource WarningBrush}"
                        ToolTip="Agents that checked in before but not in the last day (up to two weeks). The PC is off, off the network, or its agent stopped: a reimage or an app install would not reach it."/>
             <Grid>
-              <Grid.RowDefinitions><RowDefinition Height="2*" MinHeight="120"/><RowDefinition Height="8"/><RowDefinition Height="Auto"/><RowDefinition Height="*" MinHeight="90"/></Grid.RowDefinitions>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="2*" MinHeight="120"/><RowDefinition Height="Auto"/>
+                <RowDefinition x:Name="DashDetailsRow" Height="0"/>
+              </Grid.RowDefinitions>
               <DataGrid x:Name="GridDash" IsReadOnly="True">
                 <DataGrid.RowStyle>
                   <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
@@ -394,16 +445,25 @@
                   <DataGridTemplateColumn Header="Status" Width="2*">
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
-                        <Grid Margin="2,4" ToolTip="{Binding StatusTip}">
-                          <ProgressBar x:Name="Bar" Value="{Binding Percent, Mode=OneWay}" Maximum="100" MinHeight="20" Foreground="{DynamicResource InfoLineBrush}"/>
-                          <TextBlock Text="{Binding StatusText}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11" Margin="6,0" TextTrimming="CharacterEllipsis"/>
-                        </Grid>
+                        <StackPanel Margin="2,4" ToolTip="{Binding StatusTip}">
+                          <DockPanel>
+                            <TextBlock x:Name="PercentText" DockPanel.Dock="Right" Margin="6,0,0,0" Visibility="Collapsed"
+                                       Foreground="{DynamicResource MutedBrush}" FontSize="11" Text="{Binding Percent, StringFormat={}{0}%}"/>
+                            <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                          </DockPanel>
+                          <ProgressBar x:Name="Bar" Value="{Binding ProgressValue, Mode=OneWay}" Maximum="100" Margin="0,4,0,0"
+                                       Height="5" MinHeight="5" Visibility="Collapsed" Foreground="{DynamicResource AccentBrush}"/>
+                        </StackPanel>
                         <DataTemplate.Triggers>
-                          <DataTrigger Binding="{Binding State}" Value="Succeeded"><Setter TargetName="Bar" Property="Foreground" Value="{DynamicResource SuccessLineBrush}"/></DataTrigger>
-                          <DataTrigger Binding="{Binding State}" Value="Warning"><Setter TargetName="Bar" Property="Foreground" Value="{DynamicResource WarningLineBrush}"/></DataTrigger>
-                          <DataTrigger Binding="{Binding State}" Value="Not ready"><Setter TargetName="Bar" Property="Foreground" Value="{DynamicResource ErrorLineBrush}"/></DataTrigger>
-                          <DataTrigger Binding="{Binding State}" Value="Failed"><Setter TargetName="Bar" Property="Foreground" Value="{DynamicResource ErrorLineBrush}"/></DataTrigger>
-                          <DataTrigger Binding="{Binding State}" Value="Stalled"><Setter TargetName="Bar" Property="Foreground" Value="{DynamicResource ErrorLineBrush}"/></DataTrigger>
+                          <DataTrigger Binding="{Binding State}" Value="Running">
+                            <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="PercentText" Property="Visibility" Value="Visible"/>
+                          </DataTrigger>
+                          <DataTrigger Binding="{Binding State}" Value="Stalled">
+                            <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="Bar" Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
+                            <Setter TargetName="PercentText" Property="Visibility" Value="Visible"/>
+                          </DataTrigger>
                         </DataTemplate.Triggers>
                       </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
@@ -426,39 +486,46 @@
                   <DataGridTextColumn Header="Duration" Binding="{Binding Duration}" Width="75"/>
                 </DataGrid.Columns>
               </DataGrid>
-              <GridSplitter Grid.Row="1" Height="8" HorizontalAlignment="Stretch" Background="Transparent"/>
-              <!-- The selected PC: its verdict. What can be done about it is in the row's right-click menu. -->
-              <DockPanel Grid.Row="2" Margin="0,0,0,6" LastChildFill="True">
-                <StackPanel VerticalAlignment="Center">
-                  <TextBlock x:Name="TxtDashVerdict" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
-                  <TextBlock x:Name="TxtDashInfo" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
-                </StackPanel>
-              </DockPanel>
-              <Border Grid.Row="3" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="6" Background="{DynamicResource SurfaceBrush}">
-                <Grid>
-                  <ScrollViewer x:Name="ScrDashChecks" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="10,6">
-                    <ItemsControl x:Name="LstDashChecks">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                          <Grid Margin="0,2">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition Width="170"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Name="Mark" Text="&#x2022;" FontWeight="Bold" Foreground="{DynamicResource FaintBrush}" HorizontalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="{Binding Item}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Item}" Margin="0,0,8,0"/>
-                            <TextBlock Grid.Column="2" Text="{Binding Detail}" TextWrapping="Wrap" Foreground="{DynamicResource BodyBrush}"/>
-                          </Grid>
-                          <DataTemplate.Triggers>
-                            <DataTrigger Binding="{Binding Result}" Value="OK"><Setter TargetName="Mark" Property="Text" Value="&#x2714;"/><Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource SuccessBrush}"/></DataTrigger>
-                            <DataTrigger Binding="{Binding Result}" Value="Warning"><Setter TargetName="Mark" Property="Text" Value="!"/><Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource WarningBrush}"/></DataTrigger>
-                            <DataTrigger Binding="{Binding Result}" Value="Failed"><Setter TargetName="Mark" Property="Text" Value="&#x2716;"/><Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource ErrorBrush}"/></DataTrigger>
-                          </DataTemplate.Triggers>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </ScrollViewer>
-                  <TextBox x:Name="TxtDashLog" Visibility="Collapsed" IsReadOnly="True" FontFamily="Consolas" FontSize="12" BorderThickness="0"
-                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" VerticalContentAlignment="Top"/>
-                </Grid>
+              <Border x:Name="BrdDashEmpty" Visibility="Collapsed" Margin="1,39,1,1" Background="{DynamicResource SurfaceBrush}">
+                <TextBlock x:Name="TxtDashEmpty" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                           Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="12"/>
               </Border>
+              <GridSplitter x:Name="DashDetailsSplitter" Grid.Row="1" Height="8" HorizontalAlignment="Stretch"
+                            ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Background="Transparent" Visibility="Collapsed"/>
+              <DockPanel x:Name="PnlDashDetails" Grid.Row="2" Visibility="Collapsed">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6" LastChildFill="True">
+                  <Button x:Name="BtnDashOpenLog" DockPanel.Dock="Right" Content="Open log" Margin="8,0,0,0" IsEnabled="False"/>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtDashVerdict" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+                    <TextBlock x:Name="TxtDashInfo" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+                  </StackPanel>
+                </DockPanel>
+                <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="6" Background="{DynamicResource SurfaceBrush}">
+                  <Grid>
+                    <ScrollViewer x:Name="ScrDashChecks" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="10,6">
+                      <ItemsControl x:Name="LstDashChecks">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <Grid Margin="0,2">
+                              <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition Width="170"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                              <TextBlock x:Name="Mark" Text="&#x2022;" FontWeight="Bold" Foreground="{DynamicResource FaintBrush}" HorizontalAlignment="Center"/>
+                              <TextBlock Grid.Column="1" Text="{Binding Item}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Item}" Margin="0,0,8,0"/>
+                              <TextBlock Grid.Column="2" Text="{Binding Detail}" TextWrapping="Wrap" Foreground="{DynamicResource BodyBrush}"/>
+                            </Grid>
+                            <DataTemplate.Triggers>
+                              <DataTrigger Binding="{Binding Result}" Value="OK"><Setter TargetName="Mark" Property="Text" Value="&#x2714;"/><Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource SuccessBrush}"/></DataTrigger>
+                              <DataTrigger Binding="{Binding Result}" Value="Warning"><Setter TargetName="Mark" Property="Text" Value="!"/><Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource WarningBrush}"/></DataTrigger>
+                              <DataTrigger Binding="{Binding Result}" Value="Failed"><Setter TargetName="Mark" Property="Text" Value="&#x2716;"/><Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource ErrorBrush}"/></DataTrigger>
+                            </DataTemplate.Triggers>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                    <TextBox x:Name="TxtDashLog" Visibility="Collapsed" IsReadOnly="True" FontFamily="Consolas" FontSize="12" BorderThickness="0"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" VerticalContentAlignment="Top"/>
+                  </Grid>
+                </Border>
+              </DockPanel>
             </Grid>
           </DockPanel>
         </ScrollViewer>

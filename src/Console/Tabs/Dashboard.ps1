@@ -23,6 +23,7 @@ $script:dashFilter = 'All'
 $script:dashboardLive = @()
 $script:dashboardHistory = @()
 $script:deploymentStatusCache = @{}
+$script:dashReselecting = $false
 
 function Get-ConsoleDeploymentRows {
     param([switch]$Housekeeping)
@@ -39,14 +40,21 @@ function Get-ConsoleDeploymentRows {
     [pscustomobject]@{ Live = $live; History = $history }
 }
 function Update-Dashboard {
-    $data = Get-ConsoleDeploymentRows -Housekeeping
+    try { $data = Get-ConsoleDeploymentRows -Housekeeping }
+    catch {
+        $ui.TxtDashRefresh.Text = 'Refresh failed'
+        $ui.TxtDashRefresh.ToolTip = $_.Exception.Message
+        throw
+    }
     $script:dashboardLive = $data.Live
     $script:dashboardHistory = $data.History
+    $ui.TxtDashRefresh.Text = if ($script:root) { 'Updated {0:HH:mm:ss}' -f (Get-Date) } else { '' }
+    $ui.TxtDashRefresh.ToolTip = $null
     $sum = Get-DeploymentSummary -Rows $data.Live
     $counts = @{ Running = $sum.Running; Succeeded = $sum.Succeeded; Warning = $sum.Warning; Attention = $sum.Failed
         All = $sum.Total; History = $data.History.Count }
-    foreach ($item in $ui.CmbDashStatus.Items) {
-        $item.Content = '{0} ({1})' -f $item.ToolTip, $counts[[string]$item.Tag]
+    foreach ($item in $ui.LstDashStatus.Items) {
+        [Windows.Automation.AutomationProperties]::SetItemStatus($item, [string]$counts[[string]$item.Tag])
     }
     Show-DashboardNotices -Rows $data.Live
 
@@ -80,13 +88,14 @@ function Update-DashboardAgentRows([object[]]$CheckIns) {
         $text = switch ("$($r.State)") { 'Running' { $step } 'Stalled' { "Stalled: $step" } default { "$($r.State)" } }
         $r | Add-Member -NotePropertyName StatusText -NotePropertyValue $text -Force
         $r | Add-Member -NotePropertyName StatusTip -NotePropertyValue ("$($r.State): $step ($($r.Percent) %)".Replace(':  (', ': (')) -Force
+        $r | Add-Member -NotePropertyName ProgressValue -NotePropertyValue ([double]$r.Percent) -Force
     }
 
     Show-DashboardRows
 }
 
 function Show-DashboardRows {
-    $selectedId = $ui.GridDash.SelectedItem.Id
+    $selectedId = if ($script:dashFocusId) { $script:dashFocusId } else { $ui.GridDash.SelectedItem.Id }
     $rows = $script:dashboardLive
     if ($script:dashFilter -eq 'History') { $rows = $script:dashboardHistory }
     else {
@@ -94,8 +103,23 @@ function Show-DashboardRows {
         if ($states) { $rows = @($rows | Where-Object State -in $states) }
     }
     $script:rowsDash = @($rows)
-    Set-ListFilter -Grid $ui.GridDash -Rows $script:rowsDash -Box $ui.TxtFilterDash
-    if ($selectedId) { $ui.GridDash.SelectedItem = $ui.GridDash.ItemsSource | Where-Object Id -eq $selectedId | Select-Object -First 1 }
+    $script:dashReselecting = $true
+    try {
+        Set-ListFilter -Grid $ui.GridDash -Rows $script:rowsDash -Box $ui.TxtFilterDash
+        if ($selectedId) { $ui.GridDash.SelectedItem = $ui.GridDash.ItemsSource | Where-Object Id -eq $selectedId | Select-Object -First 1 }
+        if ($script:dashFocusId -and $ui.GridDash.SelectedItem) {
+            $script:dashFocusId = $null
+            $ui.GridDash.ScrollIntoView($ui.GridDash.SelectedItem)
+        }
+    } finally { $script:dashReselecting = $false }
+    $hasSearch = -not [string]::IsNullOrWhiteSpace($ui.TxtFilterDash.Text)
+    $ui.BtnDashClearSearch.Visibility = if ($hasSearch) { 'Visible' } else { 'Collapsed' }
+    $ui.TxtDashEmpty.Text = if ($hasSearch -and $script:rowsDash.Count) { 'No matches. Clear the search or try another term.' }
+        elseif ($script:dashFilter -eq 'History') { 'No archived deployments yet.' }
+        elseif ($script:dashFilter -ne 'All') { 'No deployments with this status.' }
+        elseif (-not $script:root) { 'Choose a content root to see deployments.' }
+        else { 'No deployments have reported yet.' }
+    $ui.BrdDashEmpty.Visibility = if ($ui.GridDash.Items.Count) { 'Collapsed' } else { 'Visible' }
     Update-DashboardDetail
 }
 
@@ -111,9 +135,20 @@ function Get-DashboardFilterStates([string]$Filter) {
 function Update-DashboardDetail {
     $r = $ui.GridDash.SelectedItem
     $history = $r -and $r.PSObject.Properties['IsHistory']
+    $ui.BtnDashOpenLog.IsEnabled = [bool]($r -and $r.LogPath)
     if (-not $r) {
+        $ui.PnlDashDetails.Visibility = 'Collapsed'
+        $ui.DashDetailsSplitter.Visibility = 'Collapsed'
+        $ui.DashDetailsRow.MinHeight = 0
+        $ui.DashDetailsRow.Height = [Windows.GridLength]::new(0)
         $ui.TxtDashVerdict.Text = 'Select a PC to see its details.'; $ui.TxtDashInfo.Text = ''
         $ui.LstDashChecks.ItemsSource = $null; $ui.TxtDashLog.Text = ''; return
+    }
+    if ($ui.PnlDashDetails.Visibility -ne 'Visible') {
+        $ui.PnlDashDetails.Visibility = 'Visible'
+        $ui.DashDetailsSplitter.Visibility = 'Visible'
+        $ui.DashDetailsRow.MinHeight = 90
+        $ui.DashDetailsRow.Height = [Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)
     }
     if ($history) {
         $ui.TxtDashVerdict.Text = "Final log of $($r.Serial), $($r.State), $($r.Started.ToString('yyyy-MM-dd HH:mm'))"
@@ -203,16 +238,19 @@ function Open-DashboardFromNotice {
     [void]$window.Activate()
     $ui.Tabs.SelectedItem = $ui.TabDashboard
     if ($script:dashNoticeId) {
-        $row = @($ui.GridDash.ItemsSource | Where-Object { "$($_.Id)" -eq $script:dashNoticeId })[0]
-        if ($row) { $ui.GridDash.SelectedItem = $row; $ui.GridDash.ScrollIntoView($row) }
+        $script:dashFocusId = $script:dashNoticeId
+        $ui.LstDashStatus.SelectedIndex = 0
+        $ui.TxtFilterDash.Clear()
+        Show-DashboardRows
+        if ($script:dashFocusId) { Update-Dashboard }
     }
 }
 
 #endregion
 
-$ui.CmbDashStatus.Add_SelectionChanged({
+$ui.LstDashStatus.Add_SelectionChanged({
     Invoke-Safely {
-        $script:dashFilter = "$($ui.CmbDashStatus.SelectedItem.Tag)"
+        $script:dashFilter = "$($ui.LstDashStatus.SelectedItem.Tag)"
         Show-DashboardRows
     }
 })
@@ -248,7 +286,12 @@ function Show-DashPcOnComputers {
     Search-AdComputers -Select $name
 }
 
-$ui.GridDash.Add_SelectionChanged({ Invoke-Safely { Update-DashboardDetail } })
+$ui.GridDash.Add_SelectionChanged({
+    if ($script:dashReselecting) { return }
+    if ($ui.GridDash.SelectedItem) { $script:dashFocusId = $null }
+    Invoke-Safely { Update-DashboardDetail }
+})
+$ui.BtnDashOpenLog.Add_Click({ Invoke-Safely { Open-DashLog } })
 
 function Remove-DashRow {
     $r = $ui.GridDash.SelectedItem
@@ -274,15 +317,7 @@ $dashLive = { param($r) [bool]($r -and -not $r.PSObject.Properties['IsHistory'])
 ))
 Add-RowDeleteKey -DataGrid $ui.GridDash -Action { Remove-DashRow }
 
-$ui.BtnDashActions.ContextMenu = New-Object Windows.Controls.ContextMenu
-$openStatusFolder = New-Object Windows.Controls.MenuItem -Property @{ Header = 'Open status folder' }
-[void]$ui.BtnDashActions.ContextMenu.Items.Add($openStatusFolder)
-$ui.BtnDashActions.Add_Click({
-    $menu = $ui.BtnDashActions.ContextMenu
-    $menu.PlacementTarget = $ui.BtnDashActions
-    $menu.IsOpen = $true
-})
-$openStatusFolder.Add_Click({ Invoke-Safely {
+$ui.BtnDashActions.Add_Click({ Invoke-Safely {
     if (-not (Test-RootReady)) { return }
     $folder = Get-DashboardFolder
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
@@ -328,7 +363,15 @@ $script:consoleRefreshTimer.Start()
 $ui.TxtFilterDrivers.Add_TextChanged({ Set-ListFilter -Grid $ui.GridDrivers -Rows $script:rowsDrivers -Box $ui.TxtFilterDrivers })
 $ui.TxtFilterLibrary.Add_TextChanged({ Set-ListFilter -Grid $ui.GridLibrary -Rows $script:rowsLibrary -Box $ui.TxtFilterLibrary })
 $ui.TxtFilterAd.Add_TextChanged({ Set-ListFilter -Grid $ui.GridAd -Rows $script:rowsAd -Box $ui.TxtFilterAd })
-$ui.TxtFilterDash.Add_TextChanged({ Set-ListFilter -Grid $ui.GridDash -Rows $script:rowsDash -Box $ui.TxtFilterDash })
+$ui.TxtFilterDash.Add_TextChanged({ Invoke-Safely { Show-DashboardRows } })
+$ui.BtnDashClearSearch.Add_Click({ $ui.TxtFilterDash.Clear(); [void]$ui.TxtFilterDash.Focus() })
+$ui.TxtFilterDash.Add_PreviewKeyDown({
+    param($sender, $e)
+    if ($e.Key -eq 'Escape' -and $sender.Text) {
+        $sender.Clear()
+        $e.Handled = $true
+    }
+})
 
 $ui.Tabs.Add_SelectionChanged({
     param($sender, $e)
