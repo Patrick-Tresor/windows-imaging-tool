@@ -282,7 +282,6 @@ try {
     Assert-Equal @((Get-DriverCatalog -ContentRoot $root).entries).Count 0 'new content root: no example driver rows, no Virtual Machine row'
 } finally { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
 
-# Faster builds: the folders the console adds to Defender's exclusions itself; the Media tab lists them only on failure.
 # The WinPE password is remembered for this account (DPAPI on Windows) and reads back; a bad file gives ''.
 $pwPath = [IO.Path]::Combine([IO.Path]::GetTempPath(), "winpe-pw-$([guid]::NewGuid().ToString('N'))", 'winpe-password.dat')
 Assert-Equal (Read-WinPEPassword -Path $pwPath) '' 'WinPE password: none remembered yet'
