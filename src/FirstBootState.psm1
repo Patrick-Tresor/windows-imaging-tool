@@ -146,6 +146,6 @@ function New-AppRetryPlan {
     }
 }
 
-Export-ModuleMember -Function Get-FirstBootFileNames, New-AppRetryPlan, New-FirstBootProgress, Read-FirstBootProgress, Save-FirstBootProgress, Get-FirstBootStepState,
-    Start-FirstBootStep, Complete-FirstBootStep, Test-FirstBootRunsLeft, Get-InterruptedAppResult, Get-InterruptedTaskResult,
-    Get-FirstBootLock, Get-AdminOnlyAclArgs
+Export-ModuleMember -Function Get-FirstBootFileNames, New-AppRetryPlan, Read-FirstBootProgress, Save-FirstBootProgress,
+    Get-FirstBootStepState, Start-FirstBootStep, Complete-FirstBootStep, Test-FirstBootRunsLeft, Get-InterruptedAppResult,
+    Get-InterruptedTaskResult, Get-FirstBootLock, Get-AdminOnlyAclArgs

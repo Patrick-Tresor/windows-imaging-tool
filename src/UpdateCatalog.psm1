@@ -1,3 +1,6 @@
+Import-Module (Join-Path $PSScriptRoot 'DownloadFile.psm1')
+Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
+
 # Finds and downloads the latest Windows cumulative update for an image from the Microsoft Update Catalog
 # (www.catalog.update.microsoft.com), for Update-OfflineImage.ps1 -LatestUpdate.
 #
@@ -132,21 +135,8 @@ function Find-LatestCumulativeUpdate {
 }
 
 function Save-CatalogFile {
-    # BITS for big files, Invoke-WebRequest where BITS is not available. Downloads to .part and renames, so an
-    # interrupted download is never taken for a finished one.
     param([Parameter(Mandatory)][string]$Url, [Parameter(Mandatory)][string]$Destination)
-    $part = "$Destination.part"
-    Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
-    $done = $false
-    if (Get-Command Start-BitsTransfer -ErrorAction SilentlyContinue) {
-        try { Start-BitsTransfer -Source $Url -Destination $part -DisplayName ([IO.Path]::GetFileName($Destination)); $done = $true } catch { }
-    }
-    if (-not $done) {
-        $old = $ProgressPreference
-        $ProgressPreference = 'SilentlyContinue'
-        try { Invoke-WebRequest -Uri $Url -OutFile $part -UseBasicParsing } finally { $ProgressPreference = $old }
-    }
-    Move-Item -LiteralPath $part -Destination $Destination -Force
+    Save-StagedDownload -Url $Url -Destination $Destination
 }
 
 function Save-LatestCumulativeUpdate {
@@ -181,7 +171,7 @@ function Save-LatestCumulativeUpdate {
     }
     # What was downloaded for this release, for the day the catalog can't be read (Get-SavedCumulativeUpdate).
     $record = [pscustomobject]@{ kb = "$($update.Kb)"; title = "$(if ($update.PSObject.Properties['Title']) { $update.Title })"; files = @($names); saved = (Get-Date).ToString('yyyy-MM-dd') }
-    try { [IO.File]::WriteAllText((Get-SavedUpdatePath -Build $Build -Folder $Folder), (ConvertTo-Json -InputObject $record -Depth 3), (New-Object Text.UTF8Encoding $false)) } catch { }
+    try { Save-JsonFile -Path (Get-SavedUpdatePath -Build $Build -Folder $Folder) -InputObject $record -Depth 3 -NoBom } catch { }
     $update | Add-Member -NotePropertyName Files -NotePropertyValue $files -PassThru
 }
 

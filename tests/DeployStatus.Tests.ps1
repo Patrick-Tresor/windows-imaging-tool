@@ -39,6 +39,16 @@ try {
     Assert-Equal (Get-Content -Raw $rows[0].LogPath).Trim() 'line from WinPE' 'live log is copied next to the status'
     Assert-Equal (@(Get-ChildItem $folder -Filter *.tmp).Count) 0 'no temporary files are left behind'
 
+    $badFolder = New-Item -ItemType Directory -Path (Join-Path $root 'InvalidFields')
+    '{"id":"CANCEL","driverPack":"Pack","state":"Cancelled","percent":30}' | Set-Content (Join-Path $badFolder.FullName 'cancel.json')
+    '{"id":"BAD","state":"Running","percent":"unknown"}' | Set-Content (Join-Path $badFolder.FullName 'bad.json')
+    $mixed = @(Get-DeploymentStatus -Folder $badFolder.FullName)
+    Assert-Equal $mixed.Count 2 'a bad progress field does not hide other deployments'
+    $badRow = $mixed | Where-Object Id -eq 'BAD'
+    Assert-Equal ($badRow.Warnings -like '*invalid progress*') $true 'the broken field is visible on its own row'
+    $cancelRow = $mixed | Where-Object Id -eq 'CANCEL'
+    Assert-Equal "$($cancelRow.State)|$($cancelRow.ResultState)" 'Cancelled|Cancelled' 'the Dashboard keeps cancellation separate from readiness'
+
     Set-DeployStatus -Percent 250
     Assert-Equal (@(Get-DeploymentStatus -Folder $folder)[0]).Percent 100 'percent is clamped'
     Set-DeployStatus -Step 'Waiting for first boot in Windows' -Percent 90 -Phase 'FirstBoot'

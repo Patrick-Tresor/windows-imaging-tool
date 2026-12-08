@@ -42,7 +42,10 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "subst ${l}: failed" }
     }
     # The tool as the media build puts it in WinPE: X:\Deploy with its config.
-    Copy-Item (Join-Path $repo 'src') 'X:\Deploy' -Recurse
+    Import-Module (Join-Path $repo 'src/MediaContent.psm1') -DisableNameChecking
+    New-Item -ItemType Directory -Path 'X:\Deploy' | Out-Null
+    Copy-Item -LiteralPath @(Get-WinPEDeploymentFiles | ForEach-Object { Join-Path $repo "src\$_" }) -Destination 'X:\Deploy'
+    Copy-Item -LiteralPath (Join-Path $repo 'src/Assets') -Destination 'X:\Deploy' -Recurse
     New-Item -ItemType Directory -Path 'X:\Deploy\config' -Force | Out-Null
     '{ "commit": "e2e1234", "date": "2026-11-20T10:00:00Z", "built": "2026-11-20 10:05", "target": "Usb" }' | Set-Content 'X:\Deploy\config\tool-version.json'
 
@@ -138,6 +141,15 @@ function Set-WindowsBootNext { param([string]$SystemDrive) Add-E2ECall "bootnext
     # 2. First boot on the new Windows, reporting to the same Status folder (the share at first boot).
     $fb | Add-Member -NotePropertyName status -NotePropertyValue ([pscustomobject]@{ folder = (Join-Path $root 'Status'); id = $status.id }) -Force
     $fb | ConvertTo-Json -Depth 8 | Set-Content 'W:\Temp\firstboot.json' -Encoding utf8
+    $firstBootScript = 'W:\Temp\FirstBoot.ps1'
+    $bootText = [IO.File]::ReadAllText($firstBootScript)
+    $bootMarker = [regex]::Match($bootText, '(?m)^\$ErrorActionPreference = ')
+    if (-not $bootMarker.Success) { throw 'First boot stand-ins could not be installed.' }
+    $bootHooks = @'
+function schtasks.exe { $global:LASTEXITCODE = 0 }
+function Set-ItemProperty { param($Path, $Name, $Value, $ErrorAction) }
+'@
+    [IO.File]::WriteAllText($firstBootScript, $bootText.Insert($bootMarker.Index, $bootHooks + [Environment]::NewLine))
     $savedWinDir = $env:WINDIR
     $savedProgramData = $env:ProgramData
     try {

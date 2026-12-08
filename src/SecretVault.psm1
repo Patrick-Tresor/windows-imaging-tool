@@ -8,6 +8,7 @@
 # encrypted bytes tells a wrong password (or a changed file) apart from a right one. PowerShell 5.1 compatible.
 
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')
+Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 
 $script:VaultIterations = 200000
 
@@ -232,8 +233,8 @@ function Get-AnswerKey {
     if (-not $Create) { return }
     $key = New-AnswerKey
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
-    [IO.File]::WriteAllText($path, $key, [Text.Encoding]::ASCII)
-    $key
+    Save-AtomicTextFile -Path $path -Text $key -NoBom -IfMissing
+    ([IO.File]::ReadAllText($path)).Trim()
 }
 
 function Find-AnswerKey {

@@ -20,6 +20,8 @@ try {
 
     Save-JsonFile -Path $path -InputObject @{ name = 'second' }
     Assert-Equal (Read-JsonFile $path).name 'second' 'a save replaces an existing destination'
+    Save-AtomicTextFile -Path $path -Text 'different initializer' -IfMissing
+    Assert-Equal (Read-JsonFile $path).name 'second' 'a competing initializer keeps the installed value'
     if ($env:OS -eq 'Windows_NT') {
         $lock = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
         try { Assert-Throws { Save-JsonFile -Path $path -InputObject @{ name = 'blocked' } } 'a reader that prevents replacement blocks the write' }

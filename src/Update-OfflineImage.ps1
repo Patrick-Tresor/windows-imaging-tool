@@ -83,8 +83,10 @@ $published = $false
 $publishPath = $null
 $status = 'FAILED'
 $results = @()
+$imageLease = $null
 
 try {
+    $imageLease = Enter-ImageWriteLease -ImagePath $image.FullName
     if ($LatestUpdate) {
         # Before anything is copied: when the catalog fails, the image is not touched.
         Start-BuildStep 'download'
@@ -214,14 +216,12 @@ try {
     $publishPath = Join-Path $imagesDir ".serviced-$([guid]::NewGuid().ToString('N')).tmp"
     Write-DeployLog "Staging the updated image in $imagesDir"
     [IO.File]::Copy($outFile, $publishPath)
-    $kept = Save-ImageVersion -ImagePath $image.FullName -ReplacementPath $publishPath -Reason 'Replaced by an offline update' -Note ($packages.Name -join ', ')
+    Add-ImageServicingRecord -ImagePath $image.FullName -Results $results -Builds $builds -Cleanup:$Cleanup -ResetBase:$ResetBase -OutputPath (Join-Path $jobDir "$name.updates.json")
+    $kept = Publish-ImageReplacement -ImagePath $image.FullName -ReplacementPath $publishPath -SidecarFolder $jobDir -Reason 'Replaced by an offline update' -Note ($packages.Name -join ', ')
     $published = $true
     $backup = $kept.Folder
     Write-DeployLog "Kept the previous version in $backup"
 
-    Add-ImageServicingRecord -ImagePath $image.FullName -Results $results `
-        -Builds $builds `
-        -Cleanup:$Cleanup -ResetBase:$ResetBase
     if ((Split-Path $imagesDir -Leaf) -eq 'Images') {
         try {
             $pruned = @(Invoke-ImageVersionRetention -ContentRoot $contentRoot -ImagePath $image.FullName)
@@ -240,6 +240,7 @@ catch {
     if ($published) { Write-DeployLog "The image was replaced before the error. The previous version is in $backup." -Level WARN }
 }
 finally {
+    if ($imageLease) { $imageLease.Dispose() }
     if ($publishPath) { Remove-Item -LiteralPath $publishPath -Force -ErrorAction SilentlyContinue }
     if ($jobDir -and -not $mounted) { Remove-Item -LiteralPath $jobDir -Recurse -Force -ErrorAction SilentlyContinue }
     if ($mounted) { Write-DeployLog "DISM still has an image mounted at $mountDir. The job directory was kept for recovery." -Level WARN }

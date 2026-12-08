@@ -209,5 +209,5 @@ function Connect-WiredSignIn {
     $ok
 }
 
-Export-ModuleMember -Function Split-NetworkAccount, Get-WiredSignInTrust, Get-WiredRootCertificate, Get-WiredSignInProfileXml, Get-WiredSignInUserDataXml, Test-WiredSignInEnabled,
-    Get-WiredInterfaceNames, Connect-WiredSignIn
+Export-ModuleMember -Function Split-NetworkAccount, Get-WiredSignInTrust, Get-WiredRootCertificate, Get-WiredSignInProfileXml,
+    Get-WiredSignInUserDataXml, Test-WiredSignInEnabled, Connect-WiredSignIn

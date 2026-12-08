@@ -143,5 +143,5 @@ function Register-SourceBrowse {
 
 #endregion
 
-Export-ModuleMember -Function Read-ConsoleXaml, Get-XamlControls, Set-ConsoleLogo, New-ConsoleWindow, Show-WindowMessage,
-    ConvertFrom-ListText, Set-RequirementBoxes, Get-RequirementBoxes, Initialize-TemplatePicker, Get-PickedTemplate, Register-SourceBrowse
+Export-ModuleMember -Function Read-ConsoleXaml, Set-ConsoleLogo, New-ConsoleWindow, Show-WindowMessage, ConvertFrom-ListText,
+    Set-RequirementBoxes, Get-RequirementBoxes, Initialize-TemplatePicker, Get-PickedTemplate, Register-SourceBrowse

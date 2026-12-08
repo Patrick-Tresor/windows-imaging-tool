@@ -125,4 +125,4 @@ function Get-AdkStatus {
     }
 }
 
-Export-ModuleMember -Function Get-AdkDownloadUrl, Get-WinPEComponentNames, Get-AdkRoot, Get-AdkInstalledVersions, Get-AdkStatus
+Export-ModuleMember -Function Get-AdkDownloadUrl, Get-WinPEComponentNames, Get-AdkStatus

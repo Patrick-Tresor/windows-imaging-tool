@@ -39,7 +39,9 @@ Start-BuildProgress -Path $ProgressFile -Title "Rolling $name back" -LogPath $lo
 
 $status = 'FAILED'
 $rolledBack = $false
+$imageLease = $null
 try {
+    $imageLease = Enter-ImageWriteLease -ImagePath $ImagePath
     Start-BuildStep 'run'
     $target = Get-ImageVersions -ImagePath $ImagePath | Where-Object Version -eq $Version
     if (-not $target) { throw "Version $Version of $(Split-Path $ImagePath -Leaf) was not found in $imagesDir\Previous." }
@@ -69,6 +71,7 @@ catch {
     if ($rolledBack) { Write-DeployLog "The image was restored to version $Version before the error." -Level WARN }
 }
 finally {
+    if ($imageLease) { $imageLease.Dispose() }
     if ($status -ne 'CANCELLED') {
         Copy-Item $logPath (Join-Path $logDir ("VERSION-{0}_{1:yyyyMMdd-HHmm}_{2}.log" -f $name, (Get-Date), $status)) -ErrorAction SilentlyContinue
     }

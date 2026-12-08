@@ -8,6 +8,8 @@ Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'AppPack.psm1') -For
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'TaskPack.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'SecretVault.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'JsonFile.psm1') -Force
+Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployStatus.psm1')
+Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'LibraryPack.psm1')
 
 function Get-ConsoleConfigPath {
     $base = if ($env:APPDATA) { $env:APPDATA } else { Join-Path $HOME '.config' }
@@ -456,7 +458,7 @@ function Get-ApplicationList {
     param([Parameter(Mandatory)][string]$ContentRoot)
     $root = Join-Path $ContentRoot 'Applications'
     $usage = Get-ApplicationUsage -ContentRoot $ContentRoot
-    Get-ChildItem -Path $root -Directory -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object {
+    Get-PackDirectories -Root $root | ForEach-Object {
         $row = [ordered]@{ Name = $_.Name; DisplayName = ''; Version = ''; Type = ''; Command = $null; Detection = ''; For = 'All PCs'; Download = ''
                            UsedBy = if ($usage.ContainsKey($_.Name)) { $usage[$_.Name] -join ', ' } else { '' }
                            Status = 'Ready'; Issues = @(); Definition = $null; FullName = $_.FullName }
@@ -660,6 +662,34 @@ function Get-DeploymentLogs {
         }
 }
 
+function Import-DeploymentSticks {
+    param([string]$ContentRoot, [string]$Folder)
+    $count = 0
+    $errors = @(foreach ($stick in Get-DeployStickRoots) {
+        try { $count += Import-StickDeployStatus -StickRoot $stick -Folder $Folder -LogFolder (Join-Path $ContentRoot 'Logs') }
+        catch { "Could not read deployments on USB stick $stick : $($_.Exception.Message)" }
+    })
+    [pscustomobject]@{ Count = $count; Errors = $errors }
+}
+
+function Get-DeploymentSnapshot {
+    param([string]$ContentRoot, [hashtable]$Cache, [switch]$Housekeeping, [switch]$LiveOnly)
+    $import = $null
+    $live = @()
+    $history = @()
+    if (Test-ContentRoot $ContentRoot) {
+        $folder = Get-StatusFolder -ContentRoot $ContentRoot -Settings (Get-DeploySettings -ContentRoot $ContentRoot)
+        if ($folder -and $Housekeeping) { $import = Import-DeploymentSticks -ContentRoot $ContentRoot -Folder $folder }
+        $live = @(if ($folder) { Get-DeploymentStatus -Folder $folder -Cache $Cache })
+        if ($Housekeeping) {
+            $expired = @(Get-ExpiredDeployments -Rows $live)
+            if ($expired) { Remove-DeploymentStatus -Rows $expired; $live = @($live | Where-Object { $expired -notcontains $_ }) }
+        }
+        if (-not $LiveOnly) { $history = @(Get-DeploymentHistoryRows -ContentRoot $ContentRoot -DashboardLogFiles @($live | ForEach-Object LogFile)) }
+    }
+    [pscustomobject]@{ Live = $live; History = $history; Import = $import; Cache = $Cache }
+}
+
 function Get-DeploymentHistoryRows {
     # The Dashboard's History view: deployments no longer on the Dashboard (removed or cleared), from their final log
     # in Logs\, shaped like Dashboard rows so the same grid and log pane show them. Newest first.
@@ -762,19 +792,14 @@ function Get-ListFilterSource {
 # The rest of the module, one file per subject (they define functions only).
 foreach ($part in 'ImageUpkeep.ps1', 'DeploySettingsPage.ps1') { . ([IO.Path]::Combine($PSScriptRoot, 'ConsoleData', $part)) }
 
-Export-ModuleMember -Function Test-VirtualMachineModel, Get-ImageFreshness, Filter-ConsoleRows, Get-ListFilterSource, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot,
-    Get-ImageList, Get-DriverCatalog, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
-    Get-DeploySettings, Save-DeploySettings, Get-WinPEPasswordPath, Save-WinPEPassword, Read-WinPEPassword,
-    Get-ScanExclusionFolders,
-    Get-UncRoot, Test-ExampleShare, ConvertTo-NotifySettings, Get-DeploySettingsView, Get-SharePasswordState, Get-SharePassword, Get-DeploySettingsProblems, Save-DeploySettingsPage, Get-ShareErrorText, Test-ShareConnection,
-    Get-DeploymentLogs, Get-DeploymentHistoryRows, Get-ImageLogPath,
-    Update-ContentTools, Test-ImageName,
-    Get-AnswerFilePath, Get-AnswerFileIssues, Get-AnswerFileRows, Get-ImageUsage,
-    Get-NewAnswer, Test-SavedPassword, Save-AnswerFromEditor, Split-JoinAccount, Get-DomainJoinProblem, Get-ApplicationList, New-Application,
-    Get-TaskUsage, Get-TaskList, Get-LibraryRows, Save-Task, Remove-LibraryItem,
-    Get-ImageVersionRows, Remove-ImageVersions, Get-ImageVersionArguments, Get-ImageCompareArguments,
-    Get-ImageEditions,
-    Get-UpdateKB, Get-UpdatePackageRows, Get-ImageServicingHistory, Add-ImageServicingRecord, Get-ImageUpdateArguments,
-    Get-ApplicationUsage, Save-Application,
-    Get-AnswerFileDeleteCheck, Remove-AnswerFile,
-    Get-VMCaptureArguments, Get-CaptureSaveFolderProblem
+Export-ModuleMember -Function Test-VirtualMachineModel, Get-ImageFreshness, Filter-ConsoleRows, Get-ListFilterSource, Join-ContentPath,
+    Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot, Get-ImageList, Get-DriverCatalog, Get-DriverCatalogRows,
+    Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker, Get-DeploySettings, Save-DeploySettings, Save-WinPEPassword,
+    Read-WinPEPassword, Get-ScanExclusionFolders, Get-UncRoot, Test-ExampleShare, ConvertTo-NotifySettings, Get-DeploySettingsView,
+    Get-SharePasswordState, Get-SharePassword, Get-DeploySettingsProblems, Save-DeploySettingsPage, Get-ShareErrorText, Test-ShareConnection,
+    Import-DeploymentSticks, Get-DeploymentSnapshot, Get-DeploymentLogs, Get-DeploymentHistoryRows, Get-ImageLogPath, Update-ContentTools,
+    Test-ImageName, Get-AnswerFilePath, Get-AnswerFileIssues, Get-AnswerFileRows, Get-ImageUsage, Get-NewAnswer, Test-SavedPassword,
+    Save-AnswerFromEditor, Split-JoinAccount, Get-DomainJoinProblem, Get-ApplicationList, New-Application, Get-TaskList, Get-LibraryRows,
+    Save-Task, Remove-LibraryItem, Get-ImageVersionRows, Remove-ImageVersions, Get-ImageVersionArguments, Get-ImageCompareArguments,
+    Get-ImageEditions, Get-UpdateKB, Get-UpdatePackageRows, Get-ImageServicingHistory, Add-ImageServicingRecord, Get-ImageUpdateArguments,
+    Save-Application, Get-AnswerFileDeleteCheck, Remove-AnswerFile, Get-VMCaptureArguments, Get-CaptureSaveFolderProblem

@@ -390,7 +390,7 @@ try {
 
     $deployDir = Join-Path $mount 'Deploy'
     New-Item -ItemType Directory -Path "$deployDir\config" -Force | Out-Null
-    Copy-Item "$repo\src\*.ps1", "$repo\src\*.psm1" $deployDir
+    Copy-Item -LiteralPath @(Get-WinPEDeploymentFiles | ForEach-Object { Join-Path $PSScriptRoot $_ }) -Destination $deployDir -ErrorAction Stop
     # The logo shown in the WinPE wizard and progress window.
     Copy-Item "$repo\src\Assets" "$deployDir\Assets" -Recurse -Force
     # WinPE's desktop background, seen while it starts: the logo on the deploy windows' dark blue instead of plain blue.
@@ -576,8 +576,14 @@ switch ($Target) {
         $null = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
         Start-BuildStep 'bootfiles' -Detail "${bootLetter}:"
         $bootCopyMode = if ($UpdateOnly) { '/MIR' } else { '/E' }
-        robocopy "$WorkDir\media" "${bootLetter}:\" $bootCopyMode /R:2 /W:1 /NFL /NDL /NJH /NJS | Out-Null
+        $bootArgs = @("$WorkDir\media", "${bootLetter}:\", $bootCopyMode, '/R:2', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS')
+        if ($UpdateOnly) { $bootArgs += @('/XF', 'boot.wim', 'boot.wim.previous', 'boot.wim.pending', 'boot.wim.writer') }
+        robocopy @bootArgs | Out-Null
         if ($LASTEXITCODE -ge 8) { throw "Writing the WinPE boot files on ${bootLetter}: failed (robocopy exit code $LASTEXITCODE)." }
+        if ($UpdateOnly) {
+            $null = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+            Publish-UsbBootImage -WimPath $bootWim -Destination "${bootLetter}:\sources"
+        }
         Complete-BuildStep 'bootfiles'
         # Remove old content after its replacements and the boot files have been written.
         $null = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId

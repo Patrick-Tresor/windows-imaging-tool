@@ -72,9 +72,10 @@ function Show-AdRows {
 }
 
 function Update-AdRowsLive {
+    param([switch]$CachedAgents)
     # Refresh the same rows so the sort, selection and scroll position stay.
     if (-not $script:adRows -or $script:adCheck -or -not $ui.GridAd.ItemsSource) { return }
-    $checkIns = @(Get-ConsoleAgentCheckIns)
+    $checkIns = @(Get-ConsoleAgentCheckIns -Cached:$CachedAgents)
     Send-AgentUpdates $checkIns
     $null = Set-AdRowValues -CheckIns $checkIns
     Update-AdRowJobs
@@ -100,7 +101,7 @@ function Set-AdRowValues($CheckIns) {
             $pending = $jobs.Index.PendingByName
         }
     } catch { }
-    $byName = (Get-AgentCheckInIndex -CheckIns @($CheckIns)).ByName
+    $byName = if ($CheckIns -and $script:agentCache.Index) { $script:agentCache.Index.ByName } else { (Get-AgentCheckInIndex -CheckIns @($CheckIns)).ByName }
     $checking = [bool]$script:adCheck
     @(foreach ($row in @($script:adRows)) {
         $props = $row.PSObject.Properties
