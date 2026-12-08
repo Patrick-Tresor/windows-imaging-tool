@@ -95,7 +95,7 @@ try {
 
     # Deleting and pruning never touch a pinned version.
     Assert-Throws { Remove-ImageVersions -ContentRoot $root -ImageName 'Win11.wim' -Version '20261015-1430' } 'a pinned version cannot be deleted'
-    $prune = @(Get-ImageVersionsToDelete -ContentRoot $root -ImageName 'Win11.wim' -Keep 1)
+    $prune = @(Get-ImageVersionsToPrune -ImagePath $wim -Keep 1 -Pinned @((Get-ImageVersionUsage -ContentRoot $root -ImageName 'Win11.wim').Keys))
     Assert-Equal ($prune.Version -join ',') '20261020-0800,20261001-0900' 'pruning keeps the newest and the pinned versions'
     Remove-ImageVersions -ContentRoot $root -ImageName 'Win11.wim' -Version @($prune.Version)
     Assert-Equal ((Get-ImageVersions -ImagePath $wim).Version -join ',') '20261022-1600,20261015-1430' 'pruned versions are gone'

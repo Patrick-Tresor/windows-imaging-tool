@@ -170,7 +170,7 @@ function Get-ImageVersionUsage {
 
 function Get-VersionsToKeep {
     # How many earlier versions to keep of each image: versionsToKeep in deploy-settings.json, else 0 (keep all).
-    # One number for every image, set in the Versions window. (An older per-image Images\<name>.versions.json is
+    # One number for every image, set on Deploy Settings > More settings. (An older per-image Images\<name>.versions.json is
     # no longer read.)
     param([Parameter(Mandatory)][string]$ContentRoot, [string]$ImagePath)
     $settingsPath = Join-Path (Join-Path $ContentRoot 'config') 'deploy-settings.json'

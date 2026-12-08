@@ -562,7 +562,7 @@
             <Expander x:Name="ExpSettingsMore" Style="{StaticResource SettingsSection}" IsExpanded="False">
               <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="2. More settings"/></Expander.Header>
               <StackPanel>
-                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,4" Text="Settings most sites never change: how many PCs copy the image at once, wired network sign-in, the driver check, and messages when a deploy ends."/>
+                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,4" Text="Settings most sites never change: how many PCs copy the image at once, wired network sign-in, earlier image versions to keep, the driver check, and messages when a deploy ends."/>
                 <TextBlock Style="{StaticResource SubHead}" Text="PCs at once"/>
                 <!-- At most this many PCs copy the image from the share at once; the others wait their turn in WinPE. -->
                 <Grid>
@@ -575,6 +575,15 @@
                 <TextBlock Style="{StaticResource SubHead}" Text="Wired network sign-in"/>
                 <CheckBox x:Name="ChkNetworkSignIn" Margin="0" Content="Sign in to the wired network with this account (802.1X)"/>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Turn on when PCs in WinPE get a restricted address and can't reach the share, but work in Windows. WinPE signs in to the switch like Windows does (PEAP, user name and password). Rebuild the sticks after changing it."/>
+                <TextBlock Style="{StaticResource SubHead}" Text="Earlier image versions"/>
+                <!-- versionsToKeep in deploy-settings.json, one number for every image (it was in the Versions window until 2026-12-08, Patrick). -->
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Label Content="Versions to keep"/>
+                  <TextBox x:Name="TxtVersionsToKeep" Grid.Column="1" Width="60" HorizontalAlignment="Left"
+                           ToolTip="How many of the newest earlier versions each image keeps in Images\Previous. Older ones are deleted when a capture, update or rollback next replaces the image. Versions an answer file uses are never deleted. Empty or 0: keep them all."/>
+                  <TextBlock Grid.Column="2" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0" Text="newest earlier versions of each image; older ones go at the next capture or update. Empty: keep all."/>
+                </Grid>
                 <TextBlock Style="{StaticResource SubHead}" Text="Checks after deploy"/>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,8"
                            Text="At the end of first boot, every PC checks its name, domain join, applications, device drivers and BitLocker, and the result shows on the Dashboard (BitLocker and driver problems are warnings)."/>

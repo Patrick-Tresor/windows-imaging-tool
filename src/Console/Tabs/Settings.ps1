@@ -48,6 +48,11 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     if ($maxText -and (-not [int]::TryParse($maxText, [ref]$maxAtOnce) -or $maxAtOnce -lt 1 -or $maxAtOnce -gt 500)) {
         $ui.TxtSettingsProblem.Text = 'PCs at once must be a number from 1 to 500, or empty for no limit.'; Set-Status "Not saved: $($ui.TxtSettingsProblem.Text)"; return
     }
+    $keepText = $ui.TxtVersionsToKeep.Text.Trim()
+    $keep = 0
+    if ($keepText -and (-not [int]::TryParse($keepText, [ref]$keep) -or $keep -lt 0 -or $keep -gt 99)) {
+        $ui.TxtSettingsProblem.Text = 'Versions to keep must be a number from 0 to 99, or empty to keep them all.'; Set-Status "Not saved: $($ui.TxtSettingsProblem.Text)"; return
+    }
     $problems = @(@(Get-DeploySettingsProblems -SharePath $ui.TxtSharePath.Text -ShareUser $ui.TxtShareUser.Text `
         -PasswordSaved $script:sharePwSaved -NewPassword $ui.PwdShare.Password) + @($notifyPage.Problems) | Where-Object { $_ })
     if ($problems) { $ui.TxtSettingsProblem.Text = $problems[0]; Set-Status "Not saved: $($problems[0])"; return }
@@ -83,6 +88,8 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     $notifyChanged = $notifyBefore -ne $(if ($notifyPage.Settings) { $notifyPage.Settings | ConvertTo-Json -Compress } else { '' })
     if ($notifyChanged) { $r.MediaOutOfDate = $true }
     Save-DeploySettings -ContentRoot $script:root -Settings $s
+    # Earlier image versions: versionsToKeep, applied when a capture, update or rollback next replaces an image.
+    Set-VersionsToKeep -ContentRoot $script:root -Keep $keep
     Update-MediaKind   # the Media tab names the share a WinPE-only stick loads from
     # The domain controller is this console's own (console.json). The Computers tab's next Search uses this account
     # and domain controller.

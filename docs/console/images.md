@@ -77,7 +77,7 @@ so a bad capture or update never leaves you without a working image:
   answer file that doesn't name a version. It links the file rather than copying
   it, so it is quick and uses no extra space. The image you roll away from is kept
   as a version too, so a rollback can itself be undone.
-- **Earlier versions to keep** (in the Versions window, one number for every image) deletes
+- **Versions to keep** (Deploy Settings > More settings, one number for every image) deletes
   the oldest unpinned versions after a rollback, a capture or an update, keeping
   the newest N. 0 keeps every version, which is the default. The version you
   just rolled back to is never deleted by this.
