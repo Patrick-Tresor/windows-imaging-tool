@@ -302,15 +302,10 @@
           <DockPanel MinHeight="460" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
               <DockPanel>
-                <TextBox x:Name="TxtFilterAd" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4" Width="220" Tag="Filter listed PCs"
-                         ToolTip="Filter the already loaded rows without contacting Active Directory."/>
+                <TextBox x:Name="TxtFilterAd" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4" Width="280" Tag="Name or IP (Enter searches)"
+                         ToolTip="Type to filter the listed PCs. Press Enter to search Active Directory for a name, pattern, IP address, or name and IP (empty lists the domain)."/>
                 <TextBlock Style="{StaticResource SectionTitle}" Text="Computers in Active Directory"/>
               </DockPanel>
-              <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                <TextBox x:Name="TxtAdSearch" Style="{StaticResource FilterBox}" Width="280" Tag="Name or IP"
-                         ToolTip="Search by name, pattern, IP address, or name and IP. Leave empty to list the domain."/>
-                <Button x:Name="BtnAdSearch" Content="Search Active Directory" Margin="8,0,0,0"/>
-              </StackPanel>
             </StackPanel>
             <DataGrid x:Name="GridAd" IsReadOnly="True" SelectionMode="Extended" MinHeight="100">
               <DataGrid.Columns>

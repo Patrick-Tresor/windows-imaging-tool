@@ -255,8 +255,7 @@ function Show-DashPcOnComputers {
     $ui.Tabs.SelectedItem = $ui.TabComputers
     if (@($script:rowsAd | Where-Object Name -eq $name)) { Select-AdRow $name; return }
     # Not listed yet: searched in the background, selected when the list shows.
-    $ui.TxtAdSearch.Text = $name
-    Search-AdComputers -Select $name
+    Search-AdComputers -Text $name -Select $name
 }
 
 $ui.GridDash.Add_SelectionChanged({ Invoke-Safely { Update-DashboardDetail } })
