@@ -173,8 +173,8 @@ Assert-Equal ($reimageWin -match 'Get-ReimageStartTime' -and $reimageWin -match 
 
 # Computers uses a local filter and an explicit directory search.
 Assert-Equal $byName.ContainsKey('TxtAdName') $false 'no legacy search input'
-Assert-Equal ($code -match 'ConvertFrom-AdSearchText \$Text' -and $code -match 'TxtFilterAd\.Add_KeyDown\(\{[^\n]*Search-AdComputers -Text \$ui\.TxtFilterAd\.Text') $true 'one box: typing filters, Enter searches Active Directory for its text'
-Assert-Equal ([bool]$byName['TxtAdSearch'] -or [bool]$byName['BtnAdSearch']) $false 'no second search box or button on the Computers tab'
+Assert-Equal ($code -match 'ConvertFrom-AdSearchText \$ui\.TxtAdSearch\.Text' -and $code -match 'BtnAdSearch\.Add_Click' -and $code -match 'TxtAdSearch\.Add_KeyDown') $true 'search uses the directory field'
+Assert-Equal ($byName['TxtFilterAd'].GetAttribute('Tag') -like 'Filter*') $true 'the local filter is labeled separately'
 Assert-Equal ($code -match 'CmbDashStatus\.Add_SelectionChanged[\s\S]+?Show-DashboardRows') $true 'the dashboard status selector renders the cached results'
 Assert-Equal ($code -match "Header = 'Open in Computers'") $true 'the Dashboard action describes navigation'
 Assert-Equal ($code -match "(?s)function Show-AdBitLockerKey.*?Show-PickList.*?-ClipboardText") $true 'the operator selects a BitLocker key before copying'

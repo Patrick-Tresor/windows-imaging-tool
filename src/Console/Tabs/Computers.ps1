@@ -164,16 +164,15 @@ function Search-AdComputers {
     # window stays free while it answers (Patrick, 2026-12-01: the Computers tab took long to load); Complete-AdSearch
     # shows the list, then the online check runs in the background (Start-AdOnlineCheck).
     # -Select: the PC to select once the list shows. -Quiet: a failure is one line in the status bar, not a message.
-    # -Text: what to ask Active Directory for (the box's text on Enter; empty lists the domain).
-    param([string]$Text, [string]$Select, [switch]$Quiet)
+    param([string]$Select, [switch]$Quiet)
     Stop-AdSearch
     Stop-AdOnlineCheck
-    # The box takes a name or pattern, an IP address, or both (GWHZLG3 10.1.2.34). With an IP, the PC is
+    # The Name box takes a name or pattern, an IP address, or both (GWHZLG3 10.1.2.34). With an IP, the PC is
     # reached at that address, so an old DNS record doesn't matter.
-    $find = ConvertFrom-AdSearchText $Text
+    $find = ConvertFrom-AdSearchText $ui.TxtAdSearch.Text
     $ad = Get-AdSettings
     $cred = Get-AdCredential; $share = Get-ShareAccount
-    $context = @{ Root = $script:root; Select = $Select; Quiet = [bool]$Quiet; Text = "$Text".Trim() }
+    $context = @{ Root = $script:root; Select = $Select; Quiet = [bool]$Quiet; Text = "$($ui.TxtAdSearch.Text)".Trim() }
     $argList = @((Join-Path $srcDir 'ActiveDirectory.psm1'), "$($find.Name)", "$($find.Ip)", "$($ad.server)".Trim(),
         $(if ($share) { "$($share.ShareUser)" } else { '' }), $cred)
     $script:adSearch = Start-ConsoleCall -Context $context -Arguments $argList -Work {
@@ -227,9 +226,8 @@ function Complete-AdSearch($Result, $Context) {
     # The list shows now; the Agent column of PCs with no agent fills in when the check in the background is done (Patrick, 2026-11-25: the
     # tab waited for every PC's network check before it showed anything).
     Start-AdOnlineCheck -Note $localNote
-    # The box filtered the old list while typing; once Active Directory answered for that text, it empties so
-    # every PC found shows.
-    if ($s.Text -and "$($ui.TxtFilterAd.Text)".Trim() -eq $s.Text) { $ui.TxtFilterAd.Text = '' }
+    # Clear the local result filter when the submitted directory search completes.
+    if ($ui.TxtAdSearch.Text.Trim() -eq $s.Text) { $ui.TxtFilterAd.Text = '' }
     Show-AdRows
     Set-Status "$($script:adRows.Count) computer(s) found$(if ($s.Text) { " for '$($s.Text)'" }).$(if ($script:adCheck) { ' Checking the PCs with no agent...' } elseif ($script:adRows) { " $(Get-AdOnlineSummary)" })$localNote"
     if ($s.Select) { Select-AdRow $s.Select }
@@ -307,5 +305,5 @@ function Invoke-AdAutoConnect {
 }
 
 # Text filtering stays local; the Search button and Enter in the directory field query Active Directory.
-# One box: typing filters the list; Enter asks Active Directory (a PC not listed, an IP, or a refresh).
-$ui.TxtFilterAd.Add_KeyDown({ param($sender, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Invoke-Safely { Search-AdComputers -Text $ui.TxtFilterAd.Text } } })
+$ui.BtnAdSearch.Add_Click({ Invoke-Safely { Search-AdComputers } })
+$ui.TxtAdSearch.Add_KeyDown({ param($sender, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Invoke-Safely { Search-AdComputers } } })
