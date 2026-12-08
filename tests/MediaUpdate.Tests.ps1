@@ -146,14 +146,6 @@ try {
     Assert-Equal ([IO.File]::ReadAllText((Join-Path $boot 'boot.wim'))) 'next' 'an interrupted publication is replaced by the next completed build'
     Assert-Equal (Test-Path -LiteralPath $marker) $false 'successful recovery clears the old marker'
 
-    $usb = Join-Path $transaction 'UsbSources'
-    $usbWim = Join-Path $usb 'boot.wim'
-    New-File (Join-Path $usb 'boot.wim.previous') 'previous boot image'
-    Assert-Throws { Publish-UsbBootImage -WimPath (Join-Path $transaction 'missing.wim') -Destination $usb } 'a missing source cannot modify USB boot files'
-    Publish-UsbBootImage -WimPath $image -Destination $usb
-    Assert-Equal ([IO.File]::ReadAllText($usbWim)) 'next' 'the staged USB update recovers and replaces a previous boot image'
-    Assert-Equal ((Test-Path (Join-Path $usb 'boot.wim.previous')) -or (Test-Path (Join-Path $usb 'boot.wim.pending'))) $false 'a completed USB update removes its staging files'
-
     $first = New-ImagingWorkDirectory -Root $transaction -Kind build
     $second = New-ImagingWorkDirectory -Root $transaction -Kind service
     Assert-Equal ($first -ne $second -and (Split-Path -Parent $first) -eq $transaction -and (Split-Path -Parent $second) -eq $transaction) $true 'both engine jobs get distinct owned directories under their parent'

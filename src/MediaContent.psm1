@@ -5,21 +5,6 @@
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'ImageVersions.psm1')
 
-function Get-WinPEDeploymentFiles {
-    # Entry points, their dependencies, and the files transferred to installed Windows.
-    foreach ($module in 'FirstBootState.psm1', 'TaskPack.psm1', 'ImagingAgent.psm1') {
-        Import-Module (Join-Path $PSScriptRoot $module) -Scope Local -DisableNameChecking -ErrorAction Stop
-    }
-    @(
-        'Deploy-Image.ps1', 'DeployProgressWindow.ps1', 'DeployProgress.psm1', 'DeployWizard.psm1', 'DeployCommon.psm1',
-        'ImageVersions.psm1', 'ToolVersion.psm1', 'NetworkSignIn.psm1', 'SecretVault.psm1', 'Format.psm1',
-        'Clear-UnattendPasswords.ps1', 'Invoke-SysprepAtDeploy.ps1', 'SysprepAtDeploy.psm1', 'Prepare-Reference.ps1'
-        Get-FirstBootFileNames -Scripts
-        Get-LogonTaskFileNames
-        Get-AgentFileNames
-    ) | Sort-Object -Unique
-}
-
 function Get-MediaBuildMode {
     # Interpret the existing CLI switches before the builder opens a password file or touches a disk.
     param([Parameter(Mandatory)][ValidateSet('Usb', 'Wim')][string]$Target, [Parameter(Mandatory)][System.Collections.IDictionary]$Options)
@@ -339,5 +324,4 @@ function Get-NetworkStickProblems {
     }
 }
 
-Export-ModuleMember -Function Get-WinPEDeploymentFiles, Get-MediaBuildMode, Get-MediaContent, Get-MediaAnswerChoices, Get-MediaDriverPacks,
-    Test-ToolStickLabels, Get-StickContentChoice, Test-NetworkStick, Get-NetworkStickProblems
+Export-ModuleMember -Function Get-MediaBuildMode, Get-MediaSecretExcludes, Get-MediaContent, Get-MediaAnswerChoices, Get-MediaDriverPacks, Test-ToolStickLabels, Get-StickContentChoice, Test-NetworkStick, Get-NetworkStickProblems

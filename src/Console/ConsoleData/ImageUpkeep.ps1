@@ -141,8 +141,7 @@ function Add-ImageServicingRecord {
         [string[]]$Builds = @(),
         [switch]$Cleanup,
         [switch]$ResetBase,
-        [datetime]$Date = (Get-Date),
-        [string]$OutputPath
+        [datetime]$Date = (Get-Date)
     )
     $history = @(Get-ImageServicingHistory -ImagePath $ImagePath)
     $history += [pscustomobject]@{
@@ -152,8 +151,7 @@ function Add-ImageServicingRecord {
         resetBase = [bool]$ResetBase
         packages  = @($Results | ForEach-Object { [pscustomobject]@{ index = $_.index; package = $_.package; result = $_.result } })
     }
-    if (-not $OutputPath) { $OutputPath = Get-ImageServicingHistoryPath -ImagePath $ImagePath }
-    Save-JsonFile -Path $OutputPath -InputObject ([pscustomobject]@{ history = $history }) -Depth 5
+    Save-JsonFile -Path (Get-ImageServicingHistoryPath -ImagePath $ImagePath) -InputObject ([pscustomobject]@{ history = $history }) -Depth 5
 }
 
 function ConvertTo-PsLiteral([string]$Value) {

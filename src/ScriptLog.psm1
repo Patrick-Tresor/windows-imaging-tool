@@ -1,5 +1,5 @@
 # One log line writer for the scripts that run on their own (FirstBoot.ps1, Clear-UnattendPasswords.ps1,
-# and Invoke-SysprepAtDeploy.ps1 on the deployed PC). Each is staged with
+# Invoke-SysprepAtDeploy.ps1 on the deployed PC, Add-ScanExclusions.ps1 on the console PC). Each is staged with
 # this file next to it. Never throws: a log that can't be written must not stop the work. PowerShell 5.1 compatible.
 
 function Write-ScriptLog {

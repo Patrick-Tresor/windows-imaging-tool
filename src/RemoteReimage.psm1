@@ -1041,11 +1041,7 @@ function Get-ReimageTargetList {
     $targets
 }
 
-Export-ModuleMember -Function Get-ReimageTargetList, New-TaskXml, Get-ReimageNoticeScript, Get-ReimageNoticeTaskXml,
-    Get-ReimageRestartTaskXml, Get-ReimageRestartCommand, Get-ReimageNoticeFolderAclArgs, Get-RemotingProblemText, Test-WinRMSignInError,
-    Read-ReimageTargets, Test-UsableSerial, ConvertTo-SerialKey, New-ReimageJob, Remove-ReimageJob, Get-ReimageStartTime,
-    Format-ReimageStartTime, Receive-ReimageJob, Get-StartedJob, Get-ReimageJobIndex, Get-ReimageRenames, Get-ReimageStates,
-    Find-ReimageJobByName, Get-RemoteOnlineState, Wait-PortProbes, Get-OnlineSummaryText, ConvertTo-AdminSharePath, Get-RemoteRunnerScript,
-    Get-RemoteServiceArgs, Open-RemoteChannel, Close-RemoteChannel, Invoke-RemoteChannel, Copy-ToRemoteChannel, Test-RemoteTarget,
-    Get-BcdGuid, Get-LocalBootCommands, Get-LocalBootFolderAclArgs, Get-LocalBootCleanupCommand, Invoke-LocalDiskBoot, Get-NetworkBootImage,
-    Get-RemoteReimageProblems, Get-NetworkBootRebuildReason
+Export-ModuleMember -Function Get-ReimageTargetList, New-TaskXml, Get-ReimageNoticeScript, Get-ReimageNoticeTaskXml, Get-ReimageRestartTaskXml, Get-ReimageRestartCommand, Get-ReimageNoticeFolderAclArgs, Get-RemotingProblemText, Test-WinRMSignInError, Read-ReimageTargets, Test-UsableSerial, ConvertTo-SerialKey, New-ReimageJob, Test-JobExpired, Remove-ReimageJob, Get-ReimageStartTime, Format-ReimageStartTime,
+    Receive-ReimageJob, Get-StartedJob, Get-ReimageJobIndex, Get-ReimageRenames, Get-ReimageStates, Find-ReimageJobByName, Get-RemoteOnlineState, Wait-PortProbes, Get-OnlineSummaryText,
+    ConvertTo-AdminSharePath, Get-RemoteRunnerScript, Get-RemoteServiceArgs, Open-RemoteChannel, Close-RemoteChannel, Invoke-RemoteChannel, Copy-ToRemoteChannel,
+    Test-RemoteTarget, Get-BcdGuid, Get-LocalBootCommands, Get-LocalBootFolderAclArgs, Get-LocalBootCleanupCommand, Invoke-LocalDiskBoot, Get-NetworkBootImage, Get-RemoteReimageProblems, Get-NetworkBootRebuildReason

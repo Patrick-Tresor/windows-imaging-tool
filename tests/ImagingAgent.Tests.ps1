@@ -69,6 +69,12 @@ try {
     Save-AgentCheckIn -StatusFolder $status -Record $fast
     Assert-Equal ((Get-AgentCheckIns -StatusFolder $status -Now $now.AddSeconds(110)) | Where-Object computerName -eq 'PC03').Online $true 'checked in 110 s ago: online'
     Assert-Equal ((Get-AgentCheckIns -StatusFolder $status -Now $now.AddSeconds(130)) | Where-Object computerName -eq 'PC03').Online $false 'off for about 2 minutes: offline'
+    $broken = New-AgentCheckIn -Identity ([pscustomobject]@{ serial = 'BROKEN1'; uuid = 'U9' }) -AgentId 'agent-9' -ComputerName 'PC09' -Now $now
+    $broken.checkInSeconds = 'soon'
+    Save-AgentCheckIn -StatusFolder $status -Record $broken
+    $withBroken = @(Get-AgentCheckIns -StatusFolder $status -Now $now.AddSeconds(30))
+    Assert-Equal "$(@($withBroken | Where-Object computerName -eq 'PC09').Count)|$(@($withBroken | Where-Object computerName -eq 'PC03').Count)" '0|1' 'a check-in with a broken interval is skipped, the others still list'
+    Remove-Item -LiteralPath (Join-Path $status 'Agents/BROKEN1.json') -ErrorAction SilentlyContinue
     $older = New-AgentCheckIn -Identity ([pscustomobject]@{ serial = 'SLOW1'; uuid = 'U4' }) -AgentId 'agent-4' -ComputerName 'PC04' -Now $now
     $older.PSObject.Properties.Remove('checkInSeconds'); $older.checkInMinutes = 5
     Save-AgentCheckIn -StatusFolder $status -Record $older
@@ -503,7 +509,7 @@ Assert-Equal ($agentPs1 -match '(?s)function Copy-JobPayload.*?Get-AgentPayloadH
 Assert-Equal ($agentPs1 -match 'Global\\ImagingToolAgent') $true 'one agent at a time'
 $deploy = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Deploy-Image.ps1')
 Assert-Equal ($deploy -match '(?s)Get-AgentStatusFolder -StatusTarget \$statusTarget.{0,80}Copy-AgentToImage -StatusFolder \$agentStatus') $true 'deploy puts the agent on every PC when a share is set, USB deploys too'
-Assert-Equal ($deploy -match "(?s)function Copy-AgentToImage.*?Protect-StagedItem -Path \`$dir -Folder.*?New-AgentPackagePlan") $true 'its folder is limited to administrators before the files go in'
+Assert-Equal ($deploy -match "(?s)function Copy-AgentToImage.*?Protect-StagedItem -Path \`$dir -Folder.*?Get-AgentFileNames") $true 'its folder is limited to administrators before the files go in'
 $firstBoot = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/FirstBoot.ps1')
 Assert-Equal ($firstBoot -match '(?s)Agent\\ImagingAgent\.ps1.{0,200}-File \$agentScript -Register') $true 'first boot makes the agent''s task'
 $media = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/New-DeploymentMedia.ps1')

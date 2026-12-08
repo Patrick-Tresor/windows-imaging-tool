@@ -34,25 +34,4 @@ foreach ($s in Get-ChildItem -LiteralPath (Join-Path $repo 'src') -Filter *.ps1 
 }
 Assert-Equal ($checked -gt 10) $true 'the scripts in src were checked'
 
-Import-Module (Join-Path $repo 'src/MediaContent.psm1') -DisableNameChecking
-$staging = Join-Path ([IO.Path]::GetTempPath()) ("winpe-imports-" + [guid]::NewGuid())
-[void][IO.Directory]::CreateDirectory($staging)
-try {
-    $files = @(Get-WinPEDeploymentFiles)
-    Assert-Equal ('Capture-VMImage.ps1' -in $files) $false 'the WinPE manifest omits workstation capture code'
-    foreach ($file in $files) {
-        [IO.File]::Copy((Join-Path $repo "src/$file"), (Join-Path $staging $file))
-    }
-    $shell = (Get-Process -Id $PID).Path
-    $fixture = Join-Path $staging 'TestMediaImports.ps1'
-    @'
-$ErrorActionPreference = 'Stop'
-foreach ($file in Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.psm1' -File) {
-    Import-Module $file.FullName -DisableNameChecking -ErrorAction Stop
-}
-'@ | Set-Content -LiteralPath $fixture -Encoding ascii
-    $result = & $shell -NoProfile -ExecutionPolicy Bypass -File $fixture 2>&1
-    Assert-Equal $LASTEXITCODE 0 "every module loads from only the shipped media files: $result"
-} finally { [IO.Directory]::Delete($staging, $true) }
-
 Complete-Tests

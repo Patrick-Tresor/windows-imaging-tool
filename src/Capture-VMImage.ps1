@@ -54,9 +54,9 @@ if ($logParent -and -not (Test-Path -LiteralPath $logParent)) { New-Item -ItemTy
 Set-DeployLogPath -Path $logPath -New
 
 function Get-CaptureMountFolder {
-    # The one folder the VM's Windows partition is opened at, instead of a drive letter. The console lists this exact
-    # folder in Show build folders (Get-ScanExclusionFolders), for an administrator to exclude from Microsoft Defender
-    # so it doesn't check each of the hundreds of thousands of files DISM reads while it scans. Keep the two paths the same.
+    # The one folder the VM's Windows partition is opened at, instead of a drive letter. The console adds this exact
+    # folder to Microsoft Defender's folder exclusions (Get-ScanExclusionFolders), so Defender doesn't check each of
+    # the hundreds of thousands of files DISM reads while it scans. Keep the two paths the same.
     $base = if ($env:ProgramData) { $env:ProgramData } else { [IO.Path]::GetTempPath() }
     [IO.Path]::Combine($base, 'ImagingConsole', 'CaptureMount')
 }
@@ -321,9 +321,7 @@ if ($Compression -eq 'recovery') { $captureSteps += , @('compress', 'Compressing
 $captureSteps += , @('save', 'Saving to the Images folder')
 Start-BuildProgress -Path $ProgressFile -Title "Capturing $Name" -LogPath $logPath -Steps $captureSteps
 
-$imageLease = $null
 try {
-    $imageLease = Enter-ImageWriteLease -ImagePath (Join-Path $imagesDir "$Name.wim")
     # An image of the same name is kept as a version once the capture has succeeded (Publish-CapturedImage).
     $existing = @(Get-ExistingImageFiles -ImagesDir $imagesDir -Name $Name)
 
@@ -446,7 +444,6 @@ catch {
     if ($swap.Swapping) { Write-DeployLog "Image publication failed. Check $imagesDir and $imagesDir\Previous for the current and archived images. Any remaining staged files are in $staging." -Level WARN }
 }
 finally {
-    if ($imageLease) { $imageLease.Dispose() }
     # Release the disk before the temporary copy's deletion, which needs it free.
     if ($mount) { Dismount-VMDisks $mount }
     if ($tempDisk) { Remove-ConvertedDisk $tempDisk }

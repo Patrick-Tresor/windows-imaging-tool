@@ -350,7 +350,7 @@ function Resolve-AdComputerNameFromIp {
     ''
 }
 
-Export-ModuleMember -Function ConvertTo-DomainDN, Get-AdParentDN, ConvertTo-AdFriendlyPath, Get-AdJoinOU,
+Export-ModuleMember -Function ConvertTo-DomainDN, Split-AdDN, Get-AdParentDN, ConvertTo-AdFriendlyPath, Get-AdJoinOU,
     ConvertTo-LdapFilterValue, Get-AdComputerFilter, Get-AdLdapPath, ConvertFrom-AdFileTime, ConvertFrom-AdComputerProperties,
     Get-AdDomainFromAccount, Resolve-AdDomain, Get-AdDefaultDomain, Get-AdNamingContext, Get-AdComputers,
     ConvertFrom-AdSearchText, Remove-AdComputerAccount, ConvertFrom-BitLockerKeyProperties, Get-AdBitLockerKeys, ConvertFrom-LapsProperties, Get-AdLapsPassword, ConvertFrom-NbtstatOutput, Resolve-AdComputerNameFromIp

@@ -6,11 +6,11 @@ Every PC being deployed, live: computer name, model, IP,
 when it was last heard from, a progress bar with the current step, the result,
 start time and duration. The selected PC's details (one line per application,
 task and check) show underneath. Right-click a PC for **Open log** (its whole log in Notepad), **Deploy history**
-(every deployment of that PC, the same window as on the Computers tab), **Open in Computers** (to reimage it there) and **Remove from the Dashboard** (or the Delete key); an entry
+(every deployment of that PC, the same window as on the Computers tab), **Reimage...** and **Remove from the Dashboard** (or the Delete key); an entry
 that does not apply to that PC is greyed out. At the end, the **Result**
 column says whether the PC is ready (see [Deployment dashboard](#deployment-dashboard)). Refreshes every 10 seconds while it is open.
-The status list above the grid (All deployments, Deploying, Succeeded, With warnings, Need attention,
-History) is the filter. **Open status folder** opens the folder the deployments report to. **History**
+The counters at the top (Deploying, Succeeded, With warnings, Need attention, PCs
+listed, History) are the filter: click one to show only those PCs. **Open folder** is above the list. **History**
 lists the final log of each deployment cleared from the Dashboard; capture and
 image update logs open from an image's right-click **Open the log** on the Images tab.
 **Export...** saves every deployment, on the Dashboard and in History, to a CSV file that opens in

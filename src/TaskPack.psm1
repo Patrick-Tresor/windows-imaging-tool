@@ -270,10 +270,7 @@ function New-TaskFromTemplate {
 
 #endregion
 
-function Get-LogonTaskFileNames {
-    'Run-LogonTask.ps1', 'TaskPack.psm1', 'LibraryPack.psm1', 'JsonFile.psm1'
-}
-
-Export-ModuleMember -Function Get-LogonTaskFileNames, Get-TaskTypeFromFile, ConvertTo-TaskDefinition, Read-TaskPack, Get-TaskPackNames,
-    Test-TaskPack, Get-TaskLogName, Save-TaskPack, Get-TaskScriptText, Get-TaskLaunch, Get-TaskCommandLine, Resolve-DeployTasks,
-    Get-LogonTaskCommand, New-LogonTaskPlan, Invoke-TaskPack, Get-TaskTemplates, New-TaskFromTemplate
+Export-ModuleMember -Function Get-TaskTypeFromFile, ConvertTo-TaskDefinition, ConvertTo-TaskJson, Read-TaskPack, Get-TaskPackNames, Test-TaskPack, Get-TaskLogName,
+    Write-TaskScriptText, Save-TaskPack, Get-TaskScriptText, Get-TaskLaunch, Get-TaskCommandLine,
+    Resolve-DeployTasks, Get-LogonTaskCommand, New-LogonTaskPlan, Invoke-TaskPack,
+    Get-TaskTemplates, New-TaskFromTemplate

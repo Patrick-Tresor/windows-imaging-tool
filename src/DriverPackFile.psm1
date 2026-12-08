@@ -140,4 +140,4 @@ function Remove-OldDriverPackFiles {
     }
 }
 
-Export-ModuleMember -Function Get-DriverPackFolders, New-DriverPackWim, ConvertTo-PackedDriverPlan, Remove-OldDriverPackFiles
+Export-ModuleMember -Function Get-DriverPackFolders, Get-DriverPackFileKey, New-DriverPackWim, ConvertTo-PackedDriverPlan, Remove-OldDriverPackFiles

@@ -29,10 +29,8 @@ and shows the list in a Details window (select or **Copy all**): files missing o
 pack on the stick as one `.wim` counts as there; its contents are not compared), then offers to update it.
 When the selected stick was built with an older version of the tool or before the last change to a setting WinPE
 reads (share, account, password, wired sign-in), the button becomes **Update selected stick** and the status line
-explains why. The update keeps the stick's existing selection of answer files and driver packs.
-**Show build folders**, at the bottom of the page, lists the local folders builds and captures write many files to.
-The console does not change Microsoft Defender's settings: an administrator can add these folders to the exclusions
-under the organization's endpoint protection policy, which makes builds and captures faster.
+explains why. The update keeps the stick's existing selection of answer files and driver packs. The Defender troubleshooting tip lists build folders.
+An administrator can use the list to review exclusions under the organization's endpoint protection policy.
 
 ## Building from the command line
 

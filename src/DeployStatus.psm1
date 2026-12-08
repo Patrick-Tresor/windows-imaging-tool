@@ -8,7 +8,6 @@ Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 $script:Folder   = $null   # where this deployment's status is written
 $script:Record   = $null   # the status record, kept in memory and rewritten on each update
 $script:LogPaths = @()     # logs concatenated into Status\<id>.log
-$script:NextLogAt = [datetime]::MinValue
 $script:Warned   = $false
 $script:LocalPath = $null  # this PC's own copy for the progress window in WinPE (DeployProgress.psm1), kept even without a dashboard
 $script:Local     = $null
@@ -97,7 +96,6 @@ function Start-DeployStatus {
     )
     $script:Folder = $Folder
     $script:LogPaths = $LogPath
-    $script:NextLogAt = [datetime]::MinValue
     $script:Record = New-StatusRecord -Identity $Identity -First ([ordered]@{ id = Get-StatusId -Serial $Identity.Serial -MacAddress $MacAddress }) `
         -Extra ([ordered]@{ macAddress = $MacAddress; ipAddress = $IpAddress; logFile = '' })
     try { New-Item -ItemType Directory -Path $Folder -Force -ErrorAction Stop | Out-Null } catch { Write-StatusWarning $_ }
@@ -110,7 +108,6 @@ function Resume-DeployStatus {
     param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Id, [string[]]$LogPath = @())
     $script:Folder = $Folder
     $script:LogPaths = $LogPath
-    $script:NextLogAt = [datetime]::MinValue
     try {
         $saved = Get-Content -Raw -Path (Join-Path $Folder "$Id.json") -ErrorAction Stop | ConvertFrom-Json
         $script:Record = [ordered]@{}
@@ -143,7 +140,7 @@ function Set-DeployStatus {
     }
     if ($LocalOnly -or -not $script:Record) { return }
     Update-StatusRecord -Record $script:Record @update
-    Save-DeployStatus -FlushLog:($State -in 'Succeeded', 'Warning', 'Failed', 'Cancelled')
+    Save-DeployStatus
 }
 
 function Update-StatusRecord {
@@ -221,21 +218,17 @@ function Set-DeployCheckResult {
 }
 
 function Save-DeployStatus {
-    param([switch]$FlushLog)
     if (-not $script:Folder -or -not $script:Record) { return }
     try {
         # Write then rename, so the console never reads a half-written file.
         $path = Join-Path $script:Folder "$($script:Record.id).json"
         Save-JsonFile -Path $path -InputObject ([pscustomobject]$script:Record) -Depth 6
 
-        if (-not $FlushLog -and [datetime]::UtcNow -lt $script:NextLogAt) { return }
-
         $text = foreach ($log in $script:LogPaths) {
             if (Test-Path $log) { [IO.File]::ReadAllText($log) }    # ReadAllText shares the file with the writer
         }
         $logFile = Join-Path $script:Folder "$($script:Record.id).log"
         if ($text) { Save-AtomicTextFile -Path $logFile -Text (($text -join [Environment]::NewLine) + [Environment]::NewLine) }
-        $script:NextLogAt = [datetime]::UtcNow.AddSeconds(30)
     } catch { Write-StatusWarning $_ }
 }
 
@@ -967,10 +960,10 @@ function Get-PcDeployHistory {
 }
 
 
-Export-ModuleMember -Function Get-PcDeployHistory, Get-StatusId, Resolve-StatusTarget, Start-DeployStatus, Resume-DeployStatus,
-    Set-DeployStatus, Set-DeployCheckResult, Start-LocalProgress, Get-ProgressCancelPath, Receive-ProgressCancel, Get-PrimaryNetworkAddress,
-    Get-StatusFolder, Get-DeploymentStatus, Get-DeploymentSummary, Get-DeployChecklist, Get-DeployNotices, Update-DeployAppResults,
-    Update-DeployCheckResults, Update-DeployResultText, Merge-CheckResults, ConvertTo-AppChecks, Read-LocalDeployResult,
-    Save-LocalDeployResult, Update-LocalDeployResult, Publish-AppRetryResults, Remove-DeploymentStatus, Get-ExpiredDeployments,
-    Import-StickDeployStatus, Get-DeployStickRoots, Format-Duration, Get-DeployResultSummary, ConvertTo-DeploymentReportRows,
-    Get-DeployNotifySettings, Test-DeployNotifyWanted, New-DeployNotice, ConvertTo-TeamsMessage, Send-DeployNotice
+Export-ModuleMember -Function Get-PcDeployHistory, Get-StatusId, Resolve-StatusTarget, Start-DeployStatus, Resume-DeployStatus, Set-DeployStatus, Set-DeployCheckResult,
+    Start-LocalProgress, Get-ProgressCancelPath, Receive-ProgressCancel,
+    Get-PrimaryNetworkAddress, Get-StatusFolder, Get-DeploymentStatus, Get-DeploymentSummary,
+    Get-DeployChecklist, Get-DeployNotices, Update-DeployAppResults, Update-DeployCheckResults, Update-DeployResultText,
+    Merge-CheckResults, ConvertTo-AppChecks, Get-LocalDeployResultPath, Read-LocalDeployResult, Save-LocalDeployResult, Update-LocalDeployResult, Publish-AppRetryResults,
+    Remove-DeploymentStatus, Get-ExpiredDeployments, Import-StickDeployStatus, Get-DeployStickRoots, Format-Duration, Get-DeployResultSummary,
+    ConvertTo-DeploymentReportRows, Get-DeployNotifySettings, Test-DeployNotifyWanted, New-DeployNotice, ConvertTo-TeamsMessage, Send-DeployNotice
