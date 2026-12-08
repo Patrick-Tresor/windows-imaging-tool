@@ -241,4 +241,6 @@ function Select-Programs {
     } | Where-Object { -not $t -or $_.Name.IndexOf($t, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $_.Version.IndexOf($t, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $_.Publisher.IndexOf($t, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
 }
 
-Export-ModuleMember -Function Join-PcHealthView, ConvertTo-ProgramList, Get-ProgramRows, Get-InstalledPrograms, Save-AgentPrograms, Get-PcProgramList, Select-Programs, ConvertTo-DiskHealth, ConvertTo-BatteryHealth, Get-PcHealth, Format-PcHealth, ConvertTo-PatchLevel, Get-PatchLevel, Format-PatchLevel
+Export-ModuleMember -Function Join-PcHealthView, ConvertTo-ProgramList, Get-InstalledPrograms, Save-AgentPrograms, Get-PcProgramList,
+    Select-Programs, ConvertTo-DiskHealth, ConvertTo-BatteryHealth, Get-PcHealth, Format-PcHealth, ConvertTo-PatchLevel, Get-PatchLevel,
+    Format-PatchLevel

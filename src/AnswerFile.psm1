@@ -4,6 +4,7 @@
 
 $script:Phases = 'POSTIMAGE', 'FIRSTBOOT', 'FIRSTLOGON'
 Import-Module (Join-Path $PSScriptRoot 'AppPack.psm1')
+Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 
 function Get-XmlText {
     # Inner text of the first node matching an XPath, trimmed; $Default when missing or empty.
@@ -733,7 +734,8 @@ $($tasks -join "`n")
 </deployment>
 "@
     # Drop the blank lines left by empty lists.
-    ($text -split "`r?`n" | Where-Object { $_.Trim() }) -join "`r`n" | Set-Content -Path $Path -Encoding utf8
+    $formatted = ($text -split "`r?`n" | Where-Object { $_.Trim() }) -join "`r`n"
+    Save-AtomicTextFile -Path $Path -Text ($formatted + "`r`n")
 }
 
 function Get-DefaultKeyboardId([string]$Language) {
@@ -842,7 +844,8 @@ function Get-DeployShareProblems {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-LanguageList, Get-LanguagePackPlan, Get-DeployShareProblems, Read-AnswerFile, Get-ComputerNameExample, Get-AnswerFileNames, Get-AnswerFileUsage, Join-ContentPath, Test-AnswerFile, Resolve-ComputerName, Get-WmiNamingValue, Test-UsableSerial, Select-UsableSerial, Get-PcSerial,
-    ConvertFrom-SecretBytes, Resolve-JoinAccount, New-UnattendXml, Test-UnattendXml, Test-UnattendComputerName,
-    Test-ProductKeyValue, Test-TimeZoneId, Get-FirstBootTaskCommand, New-FirstBootPlan, Get-AppDefinition, Export-AnswerFile,
-    Join-InputLocale, Get-DefaultKeyboardId, Get-RegionalSettings
+Export-ModuleMember -Function ConvertTo-LanguageList, Get-LanguagePackPlan, Get-DeployShareProblems, Read-AnswerFile,
+    Get-ComputerNameExample, Get-AnswerFileNames, Get-AnswerFileUsage, Join-ContentPath, Test-AnswerFile, Resolve-ComputerName,
+    Get-WmiNamingValue, Test-UsableSerial, Select-UsableSerial, Get-PcSerial, ConvertFrom-SecretBytes, Resolve-JoinAccount, New-UnattendXml,
+    Test-UnattendXml, Test-UnattendComputerName, Test-ProductKeyValue, Test-TimeZoneId, New-FirstBootPlan, Get-AppDefinition,
+    Export-AnswerFile, Join-InputLocale, Get-DefaultKeyboardId, Get-RegionalSettings

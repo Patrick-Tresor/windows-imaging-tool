@@ -287,42 +287,66 @@ function Set-ImageFileLink {
     catch { Copy-Item -LiteralPath $Source -Destination $Destination -Force -ErrorAction Stop }
 }
 
-function Restore-ImageVersion {
-    <#
-    .SYNOPSIS
-        Rolls an image back: the current image becomes a new version, then the chosen version becomes current again (linked, not copied).
-        The chosen version stays archived, so answer files pinned to it keep working. Returns the version that now
-        holds the image that was current.
-    #>
-    param([Parameter(Mandatory)][string]$ImagePath, [Parameter(Mandatory)][string]$Version, [datetime]$Date = (Get-Date))
-    $source = Get-ImageVersionPath -ImagePath $ImagePath -Version $Version
-    $dir = Split-Path $ImagePath -Parent
-    $sourceFile = Get-ImageFileItem -ImagePath $source
-    if (-not $sourceFile) { throw "Version $Version of $(Split-Path $ImagePath -Leaf) is not a file." }
-    $sourceSidecars = @(Get-ImageSidecarFiles -ImagePath $source)
-    $currentSidecars = @(Get-ImageSidecarFiles -ImagePath $ImagePath)
-
-    $archived = $null
-    if (Get-ImageFileItem -ImagePath $ImagePath) {
-        $archived = Save-ImageVersion -ImagePath $ImagePath -Move -Date $Date -Reason "Replaced by a rollback to $Version"
-    }
+function Enter-ImageWriteLease {
+    param([Parameter(Mandatory)][string]$ImagePath)
+    $path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ImagePath)
+    $lock = Join-Path (Split-Path $path -Parent) ('.image-write-' + [IO.Path]::GetFileNameWithoutExtension($path) + '.lock')
     try {
-        # The image is linked. Metadata is copied or cleared, so the rolled-back image has exactly its own metadata.
-        Set-ImageFileLink -Source $sourceFile.FullName -Destination $ImagePath
-        foreach ($f in $sourceSidecars) { Copy-Item -LiteralPath $f.FullName -Destination $dir -Force -ErrorAction Stop }
-        $currentSidecars | Where-Object Name -notin $sourceSidecars.Name | Remove-Item -Force -ErrorAction Stop
-    } catch {
-        # Undo: drop the partial copy and put the image that was current back.
-        foreach ($f in @($sourceFile) + $sourceSidecars) { Remove-Item -LiteralPath (Join-Path $dir $f.Name) -Force -ErrorAction SilentlyContinue }
-        if ($archived) {
-            $archivedImage = Join-Path $archived.Folder (Split-Path $ImagePath -Leaf)
-            Move-Item -LiteralPath $archivedImage -Destination $ImagePath -Force -ErrorAction Stop
-            foreach ($f in Get-ImageSidecarFiles -ImagePath $archivedImage) { Copy-Item -LiteralPath $f.FullName -Destination $dir -Force -ErrorAction Stop }
-            Remove-Item -LiteralPath $archived.Folder -Recurse -Force
+        [IO.FileStream]::new($lock, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::Write, [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
+    } catch [IO.IOException] { throw "Could not lock the image for publication: $path. Check whether another image job is running." }
+}
+
+function Publish-ImageReplacement {
+    # Read staged metadata before touching the image. Restore the last image when a sidecar cannot be published.
+    param([Parameter(Mandatory)][string]$ImagePath, [Parameter(Mandatory)][string]$ReplacementPath,
+        [string]$SidecarFolder, [Parameter(Mandatory)][string]$Reason, [string]$Note, [datetime]$Date = (Get-Date))
+    $ImagePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ImagePath)
+    $dir = Split-Path $ImagePath -Parent
+    $new = @{}
+    if ($SidecarFolder) {
+        foreach ($file in Get-ImageSidecarFiles -ImagePath (Join-Path $SidecarFolder (Split-Path $ImagePath -Leaf))) {
+            $new[$file.Name] = [IO.File]::ReadAllText($file.FullName)
         }
-        throw
+    }
+    $old = @{}
+    foreach ($file in Get-ImageSidecarFiles -ImagePath $ImagePath) { $old[$file.Name] = [IO.File]::ReadAllText($file.FullName) }
+    $archived = if ([IO.File]::Exists($ImagePath)) {
+        Save-ImageVersion -ImagePath $ImagePath -ReplacementPath $ReplacementPath -Reason $Reason -Note $Note -Date $Date
+    } else { [IO.File]::Move($ReplacementPath, $ImagePath) }
+    $applied = [Collections.Generic.List[string]]::new()
+    try {
+        foreach ($name in @(@($old.Keys) + @($new.Keys) | Sort-Object -Unique)) {
+            $file = Join-Path $dir $name
+            if ($new.ContainsKey($name)) { Save-AtomicTextFile -Path $file -Text $new[$name] }
+            else { [IO.File]::Delete($file) }
+            $applied.Add($name)
+        }
+    } catch {
+        $publicationError = $_
+        if ($archived) { [IO.File]::Replace($archived.ImagePath, $ImagePath, [NullString]::Value) }
+        else { [IO.File]::Move($ImagePath, $ReplacementPath) }
+        foreach ($name in $applied) {
+            $file = Join-Path $dir $name
+            if ($old.ContainsKey($name)) { Save-AtomicTextFile -Path $file -Text $old[$name] }
+            else { [IO.File]::Delete($file) }
+        }
+        throw $publicationError
     }
     $archived
+}
+
+function Restore-ImageVersion {
+    # The selected archive remains available to pinned answers. Use a hard link where supported.
+    param([Parameter(Mandatory)][string]$ImagePath, [Parameter(Mandatory)][string]$Version, [datetime]$Date = (Get-Date))
+    $source = Get-ImageVersionPath -ImagePath $ImagePath -Version $Version
+    $sourceFile = Get-ImageFileItem -ImagePath $source
+    if (-not $sourceFile) { throw "Version $Version of $(Split-Path $ImagePath -Leaf) is not a file." }
+    $path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ImagePath)
+    $staged = Join-Path (Split-Path $path -Parent) ('.rollback-' + [guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        Set-ImageFileLink -Source $sourceFile.FullName -Destination $staged
+        Publish-ImageReplacement -ImagePath $path -ReplacementPath $staged -SidecarFolder $sourceFile.DirectoryName -Date $Date -Reason "Replaced by a rollback to $Version"
+    } finally { try { [IO.File]::Delete($staged) } catch { } }
 }
 
 function Remove-ImageVersion {
@@ -372,7 +396,7 @@ function Publish-CapturedImage {
                 $incoming = $destinationStage
             }
             if ([IO.File]::Exists($destination)) {
-                $v = Save-ImageVersion -ImagePath $destination -ReplacementPath $incoming -Reason 'Replaced by a new capture'
+                $v = Publish-ImageReplacement -ImagePath $destination -ReplacementPath $incoming -Reason 'Replaced by a new capture'
                 Write-DeployLog "Kept the previous $newLeaf as version $($v.Version)"
             } else {
                 [IO.File]::Move($incoming, $destination)
@@ -383,6 +407,8 @@ function Publish-CapturedImage {
                 $v = Save-ImageVersion -ImagePath $old -Move -Reason 'Replaced by a new capture'
                 Write-DeployLog "Kept the previous $(Split-Path $old -Leaf) as version $($v.Version)"
             }
+            # The name has new contents. Sidecars archived with a previous format must not describe the new capture.
+            foreach ($file in Get-ImageSidecarFiles -ImagePath $destination) { [IO.File]::Delete($file.FullName) }
         } finally {
             if ($destinationStage) { Remove-Item -LiteralPath $destinationStage -Force -ErrorAction SilentlyContinue }
         }
@@ -402,7 +428,7 @@ function Publish-CapturedImage {
     $newLeaf
 }
 
-Export-ModuleMember -Function Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
+Export-ModuleMember -Function Enter-ImageWriteLease, Publish-ImageReplacement, Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
     Save-ImageVersion, Restore-ImageVersion, Remove-ImageVersion, Get-ImageVersionsToPrune,
     Get-ImageVersionUsage, Get-VersionsToKeep, Invoke-ImageVersionRetention,
     Test-ImageHardLinks

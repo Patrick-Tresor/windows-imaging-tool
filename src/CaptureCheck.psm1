@@ -240,6 +240,6 @@ function Test-SlowImageTarget {
     ($DriveType -in 'Removable', 'Network') -or ($BusType -in 'USB', 'SD', 'MMC', 'iSCSI')
 }
 
-Export-ModuleMember -Function Test-SlowImageTarget, Get-DiskSourceFiles, Get-DiskSourceSignature, Save-ConvertedDiskSource,
-    Test-ConvertedDiskReusable, Remove-ConvertedDisk, Get-CaptureDiskChecklist, ConvertFrom-RegQuery, Get-WindowsDisplayName,
-    Write-CaptureCheckResult, Read-CaptureCheckResult, Get-CaptureCheckView
+Export-ModuleMember -Function Test-SlowImageTarget, Save-ConvertedDiskSource, Test-ConvertedDiskReusable, Remove-ConvertedDisk,
+    Get-CaptureDiskChecklist, ConvertFrom-RegQuery, Get-WindowsDisplayName, Write-CaptureCheckResult, Read-CaptureCheckResult,
+    Get-CaptureCheckView

@@ -302,10 +302,11 @@ function Copy-AgentToImage([string]$StatusFolder, [string]$Root, $Deploy) {
     $dir = 'W:\ProgramData\ImagingTool\Agent'
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     Protect-StagedItem -Path $dir -Folder
-    foreach ($f in Get-AgentFileNames) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $dir -Force -ErrorAction Stop }
     $info = [pscustomobject]@{ answerFile = "$($Deploy.answerFile)"; image = "$($Deploy.image)"; toolVersion = "$($Deploy.toolVersion)"; deployedAt = (Get-Date).ToString('o') }
-    Save-JsonFile -Path "$dir\agent.json" -InputObject (New-AgentConfig -StatusFolder $StatusFolder -PublicKeys $keys -Deploy $info) -Depth 4
-    [IO.File]::WriteAllText("$dir\agent-task.xml", (Get-AgentTaskXml), [Text.Encoding]::Unicode)
+    $package = New-AgentPackagePlan -SourceDir $PSScriptRoot -Config (New-AgentConfig -StatusFolder $StatusFolder -PublicKeys $keys -Deploy $info)
+    Copy-Item -LiteralPath @($package.Files | ForEach-Object Path) -Destination $dir -Force -ErrorAction Stop
+    Save-AtomicTextFile -Path "$dir\agent.json" -Text $package.Json
+    [IO.File]::WriteAllText("$dir\agent-task.xml", $package.TaskXml, [Text.Encoding]::Unicode)
     Write-DeployLog ("Agent staged: checks in to $StatusFolder every 30 s; " +
         $(if ($keys) { "takes jobs signed by console key $(@($keys | ForEach-Object { Get-AgentKeyId $_ }) -join ', ')" } else { 'no console key found (config\agent-public-key.xml), so it takes no jobs' }))
 }
@@ -806,7 +807,7 @@ try {
     }
     if ($logonPlan) {
         $logonDir = 'W:\ProgramData\ImagingTool\Tasks'
-        Copy-Item (Join-Path $PSScriptRoot 'Run-LogonTask.ps1'), (Join-Path $PSScriptRoot 'TaskPack.psm1'), (Join-Path $PSScriptRoot 'LibraryPack.psm1') $logonDir -Force
+        Copy-Item (Get-LogonTaskFileNames | ForEach-Object { Join-Path $PSScriptRoot $_ }) $logonDir -Force
         Save-JsonFile -Path (Join-Path $logonDir 'logon-tasks.json') -InputObject $logonPlan -Depth 8
     }
     Copy-Item (Get-FirstBootFileNames -Scripts | ForEach-Object { Join-Path $PSScriptRoot $_ }) 'W:\Temp\'

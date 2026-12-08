@@ -4,6 +4,18 @@
 # Copied next to AppPack.psm1 and TaskPack.psm1 wherever those go (WinPE, C:\Temp at first boot, the logon tasks).
 # PowerShell 5.1 compatible; nothing Windows-only runs at import.
 
+Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
+
+function Move-PackDirectory([string]$Source, [string]$Destination) {
+    for ($attempt = 1; ; $attempt++) {
+        try { [IO.Directory]::Move($Source, $Destination); return }
+        catch [IO.IOException], [UnauthorizedAccessException] {
+            if ($attempt -ge 8 -or [IO.Directory]::Exists($Destination)) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
 function Read-PackJson {
     # <Root>\<Name>\<File> as an object. Throws when it is not there: "Application 'X' has no app.json in ...".
     param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$File,
@@ -17,7 +29,7 @@ function Save-PackFolder {
     <#
     .SYNOPSIS
         Writes <Root>\<Name>: copies -Source (a file, or a folder's contents), runs -Fill on the folder, checks it with
-        -Problems, then writes -JsonText to -File. A new folder is removed again when anything fails. Without
+        -Problems, then writes -JsonText to -File before publishing the staged folder. Without
         -Overwrite an existing folder is an error. -Problems { param($Folder) } returns the errors ($Folder empty
         before anything is copied); -Fill { param($Folder) } writes extra files (a task's script).
     #>
@@ -33,38 +45,76 @@ function Save-PackFolder {
         [scriptblock]$Fill,
         [switch]$Overwrite
     )
-    $dest = Join-Path $Root $Name
+    if ($Name -in '.', '..', '.pack-work' -or $Name -like '.pack-*-*' -or $Name -match '[\\/:]' -or [IO.Path]::GetFileName($Name) -ne $Name) { throw "Invalid pack name: $Name" }
+    $rootPath = [IO.Path]::GetFullPath($Root)
+    $dest = Join-Path $rootPath $Name
     $article = if ($Noun -match '^[aeiou]') { 'An' } else { 'A' }
     if ((Test-Path $dest) -and -not $Overwrite) { throw "$article $Noun named $Name already exists." }
     if ($Source -and -not (Test-Path $Source)) { throw "$SourceNoun not found: $Source" }
     $errors = @(& $Problems $null)
     if ($errors) { throw ($errors -join "`n") }
 
-    $isNew = -not (Test-Path $dest)
-    New-Item -ItemType Directory -Path $dest -Force | Out-Null
+    $work = Join-Path $rootPath '.pack-work'
+    [void][IO.Directory]::CreateDirectory($work)
+    $leasePath = Join-Path $work "$Name.lock"
+    $lease = [IO.File]::Open($leasePath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    $stage = Join-Path $rootPath ('.pack-stage-' + [guid]::NewGuid().ToString('N'))
+    $backup = Join-Path $rootPath ".pack-backup-$Name"
+    $published = $false
     try {
-        if ($Source) {
-            if (Test-Path $Source -PathType Container) { Copy-Item -Path (Join-Path $Source '*') -Destination $dest -Recurse -Force }
-            else { Copy-Item -Path $Source -Destination $dest -Force }
+        if ([IO.Directory]::Exists($backup) -and -not [IO.Directory]::Exists($dest)) { Move-PackDirectory $backup $dest }
+        $exists = [IO.Directory]::Exists($dest)
+        if ($exists -and -not $Overwrite) { throw "$article $Noun named $Name already exists." }
+        if ([IO.Directory]::Exists($backup)) { [IO.Directory]::Delete($backup, $true) }
+        if ($exists -and -not ($Source -or $Fill)) {
+            $errors = @(& $Problems $dest)
+            if ($errors) { throw ($errors -join "`n") }
+            Save-AtomicTextFile -Path (Join-Path $dest $File) -Text $JsonText
+            return $dest
         }
-        if ($Fill) { & $Fill $dest }
-        $errors = @(& $Problems $dest)
+        [void][IO.Directory]::CreateDirectory($stage)
+        if ($exists) {
+            Get-ChildItem -LiteralPath $dest -Force -ErrorAction Stop | Copy-Item -Destination $stage -Recurse -Force -ErrorAction Stop
+        }
+        if ($Source) {
+            if (Test-Path -LiteralPath $Source -PathType Container) {
+                Get-ChildItem -LiteralPath $Source -Force -ErrorAction Stop | Copy-Item -Destination $stage -Recurse -Force -ErrorAction Stop
+            } else { Copy-Item -LiteralPath $Source -Destination $stage -Force -ErrorAction Stop }
+        }
+        if ($Fill) { & $Fill $stage }
+        $errors = @(& $Problems $stage)
         if ($errors) { throw ($errors -join "`n") }
-    } catch {
-        if ($isNew -and (Test-Path $dest)) { Remove-Item $dest -Recurse -Force }
-        throw
+        [IO.File]::WriteAllText((Join-Path $stage $File), $JsonText, [Text.UTF8Encoding]::new($true))
+        if ($exists) { Move-PackDirectory $dest $backup }
+        try { Move-PackDirectory $stage $dest; $published = $true }
+        catch {
+            if ($exists) {
+                try { Move-PackDirectory $backup $dest }
+                catch { throw "Could not restore '$dest'. The previous pack is in '$backup'. $($_.Exception.Message)" }
+            }
+            throw
+        }
+    } finally {
+        if ([IO.Directory]::Exists($stage)) { try { [IO.Directory]::Delete($stage, $true) } catch { } }
+        if ($published -and [IO.Directory]::Exists($backup)) { try { [IO.Directory]::Delete($backup, $true) } catch { } }
+        $lease.Dispose()
     }
-    $JsonText | Set-Content (Join-Path $dest $File) -Encoding utf8
     $dest
+}
+
+function Get-PackDirectories {
+    param([Parameter(Mandatory)][string]$Root)
+    $path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
+    $directory = [IO.DirectoryInfo]::new($path)
+    if (-not $directory.Exists) { return }
+    $directory.GetDirectories() | Where-Object { $_.Name -ne '.pack-work' -and $_.Name -notlike '.pack-stage-*' -and $_.Name -notlike '.pack-backup-*' } | Sort-Object Name
 }
 
 function Get-PackNames {
     # The <Root>\<name> folders that hold <File> (app.json, task.json), by name. .NET calls: the root may be a share
     # or a WinPE volume with no PowerShell drive.
     param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$File)
-    if (-not [IO.Directory]::Exists($Root)) { return @() }
-    @([IO.Directory]::GetDirectories($Root) | Where-Object { [IO.File]::Exists([IO.Path]::Combine($_, $File)) } |
-        ForEach-Object { [IO.Path]::GetFileName($_) } | Sort-Object)
+    @(Get-PackDirectories -Root $Root | Where-Object { [IO.File]::Exists([IO.Path]::Combine($_.FullName, $File)) } | ForEach-Object Name)
 }
 
 function Get-PackTemplates {
@@ -195,4 +245,4 @@ function Invoke-PackProcess {
     }
 }
 
-Export-ModuleMember -Function Get-PackNames, Read-PackJson, Save-PackFolder, Get-PackTemplates, Test-PackRequirement, Invoke-PackProcess, Get-ProcessTreeActivity, Set-SystemAwake
+Export-ModuleMember -Function Get-PackDirectories, Get-PackNames, Read-PackJson, Save-PackFolder, Get-PackTemplates, Test-PackRequirement, Invoke-PackProcess, Get-ProcessTreeActivity, Set-SystemAwake

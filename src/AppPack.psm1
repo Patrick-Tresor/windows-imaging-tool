@@ -4,6 +4,7 @@
 # FirstBoot.ps1 on the deployed PC (detection). PowerShell 5.1 compatible; nothing Windows-only runs at import.
 
 Import-Module (Join-Path $PSScriptRoot 'LibraryPack.psm1')   # what applications and tasks share
+Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 
 $script:InstallerTypes = 'msi', 'msix', 'nsis', 'inno', 'installshield', 'burn', 'advancedinstaller', 'squirrel', 'exe', 'script'
 $script:RuleTypes = 'msi', 'uninstall', 'file', 'registry', 'appx', 'script'
@@ -1105,7 +1106,7 @@ function Invoke-AppRetryPlan {
         }
         $plan.attempts = [int]$plan.attempts + 1
         $plan | Add-Member -NotePropertyName lastAttempt -NotePropertyValue $Now.ToUniversalTime().ToString('o') -Force
-        [IO.File]::WriteAllText($planPath, (ConvertTo-Json -InputObject $plan -Depth 8), (New-Object Text.UTF8Encoding $true))
+        Save-JsonFile -Path $planPath -InputObject $plan -Depth 8
         $names = @($plan.apps | ForEach-Object { "$($_.name)" })
         & $Log "Retry $($plan.attempts) of $($plan.maxAttempts) by ${By}: installing $($names -join ', ') again"
         $defs = @{}
@@ -1114,7 +1115,7 @@ function Invoke-AppRetryPlan {
         try { & $OnResults $plan $results } catch { & $Log "Could not report the results: $($_.Exception.Message)" }
         $left = @($plan.apps | Where-Object { $n = "$($_.name)"; @($results | Where-Object { $_.name -eq $n -and -not $_.ok }).Count })
         $plan.apps = @($left)
-        [IO.File]::WriteAllText($planPath, (ConvertTo-Json -InputObject $plan -Depth 8), (New-Object Text.UTF8Encoding $true))
+        Save-JsonFile -Path $planPath -InputObject $plan -Depth 8
         $leftNames = @($left | ForEach-Object { "$($_.name)" })
         $msg = if (-not $left) { 'Every application is installed now' }
                elseif ($plan.attempts -ge [int]$plan.maxAttempts) { "Giving up after $($plan.attempts) tries: $($leftNames -join ', ') still not installed" }
@@ -1145,18 +1146,16 @@ function Remove-AppRetry {
         return @()
     }
     $plan.apps = @($left)
-    [IO.File]::WriteAllText($planPath, (ConvertTo-Json -InputObject $plan -Depth 8), (New-Object Text.UTF8Encoding $true))
+    Save-JsonFile -Path $planPath -InputObject $plan -Depth 8
     @($left | ForEach-Object { "$($_.name)" })
 }
 
 #endregion
 
-Export-ModuleMember -Function ConvertTo-AppDefinition, Get-UninstallNameStem, ConvertTo-DetectionRule, Read-AppPack, Get-AppPackNames, ConvertTo-AppJson, Test-AppPack,
-    Find-InstallerFramework, Get-SilentInstallCommand, Get-InstallerTypeNote, Get-InstallerInfo, Get-MsiProperties, Get-MsixIdentity,
-    Get-AppTemplates,
-    ConvertFrom-WingetSearch, Remove-ConsoleControl, Get-WingetSearchFailure, Find-WingetPackage, Get-WingetManifestUrl, ConvertFrom-WingetInstallerYaml, Select-WingetInstaller,
-    New-AppDefinitionFromWinget, New-AppFromWinget, Find-AppTemplate, New-AppDefinitionFromTemplate, Get-AppDownload, Get-HttpErrorStatus, Test-AppDownloadFile, Test-AppSignerMatch, Get-AppExpectedSigners,
-    Get-MediaAppDownloads, Add-MediaCopyItems,
-    Save-AppPack,
-    Compare-AppVersion, Get-UninstallEntries, Test-DetectionRule, Test-AppDetection, Update-MsiDetectionRule, Invoke-AppInstall,
-    ConvertTo-AppInstallOutcome, Invoke-AppReinstall, Enter-AppInstallLock, Exit-AppInstallLock, Remove-AppRetry, Get-AppRetryFolder, Invoke-AppRetryPlan
+Export-ModuleMember -Function ConvertTo-AppDefinition, Get-UninstallNameStem, ConvertTo-DetectionRule, Read-AppPack, Get-AppPackNames,
+    Test-AppPack, Find-InstallerFramework, Get-SilentInstallCommand, Get-InstallerTypeNote, Get-InstallerInfo, Get-AppTemplates,
+    ConvertFrom-WingetSearch, Find-WingetPackage, Get-WingetManifestUrl, ConvertFrom-WingetInstallerYaml, Select-WingetInstaller,
+    New-AppDefinitionFromWinget, New-AppFromWinget, Find-AppTemplate, New-AppDefinitionFromTemplate, Get-AppDownload, Get-HttpErrorStatus,
+    Test-AppSignerMatch, Get-AppExpectedSigners, Get-MediaAppDownloads, Add-MediaCopyItems, Save-AppPack, Compare-AppVersion,
+    Test-AppDetection, Update-MsiDetectionRule, Invoke-AppInstall, ConvertTo-AppInstallOutcome, Invoke-AppReinstall, Enter-AppInstallLock,
+    Exit-AppInstallLock, Remove-AppRetry, Invoke-AppRetryPlan

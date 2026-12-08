@@ -98,21 +98,17 @@ function Get-AgentSigningKey {
     param([Parameter(Mandatory)][string]$ContentRoot, [switch]$Create)
     $path = Join-ContentPath $ContentRoot $script:KeyFile
     $pub = Join-ContentPath $ContentRoot $script:PublicKeyFile
-    if ([IO.File]::Exists($path)) {
-        $key = [IO.File]::ReadAllText($path).Trim()
-        # The public key file was deleted (or never copied), or belongs to another key pair (a config folder copied
-        # from elsewhere): write it again from the private key, or every PC would trust a key no job is signed with.
-        $want = ConvertTo-AgentPublicKey $key
-        $have = if ([IO.File]::Exists($pub)) { [IO.File]::ReadAllText($pub).Trim() } else { '' }
-        if ($have -ne $want) { [IO.File]::WriteAllText($pub, $want, [Text.Encoding]::ASCII) }
-        return $key
+    if (-not [IO.File]::Exists($path)) {
+        if (-not $Create) { return $null }
+        $pair = New-AgentKeyPair
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+        Save-AtomicTextFile -Path $path -Text $pair.Private -NoBom -IfMissing
     }
-    if (-not $Create) { return $null }
-    $pair = New-AgentKeyPair
-    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
-    [IO.File]::WriteAllText($path, $pair.Private, [Text.Encoding]::ASCII)
-    [IO.File]::WriteAllText($pub, $pair.Public, [Text.Encoding]::ASCII)
-    $pair.Private
+    $key = [IO.File]::ReadAllText($path).Trim()
+    $want = ConvertTo-AgentPublicKey $key
+    $have = if ([IO.File]::Exists($pub)) { [IO.File]::ReadAllText($pub).Trim() } else { '' }
+    if ($have -ne $want) { Save-AtomicTextFile -Path $pub -Text $want -NoBom }
+    $key
 }
 
 function ConvertTo-AgentPublicKey {
@@ -813,8 +809,14 @@ function Get-AgentCheckIns {
         if (-not $seen) { continue }
         $seen = $seen.ToLocalTime()
         # An agent from before checkInSeconds checks in every checkInMinutes.
-        $every = if ($r.PSObject.Properties['checkInSeconds'] -and $r.checkInSeconds) { [Math]::Max(10, [int]$r.checkInSeconds) }
-                 else { 60 * [Math]::Max(1, [int]$(if ($r.checkInMinutes) { $r.checkInMinutes } else { 5 })) }
+        $interval = 0
+        if ($r.checkInSeconds) {
+            if (-not [int]::TryParse("$($r.checkInSeconds)", [ref]$interval)) { continue }
+            $every = [Math]::Max(10, $interval)
+        } elseif ($r.checkInMinutes) {
+            if (-not [int]::TryParse("$($r.checkInMinutes)", [ref]$interval)) { continue }
+            $every = 60 * [Math]::Max(1, $interval)
+        } else { $every = 300 }
         $r | Add-Member -NotePropertyName LastSeen -NotePropertyValue $seen -Force
         $r | Add-Member -NotePropertyName ReceivedAt -NotePropertyValue $entry.File.LastWriteTimeUtc -Force
         $r | Add-Member -NotePropertyName CheckInSeconds -NotePropertyValue $every -Force
@@ -1168,6 +1170,17 @@ function Get-AgentTaskXml {
         -Command 'powershell.exe' -Arguments "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`""
 }
 
+function New-AgentPackagePlan {
+    param([Parameter(Mandatory)][string]$SourceDir, [Parameter(Mandatory)]$Config, [switch]$WithInstaller)
+    $names = @(Get-AgentFileNames)
+    if ($WithInstaller) { $names += $script:AgentInstallerFiles }
+    $files = @(foreach ($name in $names) {
+        $file = Get-Item -LiteralPath (Join-ContentPath $SourceDir $name) -ErrorAction Stop
+        [pscustomobject]@{ Name = $name; Path = $file.FullName; Length = $file.Length; Modified = $file.LastWriteTimeUtc }
+    })
+    [pscustomobject]@{ Files = $files; Json = (ConvertTo-Json -InputObject $Config -Depth 6); TaskXml = (Get-AgentTaskXml) }
+}
+
 function Install-AgentOnRemotePC {
     <#
     .SYNOPSIS
@@ -1179,6 +1192,7 @@ function Install-AgentOnRemotePC {
         [Parameter(Mandatory)][string]$SourceDir,     # the console's src folder
         [Parameter(Mandatory)]$Config                 # New-AgentConfig
     )
+    $package = New-AgentPackagePlan -SourceDir $SourceDir -Config $Config
     $dir = $script:AgentDir
     $acl = @($dir, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F')
     Invoke-RemoteChannel -Channel $Channel -ArgumentList $dir, $acl -ScriptBlock {
@@ -1192,9 +1206,8 @@ function Install-AgentOnRemotePC {
         $o = & icacls.exe ([string[]]$AclArgs) 2>&1
         if ($LASTEXITCODE -ne 0) { throw "Could not limit $Dir to administrators: $o" }
     } | Out-Null
-    foreach ($f in $script:AgentFiles) { Copy-ToRemoteChannel -Channel $Channel -Path (Join-ContentPath $SourceDir $f) -Destination "$dir\$f" }
-    $json = ConvertTo-Json -InputObject $Config -Depth 6
-    Invoke-RemoteChannel -Channel $Channel -ArgumentList $dir, $json, (Get-AgentTaskXml) -ScriptBlock {
+    foreach ($file in $package.Files) { Copy-ToRemoteChannel -Channel $Channel -Path $file.Path -Destination (Join-Path $dir $file.Name) }
+    Invoke-RemoteChannel -Channel $Channel -ArgumentList $dir, $package.Json, $package.TaskXml -ScriptBlock {
         param($Dir, $Json, $TaskXml)
         [IO.File]::WriteAllText("$Dir\agent.json", $Json, (New-Object Text.UTF8Encoding $true))
         [IO.File]::WriteAllText("$Dir\agent-task.xml", $TaskXml, [Text.Encoding]::Unicode)
@@ -1216,25 +1229,28 @@ function Publish-AgentInstaller {
         [Parameter(Mandatory)]$Config                 # New-AgentConfig
     )
     [void][IO.Directory]::CreateDirectory($Folder)
-    foreach ($f in @($script:AgentFiles + $script:AgentInstallerFiles)) {
-        $src = Join-ContentPath $SourceDir $f
-        $dst = Join-ContentPath $Folder $f
-        $si = New-Object IO.FileInfo $src
+    $package = New-AgentPackagePlan -SourceDir $SourceDir -Config $Config -WithInstaller
+    foreach ($file in $package.Files) {
+        $dst = Join-ContentPath $Folder $file.Name
         $di = New-Object IO.FileInfo $dst
-        if ($di.Exists -and $di.Length -eq $si.Length -and $di.LastWriteTimeUtc -eq $si.LastWriteTimeUtc) { continue }
-        [IO.File]::Copy($src, $dst, $true)
+        if ($di.Exists -and $di.Length -eq $file.Length -and $di.LastWriteTimeUtc -eq $file.Modified) { continue }
+        [IO.File]::Copy($file.Path, $dst, $true)
     }
-    $json = ConvertTo-Json -InputObject $Config -Depth 6
     $cfg = Join-ContentPath $Folder 'agent.json'
     $old = try { [IO.File]::ReadAllText($cfg) } catch { $null }
-    if ($old -ne $json) { Save-AtomicTextFile -Path $cfg -Text $json }
+    if ($old -ne $package.Json) { Save-AtomicTextFile -Path $cfg -Text $package.Json }
     $Folder
 }
 
 #endregion
 
-Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
-    New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
-    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentFirstBootReport, Sync-AgentBitLockerCheck, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature, Get-UserFilesSummary, Get-UserFilesWarning,
-    New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Get-AgentCheckInIndex, Find-AgentCheckIn, Test-AgentInstallCheckIn, Get-LocalAgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, Get-AgentKnownAddresses, Select-RowsWithoutAgent, Get-AgentRowView,
-    New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem
+Export-ModuleMember -Function New-AgentPackagePlan, Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Get-AgentFolder,
+    Get-AgentStatusFolder, Get-AgentJobFolder, New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey,
+    Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch, Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText,
+    Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentFirstBootReport,
+    Sync-AgentBitLockerCheck, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Get-AgentJob,
+    Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature, Get-UserFilesSummary, Get-UserFilesWarning, New-AgentCheckIn,
+    Save-AgentCheckIn, Get-AgentCheckIns, Get-AgentCheckInIndex, Find-AgentCheckIn, Test-AgentInstallCheckIn, Get-LocalAgentCheckIn,
+    Format-AgentLastSeen, ConvertTo-AgentTargetInfo, Get-AgentKnownAddresses, Select-RowsWithoutAgent, Get-AgentRowView, New-AgentConfig,
+    Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath,
+    Grant-StatusFolderAccess, Get-AgentLogProblem

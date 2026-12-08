@@ -38,6 +38,37 @@ function Publish-NetworkBootMedia {
     }
 }
 
+function Publish-UsbBootImage {
+    # FAT32 does not support File.Replace. Keep the last bootable image until its verified replacement is in place.
+    param([Parameter(Mandatory)][string]$WimPath, [Parameter(Mandatory)][string]$Destination)
+    $wim = (Get-Item -LiteralPath $WimPath -ErrorAction Stop).FullName
+    $root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
+    [void][IO.Directory]::CreateDirectory($root)
+    $current = Join-Path $root 'boot.wim'
+    $previous = Join-Path $root 'boot.wim.previous'
+    $pending = Join-Path $root 'boot.wim.pending'
+    $lock = [IO.FileStream]::new((Join-Path $root 'boot.wim.writer'), [IO.FileMode]::OpenOrCreate,
+        [IO.FileAccess]::Write, [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
+    try {
+        if ([IO.File]::Exists($previous) -and -not [IO.File]::Exists($current)) { [IO.File]::Move($previous, $current) }
+        [IO.File]::Delete($pending)
+        [IO.File]::Copy($wim, $pending)
+        if ((Get-FileHash -LiteralPath $pending -Algorithm SHA256 -ErrorAction Stop).Hash -ne
+            (Get-FileHash -LiteralPath $wim -Algorithm SHA256 -ErrorAction Stop).Hash) { throw 'The copied USB boot image failed verification.' }
+        [IO.File]::Delete($previous)
+        if ([IO.File]::Exists($current)) { [IO.File]::Move($current, $previous) }
+        try { [IO.File]::Move($pending, $current) }
+        catch {
+            if ([IO.File]::Exists($previous) -and -not [IO.File]::Exists($current)) { [IO.File]::Move($previous, $current) }
+            throw
+        }
+        [IO.File]::Delete($previous)
+    } finally {
+        try { [IO.File]::Delete($pending) } catch { }
+        $lock.Dispose()
+    }
+}
+
 function Get-MediaCopyPlan {
     <#
     .SYNOPSIS
@@ -541,4 +572,4 @@ function Clear-StickContent {
     $freed
 }
 
-Export-ModuleMember -Function Publish-NetworkBootMedia, Get-MediaCopyPlan, Copy-MediaContent, Test-NativeCopy, Get-MediaUpdatePlan, Compare-StickContent, Format-StickCheck, Remove-StaleMediaFiles, Clear-StickContent
+Export-ModuleMember -Function Publish-NetworkBootMedia, Publish-UsbBootImage, Get-MediaCopyPlan, Copy-MediaContent, Test-NativeCopy, Get-MediaUpdatePlan, Compare-StickContent, Format-StickCheck, Remove-StaleMediaFiles, Clear-StickContent
