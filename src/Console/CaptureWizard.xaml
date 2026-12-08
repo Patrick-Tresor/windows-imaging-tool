@@ -129,8 +129,6 @@
             </ComboBox>
             <Label Grid.Row="6" Content="Save to"/>
             <DockPanel Grid.Row="6" Grid.Column="1">
-              <Button x:Name="BtnSaveToDefault" DockPanel.Dock="Right" Content="Default" Margin="6,0,0,0"
-                      ToolTip="The Images folder of the content root"/>
               <Button x:Name="BtnSaveTo" DockPanel.Dock="Right" Content="Browse..."/>
               <TextBox x:Name="TxtSaveTo" ToolTip="A folder on this PC or a server share, like \\server\share\Images"/>
             </DockPanel>

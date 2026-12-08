@@ -40,7 +40,7 @@ in the image: [docs/REFERENCE-PC.md](../REFERENCE-PC.md).
    started. A VMDK is copied to a temporary VHD for this; the capture reuses that copy.
 4. Name the image, choose compression (**Maximum**, or **Smallest**: an `.esd` about a quarter
    smaller, slower to capture) and **Save to**: the content root's
-   `Images` folder by default (**Default** puts it back), or **Browse...** to any folder on this PC
+   `Images` folder by default, or **Browse...** to any folder on this PC
    or a server share (`\\server\share\Images`). An image saved outside the open content root
    shows on the Images tab when the console opens that folder's content root.
 5. Review and click Start. The capture shows on top of the Images list with its step (copy,
@@ -77,7 +77,7 @@ so a bad capture or update never leaves you without a working image:
   answer file that doesn't name a version. It links the file rather than copying
   it, so it is quick and uses no extra space. The image you roll away from is kept
   as a version too, so a rollback can itself be undone.
-- **Earlier versions to keep** (in the Versions window, one number for every image) deletes
+- **Versions to keep** (Deploy Settings > More settings, one number for every image) deletes
   the oldest unpinned versions after a rollback, a capture or an update, keeping
   the newest N. 0 keeps every version, which is the default. The version you
   just rolled back to is never deleted by this.

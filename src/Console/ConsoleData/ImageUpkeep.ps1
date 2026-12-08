@@ -52,13 +52,6 @@ function Remove-ImageVersions {
     foreach ($v in $Version | Where-Object { $_ }) { Remove-ImageVersion -ImagePath $path -Version $v }
 }
 
-function Get-ImageVersionsToDelete {
-    # Versions older than the newest -Keep that no answer file uses, for "Delete older versions".
-    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ImageName, [Parameter(Mandatory)][int]$Keep)
-    $usage = Get-ImageVersionUsage -ContentRoot $ContentRoot -ImageName $ImageName
-    Get-ImageVersionsToPrune -ImagePath (Join-ContentPath $ContentRoot "Images\$ImageName") -Keep $Keep -Pinned @($usage.Keys)
-}
-
 function Get-ImageEditions {
     # "index: name" for each edition in an image file, e.g. for the editor's list when a version is pinned.
     param([Parameter(Mandatory)][string]$ImagePath)

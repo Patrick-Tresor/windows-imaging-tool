@@ -65,6 +65,10 @@ Assert-Equal "$($byName.ContainsKey('BtnTaskNew'))|$($byName['BtnAppNew'].GetAtt
 Assert-Equal ($newApp -match "From = 'task'" -and $code -match "(?s)function New-App \{.*?From -eq 'task'.*?Edit-Task") $true 'New... > A task (script) opens the task editor'
 # The Images grid has one date, Last updated (the Modified column folded into it, Patrick 2026-12-07).
 Assert-Equal ([bool]($xamlText -match 'Header="Modified"')) $false 'Images: no Modified column'
+# Versions to keep is a Deploy Settings field saved by the page's Save, not in the Versions window (Patrick, 2026-12-08).
+$versionsXaml = Get-Content -Raw -LiteralPath (Join-Path $console 'ImageVersions.xaml')
+Assert-Equal "$($byName.ContainsKey('TxtVersionsToKeep'))|$($versionsXaml -match 'TxtLimit|BtnLimitSave')|$($code -match '(?s)BtnSettingsSave\.Add_Click.*?Set-VersionsToKeep')" 'True|False|True' 'Versions to keep: on Deploy Settings, saved by Save'
+Assert-Equal ((Get-Content -Raw -LiteralPath (Join-Path $console 'CaptureWizard.xaml')) -match 'BtnSaveToDefault') $false 'Capture wizard: no Default button next to Save to'
 
 # Build media and Save: outside the page's scrolling part, so always visible.
 foreach ($b in 'BtnBuild', 'BtnSettingsSave') {

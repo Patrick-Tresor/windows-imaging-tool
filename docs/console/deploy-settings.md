@@ -33,6 +33,10 @@ Folded by default: settings most sites never change.
   WinPE starts Wired AutoConfig (`WinPE-Dot3Svc`, in every boot image), signs in with the section 1 account
   (PEAP with MS-CHAP v2, no server certificate check), asks DHCP again and then maps the share; `Deploy.log`
   has the sign-in lines. The account must be allowed on the wired network. Rebuild the sticks after changing it.
+- **Earlier image versions**: **Versions to keep** is how many of the newest earlier versions each image keeps
+  in `Images\Previous` (empty = keep them all). Older ones are deleted when a capture, update or rollback next
+  replaces the image; versions an answer file is pinned to are never deleted (see
+  [Image versions and rollback](images.md#image-versions-and-rollback)).
 - **Checks after deploy**: they always run; only the devices to ignore are set here (see
   [Post-deploy checks](dashboard.md#post-deploy-checks)).
 - **Message when a deploy ends**: one **Tell me** setting for every message about a finished deploy.

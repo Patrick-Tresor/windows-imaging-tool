@@ -28,7 +28,6 @@ function Show-ImageVersionsDialog {
     $v.TxtTitle.Text = "Versions of $($Image.Name)"
     $state = @{ Changed = $false }
     $imagePath = Join-Path (Join-Path $ContentRoot 'Images') $Image.Name
-    $v.TxtLimit.Text = "$(Get-VersionsToKeep -ContentRoot $ContentRoot)"
 
     $say = { param($Text, $Icon = 'Information') [Windows.MessageBox]::Show($win, $Text, 'Image versions', 'OK', $Icon) | Out-Null }
     $ask = { param($Text) [Windows.MessageBox]::Show($win, $Text, 'Image versions', 'YesNo', 'Question') -eq 'Yes' }
@@ -81,23 +80,6 @@ function Show-ImageVersionsDialog {
         $win.Close()
     } })
 
-    $v.BtnLimitSave.Add_Click({ & $safely {
-        $keep = 0
-        if (-not [int]::TryParse($v.TxtLimit.Text.Trim(), [ref]$keep) -or $keep -lt 0) { & $say 'Type how many earlier versions to keep (0 keeps them all).' 'Warning'; return }
-        Set-VersionsToKeep -ContentRoot $ContentRoot -Keep $keep
-        # This image now; the others when a capture, update or rollback next replaces them.
-        $old = @(if ($keep -gt 0) { Get-ImageVersionsToDelete -ContentRoot $ContentRoot -ImageName $Image.Name -Keep $keep })
-        if ($old) {
-            $gb = ($old | Measure-Object SizeGB -Sum).Sum
-            if (& $ask ("Every image now keeps its newest {0} earlier versions. Delete the {1} older version(s) of {2} now ({3}), freeing {4:N1} GB? Versions answer files use are kept." -f $keep, $old.Count, $Image.Name, ($old.Version -join ', '), $gb)) {
-                Remove-ImageVersions -ContentRoot $ContentRoot -ImageName $Image.Name -Version @($old.Version)
-                $state.Changed = $true
-                & $load
-            }
-        } else {
-            & $say $(if ($keep -eq 0) { 'Every image now keeps all its earlier versions.' } else { "Every image now keeps its newest $keep earlier versions." })
-        }
-    } })
     $v.BtnClose.Add_Click({ $win.Close() })
 
     & $safely { & $load }

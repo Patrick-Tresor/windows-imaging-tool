@@ -17,11 +17,6 @@
     </StackPanel>
 
     <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
-      <DockPanel Margin="0,0,0,10">
-        <TextBlock Text="Earlier versions to keep (every image)" VerticalAlignment="Center" Margin="0,0,8,0"/>
-        <TextBox x:Name="TxtLimit" Width="60" VerticalContentAlignment="Center" ToolTip="How many of the newest earlier versions each image keeps; older ones are deleted when a capture, update or rollback replaces the image. 0 keeps them all. Versions an answer file uses are never deleted."/>
-        <Button x:Name="BtnLimitSave" Content="Save" Margin="8,0,0,0" HorizontalAlignment="Left"/>
-      </DockPanel>
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
           <Button x:Name="BtnClose" Content="Close" Margin="0"/>

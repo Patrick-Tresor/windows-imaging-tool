@@ -403,6 +403,8 @@ function Update-Settings {
     $max = if ($s.PSObject.Properties['share'] -and $s.share -and $s.share.PSObject.Properties['maxDeploysAtOnce']) { [int]"$($s.share.maxDeploysAtOnce)" } else { 0 }
     $ui.TxtMaxAtOnce.Text = if ($max -gt 0) { "$max" } else { '' }
     $ui.ChkNetworkSignIn.IsChecked = Test-WiredSignInEnabled $s
+    $keep = Get-VersionsToKeep -ContentRoot $script:root
+    $ui.TxtVersionsToKeep.Text = if ($keep -gt 0) { "$keep" } else { '' }
     # 5. Message when a deploy ends.
     $n = if ($s.PSObject.Properties['notify'] -and $s.notify) { $s.notify } else { [pscustomobject]@{} }
     $nget = { param($k) if ($n.PSObject.Properties[$k] -and $null -ne $n.$k) { "$($n.$k)" } else { '' } }
