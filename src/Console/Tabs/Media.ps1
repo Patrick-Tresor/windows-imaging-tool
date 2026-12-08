@@ -110,7 +110,7 @@ $ui.BtnBuild.Add_Click({ Invoke-Safely {
     # Deployments the stick holds go to the dashboard first: erasing it would lose them.
     $dashFolder = Get-DashboardFolder
     if ($dashFolder) { Import-StickDashboard $dashFolder }
-    $buildArgs += @('-Target', 'Usb', '-UsbDiskNumber', $disk.Number, '-Force')
+    $buildArgs += @('-Target', 'Usb', '-UsbDiskNumber', $disk.Number, '-UsbDiskUniqueId', (ConvertTo-Arg $disk.UniqueId), '-Force')
     if ($disk.Ours) { $buildArgs += '-UpdateOnly' }
     if ($fromShare) { $buildArgs += '-ContentFromShare' }
     else { $buildArgs += @('-ContentSource', (ConvertTo-Arg $script:root), '-AnswerFiles', ($names -join ',')) }

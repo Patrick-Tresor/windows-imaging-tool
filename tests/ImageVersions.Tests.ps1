@@ -130,6 +130,38 @@ try {
     Assert-Equal ((Get-ImageList -ContentRoot $root | Where-Object Name -eq 'Win11.wim').Name) 'Win11.wim' 'limit files do not show up as images'
     Assert-Equal (Test-ImageHardLinks -Path $images) $true 'the hard link check runs on the images folder'
 
+    $olderImage = Join-Path $images 'NoHistory.wim'
+    [IO.File]::WriteAllText($olderImage, 'older image')
+    $olderVersion = Save-ImageVersion -ImagePath $olderImage -Date ([datetime]'2026-10-21 10:00')
+    [IO.File]::WriteAllText($olderImage, 'newer image')
+    $olderHistory = Join-Path $images 'NoHistory.updates.json'
+    $olderInventory = Join-Path $images 'NoHistory.inventory.json'
+    [IO.File]::WriteAllText($olderHistory, '{"updates":"newer image"}')
+    [IO.File]::WriteAllText($olderInventory, '{"inventory":"newer image"}')
+    $newerVersion = Restore-ImageVersion -ImagePath $olderImage -Version $olderVersion.Version -Date ([datetime]'2026-10-22 10:00')
+    Assert-Equal ([IO.File]::ReadAllText($olderImage)) 'older image' 'rollback restores the earlier image'
+    Assert-Equal "$([IO.File]::Exists($olderHistory))|$([IO.File]::Exists($olderInventory))" 'False|False' 'rollback clears sidecars absent from the selected version'
+    Assert-Equal ([IO.File]::Exists((Join-Path $newerVersion.Folder 'NoHistory.updates.json'))) $true 'the archive retains the replaced image history'
+
+    $serviced = Join-Path $images '.serviced-test.tmp'
+    [IO.File]::WriteAllText($serviced, 'serviced image')
+    $prior = Save-ImageVersion -ImagePath $olderImage -ReplacementPath $serviced -Date ([datetime]'2026-10-23 10:00')
+    Assert-Equal ([IO.File]::ReadAllText($olderImage)) 'serviced image' 'a staged replacement becomes current'
+    Assert-Equal ([IO.File]::ReadAllText($prior.ImagePath)) 'older image' 'the same swap keeps the previous image'
+    Assert-Throws { Save-ImageVersion -ImagePath $olderImage -ReplacementPath $serviced -Date ([datetime]'2026-10-24 10:00') } 'a missing replacement cannot publish'
+    Assert-Equal ([IO.File]::ReadAllText($olderImage)) 'serviced image' 'a failed swap leaves the current image usable'
+    if ($env:OS -eq 'Windows_NT') {
+        [IO.File]::WriteAllText($serviced, 'replacement while in use')
+        $lock = [IO.File]::Open($olderImage, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+        try {
+            Assert-Throws { Save-ImageVersion -ImagePath $olderImage -ReplacementPath $serviced -Date ([datetime]'2026-10-24 10:30') } 'a locked current image is not replaced'
+        } finally { $lock.Dispose() }
+        Assert-Equal ([IO.File]::ReadAllText($olderImage)) 'serviced image' 'a locked image is still at its current path'
+        Assert-Equal ([IO.File]::ReadAllText($serviced)) 'replacement while in use' 'the staged replacement is still available'
+    }
+    $updateCode = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Update-OfflineImage.ps1')
+    Assert-Equal ($updateCode -match '(?s)Save-ImageVersion .*?-ReplacementPath.*?Add-ImageServicingRecord.*?Invoke-ImageVersionRetention') $true 'offline servicing applies retention after publishing and recording the update'
+
     # Command lines the console starts.
     $cmd = Get-ImageVersionArguments -ScriptPath 'C:\Tool\src\Invoke-ImageVersion.ps1' -ContentRoot $root -ImageName 'Win11.wim' -Version '20261015-1430'
     Assert-Equal ($cmd -contains '-Version' -and $cmd -contains '20261015-1430') $true 'rollback command names the version'
@@ -162,6 +194,11 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $root 'Images') -Force | Out-Null
     Set-Content (Join-Path $root 'Images/Tiny.esd') 'x'
     Assert-Equal (@(Get-ImageList -ContentRoot $root | Where-Object { $_.Name -eq 'Tiny.esd' }).Count) 1 'the Images tab lists .esd images'
+
+    $imageModule = Get-Module ImageVersions
+    & $imageModule { function script:Save-JsonFile { throw 'simulated archive metadata failure' } }
+    Assert-Throws { Save-ImageVersion -ImagePath $olderImage -Move -Date ([datetime]'2026-10-25 10:00') } '*simulated archive metadata failure*' 'a metadata write failure stops archiving'
+    Assert-Equal ([IO.File]::ReadAllText($olderImage)) 'serviced image' 'metadata failure leaves the original at its current path'
     Remove-Item function:global:Write-DeployLog
 }
 finally {

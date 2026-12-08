@@ -12,12 +12,13 @@ Import-Module (Join-Path $repo 'src/UsbDisk.psm1') -Force
 $global:FakeDisk = $null
 $global:FakeCalls = @()
 function global:Get-Disk { param([int]$Number) [pscustomobject]($global:FakeDisk.Clone()) }
-function global:Clear-Disk { param([int]$Number, [switch]$RemoveData, [switch]$RemoveOEM, [switch]$Confirm)
+function global:Clear-Disk { param($InputObject, [switch]$RemoveData, [switch]$RemoveOEM, [switch]$Confirm)
+    if ($InputObject.UniqueId -ne $global:FakeDisk.UniqueId) { throw 'The input device was disconnected.' }
     $global:FakeCalls += 'Clear'; $global:FakeDisk.Partitions = 0 }
-function global:Initialize-Disk { param([int]$Number, [string]$PartitionStyle)
+function global:Initialize-Disk { param($InputObject, [string]$PartitionStyle)
     if ($global:FakeDisk.PartitionStyle -ne 'RAW') { throw 'The disk has already been initialized.' }
     $global:FakeCalls += "Initialize $PartitionStyle"; $global:FakeDisk.PartitionStyle = $PartitionStyle }
-function global:Set-Disk { param([int]$Number, [string]$PartitionStyle, $IsOffline, $IsReadOnly)
+function global:Set-Disk { param($InputObject, [string]$PartitionStyle, $IsOffline, $IsReadOnly)
     if ($PartitionStyle) {
         if ($global:FakeDisk.Partitions) { throw 'The disk has partitions.' }
         $global:FakeCalls += "SetStyle $PartitionStyle"; $global:FakeDisk.PartitionStyle = $PartitionStyle
@@ -27,7 +28,7 @@ function global:Set-Disk { param([int]$Number, [string]$PartitionStyle, $IsOffli
 }
 
 function Reset-Fake([hashtable]$Changes) {
-    $global:FakeDisk = @{ Number = 2; FriendlyName = 'SanDisk Ultra'; BusType = 'USB'; Size = 32GB; PartitionStyle = 'MBR'; Partitions = 2
+    $global:FakeDisk = @{ Number = 2; UniqueId = 'selected-stick'; FriendlyName = 'SanDisk Ultra'; BusType = 'USB'; Size = 32GB; PartitionStyle = 'MBR'; Partitions = 2
         IsBoot = $false; IsSystem = $false; IsOffline = $false; IsReadOnly = $false }
     foreach ($k in $Changes.Keys) { $global:FakeDisk[$k] = $Changes[$k] }
     $global:FakeCalls = @()
@@ -65,6 +66,14 @@ Assert-Equal $global:FakeCalls.Count 0 'nothing is erased on the system disk'
 
 Reset-Fake @{}
 Assert-Equal (Get-UsbTargetDisk -DiskNumber 2).FriendlyName 'SanDisk Ultra' 'a plain USB stick is accepted'
+$confirmedId = (Get-UsbTargetDisk -DiskNumber 2).UniqueId
+Reset-Fake @{ UniqueId = 'other-stick' }
+Assert-Throws { Reset-UsbDisk -DiskNumber 2 -ExpectedUniqueId $confirmedId } '*USB device at disk 2 changed*' 'a different stick with the same disk number is never erased'
+Assert-Equal $global:FakeCalls.Count 0 'no storage writes are attempted on the replacement disk'
+Assert-Throws { Get-UsbStickVolumes -DiskNumber 2 -ExpectedUniqueId $confirmedId } '*USB device at disk 2 changed*' 'an in-place update also refuses the replacement'
+Reset-Fake @{ UniqueId = '' }
+Assert-Throws { Reset-UsbDisk -DiskNumber 2 } '*no device ID*' 'a disk without a verifiable identity is refused'
+Assert-Equal $global:FakeCalls.Count 0 'a disk without an ID gets no writes'
 
 # Only USB sticks under 150 GB: a big external USB drive is never erased, even when its number is typed by hand.
 Reset-Fake @{ Size = 150GB; FriendlyName = 'WD Elements' }
@@ -78,15 +87,15 @@ Reset-Fake @{ Size = 149GB }
 Assert-Equal (Get-UsbTargetDisk -DiskNumber 2).Number 2 'a 149 GB USB stick is accepted'
 
 $out = & { Reset-Fake @{ Size = 1000GB }; try { Get-UsbTargetDisk -DiskNumber 2 } catch { } } 6>&1 | Out-String
-Assert-Equal ($out -like '*disk 2*SanDisk Ultra*USB*1,000.0 GB*too big*') $true 'the details of a refused disk go to the log'
+Assert-Equal ($out -match 'disk 2.*SanDisk Ultra.*USB,\s*1[\s,.]*000[.,]0 GB.*too big') $true 'the details of a refused disk go to the log'
 
 # What the Media tab lists (Get-UsbDiskChoices keeps the disks with no problem).
 $disks = @(
     [pscustomobject]@{ Number = 0; BusType = 'NVMe'; Size = 512GB; IsBoot = $true; IsSystem = $true }
     [pscustomobject]@{ Number = 1; BusType = 'SATA'; Size = 100GB; IsBoot = $false; IsSystem = $false }
-    [pscustomobject]@{ Number = 2; BusType = 'USB'; Size = 58GB; IsBoot = $false; IsSystem = $false }
+    [pscustomobject]@{ Number = 2; BusType = 'USB'; UniqueId = 'stick-2'; Size = 58GB; IsBoot = $false; IsSystem = $false }
     [pscustomobject]@{ Number = 3; BusType = 'USB'; Size = 1863GB; IsBoot = $false; IsSystem = $false }
-    [pscustomobject]@{ Number = 4; BusType = 'USB'; Size = 119GB; IsBoot = $false; IsSystem = $false }
+    [pscustomobject]@{ Number = 4; BusType = 'USB'; UniqueId = 'stick-4'; Size = 119GB; IsBoot = $false; IsSystem = $false }
     [pscustomobject]@{ Number = 5; BusType = 'USB'; Size = 0; IsBoot = $false; IsSystem = $false }
     [pscustomobject]@{ Number = 6; BusType = 'USB'; Size = 64GB; IsBoot = $true; IsSystem = $false }
 )
@@ -99,6 +108,8 @@ Assert-Equal ($console -match 'Import-Module \(Join-Path \$srcDir ''UsbDisk\.psm
 
 $script = Get-Content -Raw (Join-Path $repo 'src/New-DeploymentMedia.ps1')
 Assert-Equal ($script -match 'Initialize-Disk') $false 'New-DeploymentMedia leaves initializing to Reset-UsbDisk'
-Assert-Equal ($script -match '(?s)elseif \(\$Target -eq ''Usb'' -and \$UsbDiskNumber -ge 0\) \{.*?Get-UsbTargetDisk -DiskNumber \$UsbDiskNumber') $true 'the disk is checked at the start of the build, not only before erasing'
+Assert-Equal ($script -match '(?s)if \(\$Target -eq ''Usb''\) \{.*?Get-UsbTargetDisk -DiskNumber \$UsbDiskNumber -ExpectedUniqueId \$UsbDiskUniqueId.*?Complete-BuildStep ''check''') $true 'the disk identity is checked at the start of the build'
+Assert-Equal ($script -match 'Reset-UsbDisk -DiskNumber \$UsbDiskNumber -ExpectedUniqueId \$UsbDiskUniqueId') $true 'the build verifies the same identity when it reaches the erase'
+Assert-Equal ($console -match 'UsbDiskUniqueId.+\$disk\.UniqueId') $true 'the console passes the device ID from the confirmed selection'
 
 Complete-Tests 'All USB disk tests passed.'

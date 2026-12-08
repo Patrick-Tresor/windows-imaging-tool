@@ -5,7 +5,7 @@
 function Save-JsonFile {
     <#
     .SYNOPSIS
-        Writes -InputObject as JSON to -Path. The text goes to Path.tmp first and is then swapped in, so a reader
+        Writes -InputObject as JSON to -Path. Each writer stages a temporary file beside -Path and then swaps it in, so a reader
         (the console, a progress window, another PC on the share) never reads half a file. A reader that has the
         file open can block the swap for a moment, so it is tried a few times.
     .DESCRIPTION
@@ -18,22 +18,29 @@ function Save-JsonFile {
         [int]$Depth = 2
     )
     $json = ConvertTo-Json -InputObject $InputObject -Depth $Depth
-    $tmp = "$Path.tmp"
-    [IO.File]::WriteAllText($tmp, $json, (New-Object Text.UTF8Encoding($true)))
-    for ($try = 1; ; $try++) {
-        try {
-            if ([IO.File]::Exists($Path)) { [IO.File]::Delete($Path) }
-            [IO.File]::Move($tmp, $Path)
-            return
-        } catch {
-            if ($try -ge 5) { [IO.File]::Delete($tmp); throw }
-            Start-Sleep -Milliseconds 50
+    $tmp = [IO.Path]::Combine([IO.Path]::GetDirectoryName($Path), ([IO.Path]::GetRandomFileName() + '.tmp'))
+    $stream = [IO.File]::Open($tmp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+        $writer = [IO.StreamWriter]::new($stream, [Text.UTF8Encoding]::new($true))
+        try { $writer.Write($json) } finally { $writer.Dispose() }
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                if ([IO.File]::Exists($Path)) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) }
+                else { [IO.File]::Move($tmp, $Path) }
+                return
+            } catch [IO.IOException] {
+                if ($attempt -ge 5) { throw }
+                Start-Sleep -Milliseconds 50
+            }
         }
+    } finally {
+        $stream.Dispose()
+        try { [IO.File]::Delete($tmp) } catch { }
     }
 }
 
 function Read-JsonFile {
-    # A JSON file as an object, or $null while it is missing, half written or being swapped by Save-JsonFile.
+    # A JSON file as an object, or $null if it is missing or unreadable.
     param([string]$Path)
     if (-not $Path) { return $null }
     try {

@@ -47,7 +47,8 @@ param(
     [switch]$ContentFromShare,       # with -Target Usb: WinPE only on the stick; at deploy it loads everything from the share in the settings
     [string]$ProgressFile,           # JSON file the console's Build progress window reads: each step, its percent and time
     [string]$LogPath,                # transcript of the build (the progress window's Open log button)
-    [switch]$Force                   # skip the USB erase prompt (the console confirms before calling)
+    [switch]$Force,                  # skip the USB erase prompt (the console confirms before calling)
+    [string]$UsbDiskUniqueId          # device ID selected by the console, or read at the start of a command-line build
 )
 
 $ErrorActionPreference = 'Stop'
@@ -175,13 +176,12 @@ if ($content) {
     $copyPlan = Get-MediaCopyPlan -ContentRoot $ContentSource -Folders $content.Folders -Files $content.Files -Exclude $content.Exclude
     Write-Host ('Content to copy: {0} files, {1}' -f $copyPlan.FileCount, (Format-ByteSize $copyPlan.TotalBytes))
 }
-if ($UpdateOnly) {
-    # Check the stick is one of ours before spending minutes on the build.
+if ($Target -eq 'Usb') {
+    # Keep the selected device's identity through the long build, even if Windows reuses the disk number.
     if ($UsbDiskNumber -lt 0) { throw 'Pass -UsbDiskNumber (see Get-Disk).' }
-    $null = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber
-} elseif ($Target -eq 'Usb' -and $UsbDiskNumber -ge 0) {
-    # Refuse a disk that is not a USB stick under 150 GB before spending minutes on the build (checked again before erasing).
-    $null = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber
+    $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+    $UsbDiskUniqueId = "$($disk.UniqueId)".Trim()
+    if ($UpdateOnly) { $null = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId }
 }
 
 Complete-BuildStep 'check' -Detail $(if ($copyPlan) { '{0} files, {1} to copy' -f $copyPlan.FileCount, (Format-ByteSize $copyPlan.TotalBytes) } else { '' })
@@ -480,15 +480,14 @@ switch ($Target) {
             # slow stick. Nothing here uses them. A failure only costs that speed.
             try { & fsutil.exe 8dot3name set "${Letter}:" 1 2>&1 | Out-Null } catch { Write-Verbose "fsutil 8dot3name: $_" }
         }
-        if ($UsbDiskNumber -lt 0) { throw 'Pass -UsbDiskNumber (see Get-Disk). That disk will be erased.' }
-        $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber
+        $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
         $update = $null
         # The content copy's percent, speed and time left for the progress window.
         $onCopy = { param($p) Set-BuildStepProgress 'content' -Percent $p.Percent -Detail ('{0} of {1}, {2}/s, about {3} left' -f (Format-ByteSize $p.BytesDone), (Format-ByteSize $p.TotalBytes), (Format-ByteSize ([int64]$p.BytesPerSecond)), (Format-Duration $p.SecondsLeft)) }
         if ($UpdateOnly) {
             # A stick built before: keep its partitions, refresh WinPE, copy only what changed, delete what was dropped.
             Start-BuildStep 'stick'
-            $sticks = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber
+            $sticks = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
             $bootLetter = $sticks.Boot.Letter; $dataLetter = $sticks.Data.Letter
             $stickDetail = ''
             if ($ContentFromShare) {
@@ -531,14 +530,16 @@ switch ($Target) {
             Start-BuildStep 'stick' -Detail "$($disk.FriendlyName): WINPE (FAT32) and DEPLOY (NTFS)"
 
             # Two partitions on MBR: FAT32 that UEFI boots from, NTFS for images larger than 4 GB.
-            Reset-UsbDisk -DiskNumber $UsbDiskNumber
-            $boot = New-Partition -DiskNumber $UsbDiskNumber -Size 2GB -IsActive -AssignDriveLetter
+            Reset-UsbDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+            $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+            $boot = New-Partition -InputObject $disk -Size 2GB -IsActive -AssignDriveLetter
             Format-Volume -Partition $boot -FileSystem FAT32 -NewFileSystemLabel 'WINPE' -Confirm:$false | Out-Null
-            $data = New-Partition -DiskNumber $UsbDiskNumber -UseMaximumSize -AssignDriveLetter
+            $data = New-Partition -InputObject $disk -UseMaximumSize -AssignDriveLetter
             Format-Volume -Partition $data -FileSystem NTFS -NewFileSystemLabel 'DEPLOY' -Confirm:$false | Out-Null
 
-            $bootLetter = (Get-Partition -DiskNumber $UsbDiskNumber -PartitionNumber $boot.PartitionNumber).DriveLetter
-            $dataLetter = (Get-Partition -DiskNumber $UsbDiskNumber -PartitionNumber $data.PartitionNumber).DriveLetter
+            $partitions = @(Get-Partition -Disk $disk)
+            $bootLetter = ($partitions | Where-Object PartitionNumber -eq $boot.PartitionNumber).DriveLetter
+            $dataLetter = ($partitions | Where-Object PartitionNumber -eq $data.PartitionNumber).DriveLetter
             Disable-ShortNames $dataLetter
             Complete-BuildStep 'stick' -Detail "WINPE on ${bootLetter}:, DEPLOY on ${dataLetter}:"
             Write-Host "Copying WinPE boot files to ${bootLetter}:..."

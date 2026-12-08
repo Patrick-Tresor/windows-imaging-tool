@@ -7,7 +7,7 @@ function Get-UsbDiskProblem {
     <#
     .SYNOPSIS
         Why a disk (Get-Disk output) can't be used as the stick, in a few words, or '' when it can: it must be on USB,
-        under 150 GB, have media in it, and not hold the running Windows. The Media tab lists only disks with no
+        under 150 GB, have media and a device ID, and not hold the running Windows. The Media tab lists only disks with no
         problem; Get-UsbTargetDisk refuses the others, also from the command line.
     #>
     param([Parameter(Mandatory)]$Disk)
@@ -17,14 +17,18 @@ function Get-UsbDiskProblem {
     if ($size -le 0) { return 'has no media in it' }
     if ($size -ge $script:MaxUsbStickBytes) { return ('is {0:N0} GB, too big for a USB stick (150 GB or more)' -f ($size / 1GB)) }
     if ($Disk.IsBoot -or $Disk.IsSystem) { return 'holds the running Windows or its boot partition' }
+    if (-not "$($Disk.UniqueId)".Trim()) { return 'has no device ID to verify before writing' }
     ''
 }
 
 # Returns the disk if it is safe to erase (Get-UsbDiskProblem): a USB stick under 150 GB, not the disk Windows runs from.
 # The refusal is one short line; the disk's details go to the build log.
 function Get-UsbTargetDisk {
-    param([Parameter(Mandatory)][int]$DiskNumber)
-    $disk = Get-Disk -Number $DiskNumber
+    param([Parameter(Mandatory)][int]$DiskNumber, [string]$ExpectedUniqueId)
+    $disk = Get-Disk -Number $DiskNumber -ErrorAction Stop
+    if ($ExpectedUniqueId -and "$($disk.UniqueId)".Trim() -ne $ExpectedUniqueId) {
+        throw "The USB device at disk $DiskNumber changed. Select the intended stick and start again."
+    }
     $problem = Get-UsbDiskProblem -Disk $disk
     if ($problem) {
         Write-Host ('USB disk check: disk {0}, "{1}", bus {2}, {3:N1} GB, boot {4}, system {5}: {6}.' -f $DiskNumber, "$($disk.FriendlyName)".Trim(), $disk.BusType, ([double]$disk.Size / 1GB), [bool]$disk.IsBoot, [bool]$disk.IsSystem, $problem)
@@ -37,14 +41,16 @@ function Get-UsbTargetDisk {
 # Clear-Disk keeps the partition style on most sticks, so Initialize-Disk only runs on a RAW disk;
 # a stick that was GPT is switched to MBR with Set-Disk instead.
 function Reset-UsbDisk {
-    param([Parameter(Mandatory)][int]$DiskNumber)
-    $disk = Get-UsbTargetDisk -DiskNumber $DiskNumber
-    if ($disk.IsOffline) { Set-Disk -Number $DiskNumber -IsOffline $false }
-    if ($disk.IsReadOnly) { Set-Disk -Number $DiskNumber -IsReadOnly $false }
-    if ($disk.PartitionStyle -ne 'RAW') { Clear-Disk -Number $DiskNumber -RemoveData -RemoveOEM -Confirm:$false }
-    $style = (Get-Disk -Number $DiskNumber).PartitionStyle
-    if ($style -eq 'RAW') { Initialize-Disk -Number $DiskNumber -PartitionStyle MBR }
-    elseif ($style -ne 'MBR') { Set-Disk -Number $DiskNumber -PartitionStyle MBR }
+    param([Parameter(Mandatory)][int]$DiskNumber, [string]$ExpectedUniqueId)
+    $disk = Get-UsbTargetDisk -DiskNumber $DiskNumber -ExpectedUniqueId $ExpectedUniqueId
+    $uniqueId = "$($disk.UniqueId)".Trim()
+    # The storage object binds the operation to this device rather than looking up the disk number again.
+    if ($disk.IsOffline) { Set-Disk -InputObject $disk -IsOffline $false -ErrorAction Stop }
+    if ($disk.IsReadOnly) { Set-Disk -InputObject $disk -IsReadOnly $false -ErrorAction Stop }
+    if ($disk.PartitionStyle -ne 'RAW') { Clear-Disk -InputObject $disk -RemoveData -RemoveOEM -Confirm:$false -ErrorAction Stop }
+    $disk = Get-UsbTargetDisk -DiskNumber $DiskNumber -ExpectedUniqueId $uniqueId
+    if ($disk.PartitionStyle -eq 'RAW') { Initialize-Disk -InputObject $disk -PartitionStyle MBR -ErrorAction Stop }
+    elseif ($disk.PartitionStyle -ne 'MBR') { Set-Disk -InputObject $disk -PartitionStyle MBR -ErrorAction Stop }
 }
 
 function Get-UsbStickVolumes {
@@ -53,15 +59,15 @@ function Get-UsbStickVolumes {
         The WINPE (FAT32) and DEPLOY (NTFS) partitions of a stick this tool built, with drive letters (one is
         assigned when Windows gave none), for updating it in place. Throws when the stick is not one of ours.
     #>
-    param([Parameter(Mandatory)][int]$DiskNumber)
-    $null = Get-UsbTargetDisk -DiskNumber $DiskNumber
+    param([Parameter(Mandatory)][int]$DiskNumber, [string]$ExpectedUniqueId)
+    $disk = Get-UsbTargetDisk -DiskNumber $DiskNumber -ExpectedUniqueId $ExpectedUniqueId
     $found = @{}
-    foreach ($p in @(Get-Partition -DiskNumber $DiskNumber -ErrorAction SilentlyContinue)) {
+    foreach ($p in @(Get-Partition -Disk $disk -ErrorAction SilentlyContinue)) {
         $v = $p | Get-Volume -ErrorAction SilentlyContinue
         if (-not $v -or $v.FileSystemLabel -notin 'WINPE', 'DEPLOY') { continue }
         if (-not $p.DriveLetter -or $p.DriveLetter -eq [char]0) {
             $p | Add-PartitionAccessPath -AssignDriveLetter -ErrorAction Stop
-            $p = Get-Partition -DiskNumber $DiskNumber -PartitionNumber $p.PartitionNumber
+            $p = Get-Partition -Disk $disk | Where-Object PartitionNumber -eq $p.PartitionNumber
         }
         $found[$v.FileSystemLabel] = [pscustomobject]@{ Letter = "$($p.DriveLetter)"; Partition = $p; FreeBytes = [int64]$v.SizeRemaining; SizeBytes = [int64]$v.Size }
     }
