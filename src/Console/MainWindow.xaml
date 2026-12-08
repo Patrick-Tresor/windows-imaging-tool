@@ -357,7 +357,7 @@
               <TextBlock Style="{StaticResource HelpHint}" Text="Track deployments and review their results. Choose a status to filter the list."/>
             </StackPanel>
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-              <Button x:Name="BtnDashActions" DockPanel.Dock="Right" Content="More actions" Margin="8,0,0,0"/>
+              <Button x:Name="BtnDashOpen" DockPanel.Dock="Right" Content="Open status folder" Margin="8,0,0,0" ToolTip="Opens the folder the deployments report to."/>
               <Button x:Name="BtnDashExport" DockPanel.Dock="Right" Content="Export..." Margin="8,0,0,0" ToolTip="Export current and historical deployments as CSV."/>
               <ComboBox x:Name="CmbDashStatus" DockPanel.Dock="Left" Width="230" SelectedIndex="0" AutomationProperties.Name="Deployment status filter">
                 <ComboBoxItem Tag="All" ToolTip="All deployments" Content="All deployments"/>

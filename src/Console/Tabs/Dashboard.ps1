@@ -285,15 +285,7 @@ $dashLive = { param($r) [bool]($r -and -not $r.PSObject.Properties['IsHistory'])
 ))
 Add-RowDeleteKey -DataGrid $ui.GridDash -Action { Remove-DashRow }
 
-$ui.BtnDashActions.ContextMenu = New-Object Windows.Controls.ContextMenu
-$openStatusFolder = New-Object Windows.Controls.MenuItem -Property @{ Header = 'Open status folder' }
-[void]$ui.BtnDashActions.ContextMenu.Items.Add($openStatusFolder)
-$ui.BtnDashActions.Add_Click({
-    $menu = $ui.BtnDashActions.ContextMenu
-    $menu.PlacementTarget = $ui.BtnDashActions
-    $menu.IsOpen = $true
-})
-$openStatusFolder.Add_Click({ Invoke-Safely {
+$ui.BtnDashOpen.Add_Click({ Invoke-Safely {
     if (-not (Test-RootReady)) { return }
     $folder = Get-DashboardFolder
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
