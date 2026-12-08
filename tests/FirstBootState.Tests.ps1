@@ -18,8 +18,12 @@ try {
     Set-Content -Path $path -Value '{}' -Encoding ascii
     $p = Read-FirstBootProgress -Path $path
     Assert-Equal "$($p.runs)|$(@($p.done).Count)" '0|0' "the '{}' deploy writes reads as a new progress"
-    Set-Content -Path $path -Value 'not json' -Encoding ascii
-    Assert-Equal (Read-FirstBootProgress -Path $path).runs 0 'an unreadable file gives a new progress'
+    Set-Content -Path $path -Value '{"runs":1,' -Encoding ascii
+    Assert-Throws { Read-FirstBootProgress -Path $path } 'an incomplete JSON checkpoint stops recovery'
+    Set-Content -Path $path -Value '[]' -Encoding ascii
+    Assert-Throws { Read-FirstBootProgress -Path $path } '*must contain a JSON object*' 'a JSON array is not a first boot checkpoint'
+    [IO.File]::WriteAllText($path, '')
+    Assert-Throws { Read-FirstBootProgress -Path $path } '*must contain a JSON object*' 'an empty checkpoint cannot start a fresh run'
 
     Set-Content -Path $path -Value '{}' -Encoding ascii
     $p = Read-FirstBootProgress -Path $path
