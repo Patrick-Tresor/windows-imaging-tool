@@ -86,15 +86,13 @@ jobs:
       matrix:
         include:
           - runtime: Windows PowerShell 5.1
-            shell: powershell
             runner: powershell.exe
           - runtime: PowerShell 7
-            shell: pwsh
             runner: pwsh
     steps:
       - uses: actions/checkout@v4
       - name: Run test suites
-        shell: ${{ matrix.shell }}
+        shell: pwsh
         env:
           TESTS_SHELL: ${{ matrix.runner }}
         run: ./tests/Run-All.ps1
