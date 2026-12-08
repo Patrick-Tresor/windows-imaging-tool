@@ -69,6 +69,12 @@ try {
     Save-AgentCheckIn -StatusFolder $status -Record $fast
     Assert-Equal ((Get-AgentCheckIns -StatusFolder $status -Now $now.AddSeconds(110)) | Where-Object computerName -eq 'PC03').Online $true 'checked in 110 s ago: online'
     Assert-Equal ((Get-AgentCheckIns -StatusFolder $status -Now $now.AddSeconds(130)) | Where-Object computerName -eq 'PC03').Online $false 'off for about 2 minutes: offline'
+    $broken = New-AgentCheckIn -Identity ([pscustomobject]@{ serial = 'BROKEN1'; uuid = 'U9' }) -AgentId 'agent-9' -ComputerName 'PC09' -Now $now
+    $broken.checkInSeconds = 'soon'
+    Save-AgentCheckIn -StatusFolder $status -Record $broken
+    $withBroken = @(Get-AgentCheckIns -StatusFolder $status -Now $now.AddSeconds(30))
+    Assert-Equal "$(@($withBroken | Where-Object computerName -eq 'PC09').Count)|$(@($withBroken | Where-Object computerName -eq 'PC03').Count)" '0|1' 'a check-in with a broken interval is skipped, the others still list'
+    Remove-Item -LiteralPath (Join-Path $status 'Agents/BROKEN1.json') -ErrorAction SilentlyContinue
     $older = New-AgentCheckIn -Identity ([pscustomobject]@{ serial = 'SLOW1'; uuid = 'U4' }) -AgentId 'agent-4' -ComputerName 'PC04' -Now $now
     $older.PSObject.Properties.Remove('checkInSeconds'); $older.checkInMinutes = 5
     Save-AgentCheckIn -StatusFolder $status -Record $older

@@ -813,8 +813,15 @@ function Get-AgentCheckIns {
         if (-not $seen) { continue }
         $seen = $seen.ToLocalTime()
         # An agent from before checkInSeconds checks in every checkInMinutes.
-        $every = if ($r.PSObject.Properties['checkInSeconds'] -and $r.checkInSeconds) { [Math]::Max(10, [int]$r.checkInSeconds) }
-                 else { 60 * [Math]::Max(1, [int]$(if ($r.checkInMinutes) { $r.checkInMinutes } else { 5 })) }
+        # A check-in with a broken interval is skipped, so it can't hide every other PC's row.
+        $interval = 0
+        if ($r.checkInSeconds) {
+            if (-not [int]::TryParse("$($r.checkInSeconds)", [ref]$interval)) { continue }
+            $every = [Math]::Max(10, $interval)
+        } elseif ($r.checkInMinutes) {
+            if (-not [int]::TryParse("$($r.checkInMinutes)", [ref]$interval)) { continue }
+            $every = 60 * [Math]::Max(1, $interval)
+        } else { $every = 300 }
         $r | Add-Member -NotePropertyName LastSeen -NotePropertyValue $seen -Force
         $r | Add-Member -NotePropertyName ReceivedAt -NotePropertyValue $entry.File.LastWriteTimeUtc -Force
         $r | Add-Member -NotePropertyName CheckInSeconds -NotePropertyValue $every -Force

@@ -280,6 +280,10 @@ function Get-DeploymentStatus {
         $updated  = ConvertTo-StatusDate $s.updated
         $finished = ConvertTo-StatusDate $s.finished
         $state = $s.state
+        $percent = 0
+        $badPercent = $null -ne $s.percent -and -not [int]::TryParse("$($s.percent)", [ref]$percent)
+        $warnings = @($s.warnings | Where-Object { $_ })
+        if ($badPercent) { $warnings += 'The status record has an invalid progress value.' }
         if ($state -eq 'Running' -and $updated -and ($Now - $updated).TotalMinutes -ge $StaleMinutes) { $state = 'Stalled' }
         $end = if ($finished) { $finished } elseif ($state -eq 'Running') { $Now } else { $updated }
         $log = [IO.Path]::ChangeExtension($file.FullName, '.log')
@@ -309,9 +313,9 @@ function Get-DeploymentStatus {
             State        = $state
             Phase        = $s.phase
             Step         = $s.step
-            Percent      = [int]$s.percent
+            Percent      = [Math]::Max(0, [Math]::Min(100, $percent))
             Message      = $s.message
-            Warnings     = (@($s.warnings) | Where-Object { $_ }) -join '; '
+            Warnings     = $warnings -join '; '
             CheckResults = if ($s.PSObject.Properties['checks']) { @($s.checks | Where-Object { $_ }) } else { @() }
             Checked      = if ($s.PSObject.Properties['checked']) { ConvertTo-StatusDate $s.checked } else { $null }
             Started      = $started
@@ -451,7 +455,7 @@ function Get-DeployResultSummary {
         -Deploy holds what WinPE recorded (status record or firstboot.json's deploy part): computerName, maker, model,
         answerFile, image, driverPack, driversAdded, toolVersion, started, and when known finished, state, message.
         -Checks are the post-deploy check results ({ name, result, detail }). Returns { Verdict, Result, Lines, Text }:
-        Result is Ready, Warning, NotReady, Failed or Running; each line is { Item, Result (OK, Warning, Failed, Info), Detail }.
+        Result is Ready, Warning, NotReady, Failed, Cancelled or Running; each line is { Item, Result (OK, Warning, Failed, Info), Detail }.
     #>
     param([Parameter(Mandatory)]$Deploy, [object[]]$Checks = @(), [datetime]$Now = (Get-Date))
     $get = { param($n) if ($Deploy -and $Deploy.PSObject.Properties[$n]) { $Deploy.$n } else { $null } }
@@ -489,7 +493,7 @@ function Get-DeployResultSummary {
         }
         & $add $kind[0] $(if (@($bad | Where-Object result -eq 'Failed')) { 'Failed' } elseif ($bad) { 'Warning' } else { 'OK' }) $text
     }
-    foreach ($name in 'Computer name', 'Domain join', 'Workgroup', 'BitLocker') {
+    foreach ($name in 'Computer name', 'Domain join', 'Workgroup', 'BitLocker', 'First boot') {
         $c = @($Checks | Where-Object name -eq $name) | Select-Object -First 1
         if ($c) { & $add $name (& $fromCheck $c.result) $c.detail }
     }
@@ -503,8 +507,8 @@ function Get-DeployResultSummary {
     }
     if (& $get 'toolVersion') { & $add 'Tool version' 'Info' (& $get 'toolVersion') }
 
-    $result = if ($state -eq 'Failed') { 'Failed' } elseif ($state -in 'Running', 'Stalled') { 'Running' }
-              elseif (@($lines | Where-Object Result -eq 'Failed')) { 'NotReady' } elseif (@($lines | Where-Object Result -eq 'Warning')) { 'Warning' } else { 'Ready' }
+    $result = if ($state -in 'Failed', 'Cancelled') { $state } elseif ($state -in 'Running', 'Stalled') { 'Running' }
+              elseif (@($lines | Where-Object Result -eq 'Failed')) { 'NotReady' } elseif ($state -eq 'Warning' -or @($lines | Where-Object Result -eq 'Warning')) { 'Warning' } else { 'Ready' }
     # The parts with this result: an application or task line gives the names of those that did not pass.
     $parts = { param($r) @($lines | Where-Object Result -eq $r | ForEach-Object {
         $n = $named["$($_.Item)|$r"]
@@ -512,9 +516,10 @@ function Get-DeployResultSummary {
     }) -join ', ' }
     $verdict = switch ($result) {
         'Failed'   { "Deployment failed: $(& $get 'message')".TrimEnd(': ') }
+        'Cancelled' { 'Deployment cancelled' }
         'Running'  { if ($state -eq 'Stalled') { 'Not finished: the PC stopped reporting' } else { 'Still deploying' } }
         'NotReady' { 'Not ready: ' + (& $parts 'Failed') + ' failed' }
-        'Warning'  { 'Ready, with warnings: ' + (& $parts 'Warning') }
+        'Warning'  { ('Ready, with warnings: ' + (& $parts 'Warning')).TrimEnd(': ') }
         default    { 'Ready' }
     }
     $head = (@((& $get 'computerName'), $(if ($pc) { "($pc)" })) | Where-Object { $_ }) -join ' '
