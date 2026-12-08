@@ -63,7 +63,6 @@ function Show-CaptureWizard {
     }
     $w.TxtSaveTo.Text = $defaultSaveTo
     $w.TxtSaveTo.Add_TextChanged({ try { & $updateSaveToHint } catch { } })
-    $w.BtnSaveToDefault.Add_Click({ $w.TxtSaveTo.Text = $defaultSaveTo })
     $w.BtnSaveTo.Add_Click({
         $dlg = [Windows.Forms.FolderBrowserDialog]::new()
         $dlg.Description = 'Where to save the image: a folder on this PC, or Network > your server > its share.'
