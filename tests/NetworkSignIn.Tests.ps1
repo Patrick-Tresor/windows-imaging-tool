@@ -109,8 +109,9 @@ try {
     Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work @trustArgs -Run $run -Interfaces { } -Sleep { }) $false 'no wired adapter: no success'
     $calls.Clear()
     Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work -ServerNames 'radius1.example.org' -Run $run -Interfaces { 'Ethernet' } -Sleep { }) $false 'RADIUS names without a CA thumbprint: no sign-in'
+    Assert-Equal $calls.Count 0 'half-filled trust settings never start network sign-in'
     Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work -Run $run -Interfaces { 'Ethernet' } -Sleep { }) $true 'both blank (Patrick, 2026-12-09): signs in without the server check'
-    Assert-Equal $calls.Count 0 'legacy trust settings never start network sign-in'
+    $calls.Clear()
     $rejectProfile = {
         param($file, [string[]]$arguments)
         $calls.Add("$file $($arguments -join ' ')")
