@@ -60,6 +60,7 @@ try {
     foreach ($p in '\Windows\SoftwareDistribution\Download', '\$Recycle.Bin', '\Windows.old', '\Windows\MEMORY.DMP') {
         Assert-Equal ($list -contains $p) $true "$p is left out of the image"
     }
+    Assert-Equal ($list -contains '\Temp\.firstboot-state') $true 'a deployed reference PC''s first boot checkpoint folder is left out'
     Assert-Equal @($list | Where-Object { $_ -like '*`**' }).Count 0 'no wildcards (DISM allows them only in a last part with no leading \)'
     Assert-Equal @($list | Where-Object { $_ -notlike '\*' }).Count 0 'every path starts at the root'
     foreach ($never in '\Windows\Temp', '\Users', '\ProgramData', '\Windows\System32', '\Windows\WinSxS', '\Program Files') {

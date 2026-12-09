@@ -243,6 +243,8 @@ function Open-DashboardFromNotice {
         $ui.TxtFilterDash.Clear()
         Show-DashboardRows
         if ($script:dashFocusId) { Update-Dashboard }
+        # Still not listed (archived or removed): stop forcing it, or every refresh would clear the operator's selection.
+        $script:dashFocusId = $null
     }
 }
 

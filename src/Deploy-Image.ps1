@@ -844,7 +844,12 @@ try {
     # Made here so they get the same rights: first boot only writes into them (its progress, and the file it holds
     # open so only one run goes at a time).
     $checkpointPath = 'W:\Temp\.firstboot-state'
-    if (Test-Path -LiteralPath $checkpointPath) { throw 'The reference image already contains the first-boot staging directory. Remove it from the reference image before capturing again.' }
+    # A reference PC that was itself deployed by this tool can carry one (its first boot never finished). The disk is
+    # already wiped and the image applied here, so stopping would leave the PC with no Windows: start it again instead.
+    if (Test-Path -LiteralPath $checkpointPath) {
+        Write-DeployLog 'The image already had a first-boot staging folder (C:\Temp\.firstboot-state) from an earlier deploy: replaced with a new one. Recapture the reference to drop it.' -Level WARN
+        Remove-Item -LiteralPath $checkpointPath -Recurse -Force -ErrorAction Stop
+    }
     $checkpointStage = New-Item -Path $checkpointPath -ItemType Directory -ErrorAction Stop
     $checkpointAcl = Get-AdminOnlyAclArgs -Path $checkpointStage.FullName -Folder
     $null = & icacls.exe @checkpointAcl 2>&1
