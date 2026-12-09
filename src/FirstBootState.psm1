@@ -26,27 +26,23 @@ function New-FirstBootProgress {
 }
 
 function Read-FirstBootProgress {
-    # The saved progress, or a new one when there is none (or it cannot be read).
+    # Only a missing file starts fresh. Losing an existing checkpoint can replay an installer or task.
     param([Parameter(Mandatory)][string]$Path)
-    try {
-        if ([IO.File]::Exists($Path)) {
-            $text = [IO.File]::ReadAllText($Path)
-            if ("$text".Trim()) {
-                $p = $text | ConvertFrom-Json
-                $get = { param($n) if ($p.PSObject.Properties[$n]) { @($p.$n | Where-Object { $null -ne $_ }) } else { @() } }
-                return [pscustomobject]@{
-                    runs        = if ($p.PSObject.Properties['runs']) { [int]$p.runs } else { 0 }
-                    percent     = if ($p.PSObject.Properties['percent']) { [int]$p.percent } else { 0 }
-                    finishedAt  = if ($p.finishedAt -is [datetime]) { $p.finishedAt.ToString('o') } else { "$($p.finishedAt)" }
-                    started     = @(& $get 'started')
-                    done        = @(& $get 'done')
-                    appResults  = @(& $get 'appResults')
-                    taskResults = @(& $get 'taskResults')
-                }
-            }
-        }
-    } catch { }
-    New-FirstBootProgress
+    try { $text = [IO.File]::ReadAllText($Path) }
+    catch [IO.FileNotFoundException] { return New-FirstBootProgress }
+    catch [IO.DirectoryNotFoundException] { return New-FirstBootProgress }
+    if (-not $text.TrimStart().StartsWith('{')) { throw 'The first boot checkpoint must contain a JSON object.' }
+    $p = ConvertFrom-Json -InputObject $text -ErrorAction Stop
+    $get = { param($n) if ($p.PSObject.Properties[$n]) { @($p.$n | Where-Object { $null -ne $_ }) } else { @() } }
+    [pscustomobject]@{
+        runs        = if ($p.PSObject.Properties['runs']) { [int]$p.runs } else { 0 }
+        percent     = if ($p.PSObject.Properties['percent']) { [int]$p.percent } else { 0 }
+        finishedAt  = if ($p.finishedAt -is [datetime]) { $p.finishedAt.ToString('o') } else { "$($p.finishedAt)" }
+        started     = @(& $get 'started')
+        done        = @(& $get 'done')
+        appResults  = @(& $get 'appResults')
+        taskResults = @(& $get 'taskResults')
+    }
 }
 
 function Save-FirstBootProgress {

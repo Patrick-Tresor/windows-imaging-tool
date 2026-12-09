@@ -3,6 +3,7 @@
 # Everything runs for real (answer file, driver matching, unattend, first boot plan, staging, status,
 # logs, applications, post-deploy checks, the result) except what needs WinPE and a disk to erase: the hardware,
 # diskpart, DISM, bcdboot and BootNext are replaced by stand-ins that record what they were asked to do.
+# Stop the first run during image application, then run a fresh deployment through first boot.
 # X:, W: and S: are folders under TEMP (subst), so the scripts' fixed WinPE paths work.
 #
 # It reserves drive letters while it runs, so it runs only on the CI runner or with IMAGING_E2E=1.
@@ -34,12 +35,15 @@ $calls = Join-Path $base 'native-calls.txt'
 $appMarker = Join-Path $win 'Windows\Temp\e2e-app-installed.txt'
 $resultFile = Join-Path $win 'Windows\Temp\DeployResult.txt'
 $serial = 'E2E' + (Get-Random -Minimum 10000 -Maximum 99999)
+$statusFolder = Join-Path $root 'Status'
+$mapped = @()
 
 try {
     foreach ($d in $root, "$pe\Windows\Temp", $win, $sys) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
     foreach ($l in $letters) {
         & subst.exe "${l}:" (Join-Path $base $l) | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "subst ${l}: failed" }
+        $mapped += $l
     }
     # The tool as the media build puts it in WinPE: X:\Deploy with its config.
     Copy-Item (Join-Path $repo 'src') 'X:\Deploy' -Recurse
@@ -70,6 +74,11 @@ function Set-DeployConsole { }
 function Start-ProgressWindow { $false }
 function Find-ContentRoot { $env:E2E_ROOT }
 function Get-ContentDiskNumber { }   # a network share: no disk (no output, as the real one)
+function Connect-StatusFolder {
+    $folder = Join-Path $env:E2E_ROOT 'Status'
+    [pscustomobject]@{ Local = $folder; Unc = $folder }
+}
+function Get-AgentStatusFolder { }   # no real share or agent registration in this fixture
 function Get-HardwareIdentity { [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5521'; MachineType = $null; Sku = '0A20'; Serial = $env:E2E_SERIAL; IsUefi = $true } }
 function Get-Disk { param([int]$Number = -1)
     $d = [pscustomobject]@{ Number = 0; FriendlyName = 'E2E NVMe SSD'; Size = 256GB; BusType = 'NVMe'; PartitionStyle = 'GPT'; Model = 'E2E NVMe SSD' }
@@ -80,10 +89,12 @@ function Invoke-Native { param([string]$FilePath, [string[]]$ArgumentList, [swit
 function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress)
     Add-E2ECall ("$([IO.Path]::GetFileName($FilePath)) $($ArgumentList -join ' ')")
     if ($ArgumentList -contains '/Apply-Image' -and ($ArgumentList -match '^/ApplyDir:W:\\$')) {
+        & $OnProgress 50
+        if ($env:E2E_INTERRUPT_WINPE -eq '1') { [Environment]::Exit(86) }
         # A generalized Windows: what the reference PC's sysprep leaves.
         foreach ($d in 'W:\Windows\System32', 'W:\Windows\Temp', 'W:\Windows\Setup\State') { [void][IO.Directory]::CreateDirectory($d) }
         [IO.File]::WriteAllText('W:\Windows\Setup\State\State.ini', "[State]`r`nImageState=IMAGE_STATE_GENERALIZE_RESEAL_TO_OOBE`r`n")
-        & $OnProgress 50; & $OnProgress 100
+        & $OnProgress 100
     } elseif ($ArgumentList -contains '/Add-Driver') {
         & $OnProgress 100 ([pscustomobject]@{ Done = 1; Total = 1; Percent = 100 })
     } elseif ($OnProgress) { & $OnProgress 100 }
@@ -96,9 +107,24 @@ function Set-WindowsBootNext { param([string]$SystemDrive) Add-E2ECall "bootnext
     Assert-Equal $marker.Success $true 'Deploy-Image.ps1 still calls Unlock-DeployMedia after its functions (where the stand-ins go in)'
     [IO.File]::WriteAllText($deployScript, $text.Insert($marker.Index, ". '$hooks'`r`n"))
 
-    # 1. WinPE: the deploy.
     $env:E2E_ROOT = $root; $env:E2E_SERIAL = $serial; $env:E2E_CALLS = $calls
-    $out = & $shell -NoProfile -ExecutionPolicy Bypass -File $deployScript -SettingsPath 'X:\Deploy\config\deploy-settings.json' -ComputerName E2E-PC01 -NoPrompt 2>&1
+    $deployArgs = @('-SettingsPath', 'X:\Deploy\config\deploy-settings.json', '-ComputerName', 'E2E-PC01', '-NoPrompt')
+    $env:E2E_INTERRUPT_WINPE = '1'
+    $out = & $shell -NoProfile -ExecutionPolicy Bypass -File $deployScript @deployArgs 2>&1
+    $exit = $LASTEXITCODE
+    Remove-Item Env:E2E_INTERRUPT_WINPE
+    if ($exit -ne 86) { Write-Host ($out | Out-String); throw "Expected WinPE image apply to be interrupted (exit 86), got $exit." }
+    Import-Module (Join-Path $repo 'src\DeployStatus.psm1') -Force
+    $row = @(Get-DeploymentStatus -Folder $statusFolder)[0]
+    Assert-Equal "$($row.State)|$($row.Percent)|$($row.Step)" 'Running|40|Applying the image: 50 %' 'the dashboard retains the last image-apply checkpoint after a hard stop'
+    Assert-Equal (@(Get-DeploymentStatus -Folder $statusFolder -Now $row.Updated.AddMinutes(46))[0].State) 'Stalled' 'an interrupted WinPE deployment ages into Stalled'
+    Assert-Equal (Test-Path 'W:\Temp\firstboot.json') $false 'the interrupted image never stages first boot'
+    $interruptedSteps = @((Get-Content $calls) | ForEach-Object { ($_ -split ' ')[0] })
+    Assert-Equal ($interruptedSteps -join ',') 'diskpart.exe,dism.exe' 'the interrupted image never reaches driver injection or writes boot files'
+    Clear-Content -LiteralPath $calls
+
+    # A new WinPE run starts a fresh deployment after an interrupted apply.
+    $out = & $shell -NoProfile -ExecutionPolicy Bypass -File $deployScript @deployArgs 2>&1
     $exit = $LASTEXITCODE
     $deployLog = if (Test-Path 'X:\Windows\Temp\Deploy.log') { Get-Content -Raw 'X:\Windows\Temp\Deploy.log' } else { '' }
     if ($exit -ne 0) { Write-Host ($out | Out-String); Write-Host $deployLog }
@@ -129,21 +155,27 @@ function Set-WindowsBootNext { param([string]$SystemDrive) Add-E2ECall "bootnext
     Assert-Equal (Test-Path 'W:\ProgramData\ImagingTool\ScriptLog.psm1') $true 'with the log writer it imports'
     Assert-Equal (@(Get-ChildItem (Join-Path $root 'Logs') -Filter "${serial}_*_OK.log").Count) 1 'Deploy.log copied to the content root''s Logs as OK'
 
-    $statusFile = @(Get-ChildItem (Join-Path $root 'Status') -Filter *.json)[0]
+    $statusFile = @(Get-ChildItem $statusFolder -Filter *.json)[0]
     Assert-Equal ([bool]$statusFile) $true 'the deployment reported to the Status folder'
     $status = Get-Content -Raw $statusFile.FullName | ConvertFrom-Json
     Assert-Equal "$($status.computerName)|$($status.driverPack)|$($status.driversAdded)" 'E2E-PC01|Dell\Latitude 5521|1' 'status record: name, driver pack, drivers added'
     Assert-Equal ($status.toolVersion -like 'e2e1234*') $true 'status record carries the tool version'
+    Assert-Equal "$($status.state)|$($status.percent)|$($fb.status.id)" "Running|90|$($status.id)" 'WinPE leaves the deployment at 90 percent and gives first boot the same status record'
 
-    # 2. First boot on the new Windows, reporting to the same Status folder (the share at first boot).
-    $fb | Add-Member -NotePropertyName status -NotePropertyValue ([pscustomobject]@{ folder = (Join-Path $root 'Status'); id = $status.id }) -Force
-    $fb | ConvertTo-Json -Depth 8 | Set-Content 'W:\Temp\firstboot.json' -Encoding utf8
+    # First boot on the staged Windows files. Avoid changing the test host's task scheduler or setup registry.
+    $runner = Join-Path $base 'Run-FirstBoot.ps1'
+    @'
+function schtasks.exe { $global:LASTEXITCODE = 0 }
+function Get-ItemProperty { param($Path, $Name) }
+& 'W:\Temp\FirstBoot.ps1'
+exit $LASTEXITCODE
+'@ | Set-Content -LiteralPath $runner -Encoding ascii
     $savedWinDir = $env:WINDIR
     $savedProgramData = $env:ProgramData
     try {
         $env:WINDIR = 'W:\Windows'
         $env:ProgramData = Join-Path $base 'FirstBootProgramData'
-        $out = & $shell -NoProfile -ExecutionPolicy Bypass -File 'W:\Temp\FirstBoot.ps1' 2>&1
+        $out = & $shell -NoProfile -ExecutionPolicy Bypass -File $runner 2>&1
         $firstBootExit = $LASTEXITCODE
     } finally {
         $env:WINDIR = $savedWinDir
@@ -164,8 +196,7 @@ function Set-WindowsBootNext { param([string]$SystemDrive) Add-E2ECall "bootnext
     Assert-Equal ('finished' -in $checkpoint.done) $true 'first boot persisted its completion checkpoint'
     Assert-Equal (Test-Path 'W:\Temp\firstboot.json') $false 'first boot removed its deployment plan'
 
-    Import-Module (Join-Path $repo 'src\DeployStatus.psm1') -Force
-    $row = @(Get-DeploymentStatus -Folder (Join-Path $root 'Status'))[0]
+    $row = @(Get-DeploymentStatus -Folder $statusFolder)[0]
     Assert-Equal "$($row.Percent)|$($row.Step)" '100|Deployment complete' 'the dashboard shows the deployment complete'
     Assert-Equal ($row.State -in 'Succeeded', 'Warning', 'Not ready') $true "the dashboard state is a finished one, Not ready here (this CI PC is not E2E-PC01, so the name check fails): $($row.State)"
     Assert-Equal ([bool]$row.Result) $true 'the dashboard row has a result'
@@ -173,9 +204,11 @@ function Set-WindowsBootNext { param([string]$SystemDrive) Add-E2ECall "bootnext
 }
 finally {
     Start-Sleep -Seconds 6   # first boot's cleanup waits for the script to release its lock
-    foreach ($l in $letters) { & subst.exe "${l}:" /D 2>&1 | Out-Null }
-    Remove-Item Env:E2E_ROOT, Env:E2E_SERIAL, Env:E2E_CALLS -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
+    foreach ($l in $mapped) { & subst.exe "${l}:" /D 2>&1 | Out-Null }
+    Remove-Item Env:E2E_ROOT, Env:E2E_SERIAL, Env:E2E_CALLS, Env:E2E_INTERRUPT_WINPE -ErrorAction SilentlyContinue
+    if ([IO.Path]::GetFullPath($base).StartsWith([IO.Path]::GetTempPath(), [StringComparison]::OrdinalIgnoreCase)) {
+        Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 Complete-Tests

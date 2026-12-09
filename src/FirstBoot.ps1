@@ -68,7 +68,11 @@ $who = if ($FromTask) { 'startup task' } else { 'SetupComplete.cmd' }
 # Held until this process ends (a restart ends it too).
 $script:FirstBootLock = Get-FirstBootLock -Path ([IO.Path]::Combine($deployDir, 'firstboot.lock'))
 if (-not $script:FirstBootLock) { Write-Log "First boot is running already; this run ($who) stops"; exit 0 }
-$progress = Read-FirstBootProgress -Path $progressPath
+try { $progress = Read-FirstBootProgress -Path $progressPath }
+catch {
+    Write-Log "Could not read first boot progress at $progressPath. The deployment plan and startup task are still in place. $($_.Exception.Message)"
+    exit 1
+}
 if ((Get-FirstBootStepState -Progress $progress -Step 'finished') -eq 'Done') {
     Write-Log "First boot finished earlier; resuming cleanup ($who)"
     Complete-FirstBootCleanup
