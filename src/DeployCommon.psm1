@@ -227,20 +227,23 @@ function Get-HardwareIdentity {
     $sku  = $null
     try { $sku = (Get-CimInstance -Namespace root\wmi -ClassName MS_SystemInformation -ErrorAction Stop).SystemSKU } catch { }
 
-    $maker = switch -Wildcard ($cs.Manufacturer.Trim()) {
+    # Some firmware does not supply all the SMBIOS strings. An absent identifier must not stop deployment.
+    $manufacturer = ([string]$cs.Manufacturer).Trim()
+    $maker = switch -Wildcard ($manufacturer) {
         'Dell*'            { 'Dell' }
         'HP' { 'HP' }
         'Hewlett*'         { 'HP' }
         'LENOVO'           { 'Lenovo' }
-        default            { $cs.Manufacturer.Trim() }
+        default            { $manufacturer }
     }
 
-    $model = $cs.Model.Trim()
+    $model = ([string]$cs.Model).Trim()
     $machineType = $null
     if ($maker -eq 'Lenovo') {
         # Lenovo puts the machine type (e.g. 21HDS0AB00) in Model and the friendly name in Version.
         $machineType = $model.Substring(0, [Math]::Min(4, $model.Length))
-        $model = $csp.Version.Trim()
+        $version = ([string]$csp.Version).Trim()
+        if ($version) { $model = $version }
     }
     if ($maker -eq 'Lenovo') {
         # Lenovo's SystemSKU is a long text (LENOVO_MT_20FR_BU_Think_FM_ThinkPad X1 Yoga 1st), not an ID driver
@@ -250,15 +253,18 @@ function Get-HardwareIdentity {
     }
     if ($maker -eq 'HP' -and $sku) {
         # HP's SystemSKU is the order number; the 4-char baseboard product is what driver catalogs use.
-        $sku = (Get-CimInstance Win32_BaseBoard).Product.Trim()
+        $product = ([string](Get-CimInstance Win32_BaseBoard).Product).Trim()
+        if ($product) { $sku = $product }
     }
 
+    $serial = ([string]$bios.SerialNumber).Trim()
+    if (-not $serial) { $serial = ([string]$csp.IdentifyingNumber).Trim() }
     [pscustomobject]@{
         Maker       = $maker
         Model       = $model
         MachineType = $machineType
-        Sku         = if ($sku) { $sku.Trim() } else { $null }
-        Serial      = $bios.SerialNumber.Trim()
+        Sku         = if ($sku) { ([string]$sku).Trim() } else { $null }
+        Serial      = $serial
         IsUefi      = Test-UefiBoot
     }
 }
