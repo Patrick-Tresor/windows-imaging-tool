@@ -25,6 +25,10 @@ try {
         try { Assert-Throws { Save-JsonFile -Path $path -InputObject @{ name = 'blocked' } } 'a reader that prevents replacement blocks the write' }
         finally { $lock.Dispose() }
         Assert-Equal (Read-JsonFile $path).name 'second' 'a failed replacement leaves the prior file readable'
+        [IO.File]::SetAttributes($path, [IO.FileAttributes]::ReadOnly)
+        try { Assert-Throws { Save-JsonFile -Path $path -InputObject @{ name = 'refused' } } 'a refused replacement whose fallback is refused too still fails' }
+        finally { [IO.File]::SetAttributes($path, [IO.FileAttributes]::Normal) }
+        Assert-Equal (Read-JsonFile $path).name 'second' 'the refused fallback leaves the prior file in place'
     }
     [void][IO.Directory]::CreateDirectory($staging)
     Save-JsonFile -Path $path -InputObject @{ name = 'private-stage' } -StagingDirectory $staging -NoBom -Compress

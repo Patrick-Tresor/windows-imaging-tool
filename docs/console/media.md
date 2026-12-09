@@ -45,7 +45,9 @@ pack is left off gets its maker's fallback pack if that is on the stick, otherwi
 A stick you built before (it has WINPE and DEPLOY partitions) is refreshed without erasing it
 (`-UpdateOnly`); to start one fresh, format it in File Explorer first. WinPE is replaced, only files whose size or date changed are copied, and
 files the new content no longer has are deleted from `AnswerFiles`, `Images`, `Drivers`,
-`Applications`, `Tasks`, `Tools` and `config` (the stick's `Logs` folder is kept). The boot menu key
+`Applications`, `Tasks`, `Tools` and `config` (the stick's `Logs` folder is kept). Each changed file is
+copied next to the old one first, so a stopped update leaves the old file working; when the stick is too full
+for that, the build warns and overwrites in place, and a stopped update then needs another Update. The boot menu key
 is printed when the stick is ready: Dell F12, HP F9, Lenovo F12 or the Novo button, Surface: hold
 Volume down while it starts.
 From the console, the build is a card in the **Progress** window: it lists every step (checking the content, copying WinPE,

@@ -396,7 +396,7 @@ function Get-MediaUpdatePlan {
     $wanted = @{}
     $copy = New-Object System.Collections.ArrayList
     $same = 0; $sameBytes = [int64]0; $replacedBytes = [int64]0
-    $growth = [int64]0; $stagingBytes = [int64]0
+    $growth = [int64]0; $stagingBytes = [int64]0; $inPlaceBytes = [int64]0
     foreach ($i in @($Plan.Items)) {
         $wanted[$i.Relative.ToLowerInvariant()] = $true
         $target = Join-ContentPath $Destination $i.Relative
@@ -409,6 +409,7 @@ function Get-MediaUpdatePlan {
         if ($existing) { $replacedBytes += $existing.Length }
         $stagingBytes = [Math]::Max($stagingBytes, $growth + $i.Length)
         $growth += $i.Length - $(if ($existing) { $existing.Length } else { 0 })
+        $inPlaceBytes = [Math]::Max($inPlaceBytes, $growth)
         [void]$copy.Add($i)
     }
     $destFull = (Get-Item -LiteralPath $Destination).FullName.TrimEnd([IO.Path]::DirectorySeparatorChar)
@@ -437,6 +438,8 @@ function Get-MediaUpdatePlan {
         UnchangedBytes = $sameBytes
         ReplacedBytes  = $replacedBytes
         StagingBytes   = $stagingBytes
+        # Most free room the copy needs when each file overwrites the old one instead of being staged next to it.
+        InPlaceBytes   = $inPlaceBytes
         # Extra room the update needs on the stick: what it copies, less what it overwrites or deletes.
         NeededBytes    = [int64]($total - $replacedBytes - $staleBytes)
     }
