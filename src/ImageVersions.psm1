@@ -66,7 +66,9 @@ function Get-CaptureExclusionList {
         # Old Windows and upgrade leftovers
         '\Windows.old', '\$Windows.~BT', '\$Windows.~WS', '\$WinREAgent', '\$GetCurrent',
         # Crash dumps
-        '\Windows\MEMORY.DMP', '\Windows\Minidump', '\Windows\LiveKernelReports'
+        '\Windows\MEMORY.DMP', '\Windows\Minidump', '\Windows\LiveKernelReports',
+        # First boot's checkpoint folder on a reference PC that was deployed by this tool (each deploy makes its own)
+        '\Temp\.firstboot-state'
     )
 }
 
