@@ -412,11 +412,10 @@ try {
     if (Test-WiredSignInEnabled $stagedSettings) {
         $trust = Get-WiredSignInTrust -ServerNames @($stagedSettings.network.serverNames) -TrustedRootThumbprint $stagedSettings.network.trustedRootThumbprint
         $wiredRoot = Join-Path (Split-Path $SettingsPath -Parent) 'wired-root.cer'
-        if (Test-Path -LiteralPath $wiredRoot -PathType Leaf) {
-            $cert = Get-WiredRootCertificate -Path $wiredRoot -Thumbprint $trust.TrustedRootThumbprint
-            try { [IO.File]::WriteAllBytes("$deployDir\config\wired-root.cer", $cert.RawData) }
-            finally { $cert.Dispose() }
-        }
+        # Always staged: WinPE's root store does not have the network's CA, so the server check would fail without it.
+        $rootBytes = Resolve-WiredRootCertificate -Thumbprint $trust.TrustedRootThumbprint -Path $wiredRoot
+        [IO.File]::WriteAllBytes("$deployDir\config\wired-root.cer", $rootBytes)
+        Write-Host "802.1X: RADIUS root CA $($trust.TrustedRootThumbprint) added to WinPE$(if (-not (Test-Path -LiteralPath $wiredRoot -PathType Leaf)) { " (from this PC's Trusted Root certificates)" })"
     }
     # The share server's full name and addresses: WinPE tries them when the short name does not resolve there.
     try {

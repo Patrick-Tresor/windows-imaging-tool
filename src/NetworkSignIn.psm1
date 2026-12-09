@@ -35,9 +35,7 @@ function Get-WiredRootCertificate {
     }
     $certificate = [Security.Cryptography.X509Certificates.X509Certificate2]::new($Path)
     try {
-        $constraints = $certificate.Extensions['2.5.29.19']
-        $isCa = $constraints -and ([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($constraints, $constraints.Critical)).CertificateAuthority
-        if ($certificate.Thumbprint -ne $Thumbprint -or -not $isCa) {
+        if (-not (Test-WiredRootCertificate -Certificate $certificate -Thumbprint $Thumbprint)) {
             throw 'wired-root.cer must be a CA certificate that matches the configured thumbprint.'
         }
         $certificate
@@ -45,6 +43,50 @@ function Get-WiredRootCertificate {
         $certificate.Dispose()
         throw
     }
+}
+
+function Test-WiredRootCertificate {
+    # A CA certificate (basic constraints CA=true) with this SHA-1 thumbprint.
+    param([Parameter(Mandatory)]$Certificate, [Parameter(Mandatory)][string]$Thumbprint)
+    $constraints = $Certificate.Extensions['2.5.29.19']
+    $isCa = $constraints -and ([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($constraints, $constraints.Critical)).CertificateAuthority
+    [bool]($Certificate.Thumbprint -eq $Thumbprint -and $isCa)
+}
+
+function Resolve-WiredRootCertificate {
+    <#
+    .SYNOPSIS
+        The RADIUS root CA to put in the boot image, as raw bytes: config\wired-root.cer when it is there, else the
+        certificate with that thumbprint in this PC's Trusted Root store (a domain PC already has the enterprise CA).
+        WinPE's own root store is nearly empty, so without it the RADIUS server can never be trusted and the sign-in
+        fails on the switch port. Throws when neither has it.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Thumbprint,
+        [string]$Path,
+        [scriptblock]$FindInStore = {
+            param($t)
+            foreach ($location in 'LocalMachine', 'CurrentUser') {
+                $store = [Security.Cryptography.X509Certificates.X509Store]::new('Root', $location)
+                try {
+                    $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadOnly)
+                    foreach ($c in $store.Certificates) { if ($c.Thumbprint -eq $t) { return [byte[]]$c.RawData } }
+                } catch { } finally { $store.Close() }
+            }
+        }
+    )
+    if ($Path -and [IO.File]::Exists($Path)) {
+        $certificate = Get-WiredRootCertificate -Path $Path -Thumbprint $Thumbprint
+        try { return , [byte[]]$certificate.RawData } finally { $certificate.Dispose() }
+    }
+    $raw = & $FindInStore $Thumbprint
+    if ($raw) {
+        $certificate = [Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$raw)
+        try {
+            if (Test-WiredRootCertificate -Certificate $certificate -Thumbprint $Thumbprint) { return , [byte[]]$certificate.RawData }
+        } finally { $certificate.Dispose() }
+    }
+    throw "The RADIUS root CA $Thumbprint is not in this PC's Trusted Root certificates and there is no config\wired-root.cer. WinPE needs it to trust the network's sign-in server: export that CA certificate (.cer) and save it as config\wired-root.cer in the content root, then build again."
 }
 
 function Get-WiredSignInProfileXml {
@@ -209,5 +251,5 @@ function Connect-WiredSignIn {
     $ok
 }
 
-Export-ModuleMember -Function Split-NetworkAccount, Get-WiredSignInTrust, Get-WiredRootCertificate, Get-WiredSignInProfileXml, Get-WiredSignInUserDataXml, Test-WiredSignInEnabled,
+Export-ModuleMember -Function Split-NetworkAccount, Get-WiredSignInTrust, Get-WiredRootCertificate, Test-WiredRootCertificate, Resolve-WiredRootCertificate, Get-WiredSignInProfileXml, Get-WiredSignInUserDataXml, Test-WiredSignInEnabled,
     Get-WiredInterfaceNames, Connect-WiredSignIn

@@ -33,6 +33,33 @@ Assert-Throws { Get-WiredSignInProfileXml -ServerNames '192.0.2.1' -TrustedRootT
 Assert-Throws { Get-WiredSignInProfileXml -ServerNames 'radius1.example.org' } '*trusted root certificate*' 'a missing CA thumbprint is rejected'
 Assert-Equal ($text -match '<Type>25</Type>' -and $text -match '<Type>26</Type>') $true 'PEAP with MS-CHAP v2'
 
+# The RADIUS root CA for the boot image: the file in config when there, else this PC's Trusted Root store. WinPE's
+# root store lacks the network's CA, so a build without one must stop instead of making a stick that never signs in.
+$newCert = {
+    param([bool]$Ca)
+    $rsa = [Security.Cryptography.RSA]::Create(2048)
+    $req = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=Test Root', $rsa, [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    $req.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($Ca, $false, 0, $true))
+    $req.CreateSelfSigned([DateTimeOffset]::Now.AddDays(-1), [DateTimeOffset]::Now.AddYears(1))
+}
+$ca = & $newCert $true
+$leaf = & $newCert $false
+$caBytes = [byte[]]$ca.RawData
+$fromStore = Resolve-WiredRootCertificate -Thumbprint $ca.Thumbprint -Path (Join-Path ([IO.Path]::GetTempPath()) "none-$([guid]::NewGuid().ToString('N')).cer") -FindInStore { param($t) if ($t -eq $ca.Thumbprint) { $caBytes } }
+Assert-Equal ([Convert]::ToBase64String([byte[]]$fromStore)) ([Convert]::ToBase64String($caBytes)) 'no wired-root.cer: the CA comes from the build PC''s Trusted Root store'
+Assert-Throws { Resolve-WiredRootCertificate -Thumbprint $ca.Thumbprint -FindInStore { param($t) } } '*wired-root.cer*' 'neither file nor store: the build stops and says what to do'
+$leafBytes = [byte[]]$leaf.RawData
+Assert-Throws { Resolve-WiredRootCertificate -Thumbprint $leaf.Thumbprint -FindInStore { param($t) $leafBytes } } '*wired-root.cer*' 'a certificate that is not a CA is not used'
+$cerFile = Join-Path ([IO.Path]::GetTempPath()) "wired-root-$([guid]::NewGuid().ToString('N')).cer"
+[IO.File]::WriteAllBytes($cerFile, $caBytes)
+try {
+    $fromFile = Resolve-WiredRootCertificate -Thumbprint $ca.Thumbprint -Path $cerFile -FindInStore { throw 'store not read when the file is there' }
+    Assert-Equal ([Convert]::ToBase64String([byte[]]$fromFile)) ([Convert]::ToBase64String($caBytes)) 'wired-root.cer wins over the store'
+    Assert-Throws { Resolve-WiredRootCertificate -Thumbprint ('B' * 40) -Path $cerFile } '*matches the configured thumbprint*' 'a wired-root.cer for another CA is refused'
+} finally { Remove-Item -LiteralPath $cerFile -Force -ErrorAction SilentlyContinue; $ca.Dispose(); $leaf.Dispose() }
+$build = [IO.File]::ReadAllText((Join-Path $repo 'src/New-DeploymentMedia.ps1'))
+Assert-Equal ($build -match 'Resolve-WiredRootCertificate') $true 'the media build always stages the RADIUS root CA'
+
 # The account data: escaped, so a password with < & " still makes valid XML.
 $u = [xml](Get-WiredSignInUserDataXml -Account 'Borealc.on.ca\image' -Password 'p<a&s"s')
 $ns = New-Object Xml.XmlNamespaceManager $u.NameTable

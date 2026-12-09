@@ -32,8 +32,10 @@ Folded by default: settings most sites never change.
   does it with a Group Policy wired profile; a PC in WinPE gets a restricted address where only DNS answers).
   WinPE starts Wired AutoConfig (`WinPE-Dot3Svc`, in every boot image), signs in with the section 1 account
   (PEAP with MS-CHAP v2), renews DHCP, then maps the share. Enter the exact RADIUS server DNS names and the
-  trusted root CA's 40-digit certificate thumbprint. For a private CA, save its public certificate as
-  `config/wired-root.cer` in the content root before building media. The certificate must match the thumbprint.
+  trusted root CA's 40-digit certificate thumbprint. The build puts that CA in the boot image (WinPE has almost no
+  root certificates of its own): from `config/wired-root.cer` in the content root when it is there, otherwise from
+  the building PC's Trusted Root certificates (a domain PC already has the enterprise CA). If neither has it, the
+  build stops and says so. The certificate must match the thumbprint.
   WinPE skips sign-in if these settings are missing. Save the settings and rebuild existing boot media before
   using it on ports that require 802.1X. `Deploy.log` shows the sign-in results.
 - **Earlier image versions**: **Versions to keep** is how many of the newest earlier versions each image keeps
