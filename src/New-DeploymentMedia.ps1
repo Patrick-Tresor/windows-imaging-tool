@@ -514,6 +514,7 @@ switch ($Target) {
             Set-BuildStepProgress 'content' -Percent $p.Percent -Detail ('{0} of {1}, {2}/s, about {3} left' -f
                 (Format-ByteSize $p.BytesDone), (Format-ByteSize $p.TotalBytes), (Format-ByteSize ([int64]$p.BytesPerSecond)), (Format-Duration $p.SecondsLeft))
         }
+        $stageUpdate = [bool]$UpdateOnly
         if ($UpdateOnly) {
             # Plan the differential copy before changing the stick.
             Start-BuildStep 'stick'
@@ -526,9 +527,17 @@ switch ($Target) {
                 $payload = $update.Copy
                 $stickDetail = '{0} file(s) to copy, {1} unchanged, {2} to delete' -f $payload.FileCount, $update.Unchanged, @($update.Stale).Count
                 Write-Host "Update: $stickDetail"
-                if ($update.StagingBytes -and $update.StagingBytes -gt ($sticks.Data.FreeBytes - 64MB)) {
-                    throw ('The update needs {0} of staging space but DEPLOY has {1} free. Use a bigger stick or select fewer answer files and drivers.' -f
-                        (Format-ByteSize $update.StagingBytes), (Format-ByteSize $sticks.Data.FreeBytes))
+                $usable = $sticks.Data.FreeBytes - 64MB
+                if ($update.StagingBytes -and $update.StagingBytes -gt $usable) {
+                    if ($update.InPlaceBytes -gt $usable) {
+                        throw ('The update needs {0} free on DEPLOY but it has {1}. Use a bigger stick or select fewer answer files and drivers.' -f
+                            (Format-ByteSize $update.InPlaceBytes), (Format-ByteSize $sticks.Data.FreeBytes))
+                    }
+                    # Not enough room to copy each changed file next to the old one: overwrite in place instead.
+                    # A stopped copy then leaves a half-written file, which the next update sees and copies again.
+                    $stageUpdate = $false
+                    Write-Warning ('DEPLOY has {0} free, too little to keep the old files until the new ones are copied ({1}). Files are overwritten in place: if the update stops, run Update the stick again before using the stick.' -f
+                        (Format-ByteSize $sticks.Data.FreeBytes), (Format-ByteSize $update.StagingBytes))
                 }
             }
             Complete-BuildStep 'stick' -Detail $stickDetail
@@ -571,7 +580,7 @@ switch ($Target) {
         }
         if ($payload) {
             Start-BuildStep 'content'
-            $copied = Copy-MediaContent -Plan $payload -Destination $destination -OnProgress $onCopy -StageFiles:$UpdateOnly
+            $copied = Copy-MediaContent -Plan $payload -Destination $destination -OnProgress $onCopy -StageFiles:$stageUpdate
             $copyDetail = '{0} files, {1}, in {2}' -f $copied.FileCount, (Format-ByteSize $copied.Bytes), (Format-Duration $copied.Seconds)
             Write-Host "Copied $copyDetail"
             Complete-BuildStep 'content' -Detail $copyDetail

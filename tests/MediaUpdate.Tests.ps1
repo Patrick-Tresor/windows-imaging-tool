@@ -45,6 +45,8 @@ try {
     Assert-Equal ($u.Copy.Items.Relative -join ';') 'Images\Win11.wim' 'changed image: only it is copied'
     Assert-Equal (@($u.Stale.Relative | Sort-Object) -join ';') 'config\secrets\join.txt;Drivers\HP\Old\b.inf' 'dropped pack and old password files are deleted'
     Assert-Equal $u.NeededBytes ([int64](15 - 8 - 3 - 2)) 'room needed: copied minus replaced minus deleted'
+    Assert-Equal $u.StagingBytes ([int64]15) 'staged: the new image sits next to the old one'
+    Assert-Equal $u.InPlaceBytes ([int64](15 - 8)) 'in place: the new image only adds what it outgrows the old one by'
     Remove-StaleMediaFiles -UpdatePlan $u -Destination $stick
     [void](Copy-MediaContent -Plan $u.Copy -Destination $stick -Quiet)
     Assert-Equal (Test-Path (Join-Path $stick 'Drivers/HP')) $false 'empty folders removed'
@@ -122,6 +124,7 @@ try {
     Assert-Equal $defaultUpdate.Copy.FileCount 0 'the default keeps the quick size/date comparison'
     Assert-Equal $verified.Copy.FileCount 1 'checksum mode detects a changed file with the same size and timestamp'
     Assert-Equal $verified.StagingBytes 3 'a same-size replacement still needs staging room'
+    Assert-Equal $verified.InPlaceBytes 0 'a same-size replacement needs no room when it overwrites in place'
     Remove-Item -LiteralPath $image -Force
     Assert-Throws { Copy-MediaContent -Plan $verified.Copy -Destination $dest -Quiet -StageFiles } '*Copying*failed*' 'a staged replacement can fail without modifying the old file'
     Assert-Equal ([IO.File]::ReadAllText($old)) 'old' 'the old file survives incomplete staging'

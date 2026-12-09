@@ -47,6 +47,13 @@ function Save-AtomicTextFile {
             } catch [IO.IOException] {
                 if ($attempt -ge 5) { throw }
                 Start-Sleep -Milliseconds 50
+            } catch [UnauthorizedAccessException] {
+                # Replace also copies the old file's ACL and attributes, which a share can refuse to an account
+                # allowed to write the file itself (Status files on the share). Delete and move instead; if that is
+                # refused too, the first error is the one worth reporting.
+                $replaceError = $_
+                try { [IO.File]::Delete($Path); [IO.File]::Move($tmp, $Path) } catch { throw $replaceError }
+                return
             }
         }
     } finally {
