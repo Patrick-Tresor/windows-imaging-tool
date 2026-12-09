@@ -15,8 +15,11 @@ function Split-NetworkAccount {
 }
 
 function Get-WiredSignInTrust {
+    # Both blank: $null, the profile then signs in without checking the server, like the network's own Group Policy
+    # profile (Patrick, 2026-12-09). Both filled: the server is checked. One without the other is refused.
     param([string[]]$ServerNames, [string]$TrustedRootThumbprint)
     $names = @($ServerNames | ForEach-Object { "$_".Trim().ToLowerInvariant() } | Where-Object { $_ } | Select-Object -Unique)
+    if (-not $names -and -not "$TrustedRootThumbprint".Trim()) { return $null }
     $dnsName = '^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'
     if (-not $names -or @($names | Where-Object { $_ -notmatch $dnsName -or [Uri]::CheckHostName($_) -ne [UriHostNameType]::Dns }).Count) {
         throw 'Wired network sign-in requires the exact DNS names of the RADIUS servers in Deploy Settings.'
@@ -93,7 +96,8 @@ function Get-WiredSignInProfileXml {
     <#
     .SYNOPSIS
         The wired profile: 802.1X, PEAP with MS-CHAP v2, user sign-in with the name and password set by
-        Get-WiredSignInUserDataXml. Authenticate the RADIUS server by name and trusted CA before sending credentials.
+        Get-WiredSignInUserDataXml. With RADIUS names and a root CA thumbprint, the server is checked before the
+        credentials are sent; with both blank, it is not (the same as the network's Group Policy profile).
     #>
     param([string[]]$ServerNames, [string]$TrustedRootThumbprint)
     $trust = Get-WiredSignInTrust -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
@@ -113,6 +117,11 @@ function Get-WiredSignInProfileXml {
   </MSM>
 </LANProfile>
 '@
+    if (-not $trust) {
+        return $profile.Replace('<TrustedRootCA>__RADIUS_ROOT_THUMBPRINT__</TrustedRootCA>', '').Replace('__RADIUS_SERVER_NAMES__', '').
+            Replace('MsPeapConnectionPropertiesV2">true</PerformServerValidation>', 'MsPeapConnectionPropertiesV2">false</PerformServerValidation>').
+            Replace('MsPeapConnectionPropertiesV2">true</AcceptServerName>', 'MsPeapConnectionPropertiesV2">false</AcceptServerName>')
+    }
     $profile.Replace('__RADIUS_SERVER_NAMES__', ($trust.ServerNames -join ';')).Replace('__RADIUS_ROOT_THUMBPRINT__', $trust.TrustedRootThumbprint)
 }
 
@@ -185,11 +194,12 @@ function Connect-WiredSignIn {
     if (-not $names) { Write-DeployLog 'Network sign-in: no wired adapter' -Level WARN; return $false }
     try {
         $profile = Get-WiredSignInProfileXml -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
-        if ($RootCertificatePath -and [IO.File]::Exists($RootCertificatePath)) {
+        $trust = Get-WiredSignInTrust -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
+        if (-not $trust) { Write-DeployLog 'Network sign-in: no RADIUS server names in Deploy Settings, so the server is not checked' }
+        if ($trust -and $RootCertificatePath -and [IO.File]::Exists($RootCertificatePath)) {
             if (-not (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNT')) {
                 throw 'The media CA can only be installed inside WinPE.'
             }
-            $trust = Get-WiredSignInTrust -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
             $certificate = Get-WiredRootCertificate -Path $RootCertificatePath -Thumbprint $trust.TrustedRootThumbprint
             $store = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
             try {

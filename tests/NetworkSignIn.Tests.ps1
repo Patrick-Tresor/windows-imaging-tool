@@ -32,6 +32,11 @@ Assert-Throws { Get-WiredSignInProfileXml -ServerNames '*.example.org' -TrustedR
 Assert-Throws { Get-WiredSignInProfileXml -ServerNames '192.0.2.1' -TrustedRootThumbprint ('A' * 40) } '*exact DNS names*' 'an IP address cannot replace the RADIUS name'
 Assert-Throws { Get-WiredSignInProfileXml -ServerNames 'radius1.example.org' } '*trusted root certificate*' 'a missing CA thumbprint is rejected'
 Assert-Equal ($text -match '<Type>25</Type>' -and $text -match '<Type>26</Type>') $true 'PEAP with MS-CHAP v2'
+# Both blank: the profile that worked on the bench 2026-12-07, like the network's Group Policy profile.
+Assert-Equal (Get-WiredSignInTrust -ServerNames @() -TrustedRootThumbprint '') $null 'both blank: no server check'
+$open = ([xml](Get-WiredSignInProfileXml)).OuterXml
+Assert-Equal ($open -match 'PerformServerValidation[^>]*>false<' -and $open -match 'AcceptServerName[^>]*>false<' -and $open -notmatch 'TrustedRootCA' -and $open -match '<ServerNames></ServerNames>') $true 'both blank: the profile does not check the server'
+Assert-Throws { Get-WiredSignInProfileXml -TrustedRootThumbprint ('A' * 40) } '*exact DNS names*' 'a CA thumbprint without RADIUS names is refused'
 
 # The RADIUS root CA for the boot image: the file in config when there, else this PC's Trusted Root store. WinPE's
 # root store lacks the network's CA, so a build without one must stop instead of making a stick that never signs in.
@@ -103,7 +108,8 @@ try {
     Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work @trustArgs -Run $noService -Interfaces { 'Ethernet' } -Sleep { }) $false 'an old boot image without Dot3Svc: no success'
     Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work @trustArgs -Run $run -Interfaces { } -Sleep { }) $false 'no wired adapter: no success'
     $calls.Clear()
-    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work -Run $run -Interfaces { 'Ethernet' } -Sleep { }) $false 'legacy settings without trust details fail closed'
+    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work -ServerNames 'radius1.example.org' -Run $run -Interfaces { 'Ethernet' } -Sleep { }) $false 'RADIUS names without a CA thumbprint: no sign-in'
+    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work -Run $run -Interfaces { 'Ethernet' } -Sleep { }) $true 'both blank (Patrick, 2026-12-09): signs in without the server check'
     Assert-Equal $calls.Count 0 'legacy trust settings never start network sign-in'
     $rejectProfile = {
         param($file, [string[]]$arguments)

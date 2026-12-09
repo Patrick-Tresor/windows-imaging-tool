@@ -126,7 +126,8 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
             Set-Status "Not saved: $($ui.TxtSettingsProblem.Text)"
             return
         }
-        $network = [pscustomobject]@{ signIn = $true; serverNames = @($trust.ServerNames); trustedRootThumbprint = $trust.TrustedRootThumbprint }
+        # Both boxes blank: sign in without checking the server (Get-WiredSignInTrust gives $null).
+        $network = [pscustomobject]@{ signIn = $true; serverNames = @(if ($trust) { $trust.ServerNames }); trustedRootThumbprint = $(if ($trust) { $trust.TrustedRootThumbprint } else { '' }) }
     }
     $options = @{
         MaxAtOnce = $maxAtOnce

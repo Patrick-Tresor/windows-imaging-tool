@@ -36,7 +36,8 @@ Folded by default: settings most sites never change.
   root certificates of its own): from `config/wired-root.cer` in the content root when it is there, otherwise from
   the building PC's Trusted Root certificates (a domain PC already has the enterprise CA). If neither has it, the
   build stops and says so. The certificate must match the thumbprint.
-  WinPE skips sign-in if these settings are missing. Save the settings and rebuild existing boot media before
+  Leave both boxes empty to sign in without checking the server, the same as the network's Group Policy wired
+  profile; filling only one of them is refused. Save the settings and rebuild existing boot media before
   using it on ports that require 802.1X. `Deploy.log` shows the sign-in results.
 - **Earlier image versions**: **Versions to keep** is how many of the newest earlier versions each image keeps
   in `Images\Previous` (empty = keep them all). Older ones are deleted when a capture, update or rollback next
