@@ -621,9 +621,9 @@
                 <StackPanel Margin="0,4,0,0" IsEnabled="{Binding IsChecked, ElementName=ChkNetworkSignIn}">
                   <TextBlock Style="{StaticResource Hint}" Text="PEAP verifies the RADIUS server against these names and the trusted root certificate. Rebuild the media after changing this setting."/>
                   <Label Content="RADIUS server names"/>
-                  <TextBox x:Name="TxtRadiusServerNames" ToolTip="Fully qualified DNS names of the RADIUS servers, separated by semicolons."/>
+                  <TextBox x:Name="TxtRadiusServerNames" ToolTip="Fully qualified DNS names of the RADIUS servers, separated by semicolons. Leave this and the thumbprint empty to sign in without checking the server, like the network&apos;s Group Policy profile."/>
                   <Label Content="Root CA thumbprint"/>
-                  <TextBox x:Name="TxtRadiusRootThumbprint" ToolTip="The trusted root CA's 40-digit SHA-1 certificate thumbprint. For a private CA, put the public root certificate in config\wired-root.cer."/>
+                  <TextBox x:Name="TxtRadiusRootThumbprint" ToolTip="The trusted root CA's 40-digit SHA-1 certificate thumbprint. The build adds that CA to WinPE from config\wired-root.cer or this PC&apos;s Trusted Root certificates. Empty with no server names: no server check."/>
                 </StackPanel>
                 <TextBlock Style="{StaticResource SubHead}" Text="Earlier image versions"/>
                 <!-- versionsToKeep in deploy-settings.json, one number for every image (it was in the Versions window until 2026-12-08, Patrick). -->

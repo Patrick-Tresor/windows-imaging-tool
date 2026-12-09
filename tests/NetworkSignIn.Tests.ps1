@@ -32,6 +32,38 @@ Assert-Throws { Get-WiredSignInProfileXml -ServerNames '*.example.org' -TrustedR
 Assert-Throws { Get-WiredSignInProfileXml -ServerNames '192.0.2.1' -TrustedRootThumbprint ('A' * 40) } '*exact DNS names*' 'an IP address cannot replace the RADIUS name'
 Assert-Throws { Get-WiredSignInProfileXml -ServerNames 'radius1.example.org' } '*trusted root certificate*' 'a missing CA thumbprint is rejected'
 Assert-Equal ($text -match '<Type>25</Type>' -and $text -match '<Type>26</Type>') $true 'PEAP with MS-CHAP v2'
+# Both blank: the profile that worked on the bench 2026-12-07, like the network's Group Policy profile.
+Assert-Equal (Get-WiredSignInTrust -ServerNames @() -TrustedRootThumbprint '') $null 'both blank: no server check'
+$open = ([xml](Get-WiredSignInProfileXml)).OuterXml
+Assert-Equal ($open -match 'PerformServerValidation[^>]*>false<' -and $open -match 'AcceptServerName[^>]*>false<' -and $open -notmatch 'TrustedRootCA' -and $open -match '<ServerNames></ServerNames>') $true 'both blank: the profile does not check the server'
+Assert-Throws { Get-WiredSignInProfileXml -TrustedRootThumbprint ('A' * 40) } '*exact DNS names*' 'a CA thumbprint without RADIUS names is refused'
+
+# The RADIUS root CA for the boot image: the file in config when there, else this PC's Trusted Root store. WinPE's
+# root store lacks the network's CA, so a build without one must stop instead of making a stick that never signs in.
+$newCert = {
+    param([bool]$Ca)
+    $rsa = [Security.Cryptography.RSA]::Create(2048)
+    $req = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=Test Root', $rsa, [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    $req.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($Ca, $false, 0, $true))
+    $req.CreateSelfSigned([DateTimeOffset]::Now.AddDays(-1), [DateTimeOffset]::Now.AddYears(1))
+}
+$ca = & $newCert $true
+$leaf = & $newCert $false
+$caBytes = [byte[]]$ca.RawData
+$fromStore = Resolve-WiredRootCertificate -Thumbprint $ca.Thumbprint -Path (Join-Path ([IO.Path]::GetTempPath()) "none-$([guid]::NewGuid().ToString('N')).cer") -FindInStore { param($t) if ($t -eq $ca.Thumbprint) { $caBytes } }
+Assert-Equal ([Convert]::ToBase64String([byte[]]$fromStore)) ([Convert]::ToBase64String($caBytes)) 'no wired-root.cer: the CA comes from the build PC''s Trusted Root store'
+Assert-Throws { Resolve-WiredRootCertificate -Thumbprint $ca.Thumbprint -FindInStore { param($t) } } '*wired-root.cer*' 'neither file nor store: the build stops and says what to do'
+$leafBytes = [byte[]]$leaf.RawData
+Assert-Throws { Resolve-WiredRootCertificate -Thumbprint $leaf.Thumbprint -FindInStore { param($t) $leafBytes } } '*wired-root.cer*' 'a certificate that is not a CA is not used'
+$cerFile = Join-Path ([IO.Path]::GetTempPath()) "wired-root-$([guid]::NewGuid().ToString('N')).cer"
+[IO.File]::WriteAllBytes($cerFile, $caBytes)
+try {
+    $fromFile = Resolve-WiredRootCertificate -Thumbprint $ca.Thumbprint -Path $cerFile -FindInStore { throw 'store not read when the file is there' }
+    Assert-Equal ([Convert]::ToBase64String([byte[]]$fromFile)) ([Convert]::ToBase64String($caBytes)) 'wired-root.cer wins over the store'
+    Assert-Throws { Resolve-WiredRootCertificate -Thumbprint ('B' * 40) -Path $cerFile } '*matches the configured thumbprint*' 'a wired-root.cer for another CA is refused'
+} finally { Remove-Item -LiteralPath $cerFile -Force -ErrorAction SilentlyContinue; $ca.Dispose(); $leaf.Dispose() }
+$build = [IO.File]::ReadAllText((Join-Path $repo 'src/New-DeploymentMedia.ps1'))
+Assert-Equal ($build -match 'Resolve-WiredRootCertificate') $true 'the media build always stages the RADIUS root CA'
 
 # The account data: escaped, so a password with < & " still makes valid XML.
 $u = [xml](Get-WiredSignInUserDataXml -Account 'Borealc.on.ca\image' -Password 'p<a&s"s')
@@ -76,8 +108,10 @@ try {
     Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work @trustArgs -Run $noService -Interfaces { 'Ethernet' } -Sleep { }) $false 'an old boot image without Dot3Svc: no success'
     Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work @trustArgs -Run $run -Interfaces { } -Sleep { }) $false 'no wired adapter: no success'
     $calls.Clear()
-    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work -Run $run -Interfaces { 'Ethernet' } -Sleep { }) $false 'legacy settings without trust details fail closed'
-    Assert-Equal $calls.Count 0 'legacy trust settings never start network sign-in'
+    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work -ServerNames 'radius1.example.org' -Run $run -Interfaces { 'Ethernet' } -Sleep { }) $false 'RADIUS names without a CA thumbprint: no sign-in'
+    Assert-Equal $calls.Count 0 'half-filled trust settings never start network sign-in'
+    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work -Run $run -Interfaces { 'Ethernet' } -Sleep { }) $true 'both blank (Patrick, 2026-12-09): signs in without the server check'
+    $calls.Clear()
     $rejectProfile = {
         param($file, [string[]]$arguments)
         $calls.Add("$file $($arguments -join ' ')")

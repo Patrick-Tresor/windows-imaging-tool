@@ -15,8 +15,11 @@ function Split-NetworkAccount {
 }
 
 function Get-WiredSignInTrust {
+    # Both blank: $null, the profile then signs in without checking the server, like the network's own Group Policy
+    # profile (Patrick, 2026-12-09). Both filled: the server is checked. One without the other is refused.
     param([string[]]$ServerNames, [string]$TrustedRootThumbprint)
     $names = @($ServerNames | ForEach-Object { "$_".Trim().ToLowerInvariant() } | Where-Object { $_ } | Select-Object -Unique)
+    if (-not $names -and -not "$TrustedRootThumbprint".Trim()) { return $null }
     $dnsName = '^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'
     if (-not $names -or @($names | Where-Object { $_ -notmatch $dnsName -or [Uri]::CheckHostName($_) -ne [UriHostNameType]::Dns }).Count) {
         throw 'Wired network sign-in requires the exact DNS names of the RADIUS servers in Deploy Settings.'
@@ -35,9 +38,7 @@ function Get-WiredRootCertificate {
     }
     $certificate = [Security.Cryptography.X509Certificates.X509Certificate2]::new($Path)
     try {
-        $constraints = $certificate.Extensions['2.5.29.19']
-        $isCa = $constraints -and ([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($constraints, $constraints.Critical)).CertificateAuthority
-        if ($certificate.Thumbprint -ne $Thumbprint -or -not $isCa) {
+        if (-not (Test-WiredRootCertificate -Certificate $certificate -Thumbprint $Thumbprint)) {
             throw 'wired-root.cer must be a CA certificate that matches the configured thumbprint.'
         }
         $certificate
@@ -47,11 +48,56 @@ function Get-WiredRootCertificate {
     }
 }
 
+function Test-WiredRootCertificate {
+    # A CA certificate (basic constraints CA=true) with this SHA-1 thumbprint.
+    param([Parameter(Mandatory)]$Certificate, [Parameter(Mandatory)][string]$Thumbprint)
+    $constraints = $Certificate.Extensions['2.5.29.19']
+    $isCa = $constraints -and ([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($constraints, $constraints.Critical)).CertificateAuthority
+    [bool]($Certificate.Thumbprint -eq $Thumbprint -and $isCa)
+}
+
+function Resolve-WiredRootCertificate {
+    <#
+    .SYNOPSIS
+        The RADIUS root CA to put in the boot image, as raw bytes: config\wired-root.cer when it is there, else the
+        certificate with that thumbprint in this PC's Trusted Root store (a domain PC already has the enterprise CA).
+        WinPE's own root store is nearly empty, so without it the RADIUS server can never be trusted and the sign-in
+        fails on the switch port. Throws when neither has it.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Thumbprint,
+        [string]$Path,
+        [scriptblock]$FindInStore = {
+            param($t)
+            foreach ($location in 'LocalMachine', 'CurrentUser') {
+                $store = [Security.Cryptography.X509Certificates.X509Store]::new('Root', $location)
+                try {
+                    $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadOnly)
+                    foreach ($c in $store.Certificates) { if ($c.Thumbprint -eq $t) { return [byte[]]$c.RawData } }
+                } catch { } finally { $store.Close() }
+            }
+        }
+    )
+    if ($Path -and [IO.File]::Exists($Path)) {
+        $certificate = Get-WiredRootCertificate -Path $Path -Thumbprint $Thumbprint
+        try { return , [byte[]]$certificate.RawData } finally { $certificate.Dispose() }
+    }
+    $raw = & $FindInStore $Thumbprint
+    if ($raw) {
+        $certificate = [Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$raw)
+        try {
+            if (Test-WiredRootCertificate -Certificate $certificate -Thumbprint $Thumbprint) { return , [byte[]]$certificate.RawData }
+        } finally { $certificate.Dispose() }
+    }
+    throw "The RADIUS root CA $Thumbprint is not in this PC's Trusted Root certificates and there is no config\wired-root.cer. WinPE needs it to trust the network's sign-in server: export that CA certificate (.cer) and save it as config\wired-root.cer in the content root, then build again."
+}
+
 function Get-WiredSignInProfileXml {
     <#
     .SYNOPSIS
         The wired profile: 802.1X, PEAP with MS-CHAP v2, user sign-in with the name and password set by
-        Get-WiredSignInUserDataXml. Authenticate the RADIUS server by name and trusted CA before sending credentials.
+        Get-WiredSignInUserDataXml. With RADIUS names and a root CA thumbprint, the server is checked before the
+        credentials are sent; with both blank, it is not (the same as the network's Group Policy profile).
     #>
     param([string[]]$ServerNames, [string]$TrustedRootThumbprint)
     $trust = Get-WiredSignInTrust -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
@@ -71,6 +117,11 @@ function Get-WiredSignInProfileXml {
   </MSM>
 </LANProfile>
 '@
+    if (-not $trust) {
+        return $profile.Replace('<TrustedRootCA>__RADIUS_ROOT_THUMBPRINT__</TrustedRootCA>', '').Replace('__RADIUS_SERVER_NAMES__', '').
+            Replace('MsPeapConnectionPropertiesV2">true</PerformServerValidation>', 'MsPeapConnectionPropertiesV2">false</PerformServerValidation>').
+            Replace('MsPeapConnectionPropertiesV2">true</AcceptServerName>', 'MsPeapConnectionPropertiesV2">false</AcceptServerName>')
+    }
     $profile.Replace('__RADIUS_SERVER_NAMES__', ($trust.ServerNames -join ';')).Replace('__RADIUS_ROOT_THUMBPRINT__', $trust.TrustedRootThumbprint)
 }
 
@@ -143,11 +194,12 @@ function Connect-WiredSignIn {
     if (-not $names) { Write-DeployLog 'Network sign-in: no wired adapter' -Level WARN; return $false }
     try {
         $profile = Get-WiredSignInProfileXml -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
-        if ($RootCertificatePath -and [IO.File]::Exists($RootCertificatePath)) {
+        $trust = Get-WiredSignInTrust -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
+        if (-not $trust) { Write-DeployLog 'Network sign-in: no RADIUS server names in Deploy Settings, so the server is not checked' }
+        if ($trust -and $RootCertificatePath -and [IO.File]::Exists($RootCertificatePath)) {
             if (-not (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNT')) {
                 throw 'The media CA can only be installed inside WinPE.'
             }
-            $trust = Get-WiredSignInTrust -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
             $certificate = Get-WiredRootCertificate -Path $RootCertificatePath -Thumbprint $trust.TrustedRootThumbprint
             $store = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
             try {
@@ -209,5 +261,5 @@ function Connect-WiredSignIn {
     $ok
 }
 
-Export-ModuleMember -Function Split-NetworkAccount, Get-WiredSignInTrust, Get-WiredRootCertificate, Get-WiredSignInProfileXml, Get-WiredSignInUserDataXml, Test-WiredSignInEnabled,
+Export-ModuleMember -Function Split-NetworkAccount, Get-WiredSignInTrust, Get-WiredRootCertificate, Test-WiredRootCertificate, Resolve-WiredRootCertificate, Get-WiredSignInProfileXml, Get-WiredSignInUserDataXml, Test-WiredSignInEnabled,
     Get-WiredInterfaceNames, Connect-WiredSignIn

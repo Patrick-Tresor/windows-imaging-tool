@@ -104,9 +104,10 @@ All three use the same WinPE image and the same `Deploy-Image.ps1`. Only the
    `network-stick.json` and no `Images\` folder, so `Find-ContentRoot` skips it and maps the share.
 3. **Wired network sign-in (802.1X)**: when `deploy-settings.json` has `network.signIn`, `Find-ContentRoot`
    first runs `Connect-WiredSignIn` (`src/NetworkSignIn.psm1`): `net start dot3svc`, `netsh lan add profile`
-   (PEAP/MS-CHAP v2 with explicit RADIUS names and trusted root CA) and `netsh lan set eapuserdata` only after
+   (PEAP/MS-CHAP v2; with RADIUS names and a root CA thumbprint the server is checked, with both blank it is not) and `netsh lan set eapuserdata` only after
    installing the verified profile. It then renews DHCP. The temporary account and profile files are deleted
-   after use. A private CA can be staged in the boot image with `config/wired-root.cer`.
+   after use. The media build always stages the root CA in the boot image (`config/wired-root.cer`, else the
+   build PC's Trusted Root store; `Resolve-WiredRootCertificate`).
 
 Media boot in UEFI mode only; the deploy stops on a PC that started WinPE in legacy BIOS mode.
 
