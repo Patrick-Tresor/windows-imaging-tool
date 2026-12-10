@@ -176,9 +176,9 @@ try {
 }
 
 # Deploy-Image: a DISM error on the WinPE pack fallback warns; on a real driver pack it still stops the deploy.
-$deployText = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
+$deployText = Get-DeployImageCode
 $injectAt = $deployText.IndexOf("Set-DeployStatus -Step 'Injecting drivers'")
-$injectPart = $deployText.Substring($injectAt, $deployText.IndexOf('# An image captured from a VM', $injectAt) - $injectAt)
+$injectPart = $deployText.Substring($injectAt, $deployText.IndexOf('function Add-DeployLanguagePacks', $injectAt) - $injectAt)
 Assert-Equal ($injectPart.Contains('$driverMatch.WinPEFallback') -and $injectPart.Contains('try { & $injectDrivers }')) $true 'deploy: the WinPE fallback injection is in a try'
 Assert-Equal ($injectPart.Contains('} else { & $injectDrivers }')) $true 'deploy: a real driver pack injection still stops on an error'
 

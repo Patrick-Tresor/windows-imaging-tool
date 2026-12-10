@@ -87,7 +87,7 @@ try {
 } finally { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
 
 # WinPE records what first boot needs for the result, and first boot writes DeployResult.txt.
-$deployScript = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
+$deployScript = Get-DeployImageCode
 Assert-Equal ($deployScript -match "NotePropertyName deploy") $true 'firstboot.json gets the deploy part'
 $firstBoot = Get-Content -Raw (Join-Path $repo 'src/FirstBoot.ps1')
 Assert-Equal ($firstBoot -match 'DeployResult\.txt') $true 'first boot writes DeployResult.txt'

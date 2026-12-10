@@ -20,7 +20,10 @@ foreach ($m in Get-ChildItem -LiteralPath (Join-Path $repo 'src') -Filter *.psm1
 
 $checked = 0
 foreach ($s in Get-ChildItem -LiteralPath (Join-Path $repo 'src') -Filter *.ps1 -File) {
-    $text = [IO.File]::ReadAllText($s.FullName)
+    # A script's parts (Deploy-Image.Plan.ps1 for Deploy-Image.ps1) are dot-sourced into it: checked with it, on its imports.
+    if ($s.Name -match '^[\w-]+\.\w+\.ps1$') { continue }
+    $parts = @(Get-ChildItem -LiteralPath $s.DirectoryName -Filter "$($s.BaseName).*.ps1" -File)
+    $text = (@($s) + $parts | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join [Environment]::NewLine
     $imported = @([regex]::Matches($text, '([\w]+\.psm1)') | ForEach-Object { $_.Groups[1].Value.ToLowerInvariant() })
     $tokens = $null; $errors = $null
     $ast = [Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$errors)

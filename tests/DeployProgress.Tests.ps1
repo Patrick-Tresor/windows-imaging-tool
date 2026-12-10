@@ -138,7 +138,7 @@ if ($env:OS -eq 'Windows_NT') {
 } else { Write-Host 'SKIP WinForms window (not Windows)' }
 
 # The deploy script starts the window with the script that exists, and the media carries it (src\*.ps1).
-$deploy = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
+$deploy = Get-DeployImageCode
 Assert-Equal ($deploy -match "Join-Path \`$PSScriptRoot 'DeployProgressWindow.ps1'") $true 'Deploy-Image starts DeployProgressWindow.ps1'
 Assert-Equal (Test-Path (Join-Path $repo 'src/DeployProgressWindow.ps1')) $true 'DeployProgressWindow.ps1 exists'
 

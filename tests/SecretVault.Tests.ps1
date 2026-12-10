@@ -83,7 +83,7 @@ finally { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
 
 # Wiring: the deploy asks for the WinPE password before anything else and takes every password through
 # Get-DeploySecret; startnet.cmd gives no command prompt after a refused WinPE password.
-$deploy = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
+$deploy = Get-DeployImageCode
 $unlockAt = [regex]::Match($deploy, '(?m)^Unlock-DeployMedia\s*$').Index
 Assert-Equal ($unlockAt -gt 0 -and $unlockAt -lt $deploy.IndexOf('Find-ContentRoot -SettingsPath')) $true 'WinPE password asked before the content is looked for'
 Assert-Equal ($deploy -match 'Read-SecretFile') $false 'no password read straight from the media in the deploy'

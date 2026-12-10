@@ -34,3 +34,13 @@ function Get-ConsoleCode {
         param($m) [IO.File]::ReadAllText([IO.Path]::Combine($dir, 'Tabs', $m.Groups[1].Value))
     })
 }
+
+function Get-DeployImageCode {
+    # The WinPE deploy's code as one text: src/Deploy-Image.ps1 with each of its parts (src/Deploy-Image.<part>.ps1)
+    # put in place of the line that dot-sources it, so text checks see the whole deploy.
+    $dir = [IO.Path]::Combine((Split-Path $PSScriptRoot -Parent), 'src')
+    $main = [IO.File]::ReadAllText([IO.Path]::Combine($dir, 'Deploy-Image.ps1'))
+    [regex]::Replace($main, "\. \(Join-Path \`$PSScriptRoot '(Deploy-Image\.[A-Za-z]+\.ps1)'\)", {
+        param($m) [IO.File]::ReadAllText([IO.Path]::Combine($dir, $m.Groups[1].Value))
+    })
+}
