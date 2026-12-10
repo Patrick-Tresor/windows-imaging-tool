@@ -27,11 +27,12 @@ function Complete-Tests([string]$Message = 'All tests passed.') {
 
 function Get-ConsoleCode {
     # The admin console's own code as one text: src/Console/ImagingConsole.ps1 with each tab file
-    # (src/Console/Tabs/*.ps1) put in place of the line that dot-sources it, so text checks see it in run order.
+    # (src/Console/Tabs/*.ps1) and shared part (src/Console/Common/*.ps1) put in place of the line that dot-sources it,
+    # so text checks see it in run order.
     $dir = [IO.Path]::Combine((Split-Path $PSScriptRoot -Parent), 'src', 'Console')
     $main = [IO.File]::ReadAllText([IO.Path]::Combine($dir, 'ImagingConsole.ps1'))
-    [regex]::Replace($main, "\. \(Join-Path \`$PSScriptRoot 'Tabs\\([A-Za-z]+\.ps1)'\)", {
-        param($m) [IO.File]::ReadAllText([IO.Path]::Combine($dir, 'Tabs', $m.Groups[1].Value))
+    [regex]::Replace($main, "\. \(Join-Path \`$PSScriptRoot '(Tabs|Common)\\([A-Za-z]+\.ps1)'\)", {
+        param($m) [IO.File]::ReadAllText([IO.Path]::Combine($dir, $m.Groups[1].Value, $m.Groups[2].Value))
     })
 }
 
