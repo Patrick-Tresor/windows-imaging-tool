@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Runs once on the deployed PC, as SYSTEM, from SetupComplete.cmd before anyone logs on.
+    Runs as SYSTEM on the deployed PC after Windows Setup finishes.
 .DESCRIPTION
     Deploy-Image.ps1 copies this to C:\Temp with firstboot.json and the answer file's applications.
     Installs the applications in order, applies options, runs FIRSTBOOT tasks, turns on BitLocker, runs the post-deploy checks
@@ -14,7 +14,7 @@
     write to it; if it cannot be reached the deployment still finishes and the dashboard shows it as Stalled.
 #>
 param(
-    # Started by the ImagingTool\FirstBoot startup task (created in specialize), not by SetupComplete.cmd.
+    # Started by ImagingTool\FirstBoot, either on demand from SetupComplete.cmd or at startup.
     [switch]$FromTask
 )
 $ErrorActionPreference = 'Continue'
@@ -23,10 +23,8 @@ Import-Module (Join-Path $PSScriptRoot 'ScriptLog.psm1') -Force
 function Write-Log([string]$Message) { Write-ScriptLog -Path $log -Message $Message }
 
 $deployDir = $PSScriptRoot
-# Two ways in: SetupComplete.cmd, or the startup task for when Windows skips SetupComplete.cmd (it does with an OEM
-# product key, which Dell, HP and Lenovo PCs have in the firmware, on editions other than Enterprise).
-# Only one run goes at a time (firstboot.lock); the other stops, so nothing installs twice. The task stays until first
-# boot has finished, so a restart in the middle starts it again.
+# Only one run goes at a time (firstboot.lock). The task stays until first boot has finished so it can recover after
+# an unexpected restart.
 $taskName = 'ImagingTool\FirstBoot'
 function Get-FirstBootCleanupCommand([string]$Dir, [switch]$KeepScript) {
     # -KeepScript: the startup task could not be deleted, so FirstBoot.ps1 (admins only) stays where the task points;
@@ -45,9 +43,13 @@ $progressPath = [IO.Path]::Combine($deployDir, 'firstboot-progress.json')
 $checkpointStage = [IO.Path]::Combine($deployDir, '.firstboot-state')
 $planPath = [IO.Path]::Combine($deployDir, 'firstboot.json')
 function Complete-FirstBootCleanup {
-    try { [IO.File]::Delete($planPath) }
+    try {
+        $pending = Join-Path $env:ProgramData 'ImagingTool\Tasks\firstboot.pending'
+        if ([IO.File]::Exists($pending)) { [IO.File]::Delete($pending) }
+        [IO.File]::Delete($planPath)
+    }
     catch {
-        Write-Log "Could not remove the deployment plan; the startup task will retry: $($_.Exception.Message)"
+        Write-Log "Could not clear first-boot markers; the startup task will retry: $($_.Exception.Message)"
         exit 1
     }
     & schtasks.exe /Delete /TN $taskName /F 2>&1 | Out-Null
@@ -57,14 +59,14 @@ function Complete-FirstBootCleanup {
     Start-Process -FilePath cmd.exe -ArgumentList "/c timeout /t 5 >nul & $(Get-FirstBootCleanupCommand $deployDir -KeepScript:(-not $taskDeleted))" -WindowStyle Hidden
 }
 if ($FromTask) {
-    # Let Windows setup finish (SetupComplete.cmd, when it runs, runs before that and claims the run first).
-    for ($i = 0; $i -lt 120; $i++) {
+    # Keep installers out of Windows Setup even when OOBE takes a long time.
+    while ($true) {
         $setup = Get-ItemProperty 'HKLM:\SYSTEM\Setup' -ErrorAction SilentlyContinue
-        if (-not $setup -or (-not $setup.SystemSetupInProgress -and -not $setup.OOBEInProgress)) { break }
+        if ($setup -and -not $setup.SystemSetupInProgress -and -not $setup.OOBEInProgress) { break }
         Start-Sleep -Seconds 30
     }
 }
-$who = if ($FromTask) { 'startup task' } else { 'SetupComplete.cmd' }
+$who = if ($FromTask) { 'first-boot task' } else { 'direct invocation' }
 # Held until this process ends (a restart ends it too).
 $script:FirstBootLock = Get-FirstBootLock -Path ([IO.Path]::Combine($deployDir, 'firstboot.lock'))
 if (-not $script:FirstBootLock) { Write-Log "First boot is running already; this run ($who) stops"; exit 0 }
@@ -91,7 +93,7 @@ $giveUp = -not (Test-FirstBootRunsLeft -Progress $progress)
 if ($progress.runs -gt 1) {
     Write-Log "Started again by the $who after a restart (start $($progress.runs)); carrying on after the last finished step"
 } else {
-    Write-Log $(if ($FromTask) { 'Started by the startup task: Windows did not run SetupComplete.cmd (OEM product key?)' } else { 'Started by SetupComplete.cmd' })
+    Write-Log "Started by the $who"
 }
 if ($giveUp) { Write-Log "WARNING: the PC restarted during first boot $($progress.runs - 1) times; the steps left are skipped (see the lines above for the last one that ran)" }
 $plan = Read-JsonFile -Path $planPath
@@ -304,11 +306,8 @@ if ($plan.PSObject.Properties['checks'] -and $plan.checks) {
     } catch { Write-Log "Post-deploy checks could not run: $($_.Exception.Message)" }
 }
 
-# C:\Windows\Panther\unattend.xml stays where it is: SetupComplete.cmd runs before the OOBE screens, and OOBE still
-# reads the oobeSystem settings (account page, Administrator password) from it after this script ends. Deleting it
-# here made OOBE ask for a local account on the Dell 5521. Windows Setup is not relied on to blank the passwords:
-# a SYSTEM logon task runs Clear-UnattendPasswords.ps1 (staged by Deploy-Image.ps1), which waits until OOBE is over,
-# removes every password value, then deletes itself and the task.
+# Keep C:\Windows\Panther\unattend.xml intact. A SYSTEM task runs Clear-UnattendPasswords.ps1, which waits until OOBE
+# is over, removes every password value, then deletes itself and the task.
 # A copy with every password value removed is also kept in C:\Windows\Temp\unattend-deployed.xml.
 $clearScript = "$env:ProgramData\ImagingTool\Clear-UnattendPasswords.ps1"
 if (Test-Path $clearScript) {

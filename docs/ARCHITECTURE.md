@@ -132,19 +132,18 @@ Media boot in UEFI mode only; the deploy stops on a PC that started WinPE in leg
    Administrator password, FIRSTLOGON commands. The passwords are written with
    `<PlainText>true</PlainText>`, which is inherent to unattend.xml (the base64
    alternative decodes trivially), so exposure is handled by scrubbing instead:
-   Setup blanks the passwords in its cached copy after use. OOBE reads it after
-   SetupComplete.cmd, so the file is left in place; FirstBoot.ps1 also keeps a
+   OOBE reads this file, so it stays in place. FirstBoot.ps1 also keeps a
    copy with the passwords removed in
    `C:\Windows\Temp\unattend-deployed.xml`.
 7. Stage the applications in `W:\Temp\Apps` (leaving out those whose maker or
    model requirements don't match this PC), plus `FirstBoot.ps1`, `AppPack.psm1`,
-   `TaskPack.psm1`, `LibraryPack.psm1`, `ScriptLog.psm1` and `firstboot.json`, and write `SetupComplete.cmd` to run it. Windows skips
-   SetupComplete.cmd with an OEM product key (firmware keys on Dell, HP and
-   Lenovo) except on Enterprise, so specialize also creates the startup task
-   `ImagingTool\FirstBoot` (`FirstBoot.ps1 -FromTask`, 5 minute delay). The
-   first run holds `C:\Temp\firstboot.lock`. A concurrent run stops, and a restart resumes from the atomic
-   checkpoint. First boot publishes the result, saves any application retries, and records completion. Cleanup
-   then removes the deployment plan and the recovery task in that order.
+   `TaskPack.psm1`, `LibraryPack.psm1`, `ScriptLog.psm1` and `firstboot.json`. Specialize creates the task
+   `ImagingTool\FirstBoot` (`FirstBoot.ps1 -FromTask`). `SetupComplete.cmd` requests the task and exits, and
+   the task waits for Windows Setup and OOBE to finish before running installers. Its five-minute startup
+   trigger also handles restarts and Windows editions that skip `SetupComplete.cmd` with OEM keys. A run holds
+   `C:\Temp\firstboot.lock`. A restart resumes from the checkpoint. First boot publishes the result,
+   saves any application retries, and records completion. Cleanup releases any waiting FIRSTLOGON tasks,
+   then removes the deployment plan and recovery task.
 8. Run POSTIMAGE tasks, then `bcdboot W:\Windows /s S: /f UEFI`.
 9. Write a log to `W:\Windows\Temp\Deploy.log` and the content root, then
    reboot or shut down. The status record (`Status\<id>.json`) already holds
@@ -160,7 +159,7 @@ before anything is erased, telling the operator to pick the UEFI boot entry.
 |---|---|---|
 | GPT | EFI 260 MB FAT32 (S:), MSR 16 MB, Windows (W:), Recovery 1 GB | `bcdboot /f UEFI` |
 
-On first boot, `FirstBoot.ps1` (as SYSTEM, before logon) installs the applications in order
+After Windows Setup and OOBE finish, `FirstBoot.ps1` (as SYSTEM) installs the applications in order
 (`Invoke-AppInstall`: detect, skip if present, run with a timeout, check the exit code, detect again), applies the
 options, runs FIRSTBOOT tasks, turns on BitLocker when asked, runs the post-deploy checks, writes
 `C:\ProgramData\ImagingTool\deploy-result.json` and removes only the files it staged in `C:\Temp`.

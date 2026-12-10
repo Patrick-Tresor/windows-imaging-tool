@@ -17,7 +17,7 @@
     that break sysprep, a missing Microsoft Store), then
     sysprep /generalize /oobe /quit /unattend, points the boot entry back at C: (sysprep leaves it on
     'locate=', which some PCs never find) and restarts. After the restart Windows setup applies the answer file and
-    SetupComplete.cmd starts FirstBoot.ps1, as with a sysprepped image.
+    SetupComplete.cmd requests the first-boot task, as with a sysprepped image.
 
     When anything fails, the startup command is turned off, the logon screen says so (the PC is still a copy of the reference VM) and the details
     are in C:\Windows\Temp\SysprepAtDeploy.log.

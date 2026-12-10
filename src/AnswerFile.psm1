@@ -416,7 +416,9 @@ function Resolve-JoinAccount {
 # FirstBoot.ps1's backup start: a SYSTEM task at startup, created in specialize (New-UnattendXml).
 $script:FirstBootTaskName = 'ImagingTool\FirstBoot'
 function Get-FirstBootTaskCommand {
-    # Five minutes after startup, so SetupComplete.cmd, when Windows runs it, starts FirstBoot.ps1 first.
+    param([switch]$Run)
+    if ($Run) { return "schtasks.exe /Run /TN `"$script:FirstBootTaskName`"" }
+    # Delayed startup also covers recovery and Windows editions that skip SetupComplete.cmd.
     "schtasks.exe /Create /F /TN `"$script:FirstBootTaskName`" /SC ONSTART /DELAY 0005:00 /RU SYSTEM /RL HIGHEST /TR `"powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Temp\FirstBoot.ps1 -FromTask`""
 }
 
@@ -507,10 +509,8 @@ function New-UnattendXml {
     # the built-in Administrator has a password, or the PC joins a domain.
     $skipAccount = $a.EnableAdministrator -or $a.Membership -eq 'Domain'
     $hideLocal = if ($skipAccount) { 'true' } else { 'false' }
-    # Specialize commands (run as SYSTEM). The FirstBoot task is the backup start for FirstBoot.ps1: Windows skips
-    # SetupComplete.cmd when it activates with an OEM product key (every Dell, HP and Lenovo has one in the firmware)
-    # on editions other than Enterprise, and then no application or FIRSTBOOT task ran. FirstBoot.ps1 runs only once
-    # whichever starts it, and deletes the task (Get-FirstBootTaskCommand).
+    # Specialize creates the task that SetupComplete.cmd requests. Its startup trigger also covers deployments
+    # that skip SetupComplete.cmd with an OEM product key and restarts that interrupt first boot.
     $sync = @()
     if ($skipAccount) { $sync += 'reg.exe add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Setup\OOBE /v UnattendCreatedUser /t REG_DWORD /d 1 /f' }
     $sync += Get-FirstBootTaskCommand
@@ -608,7 +608,7 @@ function Test-UnattendXml {
 }
 
 function New-FirstBootPlan {
-    # What FirstBoot.ps1 runs on the deployed PC (as SYSTEM, from SetupComplete.cmd): apps in order, then tasks.
+    # What the first-boot task runs as SYSTEM on the deployed PC: apps in order, then tasks.
     # BitLocker runs last, after the FIRSTBOOT tasks (TPM only, XTS-AES 256).
     # -Tasks: Resolve-DeployTasks rows (library tasks read, other PCs' tasks left out).
     param([Parameter(Mandatory)]$Answer, [object[]]$AppDefinitions = @(), [object[]]$Tasks = @())

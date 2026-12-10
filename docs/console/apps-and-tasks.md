@@ -55,11 +55,11 @@ a click nobody gives (a wrong silent switch, an error box): it is stopped then
 instead of after its whole timeout, so the PC does not stay on "Please wait". Results go to
 `C:\Windows\Temp\FirstBoot.log` and `C:\Windows\Temp\DeployResult.txt`, and
 each installer's own output to `C:\Windows\Temp\App-<name>.log`, as a task's does.
-First boot starts from `SetupComplete.cmd`. Windows skips that script when it
-activates with an OEM product key (Dell, HP and Lenovo PCs have one in the
-firmware) on editions other than Enterprise, so the unattend also creates a
-startup task, `ImagingTool\FirstBoot`, that starts it five minutes after boot.
-Only the first of the two runs it; the first line of `FirstBoot.log` says which.
+Windows Setup requests `ImagingTool\FirstBoot` from `SetupComplete.cmd`.
+The task waits for Windows Setup and OOBE to finish before starting installers.
+Its five-minute startup trigger resumes after a restart and also handles editions
+that skip `SetupComplete.cmd` with OEM keys. If someone signs in while first
+boot is still running, FIRSTLOGON tasks wait for it to finish.
 Old `app.json` files with only `command` and `successCodes` still work.
 
 **Microsoft 365 Apps (Office)** goes in the reference image, not in an application pack: `OfficeSetup.exe`
