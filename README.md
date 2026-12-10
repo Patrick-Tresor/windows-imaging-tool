@@ -50,19 +50,21 @@ PowerShell.
 ```
 ImagingConsole.cmd   double-click to open the admin console
 src/                 the scripts and modules that run in WinPE, at first boot and behind the console:
-                     Deploy-Image.ps1 (deploy), FirstBoot.ps1 (first start), New-DeploymentMedia.ps1 (USB stick
+                     Deploy-Image.ps1 (deploy, with its steps in Deploy-Image.<step>.ps1), FirstBoot.ps1 (first start), New-DeploymentMedia.ps1 (USB stick
                      and network boot image), Capture-VMImage.ps1 + Prepare-Reference.ps1 (capture),
                      Update-OfflineImage.ps1, Start-RemoteReimage.ps1, ImagingAgent.ps1 (the agent on imaged
                      PCs), Install-RemoteAgent.ps1, Invoke-SysprepAtDeploy.ps1, Get-DriverPacks.ps1,
                      and their *.psm1 modules; Assets\ (logo)
-src/Console/         ImagingConsole.ps1 (WPF GUI, MainWindow.xaml) with one file per page in Tabs\, the capture
+src/Console/         ImagingConsole.ps1 (WPF GUI, MainWindow.xaml) with one file per page in Tabs\ and shared parts
+                     in Common\, the capture
                      wizard, answer file, application and task editors, Update image, Versions and Progress
                      windows, RowProgress.ps1 (work shown in page rows), Styles.xaml (colours and button styles),
                      ConsoleData.psm1, DriverPacks.psm1 (vendor catalogs), DriverReport.psm1
 config/              default deploy-settings.json, driver-catalog.json, app-templates.json, task-templates.json,
                      answer-files/Default.xml (commented sample)
 winpe/               startnet.cmd (auto-starts the deploy or capture in WinPE)
-docs/                ARCHITECTURE.md (how it works), HARDWARE-TESTS.md, REFERENCE-PC.md, console/ (one page per tab)
+docs/                ARCHITECTURE.md (how it works), REQUIREMENTS.md (what it needs from Windows, the ADK and the
+                     network), HARDWARE-TESTS.md, REFERENCE-PC.md, console/ (one page per tab)
 tests/               Run-All.ps1 (every suite, as CI runs them), *.Tests.ps1 (pwsh -File tests/<name>.Tests.ps1), fixtures/
 ```
 

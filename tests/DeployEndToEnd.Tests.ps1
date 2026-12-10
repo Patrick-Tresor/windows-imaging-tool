@@ -71,6 +71,7 @@ try {
     $hooks = Join-Path $base 'hooks.ps1'
     @'
 function Set-DeployConsole { }
+function Assert-WinPETools { }   # wpeutil.exe and drvload.exe are WinPE's own; the runner is full Windows
 function Start-ProgressWindow { $false }
 function Find-ContentRoot { $env:E2E_ROOT }
 function Get-ContentDiskNumber { }   # a network share: no disk (no output, as the real one)

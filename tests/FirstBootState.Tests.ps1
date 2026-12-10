@@ -75,7 +75,7 @@ try {
 Assert-Equal ((Get-AdminOnlyAclArgs -Path 'W:\Temp\Apps' -Folder) -join ' ') 'W:\Temp\Apps /inheritance:r /grant:r *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F' 'a staged folder passes admins-only rights to what goes in it'
 Assert-Equal ((Get-AdminOnlyAclArgs -Path 'W:\Temp\firstboot.json') -join ' ') 'W:\Temp\firstboot.json /inheritance:r /grant:r *S-1-5-32-544:F *S-1-5-18:F' 'a staged file is for admins and SYSTEM only'
 
-$deploy = [IO.File]::ReadAllText((Join-Path $repo 'src/Deploy-Image.ps1'))
+$deploy = Get-DeployImageCode
 $lockApps = $deploy.IndexOf("Protect-StagedItem -Path `$f -Folder")
 Assert-Equal ($lockApps -gt 0 -and $lockApps -lt $deploy.IndexOf("Copy-Item -Path `$appSource -Destination 'W:\Temp\Apps\'")) $true 'Apps and Tasks are locked before anything is copied in'
 $staged = @(Get-FirstBootFileNames)
@@ -136,7 +136,7 @@ try {
 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 $fb = Get-Content -Raw (Join-Path $repo 'src/FirstBoot.ps1')
 Assert-Equal ($fb -match '/SC ONLOGON /RU SYSTEM') $true 'unattend: first boot creates the SYSTEM logon task'
-$dp = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
+$dp = Get-DeployImageCode
 Assert-Equal ($dp -match "Protect-StagedItem -Path 'W:\\ProgramData\\ImagingTool\\Clear-UnattendPasswords\.ps1'") $true 'unattend: the script is staged for admins only'
 
 # The scripts that run on their own write their log through ScriptLog.psm1, staged next to each of them.
@@ -166,7 +166,7 @@ Assert-Equal ($fb -match '(?s)\$agentHere = .{0,200}no agent on this PC to insta
 Assert-Equal ($fb -notmatch 'schtasks[^\r\n]*RetryApps') $true 'no logon task'
 Assert-Equal ($fb.IndexOf('New-AppRetryPlan') -lt $cleanupCall) $true 'the failed packs move before C:\Temp is cleared'
 Assert-Equal ($fb -match '(?s)Get-AdminOnlyAclArgs -Path \$retryDir -Folder\s+& icacls.exe @acl[^\r\n]*\s+if \(\$LASTEXITCODE -ne 0\) \{ throw') $true 'the retry folder is for admins only before anything goes in'
-$dp = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
+$dp = Get-DeployImageCode
 $agentText = Get-Content -Raw (Join-Path $repo 'src/ImagingAgent.ps1')
 Assert-Equal ($agentText -match "Invoke-AppRetryPlan -By 'the agent' -WaitMinutes 0 -MinMinutes 60") $true 'the agent retries hourly and never waits on another install'
 Assert-Equal ($fb -match '(?s)DeployResult\.txt.{0,400}Save-LocalDeployResult -Deploy \$deployInfo -Checks \$checkResults') $true 'first boot keeps what DeployResult.txt is made from'

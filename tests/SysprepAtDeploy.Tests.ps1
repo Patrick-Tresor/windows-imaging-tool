@@ -93,11 +93,13 @@ try {
 }
 
 # Deploy-Image sets the hook only for a not-sysprepped image, after the unattend and before the boot files.
-$deploy = [IO.File]::ReadAllText((Join-Path $repo 'src/Deploy-Image.ps1'))
+$deploy = Get-DeployImageCode
 $detect = $deploy.IndexOf('$sysprepOnPC = -not $imageState.Generalized')
-$hook = $deploy.IndexOf('Set-SysprepAtDeploy -UnattendXml $unattendXml')
-$boot = $deploy.IndexOf("Invoke-Native -FilePath 'W:\Windows\System32\bcdboot.exe'")
+$hook = $deploy.IndexOf('Set-SysprepAtDeploy -UnattendXml $content.UnattendXml')
+$boot = $deploy.IndexOf('Write-DeployBootFiles -Hardware $hw')
 Assert-Equal ($detect -gt 0 -and $hook -gt $detect -and $boot -gt $hook) $true 'deploy: detect, then hook, then boot files'
+$bootFn = $deploy.Substring($deploy.IndexOf('function Write-DeployBootFiles'))
+Assert-Equal ($bootFn.Contains("Invoke-Native -FilePath 'W:\Windows\System32\bcdboot.exe'")) $true 'deploy: the boot files step runs bcdboot'
 # The scripts the PC runs are copied with it.
 foreach ($f in 'Invoke-SysprepAtDeploy.ps1', 'SysprepAtDeploy.psm1', 'Prepare-Reference.ps1') {
     Assert-Equal ($deploy.Contains("(Join-Path `$PSScriptRoot '$f')")) $true "deploy copies $f to the PC"

@@ -1,0 +1,221 @@
+# Plain-PowerShell tests for the WinPE deploy's steps (src/Deploy-Image.<part>.ps1), each dot-sourced on its own with
+# stand-ins for WinPE, the disks and the native tools: what each step does when something goes wrong (a password
+# nobody gave, a refused join account, no internal disk, a disk too small, a share that is down, a DISM or bcdboot
+# error, a failing task) and that nothing is erased when a check fails. The whole run is in DeployEndToEnd.Tests.ps1.
+# Run: pwsh -File tests/DeploySteps.Tests.ps1
+
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
+. (Join-Path $PSScriptRoot 'TestHelpers.ps1')
+
+$src = Join-Path $repo 'src'
+foreach ($m in 'JsonFile', 'SecretVault', 'AnswerFile', 'DeployCommon', 'DeployStatus', 'DeployWizard', 'LibraryPack', 'TaskPack', 'Requirements') {
+    Import-Module (Join-Path $src "$m.psm1") -Force -DisableNameChecking
+}
+foreach ($part in 'Secrets', 'Plan', 'Status', 'Apply', 'Stage') { . (Join-Path $src "Deploy-Image.$part.ps1") }
+
+# Stand-ins: the log and the dashboard only record what they were given.
+$script:log = [Collections.Generic.List[string]]::new()
+$script:statusCalls = [Collections.Generic.List[hashtable]]::new()
+function Write-DeployLog([string]$Message, [string]$Level = 'INFO') { $script:log.Add("[$Level] $Message") }
+function Set-DeployStatus { param([string]$Step, $Percent, [string]$Warning, [string]$State, [string]$Message, [string]$Phase, [hashtable]$Fields, [switch]$LocalOnly)
+    $script:statusCalls.Add(@{ Step = $Step; Percent = $Percent; Warning = $Warning; State = $State; Message = $Message; Fields = $Fields; LocalOnly = [bool]$LocalOnly }) }
+function Reset-Records { $script:log.Clear(); $script:statusCalls.Clear() }
+function Get-LoggedAt([string]$Level) { @($script:log | Where-Object { $_.StartsWith("[$Level]") }) }
+
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ('DeploySteps-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+if (-not $env:SystemRoot) { $env:SystemRoot = $tmp }   # WinPE's X:\Windows; Linux has none
+try {
+    # --- WinPE's own tools (Deploy-Image.Plan.ps1, src/Requirements.psm1) ---------------------------------------------
+    Reset-Records
+    Assert-Throws { Assert-WinPETools } '*This WinPE is missing*Nothing was erased*' 'tools: a boot image without a needed tool stops before anything is erased'
+    function Test-ToolRequirements { @(Get-ToolRequirements -Where WinPE | Where-Object Name -eq 'bcdboot.exe') }
+    Reset-Records
+    Assert-Throws { Assert-WinPETools } 'This WinPE is missing bcdboot.exe. Nothing was erased: rebuild the stick or boot image from the console.' 'tools: the short line names what is missing'
+    Assert-Equal (@(Get-LoggedAt 'ERROR') -join '') '[ERROR] This WinPE has no bcdboot.exe (WinPE), needed to write the boot files of the new Windows.' 'tools: the log says what it is for'
+    function Test-ToolRequirements { @() }
+    Reset-Records
+    Assert-WinPETools
+    Assert-Equal $script:log.Count 0 'tools: nothing missing, nothing logged'
+
+    # --- Passwords (Deploy-Image.Secrets.ps1) -----------------------------------------------------------------------
+    $answer = [pscustomobject]@{ Name = 'Staff'; Membership = 'Domain'; Domain = 'corp.local'; JoinUser = 'svc-join'; JoinDomain = ''
+        JoinPasswordFile = 'config\secrets\join.txt'; EnableAdministrator = $true; AdminPasswordFile = 'config\secrets\admin.txt'
+        Passwords = @{ 'config\secrets\admin.txt' = 'FromAnswer' } }
+    Assert-Equal (Get-DeploySecret -RelativePath 'config\secrets\Admin.txt' -Answer $answer -Label 'admin') 'FromAnswer' 'secret: the answer file''s decrypted password is used (key case does not matter)'
+    $script:Vault = @{ 'config\secrets\join.txt' = 'FromVault' }
+    Assert-Equal (Get-DeploySecret -RelativePath 'config\secrets\join.txt' -Answer $answer -Label 'join') 'FromVault' 'secret: then the WinPE password vault'
+    $script:Vault = @{}
+    Assert-Throws { Get-DeploySecret -RelativePath 'config\secrets\join.txt' -Answer $answer -Label 'join password' } '*is not on this media*' 'secret: a password nobody gave stops the deploy before the erase'
+    Assert-Throws { Get-DeploySecret -RelativePath '' -Answer $answer -Label 'join password' } '*No password file is set*' 'secret: an answer file with no password file named says so'
+
+    $script:CanAskSecrets = $false
+    Assert-Equal @(Get-MissingDeploySecrets -Answer $answer).Count 0 'secret: nobody at the PC (reimage job, -NoPrompt): the wizard asks for nothing'
+    $script:CanAskSecrets = $true
+    Assert-Equal (@(Get-MissingDeploySecrets -Answer $answer | ForEach-Object Key) -join ',') 'config\secrets\join.txt' 'secret: the wizard asks only for the missing join password'
+    Reset-Records
+    $secrets = @(Get-AnswerSecrets -Answer $answer)
+    Save-TypedSecrets -Values @{ 'config\secrets\join.txt' = 'Pw-7f3K'; 'config\secrets\admin.txt' = '' } -Secrets $secrets
+    Assert-Equal (Get-DeploySecret -RelativePath 'config\secrets\join.txt' -Answer $answer -Label 'join') 'Pw-7f3K' 'secret: a typed password is used'
+    Assert-Equal ($script:TypedSecrets.ContainsKey('config\secrets\admin.txt')) $false 'secret: an empty box is not saved as a password'
+    Assert-Equal (($script:log -join "`n") -match 'Pw-7f3K') $false 'secret: the log never has the password itself'
+    Clear-TypedSecret 'config\secrets\join.txt'
+    Assert-Equal (Test-DeploySecretKnown -RelativePath 'config\secrets\join.txt' -Answer $answer) $false 'secret: a refused password is forgotten'
+
+    # --- Join account (Deploy-Image.Plan.ps1) -------------------------------------------------------------------------
+    $script:TypedSecrets['config\secrets\join.txt'] = 'Wrong'
+    function Test-JoinAccount { [pscustomobject]@{ Result = 'Refused'; Reason = 'wrong password'; Code = 1326; Cached = $false } }
+    Reset-Records
+    Assert-Throws { Assert-JoinAccount -Answer $answer } '*refused the join account*' 'join: a refused account stops the deploy before the erase'
+    Assert-Equal (Test-DeploySecretKnown -RelativePath 'config\secrets\join.txt' -Answer $answer) $false 'join: the refused typed password is asked again'
+    Assert-Equal @(Get-LoggedAt 'ERROR').Count 1 'join: the refusal is in the log'
+    $script:TypedSecrets['config\secrets\join.txt'] = 'Right'
+    function Test-JoinAccount { [pscustomobject]@{ Result = 'NotChecked'; Reason = 'no domain controller found'; Code = 1355; Cached = $false } }
+    Reset-Records
+    Assert-JoinAccount -Answer $answer
+    Assert-Equal @(Get-LoggedAt 'WARN').Count 1 'join: a domain WinPE cannot reach only warns (Windows joins later)'
+
+    # --- The plan: image, disk, hardware (Deploy-Image.Plan.ps1) ------------------------------------------------------
+    $root = Join-Path $tmp 'Content'
+    New-Item -ItemType Directory -Path (Join-Path $root 'Images') -Force | Out-Null
+    $workgroup = [pscustomobject]@{ Name = 'Lab'; Membership = 'Workgroup'; ImageFile = 'Images\Missing.wim'; ImageIndex = 1; ImageVersion = $null; DiskNumber = -1
+        DriverRoot = 'Drivers'; AppLocation = 'Applications'; WmiQuery = ''; NamingMode = 'Serial'; BitLocker = [pscustomobject]@{ Enabled = $false } }
+    $hw = [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5521'; Serial = 'ABC1234'; Sku = '0A20'; MachineType = $null; IsUefi = $true }
+    Assert-Throws { Get-DeployPlan -Root $root -Answer $workgroup -Hardware $hw } '*Image not found*' 'plan: a missing image stops the deploy before the erase'
+
+    Set-Content -Path (Join-Path $root 'Images\Lab.wim') -Value 'image'
+    $workgroup.ImageFile = 'Images\Lab.wim'
+    function Get-ContentDiskNumber { }
+    function Get-Disk { }
+    function Get-DevicesWithoutDriver { 'PCI\VEN_8086&DEV_467F (RAID controller)' }
+    $script:peDriverLoads = 0
+    function Import-WinPEDrivers { $script:peDriverLoads++; $false }
+    function Resolve-TargetDisk { [pscustomobject]@{ Disk = $null; Reason = 'No internal disk: only a USB disk was found.'; Short = 'No internal disk found.' } }
+    Reset-Records
+    Assert-Throws { Get-DeployPlan -Root $root -Answer $workgroup -Hardware $hw } 'No internal disk found.' 'plan: no internal disk stops with the short line for the wizard'
+    Assert-Throws { Get-DeployPlan -Root $root -Answer $workgroup -Hardware $hw } 'No internal disk found.' 'plan: and again on the wizard''s next Next'
+    Assert-Equal $script:peDriverLoads 1 'plan: the WinPE storage drivers are loaded once to look again'
+    Assert-Equal "$(@(Get-LoggedAt 'ERROR').Count)|$(@(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*No driver in WinPE*' }).Count)" '1|1' 'plan: the reason and the device with no driver are logged once'
+
+    $disk = [pscustomobject]@{ Number = 0; FriendlyName = 'NVMe'; Size = 64GB; BusType = 'NVMe' }
+    function Resolve-TargetDisk { [pscustomobject]@{ Disk = $disk; Reason = 'first internal disk'; Short = '' } }
+    function Format-DiskChoice { 'disk 0' }
+    function Get-CimInstance { [pscustomobject]@{ TotalPhysicalMemory = 8GB } }
+    function Get-ImageAppliedSize { [int64]80GB }
+    Reset-Records
+    Assert-Throws { Get-DeployPlan -Root $root -Answer $workgroup -Hardware $hw } '*Nothing was erased*' 'plan: a disk too small for the image stops before the erase'
+    Assert-Equal (@(Get-LoggedAt 'ERROR') -join '') ('[ERROR] ' + (Get-DeployHardwareCheck -DiskBytes 64GB -ImageBytes 80GB -RamBytes 8GB).Stop) 'plan: the hardware check''s reason is logged'
+
+    # --- What goes on the disk (Deploy-Image.Plan.ps1) ----------------------------------------------------------------
+    $bad = $workgroup.PSObject.Copy()
+    $bad | Add-Member -NotePropertyName Applications -NotePropertyValue @() -Force
+    $bad | Add-Member -NotePropertyName TaskLocation -NotePropertyValue 'Tasks' -Force
+    $bad | Add-Member -NotePropertyName EnableAdministrator -NotePropertyValue $false -Force
+    $plan = [pscustomobject]@{ DriverMatch = [pscustomobject]@{ Status = 'None' }; DriverPack = $null; DriverRoot = Join-Path $root 'Drivers'; AppRoot = Join-Path $root 'Applications' }
+    function Resolve-DeployTasks { @() }
+    function New-UnattendXml { '<unattend/>' }
+    function Test-UnattendXml { 'The product key is not 5x5.' }
+    Reset-Records
+    Assert-Throws { Get-DeployContent -Root $root -Answer $bad -DeployPlan $plan -Hardware $hw -ComputerName 'PC1' } '*Windows would reject these settings*Nothing was erased*' 'content: an unattend Windows would reject stops before the erase'
+    Assert-Equal (@($script:statusCalls | Where-Object { $_.Warning -like 'No driver pack*' }).Count) 1 'content: no driver pack is a dashboard warning'
+    function Test-UnattendXml { }
+    $c = Get-DeployContent -Root $root -Answer $bad -DeployPlan $plan -Hardware $hw -ComputerName 'PC1'
+    Assert-Equal "$($c.DriverPackName)|$($c.UnattendXml)" 'inbox only|<unattend/>' 'content: inbox drivers only, and the unattend that was checked'
+
+    # --- The status share (Deploy-Image.Status.ps1) -------------------------------------------------------------------
+    function wpeutil.exe { }
+    function Resolve-StatusTarget { param([string]$ContentRoot, [string]$SharePath)
+        if ($SharePath) { [pscustomobject]@{ Map = $SharePath; Local = 'R:\Status'; Unc = "$SharePath\Status" } }
+        else { [pscustomobject]@{ Map = $null; Local = "$ContentRoot\Status"; Unc = $null } } }
+    function Mount-NetworkShare { throw 'System error 53: the network path was not found' }
+    $shareSettings = [pscustomobject]@{ share = [pscustomobject]@{ path = '\\imager\Deploy'; user = '' } }
+    Reset-Records
+    $t = Connect-StatusFolder -Root 'E:\' -Settings $shareSettings -SettingsPath 'X:\Deploy\config\deploy-settings.json'
+    Assert-Equal "$($t.Local)|$($t.Unc)" 'E:\\Status|' 'status: a USB deploy keeps its status on the stick when the share is down'
+    Assert-Equal @(Get-LoggedAt 'WARN').Count 1 'status: and says so in the log'
+    $t = Connect-StatusFolder -Root 'Z:' -Settings $shareSettings -SettingsPath 'X:\Deploy\config\deploy-settings.json'
+    Assert-Equal ($null -eq $t) $true 'status: a network deploy with the status share down reports nowhere, and goes on'
+
+    # --- The end of a run (Deploy-Image.Status.ps1) -------------------------------------------------------------------
+    $script:notices = @()
+    function Get-DeployNotifySettings { param($Settings) if ($Settings -and $Settings.PSObject.Properties['notify']) { $Settings.notify } }
+    function Send-DeployNotice { param($Notify, [string]$Subject, [string]$Body) $script:notices += "$Subject|$Body" }
+    $notifySettings = [pscustomobject]@{ notify = [pscustomobject]@{ teamsWebhook = 'https://example.invalid/hook' } }
+    Reset-Records
+    $onStick = Complete-DeployRun -Status 'FAILED' -Failure 'Image not found: E:\Images\Lab.wim' -Root '' -Hardware $hw -Answer $workgroup -Plan $null -Settings $notifySettings -ComputerName 'PC1' -Job $null
+    Assert-Equal "$($script:statusCalls[0].State)|$($script:statusCalls[0].Message)" 'Failed|Image not found: E:\Images\Lab.wim' 'end: a failure reaches the dashboard with its message'
+    Assert-Equal ($script:notices[0] -like 'PC1 (Dell Latitude 5521, serial ABC1234) - Deployment failed in WinPE|Error: Image not found*') $true 'end: and the failure message is sent'
+    Assert-Equal $onStick $false 'end: a failed run waits for no stick'
+    function Send-DeployNotice { throw 'Teams did not answer' }
+    Reset-Records
+    $null = Complete-DeployRun -Status 'FAILED' -Failure 'x' -Root '' -Hardware $hw -Answer $null -Plan $null -Settings $notifySettings -ComputerName '' -Job $null
+    Assert-Equal @(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*message not sent*' }).Count 1 'end: a message that cannot be sent only warns'
+    Reset-Records
+    $jobAnswer = [pscustomobject]@{ Name = 'Lab'; Shutdown = $false; Reboot = $false }
+    $null = Complete-DeployRun -Status 'OK' -Failure $null -Root '' -Hardware $hw -Answer $jobAnswer -Plan ([pscustomobject]@{}) -Settings $null -ComputerName 'PC1' -Job ([pscustomobject]@{ answerFile = 'Lab' })
+    Assert-Equal $jobAnswer.Reboot $true 'end: a PC reimaged from the console restarts by itself'
+    Assert-Equal (@($script:statusCalls | Where-Object { $_.State -eq 'Succeeded' -and $_.Percent -eq 100 }).Count -ge 1) $true 'end: with no first boot reporting the dashboard shows it done'
+
+    # --- Writing the disk (Deploy-Image.Apply.ps1) --------------------------------------------------------------------
+    $script:native = [Collections.Generic.List[string]]::new()
+    function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress)
+        $script:native.Add("$FilePath $($ArgumentList -join ' ')"); throw 'dism.exe exited with code 2' }
+    Reset-Records
+    Add-DeployDrivers -DriverPack 'E:\Drivers\_WinPE\Dell-WinPE' -DriverMatch ([pscustomobject]@{ WinPEFallback = $true }) -DriverPackName '_WinPE\Dell-WinPE' -Hardware $hw
+    Assert-Equal @(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*Not every WinPE driver*' }).Count 1 'drivers: a DISM error on the WinPE fallback drivers only warns (the disk is already erased)'
+    Assert-Throws { Add-DeployDrivers -DriverPack 'E:\Drivers\Dell\Latitude 5521' -DriverMatch ([pscustomobject]@{ Status = 'Matched' }) -DriverPackName 'Dell\Latitude 5521' -Hardware $hw } '*exited with code 2*' 'drivers: a DISM error on the model''s own pack stops the deploy'
+    $script:native.Clear()
+    Add-DeployDrivers -DriverPack '' -DriverMatch $null -DriverPackName 'inbox only' -Hardware $hw
+    Assert-Equal $script:native.Count 0 'drivers: no pack, no DISM'
+
+    $script:slotExited = $false
+    function New-DiskpartScript { 'select disk 0' }
+    function Invoke-Native { param([string]$FilePath, [string[]]$ArgumentList, [switch]$NoThrow) $script:native.Add("$FilePath $($ArgumentList -join ' ')") }
+    function Get-MaxDeploysAtOnce { 2 }
+    function Enter-ImageCopySlot { 'slot-1' }
+    function Exit-ImageCopySlot($Slot) { $script:slotExited = $Slot -eq 'slot-1' }
+    $savedTemp = $env:TEMP; $env:TEMP = $tmp
+    Assert-Throws { Install-DeployImage -Root 'Z:' -Answer ([pscustomobject]@{ DiskNumber = 0; ImageIndex = 1 }) -ImagePath 'Z:\Images\Lab.wim' -Settings $null -StatusTarget ([pscustomobject]@{ Local = 'R:\Status' }) -Hardware $hw } '*exited with code 2*' 'apply: a DISM error stops the deploy'
+    Assert-Equal $script:slotExited $true 'apply: the copy turn is given back even when DISM fails'
+    function Enter-ImageCopySlot { throw 'Slots folder is read-only' }
+    function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress) $script:native.Add("$FilePath $($ArgumentList -join ' ')") }
+    Reset-Records; $script:native.Clear()
+    Install-DeployImage -Root 'Z:' -Answer ([pscustomobject]@{ DiskNumber = 0; ImageIndex = 1 }) -ImagePath 'Z:\Images\Lab.wim' -Settings $null -StatusTarget ([pscustomobject]@{ Local = 'R:\Status' }) -Hardware $hw
+    Assert-Equal "$(@(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*copying now*' }).Count)|$(@($script:native | Where-Object { $_ -like 'dism.exe /Apply-Image*' }).Count)" '1|1' 'apply: no copy turn (slots folder unusable) warns and copies anyway'
+
+    Reset-Records
+    function Get-LanguagePackPlan { [pscustomobject]@{ Missing = @('fr-CA'); Packs = @() } }
+    Add-DeployLanguagePacks -Answer ([pscustomobject]@{ LanguagePacks = @('fr-CA') }) -Root 'E:\'
+    Assert-Equal "$(@(Get-LoggedAt 'WARN').Count)|$(@($script:statusCalls | Where-Object { $_.Warning -like 'Language fr-CA not added*' }).Count)" '1|1' 'languages: a missing language pack warns, Windows still installs'
+
+    $script:bootNext = [pscustomobject]@{ Ok = $false; Message = 'BootNext not set: no Windows Boot Manager entry' }
+    function Invoke-Native { param([string]$FilePath, [string[]]$ArgumentList, [switch]$NoThrow) $script:native.Add($FilePath); if ($NoThrow) { -1073741511 } }
+    function Set-WindowsBootNext { $script:bootNext }
+    function New-DeployedMarker { [pscustomobject]@{} }
+    function Save-JsonFile { }
+    function Protect-StagedItem { }
+    Reset-Records; $script:native.Clear()
+    Write-DeployBootFiles -Hardware $hw -Answer $workgroup -ComputerName 'PC1'
+    Assert-Equal ($script:native -join ',') ('W:\Windows\System32\bcdboot.exe,' + (Join-Path $env:SystemRoot 'System32\bcdboot.exe')) 'boot files: the image''s bcdboot too new for this WinPE falls back to WinPE''s own'
+    Assert-Equal (@(Get-LoggedAt 'WARN') -join "`n") "[WARN] The image's bcdboot failed (exit -1073741511: this WinPE is too old for it, rebuild the boot image with the current ADK); trying WinPE's own bcdboot`n[WARN] BootNext not set: no Windows Boot Manager entry" 'boot files: both problems are warnings with the fix'
+
+    # --- POSTIMAGE tasks (Deploy-Image.Stage.ps1) ---------------------------------------------------------------------
+    function Invoke-TaskPack { [pscustomobject]@{ Status = 'Failed'; ExitCode = 1; Message = 'exit code 1' } }
+    $soft = [pscustomobject]@{ Name = 'Wallpaper'; Phase = 'POSTIMAGE'; Definition = [pscustomobject]@{ stopOnFailure = $false }; Folder = $tmp; Arguments = '' }
+    $hard = [pscustomobject]@{ Name = 'BiosPassword'; Phase = 'POSTIMAGE'; Definition = [pscustomobject]@{ stopOnFailure = $true }; Folder = $tmp; Arguments = '' }
+    Reset-Records
+    Invoke-Phase -Phase 'POSTIMAGE' -Tasks @($soft) -Root 'E:\'
+    Assert-Equal (@($script:statusCalls | Where-Object { $_.Warning -eq 'Task Wallpaper failed' }).Count) 1 'tasks: a failing task warns on the dashboard'
+    Assert-Throws { Invoke-Phase -Phase 'POSTIMAGE' -Tasks @($hard) -Root 'E:\' } '*Task BiosPassword failed: exit code 1*' 'tasks: a task set to stop on failure stops the deploy'
+    function Invoke-TaskPack { throw 'task.json is not valid JSON' }
+    Reset-Records
+    Invoke-Phase -Phase 'POSTIMAGE' -Tasks @($soft) -Root 'E:\'
+    Assert-Equal (@(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*task Wallpaper Failed: task.json is not valid JSON*' }).Count) 1 'tasks: a task that cannot even start is a failure, not a crash'
+}
+finally {
+    if ($null -ne $savedTemp) { $env:TEMP = $savedTemp }
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+Complete-Tests 'All deploy step tests passed.'

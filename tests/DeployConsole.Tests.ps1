@@ -26,7 +26,7 @@ Set-DeployConsole   # no real console here: must not throw
 Assert-Equal (Set-DeployConsoleWindow) $false 'outside WinPE the console window is left alone'
 
 # In WinPE the console is hidden behind the full-screen windows, and comes back when the script stops early or ends.
-$deploySrc = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
+$deploySrc = Get-DeployImageCode
 $hide = $deploySrc.IndexOf('[void](Set-DeployConsoleWindow)'); $unlock = $deploySrc.IndexOf("`nUnlock-DeployMedia")
 Assert-Equal ($hide -gt 0 -and $hide -lt $unlock) $true 'deploy hides the console before the WinPE password prompt'
 Assert-Equal ($deploySrc -match 'trap \{ \[void\]\(Set-DeployConsoleWindow -Show\)') $true 'an error that stops the script shows the console again'
@@ -96,7 +96,7 @@ Assert-Equal (Test-ProgressRaise -Previous $done -Current $done) $false 'not rai
 
 # Deploy-Image.ps1 uses the progress reader for driver injection too, and nothing reads DISM output with
 # File.ReadAllText, which fails while cmd still writes the file.
-$deploy = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
+$deploy = Get-DeployImageCode
 Assert-Equal ($deploy -match "Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList \(Get-AddDriverArgs") $true 'driver injection reports progress'
 Assert-Equal ($deploy -match 'Set-DeployConsole') $true 'deploy sets up the console'
 $common = Get-Content -Raw (Join-Path $repo 'src/DeployCommon.psm1')
