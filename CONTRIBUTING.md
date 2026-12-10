@@ -33,6 +33,12 @@ when the code is right. Treat the Windows CI run, in both shells, as the result.
   unit-testable; scripts and windows stay thin. New tests go in a plain
   `tests\<name>.Tests.ps1` file using `tests\TestHelpers.ps1`, and are picked up
   by `Run-All.ps1` automatically.
+- A big script is split into files it dot-sources, named `<script>.<step>.ps1` next to it (`Deploy-Image.Plan.ps1`)
+  or in `src/Console/Tabs` and `src/Console/Common`. Each part only defines functions (and the `$script:` state
+  they own), so a test can dot-source it alone with stand-ins (`tests/DeploySteps.Tests.ps1`). Text checks read
+  the whole script through `Get-DeployImageCode` / `Get-ConsoleCode` in `tests/TestHelpers.ps1`.
+- **A new Windows program** run from `src` (`& tool.exe`, `-FilePath 'tool.exe'`) goes in `src/Requirements.psm1`
+  and `docs/REQUIREMENTS.md`; CI fails otherwise. One the deploy runs in WinPE is checked before anything is erased.
 - **Never read or write plain password files.** Secrets are typed once and
   stored encrypted (see `src/SecretVault.psm1` and the answer files).
 - Do not edit `src/version.txt`: it is a git `export-subst` placeholder filled

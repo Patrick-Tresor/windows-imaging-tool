@@ -2,6 +2,15 @@
 # shares its scope): the answer file, the target disk, the hardware, the join account, the driver pack, the
 # applications, the tasks and the unattend. A problem found here stops the deploy with nothing erased.
 
+function Assert-WinPETools {
+    # The Windows tools and PowerShell commands this deploy runs (src\Requirements.psm1), checked before anything is
+    # erased: a boot image built without one would otherwise stop halfway, with the disk already wiped.
+    $missing = @(Test-ToolRequirements -Where WinPE)
+    if (-not $missing) { return }
+    foreach ($m in $missing) { Write-DeployLog "This WinPE has no $($m.Name) ($($m.Source)), needed to $($m.Why)." -Level ERROR }
+    throw "This WinPE is missing $(@($missing | ForEach-Object Name) -join ', '). Nothing was erased: rebuild the stick or boot image from the console."
+}
+
 function Resolve-ContentPath([string]$Root, [string]$Path) {
     # Answer file paths are relative to the content root unless they are absolute (Y:\..., \\server\...).
     if ([IO.Path]::IsPathRooted($Path)) { $Path } else { Join-Path $Root $Path }

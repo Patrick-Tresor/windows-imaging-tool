@@ -39,6 +39,7 @@ Import-Module (Join-Path $PSScriptRoot 'RemoteReimage.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImagingAgent.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'FirstBootState.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ToolVersion.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Requirements.psm1') -Force
 
 # The deploy's parts. Dot-sourced, not modules: they share this script's scope (its $script: state and the end-to-end
 # test's stand-ins), and each can be dot-sourced on its own by a test.
@@ -96,6 +97,8 @@ try {
         $statusId = Start-DeployStatus -Folder $statusTarget.Local -Identity $hw -MacAddress $net.MacAddress -IpAddress $net.IpAddress
         Write-DeployLog "Reporting status to $($statusTarget.Local) as $statusId"
     }
+    # Every Windows tool this deploy runs is in this WinPE (a boot image built wrong would otherwise stop halfway).
+    Assert-WinPETools
     # Only UEFI deploys (GPT disk). A PC whose USB stick or network boot started WinPE through CSM/legacy BIOS stops here,
     # before anything is erased.
     if (-not $hw.IsUefi) {

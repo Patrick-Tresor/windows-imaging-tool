@@ -9,7 +9,7 @@ $repo = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
 
 $src = Join-Path $repo 'src'
-foreach ($m in 'JsonFile', 'SecretVault', 'AnswerFile', 'DeployCommon', 'DeployStatus', 'DeployWizard', 'LibraryPack', 'TaskPack') {
+foreach ($m in 'JsonFile', 'SecretVault', 'AnswerFile', 'DeployCommon', 'DeployStatus', 'DeployWizard', 'LibraryPack', 'TaskPack', 'Requirements') {
     Import-Module (Join-Path $src "$m.psm1") -Force -DisableNameChecking
 }
 foreach ($part in 'Secrets', 'Plan', 'Status', 'Apply', 'Stage') { . (Join-Path $src "Deploy-Image.$part.ps1") }
@@ -27,6 +27,18 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ('DeploySteps-' + [guid]::NewGuid().
 New-Item -ItemType Directory -Path $tmp -Force | Out-Null
 if (-not $env:SystemRoot) { $env:SystemRoot = $tmp }   # WinPE's X:\Windows; Linux has none
 try {
+    # --- WinPE's own tools (Deploy-Image.Plan.ps1, src/Requirements.psm1) ---------------------------------------------
+    Reset-Records
+    Assert-Throws { Assert-WinPETools } '*This WinPE is missing*Nothing was erased*' 'tools: a boot image without a needed tool stops before anything is erased'
+    function Test-ToolRequirements { @(Get-ToolRequirements -Where WinPE | Where-Object Name -eq 'bcdboot.exe') }
+    Reset-Records
+    Assert-Throws { Assert-WinPETools } 'This WinPE is missing bcdboot.exe. Nothing was erased: rebuild the stick or boot image from the console.' 'tools: the short line names what is missing'
+    Assert-Equal (@(Get-LoggedAt 'ERROR') -join '') '[ERROR] This WinPE has no bcdboot.exe (WinPE), needed to write the boot files of the new Windows.' 'tools: the log says what it is for'
+    function Test-ToolRequirements { @() }
+    Reset-Records
+    Assert-WinPETools
+    Assert-Equal $script:log.Count 0 'tools: nothing missing, nothing logged'
+
     # --- Passwords (Deploy-Image.Secrets.ps1) -----------------------------------------------------------------------
     $answer = [pscustomobject]@{ Name = 'Staff'; Membership = 'Domain'; Domain = 'corp.local'; JoinUser = 'svc-join'; JoinDomain = ''
         JoinPasswordFile = 'config\secrets\join.txt'; EnableAdministrator = $true; AdminPasswordFile = 'config\secrets\admin.txt'
