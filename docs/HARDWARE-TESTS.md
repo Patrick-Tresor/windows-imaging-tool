@@ -6,6 +6,25 @@ and send the log.
 
 Test PC used so far: Dell Latitude 5521 (Intel VMD on). Add a second maker (HP or Lenovo) when you can.
 
+## v1.0 pass (do this first)
+
+The must-pass list for v1.0. Run it on **one Dell and one HP**, with the stick and the network boot image
+built from the same `main` (download it fresh). Tick each line for both PCs; the numbers point to the full
+test further down. When a line fails, stop, use **Copy logs** (WinPE) or send `C:\Windows\Temp\FirstBoot.log`
+and `DeployResult.txt` (Windows), and note which line failed.
+
+| Step | What to do | Pass when | Full test |
+|------|------------|-----------|-----------|
+| 1 | Download `main`, open the console, Media tab: build a USB stick with a WinPE password | "USB media ready"; the console header and the WinPE wizard show the same version | 1.1, 1.14 |
+| 2 | Boot the PC from the stick, deploy a domain answer file with apps and tasks | The internal disk is the target (not the stick); "Join account ... signed in" before the erase; PC restarts into Windows, not WinPE | 1.2-1.5, 1.7 |
+| 3 | Wait for first boot to finish | PC is in the domain; apps installed and tasks ran (`FirstBoot.log`, `Task-*.log`); `DeployResult.txt` says Ready | 1.8, 3.4 |
+| 4 | Dashboard on the console PC | The PC shows with Result Ready (live if the network share is set, or after plugging the stick back in) | 2.3a or 2.3b, 3.4 |
+| 5 | Network deploy: Media tab, **WinPE only** stick (content root = the server share), boot it with a cable, deploy | "Using network content at Z:\"; the same results as steps 2-4 | 1.16, 2.1 |
+| 6 | Computers tab: Search, find the PC | It is listed with OU and OS; the Agent column fills in within a few minutes | 2.5, 2.11 |
+| 7 | Computers tab: **Reimage...** that PC (the network boot image is built first if needed) | It restarts into WinPE by itself, deploys with no questions, keeps its OU, comes back in the domain; the Dashboard shows Ready | 2.6, 2.7 |
+
+All 7 steps green on both PCs = v1.0. Everything below is extra and does not hold v1.0 back.
+
 ## 1. USB stick (offline)
 
 | # | Test | Pass when |
