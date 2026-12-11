@@ -151,7 +151,8 @@ function Set-WindowsBootNext { param([string]$SystemDrive) Add-E2ECall "bootnext
     foreach ($f in 'FirstBoot.ps1', 'DeployStatus.psm1', 'PostDeployChecks.psm1', 'AppPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1', 'FirstBootState.psm1', 'JsonFile.psm1', '.firstboot-state', 'Apps\E2E-App\app.json', 'deployed.json') {
         Assert-Equal (Test-Path (Join-Path 'W:\Temp' $f)) $true "staged: C:\Temp\$f"
     }
-    Assert-Equal ((Get-Content -Raw 'W:\Windows\Setup\Scripts\SetupComplete.cmd') -match 'C:\\Temp\\FirstBoot\.ps1') $true 'SetupComplete.cmd starts first boot'
+    $setupComplete = @(Get-Content -LiteralPath 'W:\Windows\Setup\Scripts\SetupComplete.cmd')
+    Assert-Equal ($setupComplete -join '|') '@echo off|schtasks.exe /Run /TN "ImagingTool\FirstBoot"' 'SetupComplete.cmd requests the task and returns without running installers'
     Assert-Equal (Test-Path 'W:\ProgramData\ImagingTool\Clear-UnattendPasswords.ps1') $true 'the unattend password cleanup is staged'
     Assert-Equal (Test-Path 'W:\ProgramData\ImagingTool\ScriptLog.psm1') $true 'with the log writer it imports'
     Assert-Equal (@(Get-ChildItem (Join-Path $root 'Logs') -Filter "${serial}_*_OK.log").Count) 1 'Deploy.log copied to the content root''s Logs as OK'
@@ -167,8 +168,11 @@ function Set-WindowsBootNext { param([string]$SystemDrive) Add-E2ECall "bootnext
     $runner = Join-Path $base 'Run-FirstBoot.ps1'
     @'
 function schtasks.exe { $global:LASTEXITCODE = 0 }
-function Get-ItemProperty { param($Path, $Name) }
-& 'W:\Temp\FirstBoot.ps1'
+function Get-ItemProperty {
+    param($Path, $Name)
+    if ($Path -eq 'HKLM:\SYSTEM\Setup') { [pscustomobject]@{ SystemSetupInProgress = 0; OOBEInProgress = 0 } }
+}
+& 'W:\Temp\FirstBoot.ps1' -FromTask
 exit $LASTEXITCODE
 '@ | Set-Content -LiteralPath $runner -Encoding ascii
     $savedWinDir = $env:WINDIR

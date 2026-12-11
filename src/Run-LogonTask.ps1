@@ -6,8 +6,16 @@
     C:\ProgramData\ImagingTool\Tasks. Runs as the user who logs on, with the task's timeout and success codes,
     and logs to C:\Windows\Temp\Task-<name>-<user>.log (the user's %TEMP% when that folder can't be written).
 #>
-param([Parameter(Mandatory)][int]$Index)
+param([Parameter(Mandatory)][int]$Index, [switch]$AfterFirstBoot)
 $ErrorActionPreference = 'Continue'
+# Give Windows its first-logon command back promptly if the task has to wait for first boot.
+$pending = Join-Path $PSScriptRoot 'firstboot.pending'
+if (-not $AfterFirstBoot -and (Test-Path -LiteralPath $pending)) {
+    $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Index $Index -AfterFirstBoot"
+    Start-Process -FilePath powershell.exe -ArgumentList $arguments -WindowStyle Hidden -ErrorAction Stop
+    exit 0
+}
+while (Test-Path -LiteralPath $pending) { Start-Sleep -Seconds 5 }
 Import-Module (Join-Path $PSScriptRoot 'TaskPack.psm1') -Force
 # Assigned first: Windows PowerShell 5.1's ConvertFrom-Json writes a JSON array as one object, so @(...) around
 # the pipeline would wrap it again.

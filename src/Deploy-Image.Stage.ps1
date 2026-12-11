@@ -96,8 +96,8 @@ function Write-DeployUnattend($Answer, [string]$ComputerName, [string]$UnattendX
 }
 
 function Copy-FirstBootContent([string]$Root, $Answer, [string]$ComputerName, $DeployPlan, $Content, $Hardware, $Settings, $StatusTarget, [string]$StatusId, [string]$ToolVersionText, [datetime]$Started) {
-    # 5. First boot: applications and FIRSTBOOT tasks run as SYSTEM from SetupComplete.cmd. Returns the first boot plan
-    # (C:\Temp\firstboot.json).
+    # 5. Applications and FIRSTBOOT tasks run as SYSTEM after Windows Setup finishes.
+    # Returns the first boot plan (C:\Temp\firstboot.json).
     $apps = $Content.Apps; $deployTasks = $Content.Tasks; $driverPackName = $Content.DriverPackName
     $logonPlan = @(New-LogonTaskPlan -Tasks $deployTasks)
     Set-DeployStatus -Step 'Staging applications' -Percent 82
@@ -123,6 +123,7 @@ function Copy-FirstBootContent([string]$Root, $Answer, [string]$ComputerName, $D
         $logonDir = 'W:\ProgramData\ImagingTool\Tasks'
         Copy-Item (Join-Path $PSScriptRoot 'Run-LogonTask.ps1'), (Join-Path $PSScriptRoot 'TaskPack.psm1'), (Join-Path $PSScriptRoot 'LibraryPack.psm1') $logonDir -Force
         Save-JsonFile -Path (Join-Path $logonDir 'logon-tasks.json') -InputObject $logonPlan -Depth 8
+        New-Item -Path (Join-Path $logonDir 'firstboot.pending') -ItemType File -Force | Out-Null
     }
     Copy-Item (Get-FirstBootFileNames -Scripts | ForEach-Object { Join-Path $PSScriptRoot $_ }) 'W:\Temp\'
     # Removes the passwords from unattend.xml once OOBE is over (FirstBoot.ps1 sets up the logon task that runs it).
@@ -173,7 +174,8 @@ function Copy-FirstBootContent([string]$Root, $Answer, [string]$ComputerName, $D
     Set-Content -Path 'W:\Temp\firstboot.lock' -Value '' -Encoding ascii
     foreach ($f in Get-FirstBootFileNames | Where-Object { $_ -ne 'deployed.json' }) { Protect-StagedItem -Path "W:\Temp\$f" }
     New-Item -ItemType Directory -Path 'W:\Windows\Setup\Scripts' -Force | Out-Null
-    "@echo off`r`npowershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Temp\FirstBoot.ps1`r`n" |
+    # Return to Windows Setup as soon as the task is requested. An interrupted installer must not interrupt Setup.
+    @('@echo off', (Get-FirstBootTaskCommand -Run)) |
         Set-Content -Path 'W:\Windows\Setup\Scripts\SetupComplete.cmd' -Encoding ascii
     $plan
 }

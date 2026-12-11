@@ -235,19 +235,20 @@ try {
     $plain = $default.PSObject.Copy(); $plain.Tasks = @([pscustomobject]@{ Phase = 'FIRSTBOOT'; Script = ''; Command = 'echo hi' })
     Assert-Equal (@(Test-AnswerFile $plain | Where-Object { $_ -like "*'echo hi' is a plain command*" }).Count) 1 'a plain command in an older answer file is refused, with what to do'
     # Windows skips SetupComplete.cmd with an OEM product key (the Dell 5521's firmware key): no app or FIRSTBOOT task ran.
-    # Specialize creates a startup task as the backup start, on every PC.
+    # Specialize creates the same task that SetupComplete.cmd requests.
     $task = { param($doc) @($doc.SelectNodes('//u:settings[@pass="specialize"]//u:RunSynchronousCommand/u:Path', $ns) | Where-Object { $_.InnerText -like 'schtasks.exe /Create*' }) }
     $tu = @(& $task $u); $tw = @(& $task $wg)
     Assert-Equal "$($tu.Count)|$($tw.Count)" '1|1' 'every unattend creates the first boot startup task'
     Assert-Equal ($tu[0].InnerText -like "*/TN `"ImagingTool\FirstBoot`"*/RU SYSTEM*C:\Temp\FirstBoot.ps1 -FromTask*") $true 'the task runs FirstBoot.ps1 -FromTask as SYSTEM'
+    Assert-Equal (Get-FirstBootTaskCommand -Run) 'schtasks.exe /Run /TN "ImagingTool\FirstBoot"' 'SetupComplete requests the task created in specialize'
     $orders = @($u.SelectNodes('//u:settings[@pass="specialize"]//u:RunSynchronousCommand/u:Order', $ns) | ForEach-Object InnerText) -join ','
     Assert-Equal $orders '1,2' 'specialize commands are numbered in order'
     Assert-Equal ($fbText.Contains("`$taskName = 'ImagingTool\FirstBoot'")) $true 'FirstBoot.ps1 deletes the same task the unattend creates'
-    Assert-Equal ($fbText -match "Get-FirstBootLock") $true 'FirstBoot.ps1 takes a lock so SetupComplete.cmd and the task never both install'
+    Assert-Equal ($fbText -match "Get-FirstBootLock") $true 'FirstBoot.ps1 takes a lock so overlapping starts never install twice'
     # Staging is in C:\Temp (Patrick, 2026-11-04), which can hold other files: first boot removes only what it staged.
     Assert-Equal ($fbText.Contains('rd /s /q `"$deployDir`"')) $false 'first boot does not delete the whole C:\Temp folder'
     $dpText = Get-DeployImageCode
-    Assert-Equal "$($dpText -match 'W:\\Deploy\\')|$($dpText -match '-File C:\\Temp\\FirstBoot\.ps1')" 'False|True' 'deploy stages first boot in C:\Temp'
+    Assert-Equal "$($dpText -match 'W:\\Deploy\\')|$($tu[0].InnerText -match '-File C:\\Temp\\FirstBoot\.ps1')" 'False|True' 'deploy stages first boot in C:\Temp'
 
     # Applications.
     $apps = Join-Path $tmp 'Applications'

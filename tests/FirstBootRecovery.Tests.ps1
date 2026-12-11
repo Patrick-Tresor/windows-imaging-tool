@@ -15,11 +15,14 @@ $planPath = Join-Path $stage 'firstboot.json'
 $log = Join-Path $windows 'Temp\FirstBoot.log'
 $shell = (Get-Process -Id $PID).Path
 $runner = Join-Path $fixture 'Run-FirstBoot.ps1'
+$logonDir = Join-Path $programData 'ImagingTool\Tasks'
+$pending = Join-Path $logonDir 'firstboot.pending'
 
 try {
-    foreach ($dir in $stage, "$stage\.firstboot-state", "$windows\Temp", $programData) {
+    foreach ($dir in $stage, "$stage\.firstboot-state", "$windows\Temp", $logonDir) {
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
     }
+    New-Item -ItemType File -Path $pending | Out-Null
     Copy-Item (Get-FirstBootFileNames -Scripts | ForEach-Object { Join-Path $src $_ }) $stage
     '{}' | Set-Content -LiteralPath $progressPath -Encoding ascii
 
@@ -50,7 +53,20 @@ $env:WINDIR = Join-Path $PSScriptRoot 'Windows'
 $env:ProgramData = Join-Path $PSScriptRoot 'ProgramData'
 $env:IMAGING_TEST_ROOT = $PSScriptRoot
 $env:IMAGING_TEST_INTERRUPT = [int]$Interrupt.IsPresent
-function Get-ItemProperty { param($Path, $Name) }
+$script:setupPolls = 0
+function Get-ItemProperty {
+    param($Path, $Name)
+    if ($Path -eq 'HKLM:\SYSTEM\Setup') {
+        $script:setupPolls++
+        [pscustomobject]@{ SystemSetupInProgress = [int]($script:setupPolls -eq 1); OOBEInProgress = [int]($script:setupPolls -eq 2) }
+    }
+}
+function Start-Sleep {
+    param($Seconds)
+    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'AfterRestart.txt')) { throw 'An installer ran while Windows Setup was active.' }
+    if ($Seconds -ne 30) { throw "Unexpected wait: $Seconds" }
+    Add-Content -LiteralPath (Join-Path $PSScriptRoot 'setup-waits.txt') -Value $Seconds
+}
 function schtasks.exe {
     Add-Content -LiteralPath (Join-Path $env:IMAGING_TEST_ROOT 'scheduler.txt') -Value ($args -join ' ')
     $global:LASTEXITCODE = 0
@@ -68,6 +84,7 @@ exit $LASTEXITCODE
     Assert-Equal ($checkpoint.started -join ',') 'app:1,app:2' 'the installer in progress is recorded'
     Assert-Equal (Test-Path (Join-Path $fixture 'scheduler.txt')) $false 'the interrupted run leaves the recovery task available'
     Assert-Equal (Test-Path (Join-Path $fixture 'AfterRestart.txt')) $false 'the later installer has not run'
+    Assert-Equal (Test-Path -LiteralPath $pending) $true 'first-logon tasks are held while first boot is unfinished'
 
     $saved = [IO.File]::ReadAllBytes($progressPath)
     $broken = '{"runs":1,"started":['
@@ -89,6 +106,7 @@ exit $LASTEXITCODE
     $code = $LASTEXITCODE
     if ($code -ne 0) { Write-Host ($out | Out-String); Write-Host (Get-Content -Raw $log) }
     Assert-Equal $code 0 'the startup task entry point completes after the checkpoint is restored'
+    Assert-Equal (@(Get-Content -LiteralPath (Join-Path $fixture 'setup-waits.txt')).Count) 4 'both recovery starts wait for Setup and OOBE to finish'
     $checkpoint = Read-FirstBootProgress -Path $progressPath
     Assert-Equal $checkpoint.runs 2 'only runs with readable checkpoints count'
     Assert-Equal (($checkpoint.appResults | ForEach-Object { "$($_.name)=$($_.status)" }) -join ',') 'BeforeRestart=Installed,Interrupted=Failed,AfterRestart=Installed' 'recovery preserves finished work, reports the interrupted installer, and runs the later installer'
@@ -97,6 +115,7 @@ exit $LASTEXITCODE
     }
     Assert-Equal ('finished' -in $checkpoint.done) $true 'the completion checkpoint is durable'
     Assert-Equal (Test-Path $planPath) $false 'recovery removes the plan after completion'
+    Assert-Equal (Test-Path -LiteralPath $pending) $false 'recovery releases first-logon tasks after completion'
     Assert-Equal (Get-Content (Join-Path $fixture 'scheduler.txt')) '/Delete /TN ImagingTool\FirstBoot /F' 'recovery removes the startup task after completion'
     $result = Get-Content -Raw (Join-Path $windows 'Temp\DeployResult.txt')
     Assert-Equal ($result -match 'Applications\s+2 of 3 installed') $true 'the final result includes every app outcome'
