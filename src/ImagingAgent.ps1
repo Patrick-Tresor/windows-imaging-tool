@@ -6,7 +6,7 @@
     Runs as SYSTEM from the scheduled task ImagingTool\Agent (at startup, and every 15 minutes in case it stopped),
     from C:\ProgramData\ImagingTool\Agent (administrators and SYSTEM only). Deploy-Image.ps1 puts it there with
     agent.json; FirstBoot.ps1 runs it once with -Register to make the task. The console can also put it on a PC that
-    was imaged before (Computers tab, Install agent).
+    was imaged before (Computers tab, Reinstall agent).
     Every checkInSeconds (agent.json, 30 by default) it writes Status\Agents\<serial>.json on the share; every 5
     seconds it looks for Status\Agents\Jobs\<serial>\job.json and runs it if the console signed it for this PC
     (ImagingAgent.psm1), so the console sees it and its jobs start close to real time. Every 5 minutes, while the deploy result says BitLocker is off, it checks again and
@@ -165,7 +165,7 @@ function Send-CheckIn {
     $script:lastCheckIn = Get-Date
     # A problem building the record is logged (once) and tried again at the next check-in: the agent keeps running.
     $record = try { New-AgentCheckIn -Identity $identity -Network $net -Deploy $deploy -AgentId $state.agentId -AgentVersion $script:agentVersion -AgentCode $script:agentCode -KeyIds $script:keyIds -InstallId $installId -CheckInSeconds $every `
-        -Account $script:account -AccountSid $script:accountSid -Os $(if ($os) { "$($os.Caption) $($os.Version)".Trim() }) -UserSignedIn "$($cs.UserName)" `
+        -Account $script:account -AccountSid $script:accountSid -OU (Get-AgentComputerOU) -Os $(if ($os) { "$($os.Caption) $($os.Version)".Trim() }) -UserSignedIn "$($cs.UserName)" `
         -BootTime $(if ($os) { $os.LastBootUpTime }) -FreeC $free -Result (Get-DeployResultLine) -Job $state.lastJob -UserFiles $script:userFiles -Health $script:health -Patch $script:patch -ErrorAction Stop
     } catch {
         $m = "Could not make the check-in: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"

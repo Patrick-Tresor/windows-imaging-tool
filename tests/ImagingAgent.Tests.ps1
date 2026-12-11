@@ -105,13 +105,13 @@ try {
     Assert-Equal (Format-AgentLastSeen -LastSeen $now -Now $now.AddHours(3)) '3 h ago' 'hours'
     Assert-Equal (Format-AgentLastSeen -LastSeen $now -Now $now.AddDays(1).AddHours(-1)) "Yesterday 15:00" 'yesterday'
 
-    # The Computers tab's one Agent column: a PC whose WinRM and file sharing are blocked is reimaged through its agent.
-    $view = Get-AgentRowView -Check ([pscustomobject]@{ Online = $false; State = 'No access'; Detail = 'blocks WinRM' }) -Agent $pc1 -Name 'PC01'
-    Assert-Equal $view.Agent 'Agent old, seen 4 min ago' 'an agent from before updates: old (Install agent once), and when it last checked in'
-    Assert-Equal ($view.AgentDetail -match 'Staff-W11' -and $view.AgentDetail -match 'Result: Ready' -and $view.AgentDetail -match 'blocks WinRM') $true 'the tooltip has the image, the deploy result and the network check'
+    # The Computers tab's one Agent column (the tab lists only PCs whose agent checks in).
+    $view = Get-AgentRowView -Agent $pc1 -Name 'PC01'
+    Assert-Equal $view.Agent 'Agent old, seen 4 min ago' 'an agent from before updates: old (Reinstall agent once), and when it last checked in'
+    Assert-Equal ($view.AgentDetail -match 'Staff-W11' -and $view.AgentDetail -match 'Result: Ready') $true 'the tooltip has the image and the deploy result'
     $pc1v = $pc1.PSObject.Copy(); $pc1v.agentVersion = 'v1.35'; $pc1v | Add-Member -NotePropertyName agentCode -NotePropertyValue 'c1' -Force
-    Assert-Equal (Get-AgentRowView -Check $null -Agent $pc1v -Name 'PC01' -CurrentCode 'c1').Agent 'v1.35, seen 4 min ago' 'the Agent column: its version (v1.x) and when it last checked in'
-    Assert-Equal (Get-AgentRowView -Check $null -Agent $pc1v -Name 'PC01' -CurrentCode 'c2').Agent 'v1.35 updating, seen 4 min ago' 'an agent the console is updating'
+    Assert-Equal (Get-AgentRowView -Agent $pc1v -Name 'PC01' -CurrentCode 'c1').Agent 'v1.35, seen 4 min ago' 'the Agent column: its version (v1.x) and when it last checked in'
+    Assert-Equal (Get-AgentRowView -Agent $pc1v -Name 'PC01' -CurrentCode 'c2').Agent 'v1.35 updating, seen 4 min ago' 'an agent the console is updating'
     # TES: an agent that trusts another console key refuses every job from this one.
     $keyed = New-AgentCheckIn -Identity $identity -AgentId 'agent-1' -KeyIds @('aaaaaaaaaaaa') -Now $now
     Assert-Equal (@($keyed.keyIds) -join ',') 'aaaaaaaaaaaa' 'a check-in says which console keys the agent trusts'
@@ -124,34 +124,22 @@ try {
     $oldRefused.job.message = 'it expired'
     Assert-Equal (Test-AgentKeyMismatch -Agent $oldRefused -KeyId 'bbbbbbbbbbbb') $false 'an old agent that refused a job for another reason'
     $pcKey = $pc1v.PSObject.Copy(); $pcKey | Add-Member -NotePropertyName keyIds -NotePropertyValue @('aaaaaaaaaaaa') -Force
-    $view = Get-AgentRowView -Check $null -Agent $pcKey -Name 'PC01' -CurrentCode 'c2' -KeyId 'bbbbbbbbbbbb'
+    $view = Get-AgentRowView -Agent $pcKey -Name 'PC01' -CurrentCode 'c2' -KeyId 'bbbbbbbbbbbb'
     Assert-Equal $view.Agent 'v1.35 other key, seen 4 min ago' 'the Agent column says the agent has another console key'
     Assert-Equal ($view.AgentDetail -match 'another console key') $true 'and the tooltip says what to do'
-    Assert-Equal (Get-AgentRowView -Check $null -Agent $pcKey -Name 'PC01' -CurrentCode 'c1' -KeyId 'aaaaaaaaaaaa').Agent 'v1.35, seen 4 min ago' 'an agent with this console key'
+    Assert-Equal (Get-AgentRowView -Agent $pcKey -Name 'PC01' -CurrentCode 'c1' -KeyId 'aaaaaaaaaaaa').Agent 'v1.35, seen 4 min ago' 'an agent with this console key'
     $consoleText = (Get-ConsoleCode)
-    Assert-Equal ($consoleText -match '\$noAgent = @\(\$rows \| Where-Object \{ -not \$_.HasAgent \}\) \+ \$otherKey') $true 'Reimage installs the agent again first on a PC with another console key'
+    Assert-Equal ($consoleText -match '\$noAgent = \$otherKey') $true 'Reimage installs the agent again first on a PC with another console key'
     Assert-Equal ($console -match 'Test-AgentKeyMismatch -Agent \$agent') $true 'the reimage stops with a clear reason on a PC with another console key'
     $pc1v.agentVersion = 'abc1234 (2026-11-26 10:00)'
-    Assert-Equal (Get-AgentRowView -Check $null -Agent $pc1v -Name 'PC01' -CurrentCode 'c1').Agent 'abc1234, seen 4 min ago' 'a commit shows without its date'
-    $view = Get-AgentRowView -Check ([pscustomobject]@{ Online = $true; State = 'Yes'; Detail = 'WinRM answers' }) -Agent $null -Name 'PC03'
-    Assert-Equal "$($view.Agent)|$($view.AgentDetail -match 'Install agent')" 'None, PC online|True' 'no agent, PC on: Install agent can reach it'
-    Assert-Equal (Get-AgentRowView -Check $null -Agent $null -Name 'PC04' -Checking).Agent 'None, checking...' 'no agent while the network check runs'
-    Assert-Equal (Get-AgentRowView -Check ([pscustomobject]@{ Online = $false; State = 'No answer'; Detail = 'x' }) -Agent $null -Name 'PC05').Agent 'None, PC off' 'no agent, PC off'
-    $view = Get-AgentRowView -Check $null -Agent (Find-AgentCheckIn -CheckIns $rows -ComputerName 'PC02') -Name 'PC02'
+    Assert-Equal (Get-AgentRowView -Agent $pc1v -Name 'PC01' -CurrentCode 'c1').Agent 'abc1234, seen 4 min ago' 'a commit shows without its date'
+    Assert-Equal (Get-AgentRowView -Agent $null -Name 'PC04').Agent 'None' 'no check-in: None'
+    $view = Get-AgentRowView -Agent (Find-AgentCheckIn -CheckIns $rows -ComputerName 'PC02') -Name 'PC02'
     Assert-Equal ($view.Agent -like '*, off (seen *)') $true 'an agent that stopped checking in shows as off'
     $info = ConvertTo-AgentTargetInfo $pc1
     Assert-Equal "$($info.Firmware)|$($info.Serial)|$($info.FreeC)" "UEFI|abc123|$(50GB)" 'a check-in reads like the network check of a PC'
     Import-Module (Join-Path $repo 'src/RemoteReimage.psm1') -Force
     Assert-Equal (@(Test-RemoteTarget -Info $info -ExpectedName 'PC01').Count) 0 'so the same checks run before a reimage'
-    # GWHZLG3: DNS gave 10.10.64.51, its agent reported 10.10.2.1. The network fallback tries the agent's first.
-    $known = Get-AgentKnownAddresses -CheckIns $rows -Targets @([pscustomobject]@{ Name = 'PC01'; Address = 'pc01.corp.local' }, [pscustomobject]@{ Name = 'PC09'; Address = 'PC09' })
-    Assert-Equal "$($known.Keys -join ',')|$($known['pc01.corp.local'] -join ',')" 'pc01.corp.local|10.1.2.34,192.168.56.1' 'the addresses its agent reported, by the address the console uses'
-    Assert-Equal ($((Get-ConsoleCode)) -match 'Get-RemoteOnlineState[^\r\n]*-KnownAddress') $true 'the Computers tab checks the network with them'
-    # Only PCs without an agent checking in get the network check: PC01 checks in, PC02's agent stopped, PC09 has none.
-    $toCheck = @(Select-RowsWithoutAgent -Rows @([pscustomobject]@{ Name = 'PC01'; Address = 'pc01' }, [pscustomobject]@{ Name = 'PC02'; Address = 'pc02' }, [pscustomobject]@{ Name = 'PC09'; Address = 'pc09' }) -CheckIns $rows)
-    Assert-Equal ($toCheck.Name -join ',') 'PC02,PC09' 'the network check skips PCs whose agent checks in'
-    Assert-Equal (@(Select-RowsWithoutAgent -Rows @() -CheckIns $rows).Count) 0 'no rows, nothing to check'
-    Assert-Equal ($((Get-ConsoleCode)) -match 'Select-RowsWithoutAgent -Rows \$script:adRows') $true 'the Computers tab checks only those'
 
     # A PC the console can't reach installs the agent itself from <share>\Agent.
     $pub = Join-Path $root 'share/Agent'
@@ -518,12 +506,20 @@ $start = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Start-RemoteReimage
 Assert-Equal ($start -match 'New-AgentJob' -and $start -notmatch 'Invoke-LocalDiskBoot|Get-RemoteComputerInfo|Start-PcOverNetwork') $true 'reimage goes through the agent only, never over WinRM or the admin share'
 Assert-Equal ($start -match "Not reimaged: it has no agent") $true 'a PC without an agent is skipped, with nothing changed on it'
 $console = (Get-ConsoleCode)
-Assert-Equal ($console -match 'Start-AgentInstall -Rows \$noAgent') $true 'Reimage installs the agent first on a PC without one'
+Assert-Equal ($console -match 'Start-AgentInstall -Rows \$noAgent') $true 'Reimage installs the agent again first on a PC whose agent has another key'
+Assert-Equal ($console -match '\$rows = @\(\$rows \| Where-Object \{ \$_\.HasAgent \}\)') $true 'Reimage leaves out a PC whose agent is not checking in now'
 Assert-Equal ($console -match 'if \(\$script:bootBuilding -or \$p\.WaitingAgent\) \{ return \}') $true 'and starts the reimage only once the agent install and the boot image build are both done'
 Assert-Equal ($console -match 'Find-AgentCheckIn -(?:CheckIns|Index) \$\w+ -ComputerName \$_\.Name; \$a -and \$a\.Online') $true 'only the PCs whose agent checks in then are reimaged'
-Assert-Equal ($console -match "is not a computer in Active Directory: reimage it from the USB stick") $true 'a PC outside the domain is not listed (USB stick)'
+Assert-Equal ($console -match 'function Get-AgentComputerRows' -and $console -match '\$script:adRows = @\(Get-AgentComputerRows \$checkIns\)') $true 'the Computers tab lists the PCs whose agent checks in'
+Assert-Equal ($console -match 'ActiveDirectory|Get-AdComputers|Search-AdComputers|TxtAdServer') $false 'and nothing reads Active Directory (Patrick, 2026-12-11)'
+Assert-Equal (Test-Path -LiteralPath (Join-Path $repo 'src/ActiveDirectory.psm1')) $false 'the Active Directory module is gone'
+Assert-Equal "$(ConvertTo-ComputerOU 'CN=PC01,OU=Laptops,OU=Sales,DC=corp,DC=local')|$(ConvertTo-ComputerOU 'CN=PC02,CN=Computers,DC=corp,DC=local')|$(ConvertTo-ComputerOU '')" 'OU=Laptops,OU=Sales,DC=corp,DC=local||' 'the agent reports the OU its PC is in (not the Computers container)'
+Assert-Equal "$(ConvertTo-ComputerOU 'CN=PC\,3,OU=Smith\, John,DC=corp,DC=local')" 'OU=Smith\, John,DC=corp,DC=local' 'an escaped comma stays in its part'
+Assert-Equal ((New-AgentCheckIn -Identity ([pscustomobject]@{ serial = 'OU1' }) -AgentId 'a' -OU 'OU=Lab,DC=corp,DC=local').ou) 'OU=Lab,DC=corp,DC=local' 'the check-in carries it'
+Assert-Equal ((Get-Content -Raw -LiteralPath (Join-Path $repo 'src/ImagingAgent.ps1')) -match '-OU \(Get-AgentComputerOU\)') $true 'the agent sends it with every check-in'
+Assert-Equal ($console -match "ou = \$_\.JoinOU") $true 'Reimage joins the PC back into that OU'
 Assert-Equal ($console -match "'-StatusFolder'.*'-KeyRoot'") $true 'the console tells the reimage where the agents check in and which key signs'
-Assert-Equal ($console -match 'Install-RemoteAgent\.ps1') $true 'Install agent puts it on PCs imaged before'
+Assert-Equal ($console -match 'Install-RemoteAgent\.ps1') $true 'Reinstall agent puts it on a PC again'
 $xaml = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Console/MainWindow.xaml')
 Assert-Equal ($xaml -match 'Header="Agent" Binding="\{Binding Agent\}"') $true 'the Computers grid has an Agent column'
 Assert-Equal ($xaml -match 'Header="(Online|Agent version)"') $false 'and no Online or Agent version column: the Agent column says it all'

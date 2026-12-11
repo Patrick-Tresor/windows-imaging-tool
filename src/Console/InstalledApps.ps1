@@ -33,7 +33,7 @@ function Show-InstalledAppsDialog {
     $v.BtnClose.Add_Click({ $win.Close() })
     # Install an app: this window closes and the console sends the agent job (Send-AdAgentJob), as the right-click does.
     $v.BtnInstallApp.IsEnabled = [bool]$HasAgent
-    if (-not $HasAgent) { $v.BtnInstallApp.ToolTip = 'This PC has no agent checking in now: turn it on, or Install agent first (right-click the PC).' }
+    if (-not $HasAgent) { $v.BtnInstallApp.ToolTip = 'This PC has no agent checking in now: turn it on, or Reinstall agent first (right-click the PC).' }
     [Windows.Controls.ToolTipService]::SetShowOnDisabled($v.BtnInstallApp, $true)
     $v.BtnInstallApp.Add_Click({ $state.Next = 'installapps'; $win.Close() })
     $v.BtnCopy.Add_Click({
@@ -50,7 +50,7 @@ function Show-InstalledAppsDialog {
         $state.Programs = @($list.Programs)
         $v.TxtSource.Text = "From the list its agent sent$(if ($list.CheckedAt) { " at $($list.CheckedAt.ToString('yyyy-MM-dd HH:mm'))" }) (every 6 hours)."
     } else {
-        $v.TxtSource.Text = $(if ($HasAgent) { 'Its agent has not sent a list yet (it sends one every 6 hours).' } else { 'This PC has no agent, so there is no list. Install agent first (right-click the PC).' })
+        $v.TxtSource.Text = $(if ($HasAgent) { 'Its agent has not sent a list yet (it sends one every 6 hours).' } else { 'This PC has no agent, so there is no list. Reinstall agent first (right-click the PC).' })
     }
     & $show
     $win.Add_ContentRendered({ $v.TxtFilter.Focus() | Out-Null })

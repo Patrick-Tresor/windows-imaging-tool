@@ -282,10 +282,8 @@ function Show-DashPcOnComputers {
     if (-not $r -or -not $r.ComputerName) { return }
     $name = "$($r.ComputerName)".ToUpperInvariant()
     $ui.Tabs.SelectedItem = $ui.TabComputers
-    if (@($script:rowsAd | Where-Object Name -eq $name)) { Select-AdRow $name; return }
-    # Not listed yet: searched in the background, selected when the list shows.
-    $ui.TxtAdSearch.Text = $name
-    Search-AdComputers -Select $name
+    if (-not @($script:rowsAd | Where-Object Name -eq $name)) { Show-AdRows }
+    Select-AdRow $name
 }
 
 $ui.GridDash.Add_SelectionChanged({
@@ -393,14 +391,9 @@ $ui.Tabs.Add_SelectionChanged({
         # No Refresh or Check again buttons: the sticks and the ADK are looked at each time the tab opens.
         try { Update-UsbDisks; Update-AdkStatus | Out-Null } catch { Set-Status "Refresh failed: $($_.Exception.Message)" }
     }
-    if ($e.OriginalSource -eq $ui.Tabs -and $ui.Tabs.SelectedItem -eq $ui.TabComputers -and -not $script:adAutoTried) {
-        # Once per console session, after the tab has painted.
-        $script:adAutoTried = $true
-        # Priority first: BeginInvoke(action, 'Background') passes 'Background' as an argument to the action, which
-        # takes none, and WPF then stops the console with 'Parameter count mismatch'.
-        [void]$window.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Background, [action]{
-            try { Invoke-AdAutoConnect } catch { Set-Status "Could not connect to Active Directory by itself: $($_.Exception.Message)" }
-        })
+    if ($e.OriginalSource -eq $ui.Tabs -and $ui.Tabs.SelectedItem -eq $ui.TabComputers) {
+        # The PCs whose agent checks in, read again each time the tab opens (no Active Directory).
+        try { Show-AdRows } catch { Set-Status "Refresh failed: $($_.Exception.Message)" }
     }
 })
 # An error in a timer or a queued UI callback (not a button, which runs through Invoke-Safely) would otherwise
@@ -416,4 +409,4 @@ $window.Dispatcher.Add_UnhandledException({
 $window.Add_Closing({ $script:ConsoleClosing = $true })
 $window.Add_Closed({ Close-ProgressHub; Close-ConsoleCalls })
 $window.Add_Closed({ if ($script:dashNotifyIcon) { try { $script:dashNotifyIcon.Visible = $false; $script:dashNotifyIcon.Dispose() } catch { } } })
-$window.Add_Closed({ $script:consoleRefreshTimer.Stop(); Stop-AdOnlineCheck; Stop-AdSearch })
+$window.Add_Closed({ $script:consoleRefreshTimer.Stop() })

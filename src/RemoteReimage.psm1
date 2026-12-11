@@ -220,29 +220,6 @@ function Format-ReimageStartTime {
     if ($At.Date -eq $Now.Date) { $hm } elseif ($At.Date -eq $Now.Date.AddDays(1)) { "tomorrow $hm" } else { "$($At.ToString('ddd', [Globalization.CultureInfo]::InvariantCulture)) $hm" }
 }
 
-function Get-ReimageRenames {
-    <#
-    .SYNOPSIS
-        Console, Computers tab: the PCs a reimage renamed (the answer file names them, Patrick 2026-11-30), as
-        @{ OLDNAME = 'NEWNAME' }: a job WinPE took in the last -Days days under one name, whose PC (same serial) now
-        checks in under another. The old computer account is left in Active Directory; the console offers to delete it.
-    #>
-    param([Parameter(Mandatory)][string]$ContentRoot, [object[]]$CheckIns, [int]$Days = 60, [datetime]$Now = (Get-Date), [hashtable]$Cache, $Index)
-    $renames = @{}
-    $bySerial = @{}
-    foreach ($c in @($CheckIns)) { if ($c -and "$($c.serial)".Trim()) { $bySerial["$($c.serial)".Trim().ToUpperInvariant()] = "$($c.computerName)".ToUpperInvariant() } }
-    if (-not $bySerial.Count) { return $renames }
-    if (-not $Index) { $Index = Get-ReimageJobIndex -ContentRoot $ContentRoot -Cache $Cache }
-    foreach ($j in $Index.Started) {
-        $old = "$($j.computerName)".Trim().ToUpperInvariant()
-        if (-not $old -or -not $j.startedAt) { continue }
-        try { if ((ConvertFrom-JobTime $j.startedAt) -lt $Now.AddDays(-$Days)) { continue } } catch { continue }
-        $current = $bySerial["$($j.serial)".Trim().ToUpperInvariant()]
-        if ($current -and $current -ne $old) { $renames[$old] = $current } elseif ($current -eq $old) { $renames.Remove($old) }
-    }
-    $renames
-}
-
 function Find-ReimageJobByName {
     # The pending job for a computer name (to cancel it from the console), or $null.
     param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ComputerName, [hashtable]$Cache, $Index)
@@ -378,7 +355,7 @@ function Get-RemoteOnlineState {
             $detail = switch ($state) {
                 'Not found' { "$($r.Name) does not resolve from this PC: it is not in the DNS this PC uses (this PC on another network, or the PC's DNS record is old)" }
                 'Yes'       { "answers on PowerShell remoting (WinRM, port $Port) at $($r.Ip)" }
-                'Yes (SMB)' { "is on at $($r.Ip): PowerShell remoting is off, so Install agent goes through its admin share (C$, port $SmbPort) and a one-time service" }
+                'Yes (SMB)' { "is on at $($r.Ip): PowerShell remoting is off, so Reinstall agent goes through its admin share (C$, port $SmbPort) and a one-time service" }
                 'No access' { "is on at $($r.Ip) (port $($other -join ', ') answers) but neither PowerShell remoting (port $Port), nor file sharing (port $SmbPort) answers: turn one on, or allow it in its firewall" }
                 default     { "resolves to $($r.Ip) but answers on none of ports $($allPorts -join ', '): it is off or asleep, the address is old, or a firewall drops everything" }
             }
@@ -389,25 +366,6 @@ function Get-RemoteOnlineState {
         }
     }
     $result
-}
-
-function Get-OnlineSummaryText {
-    # One line for the console's status bar: how many can be reimaged now (their agent checks in), and what to do
-    # about the first ones that can't.
-    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows)   # { Name, State, HasAgent }
-    $rows = @($Rows)
-    $on = @($rows | Where-Object { $_.PSObject.Properties['HasAgent'] -and $_.HasAgent }).Count
-    $text = "$on of $($rows.Count) can be reimaged now."
-    $names = { param($list) "$($list[0].Name)$(if ($list.Count -gt 1) { " and $($list.Count - 1) more" })" }
-    $rest = @($rows | Where-Object { -not ($_.PSObject.Properties['HasAgent'] -and $_.HasAgent) })
-    $ready = @($rest | Where-Object { "$($_.State)" -like 'Yes*' })
-    $blocked = @($rest | Where-Object State -eq 'No access')
-    $lost = @($rest | Where-Object State -eq 'Not found')
-    if ($ready) { $text += " $(& $names $ready): no agent yet. Select and click Install agent." }
-    elseif ($blocked) { $text += " $(& $names $blocked): on, but its firewall blocks PowerShell remoting and file sharing, so Install agent can't reach it. Allow one of them, or run Agent\Install-Agent.cmd on it (docs\console\computers.md)." }
-    elseif ($lost) { $text += " $(& $names $lost): name not found in this PC's DNS. Use a domain controller as this PC's DNS server." }
-    elseif ($rest) { $text += ' No answer: off, asleep, or a firewall drops everything. Point at Agent for details.' }
-    $text
 }
 
 #endregion
@@ -592,7 +550,7 @@ function Copy-ToRemoteChannel {
 
 function Test-RemoteTarget {
     # Problems that stop a reimage, from the agent's check-in (ConvertTo-AgentTargetInfo), before anything is changed on the PC.
-    # ExpectedName: the computer name in Active Directory. A stale DNS record can point at another PC.
+    # ExpectedName: the PC's computer name. A stale DNS record can point at another PC.
     param([Parameter(Mandatory)]$Info, [string]$ExpectedName)
     if ($ExpectedName -and "$($Info.ComputerName)" -and $Info.ComputerName -ne $ExpectedName) {
         "its address answers as $($Info.ComputerName), not $ExpectedName (an old DNS record?)"
@@ -1042,6 +1000,6 @@ function Get-ReimageTargetList {
 }
 
 Export-ModuleMember -Function Get-ReimageTargetList, New-TaskXml, Get-ReimageNoticeScript, Get-ReimageNoticeTaskXml, Get-ReimageRestartTaskXml, Get-ReimageRestartCommand, Get-ReimageNoticeFolderAclArgs, Get-RemotingProblemText, Test-WinRMSignInError, Read-ReimageTargets, Test-UsableSerial, ConvertTo-SerialKey, New-ReimageJob, Test-JobExpired, Remove-ReimageJob, Get-ReimageStartTime, Format-ReimageStartTime,
-    Receive-ReimageJob, Get-StartedJob, Get-ReimageJobIndex, Get-ReimageRenames, Get-ReimageStates, Find-ReimageJobByName, Get-RemoteOnlineState, Wait-PortProbes, Get-OnlineSummaryText,
+    Receive-ReimageJob, Get-StartedJob, Get-ReimageJobIndex, Get-ReimageStates, Find-ReimageJobByName, Get-RemoteOnlineState, Wait-PortProbes,
     ConvertTo-AdminSharePath, Get-RemoteRunnerScript, Get-RemoteServiceArgs, Open-RemoteChannel, Close-RemoteChannel, Invoke-RemoteChannel, Copy-ToRemoteChannel,
     Test-RemoteTarget, Get-BcdGuid, Get-LocalBootCommands, Get-LocalBootFolderAclArgs, Get-LocalBootCleanupCommand, Invoke-LocalDiskBoot, Get-NetworkBootImage, Get-RemoteReimageProblems, Get-NetworkBootRebuildReason

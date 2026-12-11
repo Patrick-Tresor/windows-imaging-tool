@@ -336,21 +336,17 @@
         </DockPanel>
       </TabItem>
 
-      <!-- Computers in Active Directory -->
+      <!-- Computers: the PCs whose agent checks in (no Active Directory, Patrick 2026-12-11) -->
       <TabItem x:Name="TabComputers" Header="Computers" Tag="&#xE7F4;" AutomationProperties.HelpText="DEPLOY">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <DockPanel MinHeight="460" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
               <DockPanel>
-                <TextBox x:Name="TxtFilterAd" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4" Width="220" Tag="Filter listed PCs"
-                         ToolTip="Filter the already loaded rows without contacting Active Directory."/>
-                <TextBlock Style="{StaticResource SectionTitle}" Text="Computers in Active Directory"/>
+                <TextBox x:Name="TxtFilterAd" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4" Width="260" Tag="Search name or IP"
+                         ToolTip="Shows the PCs whose name, IP address or any other column contains this text."/>
+                <TextBlock Style="{StaticResource SectionTitle}" Text="Computers"/>
               </DockPanel>
-              <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                <TextBox x:Name="TxtAdSearch" Style="{StaticResource FilterBox}" Width="280" Tag="Name or IP"
-                         ToolTip="Search by name, pattern, IP address, or name and IP. Leave empty to list the domain."/>
-                <Button x:Name="BtnAdSearch" Content="Search Active Directory" Margin="8,0,0,0"/>
-              </StackPanel>
+              <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="The PCs whose agent checks in. Every PC deployed while the network share is set gets the agent; for an older PC, run Install-Agent.cmd from the share's Agent folder on it as administrator."/>
             </StackPanel>
             <DataGrid x:Name="GridAd" IsReadOnly="True" SelectionMode="Extended" MinHeight="100">
               <DataGrid.Columns>
@@ -358,7 +354,7 @@
                 <DataGridTextColumn Header="IP address" Binding="{Binding IpAddress}" Width="120"/>
                 <DataGridTextColumn Header="OU" Binding="{Binding OUPath}" Width="*"/>
                 <DataGridTextColumn Header="Operating system" Binding="{Binding OperatingSystem}" Width="*"/>
-                <DataGridTextColumn Header="Last logon" Binding="{Binding LastLogonText}" Width="110"/>
+                <DataGridTextColumn Header="Last seen" Binding="{Binding LastSeenText}" Width="110"/>
                 <DataGridTextColumn Header="Agent" Binding="{Binding Agent}" Width="170">
                   <DataGridTextColumn.ElementStyle>
                     <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding AgentDetail}"/></Style>
@@ -376,7 +372,7 @@
                     <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding Reimage}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style>
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
-                <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="*"/>
+                <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="*"/>
               </DataGrid.Columns>
             </DataGrid>
           </DockPanel>
@@ -575,7 +571,7 @@
                 </Grid>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0" Text="After the restart, Windows reports as the computer account: give Domain Computers Modify on the share's Status folder, or the PC shows Stalled after first boot."/>
                 <StackPanel x:Name="PnlShareAccount">
-                  <TextBlock Style="{StaticResource Hint}" Margin="0,12,0,6" Text="An Active Directory account that can read the share (and write to its Status folder). Leave it empty if the share allows guests. The password is saved encrypted (AES-256) in deploy-settings.json, like the answer files' passwords: there is no password file."/>
+                  <TextBlock Style="{StaticResource Hint}" Margin="0,12,0,6" Text="An account that can read the share (and write to its Status folder). Leave it empty if the share allows guests. The password is saved encrypted (AES-256) in deploy-settings.json, like the answer files' passwords: there is no password file."/>
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
@@ -592,13 +588,6 @@
                     </StackPanel>
                   </Grid>
                 </StackPanel>
-                <Expander Header="Advanced directory settings" Margin="0,12,0,0">
-                <Grid>
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                  <Label Content="Domain controller" ToolTip="The Computers tab reads Active Directory with the account above, or with your own sign-in when there is none. The domain comes from the domain controller's full name or the account (user@corp.local), else it is the domain this PC is joined to."/>
-                  <TextBox x:Name="TxtAdServer" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="The Computers tab reads Active Directory here, with the account above. For example dc01.corp.local. Leave it empty when this PC is joined to the domain."/>
-                </Grid>
-                </Expander>
               </StackPanel>
             </Expander>
 

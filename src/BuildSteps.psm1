@@ -210,7 +210,7 @@ function Stop-BuildLog {
 }
 
 function Stop-PcStep {
-    # One PC of several failed (Install agent, Reimage): its row shows the first line, the log the whole message.
+    # One PC of several failed (Reinstall agent, Reimage): its row shows the first line, the log the whole message.
     param([Parameter(Mandatory)]$Pc, [string]$Message)
     $Pc.State = 'Failed'
     Write-Host "$($Pc.Name): $Message" -ForegroundColor Red

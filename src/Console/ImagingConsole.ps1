@@ -112,7 +112,6 @@ Import-Module (Join-Path $srcDir 'MediaContent.psm1') -Force
 Import-Module (Join-Path $srcDir 'MediaCopy.psm1') -Force
 Import-Module (Join-Path $srcDir 'UsbDisk.psm1') -Force
 Import-Module (Join-Path $srcDir 'BuildSteps.psm1') -Force
-Import-Module (Join-Path $srcDir 'ActiveDirectory.psm1') -Force
 Import-Module (Join-Path $srcDir 'RemoteReimage.psm1') -Force
 Import-Module (Join-Path $srcDir 'ImagingAgent.psm1') -Force
 Import-Module (Join-Path $srcDir 'PcHealth.psm1') -Force

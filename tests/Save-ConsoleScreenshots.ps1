@@ -32,10 +32,10 @@ $c['GridAnswers'].ItemsSource = @(
     [pscustomobject]@{ Name = 'Windows 11 Finance'; Mode = 'Domain'; Image = 'Win11-24H2-Base.wim'; Apps = 4; Joins = 'corp.local/Finance'; Status = 'Ready' }
     [pscustomobject]@{ Name = 'Windows 11 Lab'; Mode = 'Workgroup'; Image = 'Win11-24H2-Base.wim'; Apps = 2; Joins = 'LAB'; Status = 'Ready' })
 $c['GridAd'].ItemsSource = @(
-    [pscustomobject]@{ Name = 'GWHZLG3'; IpAddress = '10.10.64.51'; OUPath = 'corp.local/Workstations/Finance'; OperatingSystem = 'Windows 11 Enterprise'; LastLogonText = '2026-12-03'
-        Agent = 'v1.71, seen 2 min ago'; AgentDetail = ''; Health = 'OK, battery 92%'; HealthWarn = $false; Reimage = ''; Description = 'Finance laptop' }
-    [pscustomobject]@{ Name = 'DPF5VT945'; IpAddress = '10.10.64.77'; OUPath = 'corp.local/Workstations/Lab'; OperatingSystem = 'Windows 10 Pro'; LastLogonText = '2026-11-30'
-        Agent = 'No agent'; AgentDetail = ''; Health = 'C: 6 GB free, updates behind'; HealthWarn = $true; Reimage = ''; Description = '' })
+    [pscustomobject]@{ Name = 'GWHZLG3'; IpAddress = '10.10.64.51'; OUPath = 'corp.local/Workstations/Finance'; OperatingSystem = 'Windows 11 Enterprise'; LastSeenText = '2 min ago'
+        Agent = 'v1.71, seen 2 min ago'; AgentDetail = ''; Health = 'OK, battery 92%'; HealthWarn = $false; Reimage = ''; Model = 'Dell Inc. Latitude 5521' }
+    [pscustomobject]@{ Name = 'DPF5VT945'; IpAddress = '10.10.64.77'; OUPath = 'corp.local/Workstations/Lab'; OperatingSystem = 'Windows 10 Pro'; LastSeenText = 'Yesterday 16:40'
+        Agent = 'v1.71, off (seen yesterday 16:40)'; AgentDetail = ''; Health = 'C: 6 GB free, updates behind'; HealthWarn = $true; Reimage = ''; Model = 'HP EliteBook 840 G8' })
 $c['GridDash'].ItemsSource = @(
     [pscustomobject]@{ ComputerName = 'GWHZLG3'; Model = 'Latitude 5521'; IpAddress = '10.10.64.51'; LastSeenText = '1 min ago'; State = 'Running'; Percent = 40; ProgressValue = [double]40; StatusText = 'Applying the image'; StatusTip = ''; Result = ''; ResultText = ''; ResultState = ''; Started = [datetime]'2026-12-04 10:00'; Duration = '12 min' }
     [pscustomobject]@{ ComputerName = 'ELB-017'; Model = 'EliteBook 840 G9'; IpAddress = '10.10.64.78'; LastSeenText = '3 min ago'; State = 'Not ready'; Percent = 100; StatusText = 'Not ready'; Result = 'Not ready: VPN client failed'; ResultState = 'NotReady'; Started = [datetime]'2026-12-04 09:10'; Duration = '36 min' }

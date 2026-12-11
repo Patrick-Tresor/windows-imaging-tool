@@ -1,5 +1,5 @@
 # Computers tab, part 2: reimage, the agent and the actions on a PC (right-click). Dot-sourced by ImagingConsole.ps1 right
-# after Tabs\Computers.ps1 (the list, Active Directory and the network check), split from it 2026-12-06 (Patrick's list).
+# after Tabs\Computers.ps1 (the list of PCs whose agent checks in), split from it 2026-12-06 (Patrick's list).
 
 function Start-NetworkBootBuild {
     # Builds the network boot image, then starts the reimage waiting in $script:pendingReimage. Reimage calls it when
@@ -59,7 +59,7 @@ function Start-PendingReimage {
 }
 
 function Start-AgentInstall {
-    # Install agent on -Rows (Install-RemoteAgent.ps1, hidden, shown in each PC's Agent column). It waits for each
+    # Reinstall agent on -Rows (Install-RemoteAgent.ps1, hidden, shown in each PC's Agent column). It waits for each
     # PC's first check-in. -OnFinished runs when it is done. $false when it can't start (the reason was shown).
     param([object[]]$Rows, [scriptblock]$OnFinished = { try { Show-AdRows } catch { } })
     $statusFolder = Get-DashboardFolder
@@ -74,7 +74,7 @@ function Start-AgentInstall {
     Save-JsonFile -Path $targetsFile -InputObject @($Rows | ForEach-Object { [ordered]@{ name = $_.Name; address = $_.Address; ou = '' } })
     $runArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', (ConvertTo-Arg "$srcDir\Install-RemoteAgent.ps1"),
         '-ContentRoot', (ConvertTo-Arg $script:root), '-StatusFolder', (ConvertTo-Arg $statusFolder), '-TargetsFile', (ConvertTo-Arg $targetsFile))
-    $cred = Get-AdCredential
+    $cred = Get-ShareCredential
     if ($cred) {
         $credFile = Join-Path $env:TEMP "agent-$stamp-$tag-cred.xml"
         $cred | Export-Clixml -Path $credFile
@@ -86,16 +86,14 @@ function Start-AgentInstall {
     $true
 }
 
-# Right-click a PC: Reimage, Cancel reimage, Install agent, then two submenus (On the PC: jobs through its agent;
-# Look up: history, installed apps and what Active Directory keeps for it), then Open the log and Clear the message.
+# Right-click a PC: Reimage, Cancel reimage, then two submenus (On the PC: jobs through its agent; Look up: history
+# and installed apps), Reinstall agent, then Open the log and Clear the message.
 # Right-click a column header: tick the columns to show (kept in console.json).
-Add-ColumnChooser -DataGrid $ui.GridAd -Key 'ad' -DefaultHidden @('OU', 'Last logon', 'Description')
+Add-ColumnChooser -DataGrid $ui.GridAd -Key 'ad' -DefaultHidden @('OU', 'Last seen', 'Model')
 $adHasAgent = { param($r) [bool]($r -and $r.HasAgent) }
-$adInDirectory = { param($r) [bool]($r -and $r.DistinguishedName) }
 Add-RowJobMenu -DataGrid $ui.GridAd -Grid 'ad' -Items @(
     @{ Header = 'Reimage...'; Click = { Start-AdReimage } }
     @{ Header = 'Cancel reimage'; Click = { Stop-AdReimage }; VisibleWhen = { param($grid) [bool](@($grid.SelectedItems | Where-Object ReimagePending).Count) } }
-    @{ Header = 'Install agent'; Click = { Install-AgentOnSelected }; VisibleWhen = { param($grid) [bool](@($grid.SelectedItems | Where-Object { -not $_.HasAgent -or $_.AgentOtherKey }).Count) }; ToolTip = 'Puts the agent on the selected PCs over PowerShell remoting or file sharing, for PCs imaged before the agent existed. From then on they check in by themselves and take reimage jobs through it. Newly deployed PCs get it at deploy.' }
     @{ Separator = $true }
     @{ Header = 'On the PC'; When = $adHasAgent; VisibleWhen = { param($grid, $r) [bool]($r -and $r.HasAgent) }; ToolTip = 'Jobs the PC''s agent runs without a reimage. Needs the agent checking in.'; Items = @(
         @{ Header = 'Install an app...'; Click = { Send-AdAgentJob -Action installapps }; When = $adHasAgent
@@ -110,14 +108,9 @@ Add-RowJobMenu -DataGrid $ui.GridAd -Grid 'ad' -Items @(
     @{ Header = 'Look up'; Items = @(
         @{ Header = 'Deploy history'; Click = { Show-AdDeployHistory }; ToolTip = 'Every deployment of this PC: date, result, answer file, image and time.' }
         @{ Header = 'Installed apps'; Click = { Show-AdInstalledApps }; ToolTip = 'Every app installed on this PC, with a search box. Double-clicking the PC opens it too.' }
-        @{ Header = 'BitLocker recovery key'; Click = { Show-AdBitLockerKey }; When = $adInDirectory
-           ToolTip = 'The BitLocker recovery keys saved in Active Directory for this PC (needs the right to read them).' }
-        @{ Header = 'LAPS password'; Click = { Show-AdLapsPassword }; When = $adInDirectory
-           ToolTip = 'The local administrator password Windows LAPS (or legacy LAPS) saved in Active Directory for this PC.' }
     ) }
-    @{ Header = 'Reinstall agent'; Click = { Install-AgentOnSelected }; VisibleWhen = { param($grid) $rows = @($grid.SelectedItems); [bool]($rows -and -not @($rows | Where-Object { -not $_.HasAgent -or $_.AgentOtherKey })) } }
-    @{ Header = 'Delete old AD account...'; Click = { Remove-AdRenamedAccount }; VisibleWhen = { param($grid, $r) [bool]($r -and $r.RenamedTo -and $r.DistinguishedName) }
-       ToolTip = 'A reimage renamed this PC (the answer file names it), so this computer account is no longer used. Deletes it from Active Directory, with the Deploy Settings account.' }
+    @{ Header = 'Reinstall agent'; Click = { Install-AgentOnSelected }
+       ToolTip = 'Puts the agent on the selected PCs again over PowerShell remoting or file sharing (an agent that stopped checking in, or trusts another console key). A PC is listed here once its agent checks in: newly deployed PCs get it at deploy; for an older PC, run Install-Agent.cmd from the share''s Agent folder on it as administrator.' }
 )
 function Show-PickList {
     # A small list to pick one item from (Install an app...); $null when cancelled.
@@ -185,7 +178,7 @@ function Send-AdAgentJob {
     $row = $ui.GridAd.SelectedItem
     if (-not $row) { return }
     $agent = Find-AgentCheckIn -CheckIns (Get-ConsoleAgentCheckIns) -ComputerName $row.Name
-    if (-not $agent -or -not $agent.Online) { Show-Error "$($row.Name) has no agent checking in now: turn it on (and connect it to the network), or Install agent first."; return }
+    if (-not $agent -or -not $agent.Online) { Show-Error "$($row.Name) has no agent checking in now: turn it on (and connect it to the network), or Reinstall agent."; return }
     if ($Action -ne 'installapps' -and -not (Test-AgentFeature -Agent $agent -Feature $Action)) { Show-Error "$($row.Name)'s agent is too old for this. It updates itself while this tab is open; try again in a few minutes."; return }
     $statusFolder = Get-DashboardFolder
     $key = Get-AgentSigningKey -ContentRoot $script:root
@@ -222,39 +215,13 @@ function Send-AdAgentJob {
                 -Prompt "New name for $($row.Name): letters, digits and dashes, 15 at most. The PC restarts 2 minutes later to take it.$who"
             if (-not $new) { return }
             $job = New-AgentJob -StatusFolder $statusFolder -PrivateKey $key -CheckIn $agent -Action rename -NewName $new -DelaySeconds 120 -Message "IT is renaming this PC $new. It restarts in 2 minutes: save your work."
-            Set-Status "Sent $($row.Name) a rename to $new (job $($job.id.Substring(0, 8))). The new name shows after its restart; the old AD account, if any is left, gets Delete old AD account."
+            Set-Status "Sent $($row.Name) a rename to $new (job $($job.id.Substring(0, 8))). The new name shows after its restart."
         }
     }
     $script:agentCache = $null
 }
 
-function Show-AdBitLockerKey {
-    $row = $ui.GridAd.SelectedItem
-    if (-not $row -or -not $row.DistinguishedName) { return }
-    $conn = Get-AdConnection
-    $keys = @(Get-AdBitLockerKeys -DistinguishedName $row.DistinguishedName -Server $conn.Server -Credential (Get-AdCredential))
-    if (-not $keys) { Set-Status "No BitLocker recovery key for $($row.Name) in Active Directory (or this account may not read them)."; return }
-    $choices = @($keys | ForEach-Object { "Key ID $($_.KeyId)  saved $(if ($_.Date) { $_.Date.ToString('yyyy-MM-dd HH:mm') } else { '?' })" })
-    $pick = Show-PickList -Title 'BitLocker recovery key' -Prompt "$($row.Name): select the Key ID on the recovery screen." -Items $choices
-    if (-not $pick) { return }
-    $i = [array]::IndexOf($choices, $pick)
-    if ($i -lt 0) { return }
-    $key = $keys[$i]
-    Show-DetailsWindow -Owner $window -Title 'BitLocker recovery key' -Heading "$($row.Name): $pick" `
-        -Lines @("$($key.Password)") -ClipboardText "$($key.Password)"
-}
 
-function Show-AdLapsPassword {
-    $row = $ui.GridAd.SelectedItem
-    if (-not $row -or -not $row.DistinguishedName) { return }
-    $conn = Get-AdConnection
-    $p = Get-AdLapsPassword -DistinguishedName $row.DistinguishedName -Name $row.Name -Server $conn.Server -Credential (Get-AdCredential)
-    if (-not $p) { Set-Status "No LAPS password for $($row.Name) in Active Directory (LAPS is not on, or this account may not read it)."; return }
-    if ($p.Encrypted) { Show-Error "$($row.Name)'s LAPS password is encrypted. Install the LAPS PowerShell module on this PC (it comes with Windows 11 and Server 2019+ updates) so the console can decrypt it, or use Get-LapsADPassword."; return }
-    Show-DetailsWindow -Owner $window -Title 'LAPS password' -Heading "$($row.Name), $($p.Kind)" `
-        -Lines @("Account:    $($p.Account)", "Password:   $($p.Password)", $(if ($p.Expires) { "Changes on: $($p.Expires.ToString('yyyy-MM-dd HH:mm'))" })) `
-        -ClipboardText "$($p.Password)"
-}
 
 function Show-AdInstalledApps {
     # Every app installed on the selected PC (InstalledApps.ps1), from the list its agent sends every 6 hours.
@@ -296,16 +263,6 @@ function Show-DashDeployHistory {
     $r = $ui.GridDash.SelectedItem
     if ($r) { Show-PcDeployHistory -Serial "$($r.Serial)" -Name "$($r.ComputerName)" }
 }
-function Remove-AdRenamedAccount {
-    $row = $ui.GridAd.SelectedItem
-    if (-not $row -or -not $row.RenamedTo -or -not $row.DistinguishedName) { return }
-    if (-not (Confirm-Action "Delete the computer account $($row.Name) from Active Directory?`n`nA reimage renamed this PC $($row.RenamedTo), which has its own account now. Its BitLocker recovery keys saved under $($row.Name) go too (the new account has the new ones).`n`n$($row.DistinguishedName)")) { return }
-    $conn = Get-AdConnection
-    Remove-AdComputerAccount -DistinguishedName $row.DistinguishedName -Server $conn.Server -Credential (Get-AdCredential)
-    $script:adRows = @($script:adRows | Where-Object { $_ -ne $row })
-    Show-AdRows
-    Set-Status "Deleted $($row.Name) from Active Directory (the PC is $($row.RenamedTo) now)."
-}
 function Start-AdReimage {
     # Right-click > Reimage...: one window with the selected PCs, the answer file, when, and what will happen to them
     # (Show-ReimageDialog). The answer file and time picked last are offered again.
@@ -319,17 +276,21 @@ function Start-AdReimage {
     if ($script:bootBuilding -or $script:pendingReimage) { Show-Error 'A reimage is already waiting (network boot image build or agent install). Try again when it has started.'; return }
     $rebuild = Get-NetworkBootRebuild
     $share = Get-ConfiguredShare
-    # Reimage goes through each PC's agent only: a PC without one gets it first (Install agent), then is reimaged
-    # once it checks in.
+    # Reimage goes through each PC's agent only.
     # A PC whose agent trusts another console key (TES: "Refused, it is not signed by the console") gets the agent
-    # again too: Install agent gives it this console's key.
-    $otherKey = @($rows | Where-Object { $_.HasAgent -and $_.PSObject.Properties['AgentOtherKey'] -and $_.AgentOtherKey })
-    $noAgent = @($rows | Where-Object { -not $_.HasAgent }) + $otherKey
+    # again first: Reinstall agent gives it this console's key.
+    # A PC whose agent is not checking in now (turned off) is left out: nothing would take its job.
+    $off = @($rows | Where-Object { -not $_.HasAgent } | ForEach-Object Name)
+    $rows = @($rows | Where-Object { $_.HasAgent })
+    if (-not $rows) { Show-Error "The agent of $($off -join ', ') is not checking in now: turn the PC on (and connect it to the network), then Reimage."; return }
+    $otherKey = @($rows | Where-Object { $_.PSObject.Properties['AgentOtherKey'] -and $_.AgentOtherKey })
+    $noAgent = $otherKey
     $notes = @('Each PC restarts after a 60 second warning (now, or at the time chosen), and anyone logged on loses unsaved work. With a time, each PC must stay on until then.')
     if ($noAgent) {
         $names = (@($noAgent | Select-Object -First 5 | ForEach-Object Name) -join ', ') + $(if ($noAgent.Count -gt 5) { ', ...' })
-        $notes += "No agent (or one with another console's key) on ${names}: it is installed first (PowerShell remoting or file sharing, your Deploy Settings account), and each one is reimaged once it checks in. One that can't take the agent is left as it is."
+        $notes += "The agent on ${names} trusts another console's key: it is installed again first (PowerShell remoting or file sharing, your Deploy Settings account), and each one is reimaged once it checks in. One that can't take the agent is left as it is."
     }
+    if ($off) { $notes += "Not reimaged, its agent is not checking in now (turn it on first): $(@($off | Select-Object -First 5) -join ', ')$(if ($off.Count -gt 5) { ', ...' })." }
     if ($rebuild) { $notes += "The network boot image is built first ($rebuild), which takes a few minutes." }
     # Files people keep only on these PCs (their agents count them about once an hour): nothing copies them.
     $userFiles = @(try { Get-UserFilesWarning -Rows $rows -CheckIns @(Get-ConsoleAgentCheckIns) } catch { })
@@ -390,7 +351,7 @@ function Stop-AdReimage {
 }
 
 function Install-AgentOnSelected {
-    # Install agent (the Computers tab's right-click menu).
+    # Reinstall agent (the Computers tab's right-click menu).
     if (-not (Test-RootReady)) { return }
     $rows = @($ui.GridAd.SelectedItems)
     if (-not $rows) { Set-Status 'Select the PCs to put the agent on (Ctrl+click or Shift+click for several).'; return }

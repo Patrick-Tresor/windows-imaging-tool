@@ -2,7 +2,7 @@
 .SYNOPSIS
     Puts the agent on running PCs that were imaged before it existed, and waits for each one to check in.
 .DESCRIPTION
-    Run by the console's Computers tab (Install agent, hidden, with its progress in a progress window), or by hand.
+    Run by the console's Computers tab (Reinstall agent, hidden, with its progress in a progress window), or by hand.
     For each PC: reaches it over PowerShell remoting, or when that is off its admin share and a one-time SYSTEM
     service (RemoteReimage.psm1), copies the agent to C:\ProgramData\ImagingTool\Agent (administrators and SYSTEM
     only) with agent.json (the status folder and the console's public key), makes the SYSTEM task ImagingTool\Agent

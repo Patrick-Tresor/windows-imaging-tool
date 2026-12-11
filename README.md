@@ -2,7 +2,7 @@
 
 Capture one hardware-independent Windows 10/11 image, then deploy it to any Dell, HP or Lenovo PC with the
 right drivers added automatically. Deploy from an offline USB stick or a network share, on UEFI PCs, or
-reimage PCs from Active Directory with nobody at them. Built on the Windows ADK, WinPE and DISM with
+reimage PCs whose agent checks in with nobody at them. Built on the Windows ADK, WinPE and DISM with
 PowerShell.
 
 ## What you need
@@ -41,9 +41,9 @@ PowerShell.
 - [Apps and Tasks](docs/console/apps-and-tasks.md): application packs (and **Find an app online**) and task scripts.
 - [Answer Files](docs/console/answer-files.md): deployment profiles, passwords, the target disk.
 - [Media](docs/console/media.md): USB sticks (Everything or WinPE only), **Check / Update the stick**, command line.
-- [Computers](docs/console/computers.md): Active Directory computers, the agent, reimage over the network.
+- [Computers](docs/console/computers.md): the PCs whose agent checks in, the agent, reimage over the network.
 - [Dashboard](docs/console/dashboard.md): live deployments, results, post-deploy checks, history.
-- [Deploy Settings](docs/console/deploy-settings.md): share, WinPE account, Active Directory, more settings; the content root's folders.
+- [Deploy Settings](docs/console/deploy-settings.md): share, WinPE account, more settings; the content root's folders.
 
 ## Layout
 

@@ -2,13 +2,15 @@
 
 [Back to the README](../../README.md)
 
-The computers in your Active Directory, to reimage them over
-the network (see [Reimage computers from Active Directory](#reimage-computers-from-active-directory)).
-Right-click PCs for **Reimage...**, **Cancel reimage**, **Install agent**,
+The PCs whose agent checks in, to reimage them over the network (see
+[Reimage computers](#reimage-computers)). Nothing here reads Active Directory: the list comes only from the
+agents' check-ins on the share. A PC shows up once its agent has checked in: every PC deployed while a network
+share is set gets the agent; for an older PC, run `Install-Agent.cmd` from the share's `Agent` folder on it as
+administrator (see [The agent on imaged PCs](#the-agent-on-imaged-pcs)).
+Right-click PCs for **Reimage...**, **Cancel reimage**,
 **On the PC** (**Install an app...**, **Run a task...**, **Restart...**, **Rename...**, through the PC's agent, see
 below), **Look up** (**Deploy history**: every deployment of that PC with date, result, answer file, image and
-time; **BitLocker recovery key** and **LAPS password**, read from the PC's computer account. Copying a
-credential requires an explicit action; select the matching BitLocker Key ID. Your account needs lookup rights), **Delete old AD account...**,
+time; **Installed apps**), **Reinstall agent**,
 **Open the log** and **Clear the message**. Lookups open in a Details window whose text you can select, with
 **Copy all**. Right-click a column header to hide or show columns (remembered).
 **Installed apps** (double-click a PC, or right-click > **Look up**) lists every app installed on that
@@ -16,55 +18,20 @@ PC with its version and publisher, a search box, **Copy list** and **Install an 
 Hints such as "Select one or more PCs first" show in the status bar, not in a pop-up. From the PC's agent, a **Health**
 column (point at it for the details; orange when it needs a look) names the worst problem: a disk Windows calls
 unhealthy or 80% worn, a battery under 60%, less than 10 GB free on C:, or **Updates behind** when the last
-Windows update installed is more than 45 days old. A reimage names the PC by the
-answer file, so a PC that had another name leaves its old computer account behind: its row says
-**Renamed to ...: old account**, and right-click **Delete old AD account...** deletes it (with the Deploy
-Settings account, which needs the right to delete computer objects).
+Windows update installed is more than 45 days old.
 
-### Reimage computers from Active Directory
+### Reimage computers
 
-The **Computers** tab lists the computers in your domain and reinstalls Windows
+The **Computers** tab lists the PCs whose agent checks in and reinstalls Windows
 on the ones you pick, with nobody at the PCs.
 
-1. The tab connects by itself the first time you open it, with the account
-   and saved password from the Deploy Settings tab (or your own sign-in when
-   none is set there). Not joined to the domain? Type a **Domain controller**
-   in Deploy Settings, section 1 (Network share and account). The domain comes from the domain controller's
-   full name (`dc01.corp.local`), the account (`user@corp.local`) or the
-   console PC. If it could not connect, use **Search Active Directory** to try again.
-2. **Filter listed PCs** searches the list already on screen. Use **Name or IP** and **Search Active Directory**
-   to query the directory by name or pattern (`LAB` or `LAB-*`), IP address, or name and IP (`PC01 10.1.2.34`)
-   when DNS has an old address. A blank search lists every PC again. The whole domain is searched. Servers, domain controllers and disabled accounts
-   are left out. Each row shows the IP address, OU, Windows version, last
-   logon and its agent. A PC with no agent checking in gets a network check on
-   every search (press Enter again to check again); a PC whose agent checks in is not
-   checked, since Reimage goes through the agent. The list shows right away; the **Agent** column of a PC with no agent says
-   **None, checking...** while the network check runs in the background (a few seconds, however many PCs), then
-   fills in. A PC with several
-   addresses (a second adapter, a dock, a VPN) is tried at each, and the one that
-   answers best is shown; an agent's reported address is tried first. A PC typed by IP that is
-   not in Active Directory (a laptop outside the domain) is not listed: the status line says so (it can't
-   have the agent, so reimage it from the USB stick). The **Agent** column says
+1. The list is read again each time the tab opens, and kept up to date while it is open. The
+   **Search name or IP** box over it shows only the PCs whose name, IP address or any other column contains
+   what you type. Each row shows the IP address its agent reported, the OU it is in (read by the agent on the PC),
+   Windows version, model, when its agent last checked in, the agent and its health. The **Agent** column says
    what each PC's agent last reported, for example **v1.35, seen 2 min ago**
    (**updating** while the console sends it the new agent, **old** when it needs
-   **Install agent** once, or **off** after three missed check-ins plus a 30-second grace period).
-   For a PC with no agent it says how **Install agent** can reach it (point at it
-   for details):
-   - **None, PC online**: PowerShell remoting (WinRM) or file sharing answers.
-     Without remoting, the console
-     goes through the PC's admin share (`\\PC\ADMIN$`, `\\PC\C$`) and a
-     one-time SYSTEM service that it deletes right after, the way Windows admin
-     tools do. Some antivirus products block services that start PowerShell;
-     the progress window then says the PC did not run the command.
-   - **None, PC blocked**: the PC is on, but its firewall blocks both. Allow
-     *File and Printer Sharing (SMB-In)*, or turn on remoting
-     (`Enable-PSRemoting -Force`, or for a whole OU the Group Policy *Computer
-     Configuration > Administrative Templates > Windows Components > Windows
-     Remote Management > WinRM Service > Allow remote server management
-     through WinRM* plus the firewall rule *Windows Remote Management (HTTP-In)*).
-   - **None, name not found**: its name does not resolve from the console PC. Use a domain
-     controller as the console PC's DNS server.
-   - **None, PC off**: it is off or asleep, or a firewall drops everything.
+   **Reinstall agent** once, or **off** after three missed check-ins plus a 30-second grace period).
 3. Once: set **Network share** on the Deploy Settings tab. **Reimage...** builds
    the network boot image first when there is none, or when it is older than the
    tool, maps another share or predates the last Deploy Settings save (a few
@@ -73,13 +40,11 @@ on the ones you pick, with nobody at the PCs.
    WinPE password (nobody is there to type it).
 4. Select the PCs (Ctrl+click, Shift+click), right-click and choose **Reimage...**. One window
    shows the PCs, the **Answer file** and **When** (both remembered for the next time), and what will
-   happen to them; **Erase and reimage** starts it. Each PC is named by the answer file (for example its serial) and joins back into the OU it is in;
-   its old computer account stays in Active Directory if the name changed.
-   Reimage goes through each PC's agent only. A PC without an agent checking in
-   gets it first (as with **Install agent**, while the network boot image builds
-   if it needs to) and is reimaged once it checks in; one the agent can't reach
-   is left as it is. A PC outside the domain can't have the agent: reimage it
-   from the USB stick.
+   happen to them; **Erase and reimage** starts it. Each PC is named by the answer file (for example its serial) and,
+   in a domain, joins back into the OU its agent reported (the answer file's OU when it is in the default Computers
+   container or its agent is from before this). Reimage goes through each PC's agent only. A PC whose agent is not
+   checking in now (off) is left out; one whose agent trusts another console's key gets the agent again first
+   (as with **Reinstall agent**, while the network boot image builds if it needs to) and is reimaged once it checks in.
    **When** is **Now**, or a time of day (18:00 to 06:00 in the list, or type one such as 21:30): the next
    time the clock shows it, today or tomorrow. Each PC's agent gets the signed job right away, says
    **Scheduled** in its check-in (the Reimage column shows **Scheduled 20:00: <answer file>**) and
@@ -106,7 +71,7 @@ At the end it restarts into Windows. The progress window lists each PC until
 its deploy starts; from there it is on the Dashboard.
 
 Needs:
-- The agent on the PCs (deploys put it there; **Install agent** for older PCs).
+- The agent on the PCs (deploys put it there; `Install-Agent.cmd` for older PCs).
 - The answer file and its image on the network share; the console checks.
 - An answer file whose passwords are encrypted in it, or on the share: a
   reimaged PC never waits for someone to type one.
@@ -132,15 +97,14 @@ the share, written as the computer account, like first boot's status.
   signed in, free space on C:, and about every 6 hours the disk and battery health and the last Windows
   update (the **Health** column), plus its installed programs in
   `Status\Agents\Programs\<serial>.json` (for **Installed apps**). The Computers tab's **Agent** column says its
-  version and when it last checked in (point at it for the details), and the IP column uses the agent's address when the network check
-  found none. The Dashboard's **Last seen** column shows the same for each
+  version and when it last checked in (point at it for the details), and the IP column the agent's address. The Dashboard's **Last seen** column shows the same for each
   deployment, and a line above its list names the agents that have not checked
   in for over a day (up to two weeks): those PCs are off or their agent stopped.
 - **Updates**: the **Agent** column on the Computers tab says **updating** or
   **old** after the version when the agent is not the console's. While the Computers tab or the Dashboard is open, the
   console sends each online agent whose code differs from its own the new agent
   as a signed update job; the agent checks the files, puts them in place and
-  starts again. An agent from before updates (old) needs **Install agent** once.
+  starts again. An agent from before updates (old) needs **Reinstall agent** once.
 - **Failed apps**: an hour after first boot, then hourly (up to 3 tries), the
   agent installs again the applications that failed at first boot.
 - **Install an app, run a task, restart, rename**: right-click a PC whose agent is checking in, **On the PC**. **Install an app...**
@@ -149,25 +113,23 @@ the share, written as the computer account, like first boot's status.
   task too, so not as the user; a POSTIMAGE task asks first, as it was made for WinPE). Its output goes to
   `C:\ProgramData\ImagingTool\Agent\Logs\Task-<name>.log` and the result to the Agent column. **Restart...** restarts it after
   2 minutes, with a notice to whoever is signed in. **Rename...** (the serial number is suggested) renames it
-  and restarts it. A domain may refuse a rename made by the PC itself: the row then says why, and renaming the
-  account in Active Directory is the way.
+  and restarts it. A domain may refuse a rename made by the PC itself: the row then says why.
 - **Reimage through the agent**: **Reimage...** needs an agent that checked in
-  recently (it installs one first on a PC that has none), and
-  no WinRM or file sharing. The console writes
+  recently, and no WinRM or file sharing. The console writes
   the usual `Reimage\<serial>.json` job for WinPE, then puts a job it signed and
   a copy of the network boot image in `Status\Agents\Jobs\<serial>\`. The agent
   looks for a job every 5 seconds, copies the boot image, checks its SHA-256, and
   restarts into WinPE from its own disk with the same 60 second notice. If the
   agent has not taken the job within 10 minutes, that PC is not reimaged and
   its row says why.
-- **Install agent** puts it on PCs imaged before it existed (over WinRM or the
-  admin share, with your account as administrator), and waits for each one's
-  first check-in. **Reimage...** does the same first for PCs with no agent. It is the only thing the console does over WinRM or the admin share.
-- **On a PC the console can't reach** (WinRM and file sharing blocked): on that
+- **Reinstall agent** puts it on the selected PCs again (an agent that stopped checking in, or trusts another
+  console's key) over WinRM or the admin share, with your Deploy Settings account as administrator, and waits for
+  each one's first check-in. It is the only thing the console does over WinRM or the admin share.
+- **On a PC imaged before the agent existed** (it is not listed yet): on that
   PC, right-click `\\<server>\<share>\Agent\Install-Agent.cmd` and pick **Run as
   administrator**. The console keeps that folder up to date (the agent files and
   `agent.json` with the status folder and its public key, nothing secret) each
-  time the Computers tab opens. It runs the same installer as Install agent
+  time the Computers tab opens. It runs the same installer as Reinstall agent
   (`Install-RemoteAgent.ps1 -Here`) and waits for the first check-in.
 
 Security: any domain PC can write in `Status`, so a job only counts when the
@@ -187,7 +149,7 @@ boot image is built), again for a minute.
 
 Needs: `Domain Computers` with modify rights on the share's `Status` folder (as
 for the Dashboard), and Change on the share. When the share is on the console
-PC, **Install agent** and **Reimage...** add both by themselves (never taking
+PC, **Reinstall agent** and **Reimage...** add both by themselves (never taking
 anything away); on another server, set them there. A PC that installs but does
 not check in shows why in its progress row, read from the agent's log over the
 same way in (for example "the PC's computer account may not write to the
