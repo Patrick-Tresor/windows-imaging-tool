@@ -284,8 +284,7 @@ function Show-DashPcOnComputers {
     $ui.Tabs.SelectedItem = $ui.TabComputers
     if (@($script:rowsAd | Where-Object Name -eq $name)) { Select-AdRow $name; return }
     # Not listed yet: searched in the background, selected when the list shows.
-    $ui.TxtAdSearch.Text = $name
-    Search-AdComputers -Select $name
+    Search-AdComputers -Text $name -Select $name
 }
 
 $ui.GridDash.Add_SelectionChanged({
@@ -364,7 +363,6 @@ $script:consoleRefreshTimer.Start()
 # The "Filter rows" boxes: narrow the grid as you type; the full list stays in the $script:rows* variable.
 $ui.TxtFilterDrivers.Add_TextChanged({ Set-ListFilter -Grid $ui.GridDrivers -Rows $script:rowsDrivers -Box $ui.TxtFilterDrivers })
 $ui.TxtFilterLibrary.Add_TextChanged({ Set-ListFilter -Grid $ui.GridLibrary -Rows $script:rowsLibrary -Box $ui.TxtFilterLibrary })
-$ui.TxtFilterAd.Add_TextChanged({ Set-ListFilter -Grid $ui.GridAd -Rows $script:rowsAd -Box $ui.TxtFilterAd })
 $ui.TxtFilterDash.Add_TextChanged({ Invoke-Safely { Show-DashboardRows } })
 $ui.BtnDashClearSearch.Add_Click({ $ui.TxtFilterDash.Clear(); [void]$ui.TxtFilterDash.Focus() })
 $ui.TxtFilterDash.Add_PreviewKeyDown({

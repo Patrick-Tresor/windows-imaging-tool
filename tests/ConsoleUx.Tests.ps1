@@ -171,10 +171,11 @@ Assert-Equal ($reimage -match 'Show-ReimageDialog' -and $reimage -notmatch 'Conf
 $reimageWin = Get-Content -Raw -LiteralPath (Join-Path $console 'ReimageWindow.ps1')
 Assert-Equal ($reimageWin -match 'Get-ReimageStartTime' -and $reimageWin -match 'BtnReimageGo\.IsEnabled') $true 'the Reimage window checks the answer file and time before Erase and reimage'
 
-# Computers uses a local filter and an explicit directory search.
-Assert-Equal $byName.ContainsKey('TxtAdName') $false 'no legacy search input'
-Assert-Equal ($code -match 'ConvertFrom-AdSearchText \$ui\.TxtAdSearch\.Text' -and $code -match 'BtnAdSearch\.Add_Click' -and $code -match 'TxtAdSearch\.Add_KeyDown') $true 'search uses the directory field'
-Assert-Equal ($byName['TxtFilterAd'].GetAttribute('Tag') -like 'Filter*') $true 'the local filter is labeled separately'
+# Computers has one search box (Patrick, 2026-12-11): typing filters the list, Enter searches Active Directory.
+foreach ($n in 'TxtAdName', 'TxtAdSearch', 'BtnAdSearch') { Assert-Equal $byName.ContainsKey($n) $false "Computers tab: no $n (one search box)" }
+Assert-Equal ($code -match 'ConvertFrom-AdSearchText \$Text' -and $code -match 'TxtFilterAd\.Add_KeyDown[^\n]+Search-AdComputers -Text \$ui\.TxtFilterAd\.Text') $true 'Enter in the search box searches Active Directory'
+Assert-Equal ($code -match 'TxtFilterAd\.Add_TextChanged\(\{ Invoke-Safely \{ Update-AdFilter') $true 'typing in the search box filters the list'
+Assert-Equal ($byName['TxtFilterAd'].GetAttribute('Tag')) 'Search name or IP' 'the search box says what it takes'
 Assert-Equal ($code -match 'LstDashStatus\.Add_SelectionChanged[\s\S]+?Show-DashboardRows') $true 'the dashboard status tiles render the cached results'
 $filters = @($byName['LstDashStatus'].SelectNodes('./*[local-name()="ListBoxItem"]') | ForEach-Object { $_.GetAttribute('Tag') })
 Assert-Equal ($filters -join '|') 'All|Running|Succeeded|Warning|Attention|History' 'all six deployment views remain available'
