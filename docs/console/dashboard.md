@@ -10,7 +10,7 @@ task and check) show underneath, with **Open log** next to the result. Right-cli
 that does not apply to that PC is greyed out. At the end, the **Result**
 column says whether the PC is ready (see [Deployment dashboard](#deployment-dashboard)). Refreshes every 10 seconds while it is open.
 The status tiles show the counts for each view. Select a tile and use **Filter deployments** to search within it.
-**Clear** or Esc in the search box clears the text. **Status folder** opens the status location in File Explorer. **History**
+Esc in the search box clears it (as on every tab). **Status folder** opens the status location in File Explorer. **History**
 lists the final log of each deployment cleared from the Dashboard; capture and
 image update logs open from an image's right-click **Open the log** on the Images tab.
 **Export CSV...** saves every deployment, on the Dashboard and in History, to a CSV file that opens in

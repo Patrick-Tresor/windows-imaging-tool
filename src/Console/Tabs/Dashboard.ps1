@@ -113,8 +113,7 @@ function Show-DashboardRows {
         }
     } finally { $script:dashReselecting = $false }
     $hasSearch = -not [string]::IsNullOrWhiteSpace($ui.TxtFilterDash.Text)
-    $ui.BtnDashClearSearch.Visibility = if ($hasSearch) { 'Visible' } else { 'Collapsed' }
-    $ui.TxtDashEmpty.Text = if ($hasSearch -and $script:rowsDash.Count) { 'No matches. Clear the search or try another term.' }
+    $ui.TxtDashEmpty.Text = if ($hasSearch -and $script:rowsDash.Count) { 'No matches. Press Esc in the search box or try another term.' }
         elseif ($script:dashFilter -eq 'History') { 'No archived deployments yet.' }
         elseif ($script:dashFilter -ne 'All') { 'No deployments with this status.' }
         elseif (-not $script:root) { 'Choose a content root to see deployments.' }
@@ -364,14 +363,8 @@ $ui.TxtFilterDrivers.Add_TextChanged({ Set-ListFilter -Grid $ui.GridDrivers -Row
 $ui.TxtFilterLibrary.Add_TextChanged({ Set-ListFilter -Grid $ui.GridLibrary -Rows $script:rowsLibrary -Box $ui.TxtFilterLibrary })
 $ui.TxtFilterAd.Add_TextChanged({ Set-ListFilter -Grid $ui.GridAd -Rows $script:rowsAd -Box $ui.TxtFilterAd })
 $ui.TxtFilterDash.Add_TextChanged({ Invoke-Safely { Show-DashboardRows } })
-$ui.BtnDashClearSearch.Add_Click({ $ui.TxtFilterDash.Clear(); [void]$ui.TxtFilterDash.Focus() })
-$ui.TxtFilterDash.Add_PreviewKeyDown({
-    param($sender, $e)
-    if ($e.Key -eq 'Escape' -and $sender.Text) {
-        $sender.Clear()
-        $e.Handled = $true
-    }
-})
+# Esc clears any of the four boxes the same way (Patrick, 2026-12-11: one search box behaviour on every tab).
+foreach ($box in $ui.TxtFilterDrivers, $ui.TxtFilterLibrary, $ui.TxtFilterAd, $ui.TxtFilterDash) { Add-FilterBoxEscape $box }
 
 $ui.Tabs.Add_SelectionChanged({
     param($sender, $e)

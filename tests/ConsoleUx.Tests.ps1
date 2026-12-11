@@ -180,7 +180,12 @@ Assert-Equal ($code -match 'LstDashStatus\.Add_SelectionChanged[\s\S]+?Show-Dash
 $filters = @($byName['LstDashStatus'].SelectNodes('./*[local-name()="ListBoxItem"]') | ForEach-Object { $_.GetAttribute('Tag') })
 Assert-Equal ($filters -join '|') 'All|Running|Succeeded|Warning|Attention|History' 'all six deployment views remain available'
 Assert-Equal ($code -match 'BtnDashOpenLog\.Add_Click[\s\S]+?Open-DashLog') $true 'the selected deployment exposes its log directly'
-Assert-Equal ($code -match 'BtnDashClearSearch\.Add_Click[\s\S]+?TxtFilterDash\.Clear') $true 'clearing search uses the same Dashboard refresh as typing'
+# One search box behaviour on every tab (Patrick, 2026-12-11): Esc clears it, no Dashboard-only Clear button.
+Assert-Equal $byName.ContainsKey('BtnDashClearSearch') $false 'no Clear button on the Dashboard'
+foreach ($box in 'TxtFilterDrivers', 'TxtFilterLibrary', 'TxtFilterAd', 'TxtFilterDash') {
+    Assert-Equal ($code -match "foreach \(\`$box in [^)]*\`$ui\.$box\b[^)]*\) \{ Add-FilterBoxEscape") $true "Esc clears $box"
+    Assert-Equal ($byName[$box].GetAttribute('ToolTip') -like '*Press Esc to clear.*') $true "$box says Esc clears it"
+}
 Assert-Equal ([object]::ReferenceEquals($byName['TxtUsbMode'].ParentNode, $byName['BtnBuild'].ParentNode)) $true 'the USB outcome is shown next to the build action'
 Assert-Equal ($code -match "Header = 'Open in Computers'") $true 'the Dashboard action describes navigation'
 Complete-Tests 'All console page tests passed.'
