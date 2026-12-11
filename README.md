@@ -40,7 +40,7 @@ PowerShell.
 - [Driver Library](docs/console/driver-library.md): find, import and match driver packs; newer and missing packs.
 - [Apps and Tasks](docs/console/apps-and-tasks.md): application packs (and **Find an app online**) and task scripts.
 - [Answer Files](docs/console/answer-files.md): deployment profiles, passwords, the target disk.
-- [Media](docs/console/media.md): USB sticks (Everything or WinPE only), **Check / Update the stick**, command line.
+- [Media](docs/console/media.md): USB sticks (**Offline USB** or **Network USB**), **Check selected stick**, command line.
 - [Computers](docs/console/computers.md): the PCs whose agent checks in, the agent, reimage over the network.
 - [Dashboard](docs/console/dashboard.md): live deployments, results, post-deploy checks, history.
 - [Deploy Settings](docs/console/deploy-settings.md): share, WinPE account, more settings; the content root's folders.

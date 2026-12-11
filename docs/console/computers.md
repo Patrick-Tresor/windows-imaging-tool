@@ -32,13 +32,13 @@ on the ones you pick, with nobody at the PCs.
    what each PC's agent last reported, for example **v1.35, seen 2 min ago**
    (**updating** while the console sends it the new agent, **old** when it needs
    **Reinstall agent** once, or **off** after three missed check-ins plus a 30-second grace period).
-3. Once: set **Network share** on the Deploy Settings tab. **Reimage...** builds
+2. Once: set **Network share** on the Deploy Settings tab. **Reimage...** builds
    the network boot image first when there is none, or when it is older than the
    tool, maps another share or predates the last Deploy Settings save (a few
    minutes, a card in the Progress window; the reimage starts when it is done).
    It is WinPE with the deploy tool in `Boot\` on the content root, without a
    WinPE password (nobody is there to type it).
-4. Select the PCs (Ctrl+click, Shift+click), right-click and choose **Reimage...**. One window
+3. Select the PCs (Ctrl+click, Shift+click), right-click and choose **Reimage...**. One window
    shows the PCs, the **Answer file** and **When** (both remembered for the next time), and what will
    happen to them; **Erase and reimage** starts it. Each PC is named by the answer file (for example its serial) and,
    in a domain, joins back into the OU its agent reported (the answer file's OU when it is in the default Computers

@@ -3,7 +3,7 @@
 [Back to the README](../../README.md)
 
 One list of application packs and task scripts, with
-when each runs. **New...** asks first: **Find it online** adds an application from the winget
+when each runs. **New...** asks first: **Find an app online** adds an application from the winget
 catalog (see Find an app online below), **Installer files I have** opens the pack builder, **A task (script)** opens
 the task editor. Double-click a row (or right-click, **Edit...**) to change it, right-click **Delete**
 (or the Delete key) to delete it. The selected row's install command and detection show under the list.
@@ -80,7 +80,7 @@ once.
 A pack's details on the Apps and Tasks tab show where it downloads from. When the installer file is
 in the pack folder anyway, it is used and nothing is downloaded.
 
-**Find an app online** (**New...** > **Find it online**) is for every other
+**Find an app online** (**New...** > **Find an app online**) is for every other
 application: type its name (VLC, 7-Zip, Notepad++, Adobe Reader...), press
 Enter or click **Search**, pick the right result and click **Add**. The
 search uses Microsoft's winget catalog, so the console PC needs winget (App

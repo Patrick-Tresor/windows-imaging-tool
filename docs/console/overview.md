@@ -9,7 +9,7 @@ The side bar shows the tool's version, `v1.NN`, where NN counts the pull request
 (from `src\version.txt` in a downloaded zip, or git in a clone). The same number is written on every
 stick and network boot image, in WinPE and at the top of `Deploy.log`. When a plugged-in stick is older than
 the console, or was built before Deploy Settings last changed something WinPE reads, the Media tab's
-**Check / Update the stick** button turns blue and the status line says so (an older network boot image is
+**Check selected stick** button turns blue as **Update selected stick** and the status line says so (an older network boot image is
 rebuilt by **Reimage...** itself). USB stick and network boot image builds show as cards in
 one **Progress** window; captures, image updates and rollbacks show in the image's row on the Images
 tab, driver downloads in the model's row on the Driver Library, and Reinstall agent and reimages in each
