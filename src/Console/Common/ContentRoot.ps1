@@ -21,7 +21,7 @@ $ui.BtnBrowseRoot.Add_Click({ Invoke-Safely {
         $script:pendingAgentRefresh = $null
         $script:stickComparison = $null
         $script:agentRetryAt = [datetime]::MinValue
-        $script:adRows = @()
+        $script:computerRows = @()
         $script:dashLastStates = $null
     }
     $script:root = $path

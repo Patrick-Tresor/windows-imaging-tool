@@ -149,7 +149,7 @@ $script:root = $config.contentRoot
 $script:drivers = New-Object 'Collections.ObjectModel.ObservableCollection[ImagingTool.DriverRow]'
 # The full, unfiltered rows of each list grid; the "Filter rows" boxes only narrow what the grid shows.
 $script:rowsImages = @(); $script:rowsAnswers = @(); $script:rowsLibrary = @()
-$script:rowsDrivers = $null; $script:rowsAd = @(); $script:rowsDash = @()
+$script:rowsDrivers = $null; $script:rowsComputers = @(); $script:rowsDash = @()
 $script:imageCompares = @()
 
 # Shared helpers, the agents and the content root bar (src\Console\Common), then one file per tab.

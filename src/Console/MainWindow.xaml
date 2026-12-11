@@ -342,13 +342,13 @@
           <DockPanel MinHeight="460" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
               <DockPanel>
-                <TextBox x:Name="TxtFilterAd" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4" Width="260" Tag="Search name or IP"
+                <TextBox x:Name="TxtFilterComputers" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4" Width="260" Tag="Search name or IP"
                          ToolTip="Shows the PCs whose name, IP address or any other column contains this text. Press Esc to clear."/>
                 <TextBlock Style="{StaticResource SectionTitle}" Text="Computers"/>
               </DockPanel>
               <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="The PCs whose agent checks in. Every PC deployed while the network share is set gets the agent; for an older PC, run Install-Agent.cmd from the share's Agent folder on it as administrator."/>
             </StackPanel>
-            <DataGrid x:Name="GridAd" IsReadOnly="True" SelectionMode="Extended" MinHeight="100">
+            <DataGrid x:Name="GridComputers" IsReadOnly="True" SelectionMode="Extended" MinHeight="100">
               <DataGrid.Columns>
                 <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="120"/>
                 <DataGridTextColumn Header="IP address" Binding="{Binding IpAddress}" Width="120"/>

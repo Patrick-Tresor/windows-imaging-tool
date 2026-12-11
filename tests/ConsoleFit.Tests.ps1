@@ -61,7 +61,7 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
     $win.WindowStartupLocation = 'Manual'
     $win.Left = -4000; $win.Top = -4000; $win.ShowInTaskbar = $false; $win.ShowActivated = $false
     $win.Width = 1100; $win.Height = 720
-    $ui.Controls['GridAd'].ItemsSource = @([pscustomobject]@{
+    $ui.Controls['GridComputers'].ItemsSource = @([pscustomobject]@{
         Name = 'GWHZLG3'; IpAddress = '10.10.64.51'; OUPath = 'corp.local/Workstations/Montreal/Finance'
         OperatingSystem = 'Windows 11 Enterprise'; LastSeenText = '4 min ago'
         Agent = 'v1.35 updating, seen 4 min ago'; AgentDetail = ''; Reimage = 'Waiting for the PC to restart into WinPE'; Model = 'Dell Inc. Latitude 5521'
@@ -118,7 +118,7 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
                 if ($tab -eq 'Computers' -and $size.Name -eq 'restored') {
                     $page = $item.Content
                     Assert-Equal ([int]$page.ScrollableHeight) 0 "restored Computers page needs no scrolling ($([int]$page.ScrollableHeight) px over)"
-                    $cell = Find-Visual $ui.Controls['GridAd'] ([Windows.Controls.DataGridRow])
+                    $cell = Find-Visual $ui.Controls['GridComputers'] ([Windows.Controls.DataGridRow])
                     Assert-Equal ($cell.ActualHeight -gt 32) $true 'restored: a long cell wraps onto a taller row instead of being cut off'
                 }
             }
@@ -162,7 +162,7 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
         $ui.Controls['Tabs'].SelectedItem = $item
         $win.Width = 1100; $win.Height = 720
         $win.UpdateLayout(); $win.Dispatcher.Invoke([Action]{ }, [Windows.Threading.DispatcherPriority]::ContextIdle)
-        $grid = $ui.Controls['GridAd']
+        $grid = $ui.Controls['GridComputers']
         $sv = Find-Visual $grid ([Windows.Controls.ScrollViewer])
         $before = $sv.ViewportWidth
         $handlerError = $null

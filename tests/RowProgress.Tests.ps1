@@ -35,7 +35,7 @@ Assert-Equal (Get-RowJobKeyMatch -Key 'Win11.wim' -Keys @('Win10.wim') -Grid 'im
 # Images tab: a capture shows on top at once, an update on its image's row; done, they let go.
 $script:WindowlessJobs = New-Object Collections.ArrayList
 $img = [pscustomobject]@{ Name = 'Win11.wim'; SizeGB = 5 }
-$script:ui = @{ GridImages = [pscustomobject]@{ ItemsSource = @($img); Items = $null }; GridAd = [pscustomobject]@{ ItemsSource = @(); Items = $null } }
+$script:ui = @{ GridImages = [pscustomobject]@{ ItemsSource = @($img); Items = $null }; GridComputers = [pscustomobject]@{ ItemsSource = @(); Items = $null } }
 $capRows = New-Object Collections.ArrayList
 $cap = @{ RowTarget = @{ Grid = 'images'; Keys = @('Lab.wim'); FailedWord = 'Capture failed' }; Rows = $capRows; View = $running; Dismissed = @{} }
 [void]$script:WindowlessJobs.Add($cap)
@@ -63,49 +63,49 @@ Assert-Equal "$($img.Status)|$($img.Failed)|$($script:removedJob -eq $upd)" '|Fa
 # Computers tab: Install agent in the Agent column, then its old text back; a PC that failed keeps the reason.
 $pc1 = [pscustomobject]@{ Name = 'PC-01'; Agent = 'No agent'; Reimage = '' }
 $pc2 = [pscustomobject]@{ Name = 'PC-02'; Agent = 'No agent'; Reimage = '' }
-$script:ui.GridAd.ItemsSource = @($pc1, $pc2)
+$script:ui.GridComputers.ItemsSource = @($pc1, $pc2)
 $agRows = New-Object Collections.ArrayList
 [void]$agRows.Add((& $step 'PC-01' 'running' -1 '' 'Waiting for its first check-in' $true))
 [void]$agRows.Add((& $step 'PC-02' 'failed' 0 'Failed' 'Not reached: no answer to ping' $false))
-$ag = @{ RowTarget = @{ Grid = 'ad'; Keys = @('PC-01', 'PC-02'); Column = 'Agent' }; Rows = $agRows; View = $running; Dismissed = @{} }
+$ag = @{ RowTarget = @{ Grid = 'computers'; Keys = @('PC-01', 'PC-02'); Column = 'Agent' }; Rows = $agRows; View = $running; Dismissed = @{} }
 [void]$script:WindowlessJobs.Add($ag)
-Update-RowJobs -Grid 'ad'
+Update-RowJobs -Grid 'computers'
 Assert-Equal "$($pc1.Agent)|$($pc2.Agent)|$($pc1.Reimage)" 'Waiting for its first check-in|Not reached: no answer to ping|' 'computers: each PC''s Agent column shows its part'
 $pc1.Agent = 'No agent'   # the tab refreshed the column meanwhile (every 30 s)
-Update-RowJobs -Grid 'ad'
+Update-RowJobs -Grid 'computers'
 Assert-Equal $pc1.Agent 'Waiting for its first check-in' 'computers: a refresh does not hide the install'
 $agRows[0] = (& $step 'PC-01' 'done' 100 'Complete' 'Checked in' $false)
 $pc1.Agent = 'Agent 1.4 (just now)'   # the refresh after it checked in
-Update-RowJobs -Grid 'ad'
+Update-RowJobs -Grid 'computers'
 Assert-Equal $pc1.Agent 'Agent 1.4 (just now)' 'computers: done, the fresh Agent value stays'
 $pc3 = [pscustomobject]@{ Name = 'PC-03'; Agent = 'Agent 1.4'; Reimage = 'Done 2026-11-20' }
-$script:ui.GridAd.ItemsSource = @($pc1, $pc2, $pc3)
+$script:ui.GridComputers.ItemsSource = @($pc1, $pc2, $pc3)
 $reRows = New-Object Collections.ArrayList
 [void]$reRows.Add((& $step 'Getting the Office files ready' 'running' 40 '40%' '' $false))
 [void]$reRows.Add((& $step 'PC-03' 'pending' 0 '' '' $false))
-$re = @{ RowTarget = @{ Grid = 'ad'; Keys = @('PC-03'); Column = 'Reimage' }; Rows = $reRows; View = $running; Dismissed = @{} }
+$re = @{ RowTarget = @{ Grid = 'computers'; Keys = @('PC-03'); Column = 'Reimage' }; Rows = $reRows; View = $running; Dismissed = @{} }
 [void]$script:WindowlessJobs.Add($re)
-Update-RowJobs -Grid 'ad'
+Update-RowJobs -Grid 'computers'
 Assert-Equal "$($pc3.Reimage)|$($pc3.Agent)" 'Getting the Office files ready 40%|Agent 1.4' 'computers: Reimage column, the shared Office step while the PC waits'
 $reRows[0] = (& $step 'Getting the Office files ready' 'done' 100 'Complete' '' $false)
 $reRows[1] = (& $step 'PC-03' 'done' 100 'Complete' 'Job given to its agent' $false)
-Update-RowJobs -Grid 'ad'
+Update-RowJobs -Grid 'computers'
 Assert-Equal $pc3.Reimage 'Done 2026-11-20' 'computers: done, the column has its own text back'
-Assert-Equal (Clear-RowJobMessage -Grid 'ad' -Row $pc2) 1 'computers: Clear the message on the failed PC'
+Assert-Equal (Clear-RowJobMessage -Grid 'computers' -Row $pc2) 1 'computers: Clear the message on the failed PC'
 Assert-Equal $pc2.Agent 'No agent' 'computers: its Agent column is back'
 
 # The pages use it, and only the two builds still open the Progress window (Patrick, 2026-11-27).
 $console = (Get-ConsoleCode)
-Assert-Equal ($console -match "Start-RowJob -Job \`$job [^\n]*-Grid 'ad' -Column 'Reimage'") $true 'reimage: in the Reimage column'
-Assert-Equal ($console -match "Start-RowJob -Job \`$job [^\n]*-Grid 'ad' -Column 'Agent'") $true 'install agent: in the Agent column'
+Assert-Equal ($console -match "Start-RowJob -Job \`$job [^\n]*-Grid 'computers' -Column 'Reimage'") $true 'reimage: in the Reimage column'
+Assert-Equal ($console -match "Start-RowJob -Job \`$job [^\n]*-Grid 'computers' -Column 'Agent'") $true 'install agent: in the Agent column'
 Assert-Equal (@([regex]::Matches($console, 'Show-BuildProgress ')).Count) 2 'console: only the USB stick and network boot builds use the Progress window'
 foreach ($f in 'CaptureWizard.ps1', 'UpdateImage.ps1', 'ImageVersions.ps1') {
     $text = Get-Content -Raw (Join-Path $repo "src/Console/$f")
     Assert-Equal ($text -match "Start-RowJob [^\n]*-Grid 'images'" -and $text -notmatch 'Show-BuildProgress ') $true "${f}: in the image's row on the Images tab"
 }
-Assert-Equal ($console -match "Add-RowJobMenu -DataGrid \`$ui\.GridImages" -and $console -match "Add-RowJobMenu -DataGrid \`$ui\.GridAd") $true 'right-click menus on both grids'
+Assert-Equal ($console -match "Add-RowJobMenu -DataGrid \`$ui\.GridImages" -and $console -match "Add-RowJobMenu -DataGrid \`$ui\.GridComputers") $true 'right-click menus on both grids'
 Assert-Equal ($console -match "Add-RowJobMenu -DataGrid \`$ui\.GridImages -Grid 'images' -FallbackLog" -and $console -match 'Get-ImageLogPath') $true 'images: right-click Open the log also opens the newest capture or update log'
-Assert-Equal ($console -match "Header = 'Cancel reimage'; Click = \{ Stop-AdReimage \}") $true 'computers: Cancel reimage is in the right-click menu'
+Assert-Equal ($console -match "Header = 'Cancel reimage'; Click = \{ Stop-ComputerReimage \}") $true 'computers: Cancel reimage is in the right-click menu'
 $xamlText = Get-Content -Raw (Join-Path $repo 'src/Console/MainWindow.xaml')
 Assert-Equal ($xamlText -match 'BtnImageLog|BtnAdCancel') $false 'no Open log button on Images and no Cancel reimage button: the right-click menu has them'
 Assert-Equal "$(Get-HiddenColumns -Key 'x' -Config ([pscustomobject]@{}) -Default 'A')|$(Get-HiddenColumns -Key 'x' -Config ([pscustomobject]@{ hiddenColumns = [pscustomobject]@{ x = @() } }) -Default 'A')" 'A|' 'default hidden columns until the columns were chosen once'

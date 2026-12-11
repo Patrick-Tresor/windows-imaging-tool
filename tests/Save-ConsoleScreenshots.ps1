@@ -31,7 +31,7 @@ $c['GridLibrary'].ItemsSource = @(
 $c['GridAnswers'].ItemsSource = @(
     [pscustomobject]@{ Name = 'Windows 11 Finance'; Mode = 'Domain'; Image = 'Win11-24H2-Base.wim'; Apps = 4; Joins = 'corp.local/Finance'; Status = 'Ready' }
     [pscustomobject]@{ Name = 'Windows 11 Lab'; Mode = 'Workgroup'; Image = 'Win11-24H2-Base.wim'; Apps = 2; Joins = 'LAB'; Status = 'Ready' })
-$c['GridAd'].ItemsSource = @(
+$c['GridComputers'].ItemsSource = @(
     [pscustomobject]@{ Name = 'GWHZLG3'; IpAddress = '10.10.64.51'; OUPath = 'corp.local/Workstations/Finance'; OperatingSystem = 'Windows 11 Enterprise'; LastSeenText = '2 min ago'
         Agent = 'v1.71, seen 2 min ago'; AgentDetail = ''; Health = 'OK, battery 92%'; HealthWarn = $false; Reimage = ''; Model = 'Dell Inc. Latitude 5521' }
     [pscustomobject]@{ Name = 'DPF5VT945'; IpAddress = '10.10.64.77'; OUPath = 'corp.local/Workstations/Lab'; OperatingSystem = 'Windows 10 Pro'; LastSeenText = 'Yesterday 16:40'

@@ -11,13 +11,13 @@
 # click), and Open the log (right-click) has the details.
 
 function Start-RowJob {
-    # Follows a Start-ConsoleJob job in rows of -Grid ('images' or 'ad'). -Keys: the image name (file name or base
+    # Follows a Start-ConsoleJob job in rows of -Grid ('images' or 'computers'). -Keys: the image name (file name or base
     # name) or the PC names. -Column: the Computers column to write in ('Agent' or 'Reimage'). -FailedWord starts an
     # image's failure message ('Capture failed'). Returns the job.
     param(
         [Parameter(Mandatory)]$Job,
         [Parameter(Mandatory)][string]$Title,
-        [Parameter(Mandatory)][ValidateSet('images', 'ad')][string]$Grid,
+        [Parameter(Mandatory)][ValidateSet('images', 'computers')][string]$Grid,
         [Parameter(Mandatory)][string[]]$Keys,
         [string]$Column,
         [string]$FailedWord = 'Failed',
@@ -81,7 +81,7 @@ function Get-RowJobState {
         $t = $job.RowTarget
         $k = @($t.Keys | Where-Object { Get-RowJobKeyMatch -Key $Key -Keys @($_) -Grid $Grid })[0]
         if (-not $k -or $job.Dismissed.ContainsKey($k)) { continue }
-        if ($Grid -eq 'ad') {
+        if ($Grid -eq 'computers') {
             # The PC's own step; while it waits, a shared step before it (Getting the Office files ready).
             $own = @($job.Rows | Where-Object { $_.Name -eq $k })
             $shared = @($job.Rows | Where-Object { $_.Name -notin $t.Keys -and $_.State -eq 'running' })
@@ -100,7 +100,7 @@ function Update-RowJobs {
     param([Parameter(Mandatory)][string]$Grid)
     if ($Grid -eq 'drivers') { Update-DriverDownloadRows; return }   # its rows are $script:drivers, not a grid's
     if (-not $script:ui) { return }
-    if ($Grid -eq 'images') { Update-ImageRowJobs } else { Update-AdRowJobs }
+    if ($Grid -eq 'images') { Update-ImageRowJobs } else { Update-ComputerRowJobs }
 }
 
 function Set-RowStatusValues {
@@ -148,22 +148,22 @@ function Update-ImageRowJobs {
     if ($changed) { try { $g.Items.Refresh() } catch { } }
 }
 
-function Update-AdRowJobs {
+function Update-ComputerRowJobs {
     # Computers tab: Reinstall agent in the Agent column, Reimage in the Reimage column. What the column said before
     # (<Column>Base) comes back when the job lets go, unless the tab refreshed the column meanwhile
     # (<Column>Shown is what was written, so a refreshed value is seen as the new base).
-    $g = $script:ui.GridAd
+    $g = $script:ui.GridComputers
     # No Reinstall agent or Reimage running and none shown: nothing to write (saves a look per row and column on every
     # refresh, Patrick 2026-12-01: the Computers tab was slow with many PCs).
-    $anyJob = @($script:WindowlessJobs | Where-Object { $_.RowTarget -and $_.RowTarget.Grid -eq 'ad' }).Count -gt 0
-    if (-not $anyJob -and -not $script:adRowJobsShown) { return }
+    $anyJob = @($script:WindowlessJobs | Where-Object { $_.RowTarget -and $_.RowTarget.Grid -eq 'computers' }).Count -gt 0
+    if (-not $anyJob -and -not $script:computerRowJobsShown) { return }
     $changed = $false
-    $script:adRowJobsShown = $anyJob
+    $script:computerRowJobsShown = $anyJob
     foreach ($r in @($g.ItemsSource | Where-Object { $_ })) {
         foreach ($col in 'Agent', 'Reimage') {
             $base = $r.PSObject.Properties["${col}Base"]
             $shown = $r.PSObject.Properties["${col}Shown"]
-            $state = Get-RowJobState -Grid 'ad' -Key "$($r.Name)" -Column $col
+            $state = Get-RowJobState -Grid 'computers' -Key "$($r.Name)" -Column $col
             if ($state) {
                 $text = $state.Status.Text
                 if (-not $shown -or "$($r.$col)" -ne "$($shown.Value)") {
@@ -190,7 +190,7 @@ function Get-RowJobsOn {
         if (-not ($Row.PSObject.Properties['DownloadJob'] -and $Row.DownloadJob)) { return @() }
         return @([pscustomobject]@{ Job = $Row.DownloadJob; Key = $Row.DownloadIndex; Status = [pscustomobject]@{ Busy = $Row.Busy } })
     }
-    @(foreach ($col in $(if ($Grid -eq 'ad') { 'Agent', 'Reimage' } else { '' })) { Get-RowJobState -Grid $Grid -Key "$($Row.Name)" -Column $col }) | Where-Object { $_ }
+    @(foreach ($col in $(if ($Grid -eq 'computers') { 'Agent', 'Reimage' } else { '' })) { Get-RowJobState -Grid $Grid -Key "$($Row.Name)" -Column $col }) | Where-Object { $_ }
 }
 
 function Clear-RowJobMessage {

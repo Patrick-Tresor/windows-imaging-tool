@@ -99,7 +99,7 @@ try {
     $agentScript = [IO.File]::ReadAllText((Join-Path $repo 'src/ImagingAgent.ps1'))
     Assert-Equal ($agentScript -match 'Start-Sleep -Seconds 5\b' -and $agentScript -notmatch "config\.checkInMinutes") $true 'the agent looks for a job every 5 s and ignores the old 5-minute setting'
     $consoleScript = (Get-ConsoleCode)
-    Assert-Equal ($consoleScript -match 'Test-AgentFolderChanged' -and $consoleScript -match 'GridAd\.Items\.Refresh\(\)') $true 'the console refreshes the Computers tab when an agent checks in'
+    Assert-Equal ($consoleScript -match 'Test-AgentFolderChanged' -and $consoleScript -match 'GridComputers\.Items\.Refresh\(\)') $true 'the console refreshes the Computers tab when an agent checks in'
     Assert-Equal (Format-AgentLastSeen -LastSeen $now -Now $now.AddSeconds(30)) 'Just now' 'just now'
     Assert-Equal (Format-AgentLastSeen -LastSeen $now -Now $now.AddSeconds(90)) '1 min ago' 'a minute ago'
     Assert-Equal (Format-AgentLastSeen -LastSeen $now -Now $now.AddHours(3)) '3 h ago' 'hours'
@@ -510,7 +510,7 @@ Assert-Equal ($console -match 'Start-AgentInstall -Rows \$noAgent') $true 'Reima
 Assert-Equal ($console -match '\$rows = @\(\$rows \| Where-Object \{ \$_\.HasAgent \}\)') $true 'Reimage leaves out a PC whose agent is not checking in now'
 Assert-Equal ($console -match 'if \(\$script:bootBuilding -or \$p\.WaitingAgent\) \{ return \}') $true 'and starts the reimage only once the agent install and the boot image build are both done'
 Assert-Equal ($console -match 'Find-AgentCheckIn -(?:CheckIns|Index) \$\w+ -ComputerName \$_\.Name; \$a -and \$a\.Online') $true 'only the PCs whose agent checks in then are reimaged'
-Assert-Equal ($console -match 'function Get-AgentComputerRows' -and $console -match '\$script:adRows = @\(Get-AgentComputerRows \$checkIns\)') $true 'the Computers tab lists the PCs whose agent checks in'
+Assert-Equal ($console -match 'function Get-AgentComputerRows' -and $console -match '\$script:computerRows = @\(Get-AgentComputerRows \$checkIns\)') $true 'the Computers tab lists the PCs whose agent checks in'
 Assert-Equal ($console -match 'ActiveDirectory|Get-AdComputers|Search-AdComputers|TxtAdServer') $false 'and nothing reads Active Directory (Patrick, 2026-12-11)'
 Assert-Equal (Test-Path -LiteralPath (Join-Path $repo 'src/ActiveDirectory.psm1')) $false 'the Active Directory module is gone'
 Assert-Equal "$(ConvertTo-ComputerOU 'CN=PC01,OU=Laptops,OU=Sales,DC=corp,DC=local')|$(ConvertTo-ComputerOU 'CN=PC02,CN=Computers,DC=corp,DC=local')|$(ConvertTo-ComputerOU '')" 'OU=Laptops,OU=Sales,DC=corp,DC=local||' 'the agent reports the OU its PC is in (not the Computers container)'

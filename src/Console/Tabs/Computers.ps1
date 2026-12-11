@@ -2,7 +2,7 @@
 # 2026-12-11: no Active Directory). Dot-sourced by ImagingConsole.ps1 at script scope, after the shared helpers and
 # loaders, so it uses $ui, $window, $script:root and every function defined there.
 
-$script:adRows = @()
+$script:computerRows = @()
 
 function Get-ShareAccount {
     # The account on the Deploy Settings tab, or $null when none is set there.
@@ -56,7 +56,7 @@ function Get-AgentComputerRows($CheckIns) {
     # One row per PC whose agent has checked in. A PC already listed keeps its row object, so the sort, selection
     # and scroll position stay when the list is refreshed.
     $old = @{}
-    foreach ($r in @($script:adRows)) { if ($r.Name) { $old["$($r.Name)"] = $r } }
+    foreach ($r in @($script:computerRows)) { if ($r.Name) { $old["$($r.Name)"] = $r } }
     @(foreach ($a in @($CheckIns | Where-Object { $_ -and $_.computerName } | Sort-Object computerName)) {
         $name = "$($a.computerName)".ToUpperInvariant()
         $row = if ($old.ContainsKey($name)) { $old[$name] } else {
@@ -75,37 +75,37 @@ function Get-AgentComputerRows($CheckIns) {
     })
 }
 
-function Show-AdRows {
+function Show-ComputerRows {
     $checkIns = @(Get-ConsoleAgentCheckIns)
     Send-AgentUpdates $checkIns
-    $picked = @($ui.GridAd.SelectedItems | ForEach-Object Name)
-    $script:adRows = @(Get-AgentComputerRows $checkIns)
-    $script:rowsAd = @(Set-AdRowValues -CheckIns $checkIns)
-    Set-ListFilter -Grid $ui.GridAd -Rows $script:rowsAd -Box $ui.TxtFilterAd
-    if ($picked) { foreach ($row in @($ui.GridAd.ItemsSource | Where-Object { $picked -contains $_.Name })) { [void]$ui.GridAd.SelectedItems.Add($row) } }
-    Update-AdRowJobs
+    $picked = @($ui.GridComputers.SelectedItems | ForEach-Object Name)
+    $script:computerRows = @(Get-AgentComputerRows $checkIns)
+    $script:rowsComputers = @(Set-ComputerRowValues -CheckIns $checkIns)
+    Set-ListFilter -Grid $ui.GridComputers -Rows $script:rowsComputers -Box $ui.TxtFilterComputers
+    if ($picked) { foreach ($row in @($ui.GridComputers.ItemsSource | Where-Object { $picked -contains $_.Name })) { [void]$ui.GridComputers.SelectedItems.Add($row) } }
+    Update-ComputerRowJobs
 }
 
-function Update-AdRowsLive {
+function Update-ComputerRowsLive {
     # Refresh the same rows so the sort, selection and scroll position stay; a PC whose agent checked in for the
     # first time (or whose check-in is gone) redraws the list.
     $checkIns = @(Get-ConsoleAgentCheckIns)
     $names = @($checkIns | Where-Object { $_ -and $_.computerName } | ForEach-Object { "$($_.computerName)".ToUpperInvariant() } | Sort-Object)
-    if (-not $ui.GridAd.ItemsSource -or ($names -join '|') -ne (@($script:adRows | ForEach-Object Name | Sort-Object) -join '|')) { Show-AdRows; return }
+    if (-not $ui.GridComputers.ItemsSource -or ($names -join '|') -ne (@($script:computerRows | ForEach-Object Name | Sort-Object) -join '|')) { Show-ComputerRows; return }
     Send-AgentUpdates $checkIns
-    $script:adRows = @(Get-AgentComputerRows $checkIns)
-    $null = Set-AdRowValues -CheckIns $checkIns
-    Update-AdRowJobs
-    try { $ui.GridAd.Items.Refresh() } catch { }
+    $script:computerRows = @(Get-AgentComputerRows $checkIns)
+    $null = Set-ComputerRowValues -CheckIns $checkIns
+    Update-ComputerRowJobs
+    try { $ui.GridComputers.Items.Refresh() } catch { }
 }
 
-# The columns Set-AdRowValues writes on each Computers row. They are added once per row, then only set: Add-Member
+# The columns Set-ComputerRowValues writes on each Computers row. They are added once per row, then only set: Add-Member
 # for each value of each row made the tab slow with hundreds of PCs (Patrick, 2026-12-01).
-$script:adRowColumns = @('IpAddress', 'Agent', 'AgentDetail', 'HasAgent', 'Health', 'HealthDetail', 'HealthWarn',
+$script:computerRowColumns = @('IpAddress', 'Agent', 'AgentDetail', 'HasAgent', 'Health', 'HealthDetail', 'HealthWarn',
     'Serial', 'AgentOtherKey', 'Reimage', 'ReimagePending')
 
-function Set-AdRowValues($CheckIns) {
-    if (-not $script:adRows) { return }
+function Set-ComputerRowValues($CheckIns) {
+    if (-not $script:computerRows) { return }
     $keyId = Get-ConsoleKeyId
     $states = @{}
     $pending = @{}
@@ -117,9 +117,9 @@ function Set-AdRowValues($CheckIns) {
         }
     } catch { }
     $byName = (Get-AgentCheckInIndex -CheckIns @($CheckIns)).ByName
-    @(foreach ($row in @($script:adRows)) {
+    @(foreach ($row in @($script:computerRows)) {
         $props = $row.PSObject.Properties
-        if (-not $props['Reimage']) { foreach ($col in $script:adRowColumns) { if (-not $props[$col]) { $props.Add([Management.Automation.PSNoteProperty]::new($col, $null)) } } }
+        if (-not $props['Reimage']) { foreach ($col in $script:computerRowColumns) { if (-not $props[$col]) { $props.Add([Management.Automation.PSNoteProperty]::new($col, $null)) } } }
         $agent = if ($row.Name -and $byName.ContainsKey("$($row.Name)")) { $byName["$($row.Name)"] } else { $null }
         $view = Get-AgentRowView -Agent $agent -Name $row.Name -CurrentCode $script:agentCode -KeyId $keyId
         $row.IpAddress = $(if ($agent -and $agent.ipAddress) { "$($agent.ipAddress)" } else { '' })
@@ -142,7 +142,7 @@ function Set-AdRowValues($CheckIns) {
 
 function Update-Computers {
     Update-AgentInstaller
-    Show-AdRows
+    Show-ComputerRows
 }
 
 function Update-AgentInstaller {
@@ -156,7 +156,7 @@ function Update-AgentInstaller {
         $config = New-AgentConfig -StatusFolder $statusFolder -PublicKeys @($key) `
             -Deploy ([pscustomobject]@{ answerFile = ''; image = ''; toolVersion = ''; deployedAt = '' })
         $folder = Publish-AgentInstaller -Folder "$($share.TrimEnd('\'))\Agent" -SourceDir $srcDir -Config $config
-        $agentItem = @($ui.GridAd.ContextMenu.Items | Where-Object { $_ -is [Windows.Controls.MenuItem] -and "$($_.Header)" -eq 'Reinstall agent' })[0]
+        $agentItem = @($ui.GridComputers.ContextMenu.Items | Where-Object { $_ -is [Windows.Controls.MenuItem] -and "$($_.Header)" -eq 'Reinstall agent' })[0]
         if ($agentItem) {
             $agentItem.ToolTip = "Puts the agent on the selected PCs over PowerShell remoting or file sharing, for PCs imaged before the agent existed. " +
                 "For a PC the console cannot reach: on that PC, right-click $folder\Install-Agent.cmd and pick Run as administrator."
@@ -164,12 +164,16 @@ function Update-AgentInstaller {
     } catch { }
 }
 
-function Select-AdRow([string]$Name) {
+function Select-ComputerRow([string]$Name) {
     # Reimage... from the Dashboard: the PC selected on the Computers tab.
-    $ui.TxtFilterAd.Text = ''   # so the PC is visible even when the list was filtered
-    $row = @($script:rowsAd | Where-Object { "$($_.Name)" -eq $Name })[0]
+    $ui.TxtFilterComputers.Text = ''   # so the PC is visible even when the list was filtered
+    $row = @($script:rowsComputers | Where-Object { "$($_.Name)" -eq $Name })[0]
     if ($row) {
-        $ui.GridAd.SelectedItems.Clear(); $ui.GridAd.SelectedItem = $row; $ui.GridAd.ScrollIntoView($row)
+        $ui.GridComputers.SelectedItems.Clear(); $ui.GridComputers.SelectedItem = $row; $ui.GridComputers.ScrollIntoView($row)
         Set-Status "$Name is selected: right-click it and choose Reimage...."
     } else { Set-Status "$Name has no agent checking in, so it is not on the Computers tab." }
 }
+
+# The search box: narrows the grid as you type (the full list stays in $script:rowsComputers); Esc clears it, as on every tab.
+$ui.TxtFilterComputers.Add_TextChanged({ Set-ListFilter -Grid $ui.GridComputers -Rows $script:rowsComputers -Box $ui.TxtFilterComputers })
+Add-FilterBoxEscape $ui.TxtFilterComputers
