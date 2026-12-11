@@ -117,7 +117,7 @@ try {
     $copy = Get-Content -Raw (Join-Path $repo 'src/MediaCopy.psm1')
     Assert-Equal ($build -match 'Publish-NetworkBootMedia .*?-VersionRecord \$versionRecord' -and
         $copy -match "tool-version\.json'\) -InputObject \x24VersionRecord") $true 'network boot publication writes Boot\tool-version.json'
-    $deploy = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
+    $deploy = Get-DeployImageCode
     Assert-Equal ($deploy -match 'Imaging tool version') $true 'Deploy.log starts with the version'
 }
 finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }

@@ -26,7 +26,7 @@ Assert-Equal @($four.Warnings).Count 0 'a 4 GB PC that reports a little less doe
 $unknown = Get-DeployHardwareCheck -DiskBytes 10GB -ImageBytes 0 -RamBytes 0
 Assert-Equal "$($unknown.Stop)|$(@($unknown.Warnings).Count)" '|0' 'an image size or memory that could not be read is not checked'
 
-$deploy = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
+$deploy = Get-DeployImageCode
 $before = $deploy.Substring(0, $deploy.IndexOf('Assert-JoinAccount -Answer $Answer'))
 Assert-Equal ($before -match 'Get-DeployHardwareCheck' -and $before -match 'throw \$hwCheck\.Stop') $true 'the deploy checks the hardware before the join check and the erase'
 Assert-Equal ($deploy -match '(?i)Get-Tpm|Win32_Tpm') $false 'no TPM check'

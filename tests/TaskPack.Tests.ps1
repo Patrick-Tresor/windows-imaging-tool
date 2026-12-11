@@ -141,7 +141,7 @@ try {
     # FIRSTLOGON library tasks go through Run-LogonTask.ps1 with their own entry in logon-tasks.json.
     $logonPlan = @(New-LogonTaskPlan -Tasks $plan)
     Assert-Equal (($logonPlan | ForEach-Object name) -join ',') 'Rename' 'logon-tasks.json holds every FIRSTLOGON task'
-    $deployText = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
+    $deployText = Get-DeployImageCode
     Assert-Equal ($deployText.Contains('for ($i = 0; $i -lt $logonCount; $i++) { Get-LogonTaskCommand -Index $i }')) $true 'every FIRSTLOGON task goes through Run-LogonTask.ps1'
     Assert-Equal ($deployText -match "'Run-LogonTask\.ps1'\), \(Join-Path \`$PSScriptRoot 'TaskPack\.psm1'\), \(Join-Path \`$PSScriptRoot 'LibraryPack\.psm1'\) \`$logonDir") $true 'the logon runner gets LibraryPack.psm1, which TaskPack.psm1 imports'
     Assert-Equal ($deployText.Contains("Invoke-Native -FilePath 'cmd.exe' -ArgumentList @('/c', `$t.Command)")) $false 'POSTIMAGE commands run through Invoke-TaskPack too'
@@ -182,7 +182,7 @@ try {
     # Task logs go straight in C:\Windows\Temp, next to Deploy.log and FirstBoot.log, not in a subfolder.
     # (C:\Temp\Tasks, without Windows, is where FIRSTBOOT tasks are staged.)
     foreach ($f in 'FirstBoot.ps1', 'Deploy-Image.ps1') {
-        $text = Get-Content -Raw (Join-Path $repo "src/$f")
+        $text = if ($f -eq 'Deploy-Image.ps1') { Get-DeployImageCode } else { Get-Content -Raw (Join-Path $repo "src/$f") }
         Assert-Equal ($text -match 'Temp\\\$(\(Get-TaskLogName|logName)' -and $text -notmatch '\\Windows\\Temp\\Tasks\\') $true "$f logs tasks to C:\Windows\Temp\Task-<name>.log"
     }
 

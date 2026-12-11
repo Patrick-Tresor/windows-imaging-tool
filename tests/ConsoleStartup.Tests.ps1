@@ -53,7 +53,7 @@ try {
 
 # The startup-check mode stays a test switch: it never shows a message box, never changes Defender, and is off
 # unless the variable is set.
-$text = Get-Content -Raw -LiteralPath $console
+$text = Get-ConsoleCode
 Assert-Equal ($text -match '(?s)function Show-Error.*?if \(\$script:selfTest\) \{ Write-SelfTestLine') $true 'in the startup check, errors go to the result file'
 Assert-Equal ($text -match 'Start-ScanExclusions|Add-ScanExclusions\\.ps1') $false 'console startup does not change Defender exclusions'
 

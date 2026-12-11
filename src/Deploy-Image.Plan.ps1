@@ -1,0 +1,207 @@
+# Deploy-Image.ps1, part: everything checked before the disk is wiped (dot-sourced into Deploy-Image.ps1, so it
+# shares its scope): the answer file, the target disk, the hardware, the join account, the driver pack, the
+# applications, the tasks and the unattend. A problem found here stops the deploy with nothing erased.
+
+function Assert-WinPETools {
+    # The Windows tools and PowerShell commands this deploy runs (src\Requirements.psm1), checked before anything is
+    # erased: a boot image built without one would otherwise stop halfway, with the disk already wiped.
+    $missing = @(Test-ToolRequirements -Where WinPE)
+    if (-not $missing) { return }
+    foreach ($m in $missing) { Write-DeployLog "This WinPE has no $($m.Name) ($($m.Source)), needed to $($m.Why)." -Level ERROR }
+    throw "This WinPE is missing $(@($missing | ForEach-Object Name) -join ', '). Nothing was erased: rebuild the stick or boot image from the console."
+}
+
+function Resolve-ContentPath([string]$Root, [string]$Path) {
+    # Answer file paths are relative to the content root unless they are absolute (Y:\..., \\server\...).
+    if ([IO.Path]::IsPathRooted($Path)) { $Path } else { Join-Path $Root $Path }
+}
+
+function Read-DeployAnswer([string]$Root, [string]$Name, [string]$JobOU) {
+    # Reads an answer file; a reimage job's OU (the OU the PC was in) replaces the answer file's (domain joins only).
+    $dir = [IO.Path]::Combine($Root, 'AnswerFiles')
+    $path = [IO.Path]::Combine($dir, "$Name.xml")
+    if (-not [IO.File]::Exists($path)) { throw "Answer file $Name not found in $dir." }
+    $a = Read-AnswerFile -Path $path
+    Add-AnswerPasswords -Root $Root -Answer $a
+    if ($JobOU) {
+        if ($a.Membership -eq 'Domain') { $a.OrganizationalUnit = $JobOU }
+        else { Write-DeployLog "Reimage OU $JobOU ignored: answer file $($a.Name) joins a workgroup" -Level WARN }
+    }
+    $a
+}
+
+$script:DiskNotes = @{}
+$script:ImageSizes = @{}   # applied image sizes, read once (Get-ImageAppliedSize)
+$script:RamBytes = $null
+$script:HardwareNoted = $null
+$script:PeDriversLoaded = $false
+$script:NoDiskLogged = $false
+
+function Get-ContentDiskNumber([string]$Root) {
+    # The disk the content root is on (the USB stick's DEPLOY partition), or nothing for a network share.
+    if ($Root -notmatch '^([A-Za-z]):') { return }
+    try { (Get-Partition -DriveLetter $Matches[1] -ErrorAction Stop).DiskNumber } catch { }
+}
+
+function Assert-JoinAccount($Answer) {
+    # Signs in to the domain with the join account now (Test-JoinAccount). A refused account stops the deploy before
+    # the disk is wiped; a domain WinPE cannot reach is only logged, and the join is left to Windows as before.
+    if ($Answer.Membership -ne 'Domain' -or -not $Answer.JoinPasswordFile) { return }
+    $account = (Resolve-JoinAccount -Answer $Answer).Account
+    $password = Get-DeploySecret -RelativePath $Answer.JoinPasswordFile -Answer $Answer -Label "password of the join account $account"
+    $check = Test-JoinAccount -Domain $Answer.Domain -Account $account -Password $password
+    if (-not $check.Cached) {
+        switch ($check.Result) {
+            'Passed'     { Write-DeployLog "Join account $account signed in to $($Answer.Domain)" }
+            'NotChecked' { Write-DeployLog "Join account $account not checked: $($check.Reason)" -Level WARN }
+            default      { Write-DeployLog "The domain $($Answer.Domain) refused the join account $($account): $($check.Reason) (error $($check.Code)). Fix the account or its password in the answer file, then copy it to the media." -Level ERROR }
+        }
+    }
+    if ($check.Result -eq 'Refused') {
+        # A typed password is asked again on the next try (the wizard's Next), not reused.
+        Clear-TypedSecret $Answer.JoinPasswordFile
+        throw "The domain refused the join account $account ($($check.Reason)). Fix it in the answer file." }
+}
+
+function Get-DeployPlan($Root, $Answer, $Hardware) {
+    # Everything that must be found before the disk is wiped. The wizard calls this each time an answer file is picked,
+    # so a problem (missing image, no disk, a wrong join password) shows there.
+    # No Windows 11 hardware check: Windows is installed on any PC (Patrick, 2026-11-22).
+    # Passwords not on the media were typed on the wizard's Passwords page; Get-DeploySecret says which one is missing.
+    $imagePath = Resolve-ContentPath $Root $Answer.ImageFile
+    if ($Answer.ImageVersion) {
+        # Pinned to an earlier version kept in Images\Previous.
+        $imagePath = Get-ImageVersionPath -ImagePath $imagePath -Version $Answer.ImageVersion
+        Write-DeployLog "Image version $($Answer.ImageVersion): $imagePath"
+    }
+    if (-not (Test-Path -LiteralPath $imagePath -PathType Leaf)) { throw "Image not found: $imagePath" }
+
+    # The disk Windows goes on: the first internal disk, never the USB stick or the disk holding the content.
+    # The wizard preselects it; the operator can still pick another (kept here on the next pass).
+    $exclude = @(Get-ContentDiskNumber $Root)
+    $target = Resolve-TargetDisk -Disks @(Get-Disk) -Requested $Answer.DiskNumber -Exclude $exclude
+    if (-not $target.Disk -and -not $script:PeDriversLoaded) {
+        # No internal disk: load the storage drivers on the stick or share (Drivers\_WinPE) and look again, once.
+        $script:PeDriversLoaded = $true
+        if (Import-WinPEDrivers -Folder (Join-Path $Root 'Drivers\_WinPE')) {
+            $target = Resolve-TargetDisk -Disks @(Get-Disk) -Requested $Answer.DiskNumber -Exclude $exclude
+        }
+    }
+    if (-not $target.Disk) {
+        # Logged once, however often the wizard's Next is pressed; the wizard shows the short line.
+        if (-not $script:NoDiskLogged) {
+            $script:NoDiskLogged = $true
+            Write-DeployLog $target.Reason -Level ERROR
+            foreach ($d in @(Get-DevicesWithoutDriver)) { Write-DeployLog "No driver in WinPE for: $d" -Level WARN }
+        }
+        throw $target.Short
+    }
+    if ($Answer.DiskNumber -ge 0 -and $target.Disk.Number -ne $Answer.DiskNumber) {
+        if ($script:DiskNotes[$Answer.Name] -ne $target.Reason) { Write-DeployLog "Target disk: $($target.Reason)" -Level WARN }
+    } else {
+        if ($script:DiskNotes[$Answer.Name] -ne $target.Reason) { Write-DeployLog "Target disk: $(Format-DiskChoice $target.Disk), $($target.Reason)" }
+    }
+    $Answer.DiskNumber = $target.Disk.Number
+    $script:DiskNotes[$Answer.Name] = $target.Reason
+
+    # Hardware check before anything is erased: the disk must hold the image; little memory or room only warns.
+    # No TPM or other Windows 11 check (Patrick, 2026-11-22).
+    if ($null -eq $script:RamBytes) { $script:RamBytes = try { [int64](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory } catch { [int64]0 } }
+    $sizeKey = "$imagePath|$($Answer.ImageIndex)"
+    if (-not $script:ImageSizes.ContainsKey($sizeKey)) {
+        $script:ImageSizes[$sizeKey] = Get-ImageAppliedSize -ImagePath $imagePath -Index $Answer.ImageIndex
+    }
+    $hwCheck = Get-DeployHardwareCheck -DiskBytes ([int64]$target.Disk.Size) -ImageBytes $script:ImageSizes[$sizeKey] -RamBytes $script:RamBytes
+    if ($hwCheck.Stop) { Write-DeployLog $hwCheck.Stop -Level ERROR; throw $hwCheck.Stop }
+    if ($script:HardwareNoted -ne $sizeKey) {
+        $script:HardwareNoted = $sizeKey
+        foreach ($w in $hwCheck.Warnings) { Write-DeployLog $w -Level WARN }
+    }
+
+    # The domain join account is checked now, before the disk is wiped: a wrong password would otherwise only show
+    # after the restart.
+    Assert-JoinAccount -Answer $Answer
+
+    $driverRoot = Resolve-ContentPath $Root $Answer.DriverRoot
+    $driverMatch = Resolve-DriverPack -Identity $Hardware -CatalogPath (Join-Path $Root 'config\driver-catalog.json') -DriverRoot $driverRoot -WinPEDriverRoot (Join-Path $Root 'Drivers\_WinPE') -Detailed
+
+    # The wizard offers every application in the library, not only the answer file's.
+    $appRoot = Resolve-ContentPath $Root $Answer.AppLocation
+    $available = @(Get-AppPackNames -AppRoot $appRoot)
+
+    # The name's serial is found by itself: when the answer file's query gives nothing or a maker's filler text
+    # ('Chassis Serial Number' on HP Pavilions), the first real serial from the BIOS, case, product or motherboard.
+    $namingSerial = Get-PcSerial
+    if (-not $namingSerial) { $namingSerial = $Hardware.Serial }
+    $wmiValue = try { Get-WmiNamingValue -Query $Answer.WmiQuery } catch { Write-DeployLog "WMI naming query failed: $($_.Exception.Message)" -Level WARN; $namingSerial }
+    if ($wmiValue -and -not (Test-UsableSerial $wmiValue)) { Write-DeployLog "WMI naming query gave '$wmiValue', filler text the maker left: naming from serial '$namingSerial' instead." }
+    if (-not $wmiValue) { $wmiValue = $namingSerial }
+
+    # Extra summary lines, shown before ERASE in the wizard and on the console.
+    $bl = $Answer.BitLocker
+    $details = @(
+        "BitLocker:    $(if ($bl.Enabled) { "TPM, XtsAes256, at first boot" } else { 'off' })"
+    ) + @($hwCheck.Warnings | ForEach-Object { "Warning:      $_" })
+
+    [pscustomobject]@{
+        ImagePath     = $imagePath
+        DriverMatch   = $driverMatch
+        DriverPack    = $driverMatch.FullPath
+        DriverRoot    = $driverRoot
+        AppRoot       = $appRoot
+        AvailableApps = $available
+        WmiValue      = $wmiValue
+        DefaultName   = Resolve-ComputerName -Answer $Answer -WmiValue $wmiValue -Serial $namingSerial
+        NameSource    = "answer file, $($Answer.NamingMode)"
+        Details       = $details
+    }
+}
+
+function Get-DeployContent($Root, $Answer, $DeployPlan, $Hardware, [string]$ComputerName) {
+    # What goes on the disk, all checked before it is wiped: the driver pack (its name for the dashboard), the
+    # applications and tasks for this PC, the passwords and the unattend Windows Setup will read.
+    $driverMatch = $DeployPlan.DriverMatch; $driverPack = $DeployPlan.DriverPack; $driverRoot = $DeployPlan.DriverRoot
+    $driverPackName = if (-not $driverPack) { 'inbox only' } elseif ($driverPack.StartsWith($driverRoot.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { $driverPack.Substring($driverRoot.TrimEnd('\').Length).TrimStart('\') } else { $driverPack }
+    Set-DeployStatus -Fields @{ driverPack = $driverPackName; driverStatus = "$($driverMatch.Status)" }   # driverStatus: the Unknown Models report
+    if (-not $driverPack) { Set-DeployStatus -Warning "No driver pack for $($Hardware.Maker) $($Hardware.Model)" }
+
+    # Applications are checked now, before the disk is wiped.
+    # Apps limited to other makers or models (Dell Command Update on a Lenovo) are left out.
+    $apps = @($answer.Applications | ForEach-Object { Get-AppDefinition -AppRoot $DeployPlan.AppRoot -Name $_ } | Where-Object {
+        if (Test-PackRequirement -Definition $_ -Identity $Hardware) { return $true }
+        Write-DeployLog "Skipping application $($_.name): it is for $((@($_.requirements.makers) + @($_.requirements.models)) -join ', ') only"
+        $false
+    })
+    # So are the task library's scripts: a missing or broken one stops here, not halfway through.
+    $taskRoot = Resolve-ContentPath $root $answer.TaskLocation
+    $deployTasks = @(Resolve-DeployTasks -Answer $answer -TaskRoot $taskRoot -Identity $Hardware -OnSkip { param($m) Write-DeployLog $m })
+    if ($deployTasks) { Write-DeployLog "Tasks: $(($deployTasks | ForEach-Object { "$($_.Name) ($($_.Phase))" }) -join ', ')" }
+
+    $joinPassword  = if ($answer.Membership -eq 'Domain') { Get-DeploySecret -RelativePath $answer.JoinPasswordFile -Answer $answer -Label 'join account password' } else { $null }
+    if ($answer.Membership -eq 'Domain') {
+        # CORP\svc typed as the user name with another account's domain: the user name wins (Resolve-JoinAccount).
+        $joinNote = (Resolve-JoinAccount -Answer $answer).Note
+        if ($joinNote) { Write-DeployLog $joinNote -Level WARN }
+    }
+    $adminPassword = if ($answer.EnableAdministrator) { Get-DeploySecret -RelativePath $answer.AdminPasswordFile -Answer $answer -Label 'local Administrator password' } else { $null }
+
+    # The unattend is built and checked now, before the disk is wiped: a setting Windows Setup rejects would only show
+    # after the restart, as "could not parse or process the unattend answer file" at Getting ready.
+    # FIRSTLOGON tasks run through Run-LogonTask.ps1 in C:\ProgramData\ImagingTool\Tasks, which
+    # stays after first boot clears C:\Temp, so they get the same timeout, success codes and log as FIRSTBOOT tasks.
+    $logonCount = @($deployTasks | Where-Object Phase -eq 'FIRSTLOGON').Count
+    $logonCommands = @(for ($i = 0; $i -lt $logonCount; $i++) { Get-LogonTaskCommand -Index $i })
+    $unattendXml = New-UnattendXml -Answer $answer -ComputerName $ComputerName -JoinPassword $joinPassword -AdminPassword $adminPassword -LogonCommands $logonCommands
+    $unattendProblems = @(Test-UnattendXml -Xml $unattendXml)
+    if ($unattendProblems) {
+        foreach ($up in $unattendProblems) { Write-DeployLog "Windows settings (unattend.xml): $up" -Level ERROR }
+        throw "Windows would reject these settings: $($unattendProblems[0]) Nothing was erased."
+    }
+
+    [pscustomobject]@{
+        DriverPackName = $driverPackName
+        Apps           = $apps
+        Tasks          = $deployTasks
+        UnattendXml    = $unattendXml
+    }
+}

@@ -5,12 +5,13 @@
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $script = Join-Path $repo 'src/Deploy-Image.ps1'
+$planPart = Join-Path $repo 'src/Deploy-Image.Plan.ps1'
 
 . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
 
 Import-Module (Join-Path $repo 'src/AnswerFile.psm1') -Force
 # The script needs WinPE and admin rights, so load only the function under test.
-$ast = [Management.Automation.Language.Parser]::ParseFile($script, [ref]$null, [ref]$null)
+$ast = [Management.Automation.Language.Parser]::ParseFile($planPart, [ref]$null, [ref]$null)
 foreach ($fnName in 'Read-DeployAnswer') {
     $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fnName }, $true)
     . ([scriptblock]::Create($fn.Extent.Text))

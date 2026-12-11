@@ -200,7 +200,7 @@ $media = Get-Content -Raw (Join-Path $repo 'src/New-DeploymentMedia.ps1')
 Assert-Equal ($media -match '/Set-TimeZone:\$tz') $true 'the build sets the WinPE time zone'
 
 # Deploy-Image takes the job before the wizard, and keeps the name and OU.
-$deploy = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
+$deploy = Get-DeployImageCode
 Assert-Equal ($deploy -match "Import-Module \(Join-Path \`$PSScriptRoot 'RemoteReimage.psm1'\)") $true 'Deploy-Image loads RemoteReimage.psm1'
 $find = $deploy.IndexOf('$root = Find-ContentRoot'); $take = $deploy.IndexOf('Receive-ReimageJob'); $naming = $deploy.IndexOf('$jobOU = '); $wizard = $deploy.IndexOf('Show-DeployWizard -Hardware')
 Assert-Equal ($find -lt $take -and $take -lt $naming -and $naming -lt $wizard) $true 'the job is taken once the share is mapped, before the wizard'

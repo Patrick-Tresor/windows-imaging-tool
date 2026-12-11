@@ -214,9 +214,12 @@ try {
         Assert-Equal @(Test-AnswerFile $v).Count 0 'a Windows time zone ID is fine'
     }
 
-    $deploy = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
+    $deploy = Get-DeployImageCode
     $checkAt = $deploy.IndexOf('Test-UnattendXml -Xml $unattendXml')
-    Assert-Equal ($checkAt -gt 0 -and $checkAt -lt $deploy.IndexOf("Invoke-Native -FilePath 'diskpart.exe'")) $true 'Deploy-Image checks the unattend before the disk is partitioned'
+    $contentFn = $deploy.IndexOf('function Get-DeployContent(')
+    Assert-Equal ($checkAt -gt $contentFn -and $contentFn -gt 0 -and $checkAt -lt $deploy.IndexOf('function', $contentFn + 10)) $true 'Get-DeployContent checks the unattend'
+    $mainContent = $deploy.IndexOf('$content = Get-DeployContent -Root $root')
+    Assert-Equal ($mainContent -gt 0 -and $mainContent -lt $deploy.IndexOf('Install-DeployImage -Root $root')) $true 'Deploy-Image checks the unattend before the disk is partitioned'
 
     $j.JoinUser = 'svc'; $j.JoinDomain = 'svc\CORP'
     Assert-Equal @(@(Test-AnswerFile $j) -like "*account's domain 'svc\CORP'*").Count 1 'an account domain with a backslash is caught before the disk is wiped'
@@ -244,7 +247,7 @@ try {
     Assert-Equal ($fbText -match "Get-FirstBootLock") $true 'FirstBoot.ps1 takes a lock so overlapping starts never install twice'
     # Staging is in C:\Temp (Patrick, 2026-11-04), which can hold other files: first boot removes only what it staged.
     Assert-Equal ($fbText.Contains('rd /s /q `"$deployDir`"')) $false 'first boot does not delete the whole C:\Temp folder'
-    $dpText = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
+    $dpText = Get-DeployImageCode
     Assert-Equal "$($dpText -match 'W:\\Deploy\\')|$($tu[0].InnerText -match '-File C:\\Temp\\FirstBoot\.ps1')" 'False|True' 'deploy stages first boot in C:\Temp'
 
     # Applications.
