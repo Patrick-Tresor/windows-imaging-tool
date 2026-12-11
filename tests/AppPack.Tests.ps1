@@ -353,7 +353,9 @@ Installers:
 
     # Requirements: maker and model wildcards.
     $dcu = ConvertTo-AppDefinition -Name 'Dell-Command-Update' -Json @{ installer = 'dcu.exe'; command = 'dcu.exe /s'; requirements = @{ makers = @('Dell*') } }
-    $vlc = ConvertTo-AppDefinition -Name 'VLC' -Json @{ installer = 'vlc.exe'; command = 'vlc.exe /S' }
+    $vlc = ConvertTo-AppDefinition -Name 'VLC' -Json @{ displayName = 'VLC media player'; publisher = 'VideoLAN'; installerType = 'nsis'
+        installer = 'vlc-3.0.21-win64.exe'; command = '"vlc-3.0.21-win64.exe" /L=1033 /S'; timeoutMinutes = 15
+        detection = @{ match = 'all'; rules = @(@{ type = 'file'; target = '%ProgramFiles%\VideoLAN\VLC\vlc.exe' }) } }
     Assert-Equal (Test-PackRequirement -Definition $dcu -Identity ([pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5440' })) $true 'Dell app is for Dell PCs'
     Assert-Equal (Test-PackRequirement -Definition $dcu -Identity ([pscustomobject]@{ Maker = 'Lenovo'; Model = 'ThinkPad T14' })) $false 'Dell app is skipped on a Lenovo'
     $dcu.requirements.models = @('OptiPlex*')
