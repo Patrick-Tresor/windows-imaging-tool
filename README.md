@@ -60,7 +60,7 @@ src/Console/         ImagingConsole.ps1 (WPF GUI, MainWindow.xaml) with one file
                      wizard, answer file, application and task editors, Update image, Versions and Progress
                      windows, RowProgress.ps1 (work shown in page rows), Styles.xaml (colours and button styles),
                      ConsoleData.psm1, DriverPacks.psm1 (vendor catalogs), DriverReport.psm1
-config/              default deploy-settings.json, driver-catalog.json, app-templates.json, task-templates.json,
+config/              default deploy-settings.json, driver-catalog.json, task-templates.json,
                      answer-files/Default.xml (commented sample)
 winpe/               startnet.cmd (auto-starts the deploy or capture in WinPE)
 docs/                ARCHITECTURE.md (how it works), REQUIREMENTS.md (what it needs from Windows, the ADK and the
