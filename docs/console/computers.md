@@ -31,10 +31,10 @@ on the ones you pick, with nobody at the PCs.
    none is set there). Not joined to the domain? Type a **Domain controller**
    in Deploy Settings, section 1 (Network share and account). The domain comes from the domain controller's
    full name (`dc01.corp.local`), the account (`user@corp.local`) or the
-   console PC. If it could not connect, click in the search box and press Enter to try again.
-2. The **Search name or IP** box over the list does both jobs. Typing filters the PCs already on screen.
-   Press Enter to search the directory by name or pattern (`LAB` or `LAB-*`), IP address, or name and IP
-   (`PC01 10.1.2.34`) when DNS has an old address. Empty the box (or press Enter on an empty box) to list every PC again. The whole domain is searched. Servers, domain controllers and disabled accounts
+   console PC. If it could not connect, use **Search Active Directory** to try again.
+2. **Filter listed PCs** searches the list already on screen. Use **Name or IP** and **Search Active Directory**
+   to query the directory by name or pattern (`LAB` or `LAB-*`), IP address, or name and IP (`PC01 10.1.2.34`)
+   when DNS has an old address. A blank search lists every PC again. The whole domain is searched. Servers, domain controllers and disabled accounts
    are left out. Each row shows the IP address, OU, Windows version, last
    logon and its agent. A PC with no agent checking in gets a network check on
    every search (press Enter again to check again); a PC whose agent checks in is not
