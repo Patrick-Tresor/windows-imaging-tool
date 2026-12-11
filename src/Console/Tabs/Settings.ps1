@@ -15,7 +15,6 @@ function Update-Settings {
     $c = if ($s.PSObject.Properties['checks'] -and $s.checks) { $s.checks } else { [pscustomobject]@{} }
     $get = { param($name, $default) if ($c.PSObject.Properties[$name] -and "$($c.$name)" -ne '') { $c.$name } else { $default } }
     $ui.TxtCheckIgnore.Text = @(& $get 'ignoreDevices' @()) -join '; '
-    $ui.TxtAdServer.Text = "$((Get-AdSettings).server)"
     $max = if ($s.PSObject.Properties['share'] -and $s.share -and $s.share.PSObject.Properties['maxDeploysAtOnce']) { [int]"$($s.share.maxDeploysAtOnce)" } else { 0 }
     $ui.TxtMaxAtOnce.Text = if ($max -gt 0) { "$max" } else { '' }
     $ui.ChkNetworkSignIn.IsChecked = Test-WiredSignInEnabled $s
@@ -142,8 +141,6 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     $script:deployNoticesOff = (Get-NotifyWhere) -eq 'off'
     $c = Get-ConsoleConfig
     $c | Add-Member -NotePropertyName deployNotices -NotePropertyValue $(if ($script:deployNoticesOff) { 'off' } else { 'on' }) -Force
-    if (-not $c.activeDirectory) { $c | Add-Member -NotePropertyName activeDirectory -NotePropertyValue ([pscustomobject]@{}) -Force }
-    $c.activeDirectory | Add-Member -NotePropertyName server -NotePropertyValue $ui.TxtAdServer.Text.Trim() -Force
     Save-ConsoleConfig $c
     # The Computers tab uses this account and share: show the change there too.
     Update-Answers; Update-Settings; Update-Computers; Update-Dashboard

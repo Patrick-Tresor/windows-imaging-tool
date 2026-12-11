@@ -3,7 +3,7 @@
 # and network boot builds, which keep their step list there). Dot-sourced by ImagingConsole.ps1 after
 # BuildProgress.ps1.
 #   Images tab: a capture (a new row on top until the image is there), an update, a rollback: the image's Status.
-#   Computers tab: Install agent in each PC's Agent column, Reimage in its Reimage column.
+#   Computers tab: Reinstall agent in each PC's Agent column, Reimage in its Reimage column.
 #   Driver library: driver pack downloads (DriverDownloader.ps1 puts them on the rows, in its own words; the
 #   right-click menu and Clear the message are these).
 # The job runs and is read as before (Start-ConsoleJob, Show-BuildProgress -NoWindow); a job that worked lets go
@@ -149,11 +149,11 @@ function Update-ImageRowJobs {
 }
 
 function Update-AdRowJobs {
-    # Computers tab: Install agent in the Agent column, Reimage in the Reimage column. What the column said before
+    # Computers tab: Reinstall agent in the Agent column, Reimage in the Reimage column. What the column said before
     # (<Column>Base) comes back when the job lets go, unless the tab refreshed the column meanwhile
     # (<Column>Shown is what was written, so a refreshed value is seen as the new base).
     $g = $script:ui.GridAd
-    # No Install agent or Reimage running and none shown: nothing to write (saves a look per row and column on every
+    # No Reinstall agent or Reimage running and none shown: nothing to write (saves a look per row and column on every
     # refresh, Patrick 2026-12-01: the Computers tab was slow with many PCs).
     $anyJob = @($script:WindowlessJobs | Where-Object { $_.RowTarget -and $_.RowTarget.Grid -eq 'ad' }).Count -gt 0
     if (-not $anyJob -and -not $script:adRowJobsShown) { return }

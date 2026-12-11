@@ -72,7 +72,7 @@ bcdedit.exe (reimage from Windows), icacls.exe, cmd.exe, powershell.exe, taskkil
 
 - **Network share** (SMB, TCP 445) for the content root, with the share account in Deploy Settings. The Status
   folder must let the PCs' computer accounts (Domain Computers) write, so first boot and the agent can report.
-- **Computers tab**: LDAP to a domain controller (ADSI, no RSAT needed). **Install agent** uses WinRM (TCP 5985)
+- **Computers tab**: only the share (the agents' check-ins); no Active Directory. **Reinstall agent** uses WinRM (TCP 5985)
   or, when WinRM is off, the PC's admin share (`ADMIN$`) and the service control manager.
 - **Downloads from the console PC** (only when those features are used): Dell (downloads.dell.com), HP
   (hpia.hpcloud.hp.com, ftp.ext.hp.com) and Lenovo (download.lenovo.com) driver catalogs and packs; the

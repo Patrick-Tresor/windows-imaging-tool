@@ -51,12 +51,6 @@ try {
     Assert-Equal ($null -eq (Get-StartedJob -ContentRoot $root -Serial 'ABC123' -Since $now.AddHours(4))) $true 'by time: an older start does not count'
     $states = Get-ReimageStates -ContentRoot $root -Now $now.AddHours(3).AddMinutes(1)
     Assert-Equal $states['PC01'] "Started $($now.AddHours(3).ToString('HH:mm'))" 'the console shows when it started'
-    # The answer file renamed it: its old computer account can go (Get-ReimageRenames).
-    $renames = Get-ReimageRenames -ContentRoot $root -CheckIns @([pscustomobject]@{ serial = 'abc123'; computerName = 'ABC123' }) -Now $now.AddDays(1)
-    Assert-Equal "$($renames.Count)|$($renames['PC01'])" '1|ABC123' 'a reimage that renamed the PC is found'
-    $same = Get-ReimageRenames -ContentRoot $root -CheckIns @([pscustomobject]@{ serial = 'ABC123'; computerName = 'PC01' }) -Now $now.AddDays(1)
-    Assert-Equal $same.Count 0 'a PC that kept its name is not'
-    Assert-Equal (Get-ReimageRenames -ContentRoot $root -CheckIns @([pscustomobject]@{ serial = 'abc123'; computerName = 'ABC123' }) -Now $now.AddDays(90)).Count 0 'old reimages are not listed'
 
     # A job with no UUID (the PC did not report one) is taken by serial alone.
     [void](New-ReimageJob -ContentRoot $root -Serial 'XYZ9' -AnswerFile 'Staff-W11' -Now $now)
@@ -268,13 +262,6 @@ $clock.Restart()
 Wait-PortProbes -Task @($quick) -TimeoutMs 10000 -QuietMs 5000
 Assert-Equal ($clock.ElapsedMilliseconds -lt 1000) $true 'all done: no waiting at all'
 
-$t = Get-OnlineSummaryText -Rows @([pscustomobject]@{ Name = 'PC1'; State = 'Yes'; HasAgent = $true }, [pscustomobject]@{ Name = '2J14HL3'; State = ''; HasAgent = $true }, [pscustomobject]@{ Name = 'PC3'; State = 'No access'; HasAgent = $false })
-Assert-Equal ($t -like '2 of 3 can be reimaged now. PC3: on, but its firewall blocks*Install agent*') $true 'the status line counts PCs whose agent checks in and names a blocked PC'
-$t = Get-OnlineSummaryText -Rows @([pscustomobject]@{ Name = 'PC1'; State = 'Yes (SMB)'; HasAgent = $false })
-Assert-Equal $t '0 of 1 can be reimaged now. PC1: no agent yet. Select and click Install agent.' 'a PC on without an agent: Install agent'
-$t = Get-OnlineSummaryText -Rows @([pscustomobject]@{ Name = 'PC1'; State = 'Not found' }, [pscustomobject]@{ Name = 'PC2'; State = 'Not found' })
-Assert-Equal ($t -like '*PC1 and 1 more: name not found*DNS*') $true 'the status line says names were not found in DNS'
-Assert-Equal (Get-OnlineSummaryText -Rows @()) '0 of 0 can be reimaged now.' 'no rows, no hint'
 
 # Without WinRM: the admin share and a one-time service.
 Assert-Equal (ConvertTo-AdminSharePath -ComputerName 'PC01' -Path 'C:\_ImagingBoot\boot.wim') '\\PC01\C$\_ImagingBoot\boot.wim' 'a local path maps to the admin share'
@@ -328,29 +315,15 @@ foreach ($f in 'src/RemoteReimage.psm1', 'src/Start-RemoteReimage.ps1') {
     Assert-Equal (@($bytes | Where-Object { $_ -gt 127 }).Count) 0 "$f is ASCII"
 }
 
-# The Computers tab shows each PC's IP address: the one the online check reached, or the IP a PC was found by.
+# The Computers tab shows each PC's IP address: the one its agent reported (the tab lists only PCs whose agent checks in).
 $mainXaml = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../src/Console/MainWindow.xaml')
 Assert-Equal ($mainXaml -match 'Header="IP address" Binding="\{Binding IpAddress\}"') $true 'the Computers grid has an IP address column'
 $consoleText = (Get-ConsoleCode)
-Assert-Equal ($consoleText -match '\$row\.IpAddress = \$ip') $true 'each Computers row gets its IP address'
-Assert-Equal ($consoleText -match 'Get-RemoteOnlineState -ComputerName \$Names -KnownAddress \$Known') $true 'the online check tries the addresses the agents reported'
-# The list shows before the online check is done: the check runs in its own runspace (Patrick, 2026-11-25).
-$search = $consoleText.Substring($consoleText.IndexOf('function Search-AdComputers'))
-$search = $search.Substring(0, $search.IndexOf("`nfunction "))
-Assert-Equal ($search -match 'Get-RemoteOnlineState') $false 'Search does not wait for the online check'
-Assert-Equal ($search -match 'Start-ConsoleCall' -and $search -match 'Get-AdComputers') $true 'Active Directory is asked in the background: the tab shows at once (Patrick, 2026-12-01)'
-$completeSearch = $consoleText.Substring($consoleText.IndexOf('function Complete-AdSearch'))
-$completeSearch = $completeSearch.Substring(0, $completeSearch.IndexOf("`nfunction "))
-Assert-Equal ($completeSearch -match 'Start-AdOnlineCheck') $true 'the list shows, then the online check starts in the background'
+Assert-Equal ($consoleText -match '\$row\.IpAddress = \$\(if \(\$agent -and \$agent\.ipAddress\)') $true 'each Computers row gets the IP address its agent reported'
 $rowValues = $consoleText.Substring($consoleText.IndexOf('function Set-AdRowValues'))
 $rowValues = $rowValues.Substring(0, $rowValues.IndexOf("`nfunction "))
 Assert-Equal ($rowValues -match 'Add-Member' -or $rowValues -match 'Find-AgentCheckIn') $false 'the rows are filled from one check-in table, without Add-Member for each value'
-$onlineCheck = $consoleText.Substring($consoleText.IndexOf('function Start-AdOnlineCheck'))
-$onlineCheck = $onlineCheck.Substring(0, $onlineCheck.IndexOf("`nfunction "))
-Assert-Equal ($onlineCheck -match 'Start-ConsoleCall' -and $onlineCheck -match 'Get-RemoteOnlineState') $true 'the online check runs asynchronously'
-Assert-Equal ($consoleText -match 'Get-AgentRowView[^\r\n]*-Checking:') $true 'the Agent column says None, checking... until the check is done'
-Assert-Equal ($consoleText -match 'Stop-AdOnlineCheck; Stop-AdSearch \}\)') $true 'closing the console stops a check or search still running'
-Assert-Equal ($consoleText -match '\$check\.Ip -and \(\$check\.Online -or -not \$agentIp\)') $true 'a PC the network check could not get into shows the address its agent reported'
+Assert-Equal ($consoleText -match 'Get-RemoteOnlineState|Start-AdOnlineCheck|Search-AdComputers') $false 'no network check or directory search behind the list (Patrick, 2026-12-11)'
 
 # When: the next time the clock shows that time.
 $base = [datetime]'2026-11-30T15:00:00'

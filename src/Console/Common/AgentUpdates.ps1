@@ -83,7 +83,7 @@ function Send-AgentUpdates([object[]]$CheckIns) {
             $script:agentUpdatesSent.Clear()
             $script:agentUpdateRetryAt.Clear()
         }
-        # An agent that trusts another console key would refuse the update: Install agent fixes both.
+        # An agent that trusts another console key would refuse the update: Reinstall agent fixes both.
         $keyId = Get-ConsoleKeyId
         $todo = @(Select-AgentsToUpdate -CheckIns @($CheckIns) -CurrentCode $script:agentCode -Sent $script:agentUpdatesSent | Where-Object { -not (Test-AgentKeyMismatch -Agent $_ -KeyId $keyId) })
         if (-not $todo) { return }

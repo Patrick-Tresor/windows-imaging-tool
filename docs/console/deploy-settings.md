@@ -14,12 +14,10 @@ One card for the server and the account:
 - **Share**: the content root on your server, left empty for USB sticks only. The Computers tab and the
   network boot image need it; with a share, every PC, USB ones too, reports to its `Status` folder for the
   Dashboard.
-- **Account** and **Password**: the Active Directory account WinPE signs in with (the Computers tab uses it
+- **Account** and **Password**: the account WinPE signs in with (Reinstall agent on the Computers tab uses it
   too): type its password in the console (saved encrypted in `deploy-settings.json`, like the answer files'
   passwords, no password file) and click **Test connection** to check the sign-in and that the Dashboard's
   `Status` folder can be written.
-- **Domain controller**: the one the Computers tab reads, left empty when the console PC is joined to the
-  domain.
 
 ## 2. More settings
 

@@ -154,7 +154,7 @@ function Test-AgentKeyMismatch {
     .SYNOPSIS
         Console: $true when a PC's agent does not trust this console's key (-KeyId, Get-AgentKeyId of the public key),
         so it refuses every job from it (reimage, update, apps). An agent reports the keys it trusts (keyIds); an older
-        one that does not shows it by refusing a job as not signed. Install agent puts this console's key on it.
+        one that does not shows it by refusing a job as not signed. Reinstall agent puts this console's key on it.
     #>
     param($Agent, [string]$KeyId)
     if (-not $Agent -or -not $KeyId) { return $false }
@@ -445,7 +445,7 @@ function Test-AgentJob {
         # TES: the PC trusted another console key (agent put there by another console or content root).
         $mine = @(Get-AgentKeyIds $PublicKeys)
         $by = if ($Job.PSObject.Properties['keyId'] -and $Job.keyId) { "$($Job.keyId)" } else { '' }
-        if ($by -and $mine -notcontains $by) { return "it is signed with another console key ($by, this PC trusts $($mine -join ', ')): click Install agent on it" }
+        if ($by -and $mine -notcontains $by) { return "it is signed with another console key ($by, this PC trusts $($mine -join ', ')): click Reinstall agent on it" }
         return "it is not signed by the console (this PC trusts key $($mine -join ', ')$(if ($problem) { "; check failed: $problem" }))"
     }
     if ("$($Job.version)" -ne '1') { return "job version $($Job.version) is not known to this agent" }
@@ -729,6 +729,7 @@ function New-AgentCheckIn {
         [string]$ComputerName = $env:COMPUTERNAME,
         [string]$Account,
         [string]$AccountSid,
+        [string]$OU,
         [string]$Os,
         [string]$UserSignedIn,
         [Nullable[datetime]]$BootTime,
@@ -752,6 +753,8 @@ function New-AgentCheckIn {
         firmwareFrom   = "$(& $get $Identity 'firmwareFrom')"
         account        = $Account
         accountSid     = $AccountSid
+        # The OU the PC's computer account is in (Get-AgentComputerOU): a reimage joins it back there.
+        ou             = $OU
         ipAddress      = $(if ($ips) { "$($ips[0])" } else { '' })
         ipAddresses    = @($ips)
         macAddress     = "$(& $get $Network 'macAddress')"
@@ -792,6 +795,24 @@ function Save-AgentCheckIn {
     $dir = Get-AgentFolder $StatusFolder
     [void][IO.Directory]::CreateDirectory($dir)
     Save-JsonFile -Path (Join-ContentPath $dir "$(ConvertTo-SerialKey $Record.serial).json") -InputObject $Record -Depth 4
+}
+
+function ConvertTo-ComputerOU {
+    # CN=PC01,OU=Laptops,DC=corp,DC=local -> OU=Laptops,DC=corp,DC=local (the OU the computer account is in); '' when
+    # the parent is not an OU (the default Computers container) or the name is empty.
+    param([AllowEmptyString()][string]$DistinguishedName)
+    $parts = @([regex]::Split("$DistinguishedName", '(?<!\\),') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($parts.Count -lt 2) { return '' }
+    $parent = ($parts[1..($parts.Count - 1)]) -join ','
+    if ($parent -match '(?i)^OU=') { $parent } else { '' }
+}
+
+function Get-AgentComputerOU {
+    # On the PC: its computer account's OU, from what Group Policy last read (no directory query); '' outside a domain.
+    try {
+        $dn = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Group Policy\State\Machine' -Name 'Distinguished-Name' -ErrorAction Stop).'Distinguished-Name'
+        ConvertTo-ComputerOU "$dn"
+    } catch { '' }
 }
 
 function Get-AgentCheckIns {
@@ -891,39 +912,6 @@ function Format-AgentLastSeen {
     $LastSeen.ToString('yyyy-MM-dd HH:mm')
 }
 
-function Select-RowsWithoutAgent {
-    <#
-    .SYNOPSIS
-        Console, Computers tab: the rows (Name, Address) whose PC has no agent checking in. Only those get the network
-        check (Get-RemoteOnlineState): a PC whose agent checks in is reimaged through it, so knocking on its ports
-        only slows the Search down.
-    #>
-    param([AllowEmptyCollection()][object[]]$Rows = @(), [AllowEmptyCollection()][object[]]$CheckIns = @())
-    $index = Get-AgentCheckInIndex -CheckIns $CheckIns
-    @($Rows | Where-Object { $_ } | Where-Object {
-        $a = Find-AgentCheckIn -Index $index -ComputerName "$($_.Name)"
-        -not ($a -and $a.Online)
-    })
-}
-
-function Get-AgentKnownAddresses {
-    <#
-    .SYNOPSIS
-        Address -> the IPv4 addresses each PC's agent reported in its last check-in, for Get-RemoteOnlineState
-        -KnownAddress: DNS can hold an old address, the PC's own report is fresher. Targets: objects with Name, Address.
-    #>
-    param($CheckIns, $Targets)
-    $known = @{}
-    $index = Get-AgentCheckInIndex -CheckIns $CheckIns
-    foreach ($t in @($Targets | Where-Object { $_ })) {
-        $a = Find-AgentCheckIn -Index $index -ComputerName "$($t.Name)"
-        if (-not $a) { continue }
-        $ips = @(@("$($a.ipAddress)") + @($a.ipAddresses) | Where-Object { "$_" } | ForEach-Object { "$_" } | Select-Object -Unique)
-        if ($ips) { $known["$($t.Address)"] = $ips }
-    }
-    $known
-}
-
 function ConvertTo-AgentTargetInfo {
     # A check-in as the preflight record Test-RemoteTarget checks before reimaging.
     param([Parameter(Mandatory)]$CheckIn)
@@ -938,13 +926,11 @@ function ConvertTo-AgentTargetInfo {
 function Get-AgentRowView {
     <#
     .SYNOPSIS
-        Console, Computers tab: what the one Agent column shows for a PC, from its agent's check-in and the network
-        check (Get-RemoteOnlineState). A reimage goes through the agent only, so the column leads with it: "v1.35, seen
-        2 min ago", "v1.30 updating, ...", "v1.20 old, ..." (needs Install agent once), "v1.35, off (seen yesterday ...)";
-        a PC with no agent shows what the network check found ("None, PC online": Install agent can reach it).
-        -Checking: the network check is still running.
+        Console, Computers tab: what the one Agent column shows for a PC, from its agent's check-in (the tab lists only
+        PCs whose agent checks in). A reimage goes through the agent, so the column leads with it: "v1.35, seen
+        2 min ago", "v1.30 updating, ...", "v1.20 old, ..." (needs Reinstall agent once), "v1.35, off (seen yesterday ...)".
     #>
-    param($Check, $Agent, [string]$Name, [string]$CurrentCode, [string]$KeyId, [switch]$Checking)
+    param($Agent, [string]$Name, [string]$CurrentCode, [string]$KeyId)
     $version = Get-AgentVersionText -Agent $Agent -CurrentCode $CurrentCode
     $wrongKey = Test-AgentKeyMismatch -Agent $Agent -KeyId $KeyId
     $detail = @()
@@ -960,23 +946,12 @@ function Get-AgentRowView {
         if ($Agent.result) { $detail += "$($Agent.result)" }
         if ($Agent.userSignedIn) { $detail += "Signed in: $($Agent.userSignedIn)" }
         if ($Agent.job -and $Agent.job.state) { $detail += "Last job: $($Agent.job.action) $($Agent.job.state)$(if ($Agent.job.message) { " ($($Agent.job.message))" })" }
-        if ($wrongKey) { $detail += 'Its agent trusts another console key, so it refuses this console''s jobs. Reimage installs the agent again first; or select the PC and click Install agent.' }
+        if ($wrongKey) { $detail += 'Its agent trusts another console key, so it refuses this console''s jobs. Reimage installs the agent again first; or right-click the PC and pick Reinstall agent.' }
         elseif ($version.Detail) { $detail += $version.Detail }
     } else {
-        $state = if ($Check) { "$($Check.State)" } else { '' }
-        $text = if ($Checking -and -not $Check) { 'None, checking...' } else {
-            switch ($state) {
-                'Yes'       { 'None, PC online' }
-                'Yes (SMB)' { 'None, PC online' }
-                'No access' { 'None, PC blocked' }
-                'Not found' { 'None, name not found' }
-                'No answer' { 'None, PC off' }
-                default     { 'None' }
-            }
-        }
-        $detail += $(if ($Check -and $Check.Online) { 'No agent: select the PC and click Install agent, then Reimage.' } else { 'No agent: it is put on each PC deployed while the network share is set, or with Install agent (the PC must be on, with PowerShell remoting, file sharing or WMI allowed).' })
+        $text = 'None'
+        $detail += 'No agent check-in for this PC.'
     }
-    if ($Check) { $detail += "$Name $($Check.Detail)" }
     [pscustomobject]@{ Agent = $text; AgentDetail = ($detail -join "`n") }
 }
 
@@ -985,13 +960,13 @@ function Get-AgentVersionText {
     .SYNOPSIS
         Console, Computers tab's Agent column: is a PC's agent the console's (agentCode = Get-AgentCodeHash of
         the console's src folder)? { Text, Detail }. An old agent that knows update jobs gets the new one by itself
-        (Select-AgentsToUpdate); one from before them needs Install agent once.
+        (Select-AgentsToUpdate); one from before them needs Reinstall agent once.
     #>
     param($Agent, [string]$CurrentCode)
     if (-not $Agent) { return [pscustomobject]@{ Text = ''; Detail = $null } }
     $code = if ($Agent.PSObject.Properties['agentCode']) { "$($Agent.agentCode)" } else { '' }
     $from = if ($Agent.PSObject.Properties['agentVersion'] -and $Agent.agentVersion) { " (tool version $($Agent.agentVersion))" } else { '' }
-    if (-not $code) { return [pscustomobject]@{ Text = 'Old'; Detail = "This agent is from before automatic updates$from. Select the PC and click Install agent once; after that the console updates it by itself." } }
+    if (-not $code) { return [pscustomobject]@{ Text = 'Old'; Detail = "This agent is from before automatic updates$from. Select the PC and click Reinstall agent once; after that the console updates it by itself." } }
     if (-not $CurrentCode -or $code -eq $CurrentCode) { return [pscustomobject]@{ Text = 'Up to date'; Detail = "Agent $code$from" } }
     $job = if ($Agent.PSObject.Properties['job'] -and $Agent.job -and "$($Agent.job.action)" -eq 'update') { " Last update: $($Agent.job.state)$(if ($Agent.job.message) { " ($($Agent.job.message))" })." } else { '' }
     [pscustomobject]@{ Text = 'Updating'; Detail = "Agent $code, the console has $CurrentCode. The console sends it the new agent while it is on.$job" }
@@ -1243,5 +1218,5 @@ function Publish-AgentInstaller {
 Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
     Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentFirstBootReport, Sync-AgentBitLockerCheck, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature, Get-UserFilesSummary, Get-UserFilesWarning,
-    New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Get-AgentCheckInIndex, Find-AgentCheckIn, Test-AgentInstallCheckIn, Get-LocalAgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, Get-AgentKnownAddresses, Select-RowsWithoutAgent, Get-AgentRowView,
+    New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Get-AgentCheckInIndex, Find-AgentCheckIn, ConvertTo-ComputerOU, Get-AgentComputerOU, Test-AgentInstallCheckIn, Get-LocalAgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, Get-AgentRowView,
     New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem

@@ -32,7 +32,8 @@ foreach ($g in 'GridAnswers', 'GridLibrary', 'GridDash', 'GridDrivers') {
     Assert-Equal ($code -match "Add-RowDeleteKey -DataGrid \`$ui\.$g ") $true "${g}: the Delete key removes the row"
 }
 Assert-Equal ($code -match "Header = 'Update image\.\.\.'" -and $code -match "Header = 'Versions\.\.\.'") $true 'images: Update image and Versions in the right-click menu'
-Assert-Equal ($code -match "Header = 'Install agent'" -and $code -match "Header = 'Reimage\.\.\.'; Click = \{ Start-AdReimage \}") $true 'computers: Reimage and Install agent in the right-click menu'
+Assert-Equal ($code -match "Header = 'Reinstall agent'" -and $code -match "Header = 'Reimage\.\.\.'; Click = \{ Start-AdReimage \}") $true 'computers: Reimage and Reinstall agent in the right-click menu'
+Assert-Equal ($code -match "Header = '(Install agent|BitLocker recovery key|LAPS password|Delete old AD account\.\.\.)'") $false 'computers: nothing from Active Directory in the right-click menu (Patrick, 2026-12-11)'
 Assert-Equal ($code -match "Header = 'Remove row'; Click = \{ Remove-DriverRow \}") $true 'driver library: Remove row in the right-click menu'
 Assert-Equal ($code -notmatch "Header = 'Retry failed apps'" -and $code -match "Header = 'Open log'" -and $code -match "Header = 'Remove from the Dashboard'") $true 'dashboard: the PC''s actions in the right-click menu'
 $rowSrc = Get-Content -Raw -LiteralPath (Join-Path $console 'RowProgress.ps1')
@@ -110,7 +111,7 @@ Assert-Equal ($rowSrc -match 'function Add-ColumnChooser' -and $rowSrc -match 'h
 Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridImages -Key 'images' -DefaultHidden 'Editions \(index: name\)'") $true 'images: Editions starts hidden'
 Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridDrivers -Key 'drivers' -DefaultHidden 'Model pattern'") $true 'drivers: Model pattern starts hidden'
 Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridAd -Key 'ad'") $true 'computers: right-click a column header to hide or show columns'
-foreach ($f in 'Show-DeployPreview', 'Show-AdBitLockerKey', 'Show-AdLapsPassword', 'Show-PcDeployHistory') {
+foreach ($f in 'Show-DeployPreview', 'Show-PcDeployHistory') {
     $body = [regex]::Match($code, "(?s)function $f \{.*?\n\}").Value
     Assert-Equal ($body -match 'Show-DetailsWindow' -and $body -notmatch 'MessageBox') $true "${f}: its result opens in the Details window (selectable, Copy all)"
 }
@@ -121,10 +122,10 @@ foreach ($f in 'Show-AdDeployHistory', 'Show-DashDeployHistory') {
 Assert-Equal ($code -match "Header = 'Deploy history'; Click = \{ Show-DashDeployHistory \}") $true 'Dashboard right-click has Deploy history'
 $detailsXaml = Get-Content -Raw -LiteralPath (Join-Path $console 'DetailsWindow.xaml')
 Assert-Equal ($detailsXaml -match 'x:Name="TxtDetails"[^>]*IsReadOnly="True"' -and $detailsXaml -match 'x:Name="BtnCopy"') $true 'Details window: read-only selectable text and Copy all'
-# Share, account and domain controller in one card (Patrick, 2026-12-07).
+# Share and account in one card (Patrick, 2026-12-07); no domain controller (Patrick, 2026-12-11).
 foreach ($e in 'ExpSettingsAccount', 'ExpSettingsAd') { Assert-Equal $byName.ContainsKey($e) $false "Deploy Settings: no separate $e card" }
 $shareCard = $byName['ExpSettingsShare'].OuterXml
-Assert-Equal ($shareCard -match 'x:Name="TxtSharePath"' -and $shareCard -match 'x:Name="TxtShareUser"' -and $shareCard -match 'x:Name="BtnShareTest"' -and $shareCard -match 'x:Name="TxtAdServer"') $true 'Deploy Settings: share, account, Test connection and domain controller in one card'
+Assert-Equal ($shareCard -match 'x:Name="TxtSharePath"' -and $shareCard -match 'x:Name="TxtShareUser"' -and $shareCard -match 'x:Name="BtnShareTest"' -and -not $byName.ContainsKey('TxtAdServer')) $true 'Deploy Settings: share, account, Test connection and domain controller in one card'
 foreach ($e in 'ExpSettingsShare', 'ExpSettingsMore') {
     Assert-Equal ($byName.ContainsKey($e) -and $byName[$e].LocalName -eq 'Expander') $true "Deploy Settings: $e folds"
 }
@@ -171,10 +172,10 @@ Assert-Equal ($reimage -match 'Show-ReimageDialog' -and $reimage -notmatch 'Conf
 $reimageWin = Get-Content -Raw -LiteralPath (Join-Path $console 'ReimageWindow.ps1')
 Assert-Equal ($reimageWin -match 'Get-ReimageStartTime' -and $reimageWin -match 'BtnReimageGo\.IsEnabled') $true 'the Reimage window checks the answer file and time before Erase and reimage'
 
-# Computers uses a local filter and an explicit directory search.
-Assert-Equal $byName.ContainsKey('TxtAdName') $false 'no legacy search input'
-Assert-Equal ($code -match 'ConvertFrom-AdSearchText \$ui\.TxtAdSearch\.Text' -and $code -match 'BtnAdSearch\.Add_Click' -and $code -match 'TxtAdSearch\.Add_KeyDown') $true 'search uses the directory field'
-Assert-Equal ($byName['TxtFilterAd'].GetAttribute('Tag') -like 'Filter*') $true 'the local filter is labeled separately'
+# Computers has one search bar, over the PCs whose agent checks in (Patrick, 2026-12-11).
+foreach ($n in 'TxtAdName', 'TxtAdSearch', 'BtnAdSearch') { Assert-Equal $byName.ContainsKey($n) $false "Computers tab: no $n (one search bar)" }
+Assert-Equal ($byName['TxtFilterAd'].GetAttribute('Tag')) 'Search name or IP' 'the one search bar says what it finds'
+Assert-Equal ($code -match 'TxtFilterAd\.Add_TextChanged') $true 'typing in it filters the list'
 Assert-Equal ($code -match 'LstDashStatus\.Add_SelectionChanged[\s\S]+?Show-DashboardRows') $true 'the dashboard status tiles render the cached results'
 $filters = @($byName['LstDashStatus'].SelectNodes('./*[local-name()="ListBoxItem"]') | ForEach-Object { $_.GetAttribute('Tag') })
 Assert-Equal ($filters -join '|') 'All|Running|Succeeded|Warning|Attention|History' 'all six deployment views remain available'
@@ -182,5 +183,4 @@ Assert-Equal ($code -match 'BtnDashOpenLog\.Add_Click[\s\S]+?Open-DashLog') $tru
 Assert-Equal ($code -match 'BtnDashClearSearch\.Add_Click[\s\S]+?TxtFilterDash\.Clear') $true 'clearing search uses the same Dashboard refresh as typing'
 Assert-Equal ([object]::ReferenceEquals($byName['TxtUsbMode'].ParentNode, $byName['BtnBuild'].ParentNode)) $true 'the USB outcome is shown next to the build action'
 Assert-Equal ($code -match "Header = 'Open in Computers'") $true 'the Dashboard action describes navigation'
-Assert-Equal ($code -match "(?s)function Show-AdBitLockerKey.*?Show-PickList.*?-ClipboardText") $true 'the operator selects a BitLocker key before copying'
 Complete-Tests 'All console page tests passed.'

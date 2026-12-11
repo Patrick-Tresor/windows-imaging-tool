@@ -11,21 +11,17 @@ $ui.BtnBrowseRoot.Add_Click({ Invoke-Safely {
     # A new folder becomes a content root right away (nothing existing is overwritten).
     $created = -not (Test-ContentRoot $path)
     if ($created) { Initialize-ContentRoot -Path $path }
-    # Keeps the rest of console.json (the Computers tab's Active Directory settings).
+    # Keeps the rest of console.json (the console's own settings).
     $cfg = Get-ConsoleConfig
     $cfg | Add-Member -NotePropertyName contentRoot -NotePropertyValue $path -Force
     Save-ConsoleConfig $cfg
     if ($path -ne $script:root) {
-        Stop-AdSearch
-        Stop-AdOnlineCheck
         Stop-ConsoleCall $script:pendingAgentRefresh
         Stop-ConsoleCall $script:stickComparison
         $script:pendingAgentRefresh = $null
         $script:stickComparison = $null
         $script:agentRetryAt = [datetime]::MinValue
         $script:adRows = @()
-        $script:adOnline = @{}
-        $script:adAutoTried = $false
         $script:dashLastStates = $null
     }
     $script:root = $path
