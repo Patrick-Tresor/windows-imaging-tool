@@ -147,16 +147,12 @@ Assert-Equal (Test-SlowImageTarget -DriveType Network) $true 'slow target: netwo
 $captureText = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Capture-VMImage.ps1')
 Assert-Equal ($captureText -match "'/Verify'") $false 'capture does not read the whole image back with /Verify'
 
-# Only Add-ScanExclusions.ps1 changes Microsoft Defender's settings. The build and the capture used to add temporary
+# Nothing in the tool changes Microsoft Defender's settings. The build and the capture used to add temporary
 # exclusions inside CaptureCheck.psm1; on 2026-11-13 Defender blocked that module as malicious and the console could
-# not start. The separate administrator tool is only for explicit folder-exclusion changes.
+# not start. The Media tab only lists the build folders to add by hand (Add-ScanExclusions.ps1 removed 2026-12-11).
 $src = Join-Path $repo 'src'
 $touching = @(Get-ChildItem -LiteralPath $src -Recurse -File -Include *.ps1, *.psm1 |
     Where-Object { (Get-Content -Raw -LiteralPath $_.FullName) -match '(?i)\b(Add|Set|Remove)-MpPreference\b|-Exclusion(Path|Process|Extension)\b' } | ForEach-Object Name)
-Assert-Equal ($touching -join ', ') 'Add-ScanExclusions.ps1' 'only Add-ScanExclusions.ps1 changes Defender exclusions'
-$scanText = Get-Content -Raw -LiteralPath (Join-Path $src 'Add-ScanExclusions.ps1')
-Assert-Equal ($scanText -match '(?i)\b(Set|Remove)-MpPreference\b|-Exclusion(Process|Extension)\b|Disable') $false 'Defender exclusions: folders only, never a program or file type, never removed or turned off'
-$consoleText = (Get-ConsoleCode)
-Assert-Equal ($consoleText -match 'Start-ScanExclusions|Add-ScanExclusions\.ps1') $false 'the console may show Defender guidance without changing exclusions'
+Assert-Equal ($touching -join ', ') '' 'nothing changes Defender exclusions'
 
 Complete-Tests 'All capture check tests passed.'
