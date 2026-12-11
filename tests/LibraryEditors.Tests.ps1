@@ -27,8 +27,11 @@ Assert-Equal $null (Get-PickedTemplate -Controls $picker -Templates @([pscustomo
 # Both editors use them, and no longer carry their own copies.
 foreach ($f in 'AppPackEditor.ps1', 'TaskEditor.ps1') {
     $text = Get-Content -Raw (Join-Path $repo "src/Console/$f")
-    Assert-Equal ($text.Contains('Register-SourceBrowse') -and $text.Contains('Initialize-TemplatePicker') -and $text.Contains('Get-RequirementBoxes')) $true "$f uses the shared editor helpers"
+    Assert-Equal ($text.Contains('Register-SourceBrowse') -and $text.Contains('Get-RequirementBoxes')) $true "$f uses the shared editor helpers"
     Assert-Equal ($text.Contains('OpenFileDialog') -or $text.Contains("-split '[,; ]+'")) $false "$f has no copy of its own"
 }
+
+# Only tasks have templates; the application builder has none (Patrick, 2026-12-11).
+Assert-Equal "$((Get-Content -Raw (Join-Path $repo 'src/Console/TaskEditor.ps1')).Contains('Initialize-TemplatePicker'))|$((Get-Content -Raw (Join-Path $repo 'src/Console/AppPackEditor.xaml')).Contains('CmbTemplate'))" 'True|False' 'task editor has templates, application builder has none'
 
 Complete-Tests 'All library editor checks passed.'

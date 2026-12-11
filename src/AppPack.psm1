@@ -281,48 +281,6 @@ function Get-MsixIdentity {
 
 #endregion
 
-#region Templates
-
-function Get-AppTemplates {
-    # config\app-templates.json: known silent switches and detection rules for common applications.
-    param([string]$Path)
-    Get-PackTemplates -File 'app-templates.json' -Path $Path
-}
-
-function Find-AppTemplate {
-    # The first template whose file patterns match the installer name, or whose name matches -Name.
-    param([string]$Installer, [string]$Name, [object[]]$Templates = (Get-AppTemplates))
-    foreach ($t in $Templates) {
-        if ($Installer -and @($t.match | Where-Object { $Installer -like $_ }).Count) { return $t }
-    }
-    if ($Name) {
-        $key = $Name -replace '[^A-Za-z0-9]', ''
-        foreach ($t in $Templates) {
-            if (($t.name -replace '[^A-Za-z0-9]', '') -eq $key -or @($t.aliases | Where-Object { ($_ -replace '[^A-Za-z0-9]', '') -eq $key }).Count) { return $t }
-        }
-    }
-    $null
-}
-
-function New-AppDefinitionFromTemplate {
-    # A definition from a template; {installer} in its commands becomes the installer's file name.
-    # -Online: the template's download (address and, when it differs, the command), so the PC gets the installer itself.
-    param([Parameter(Mandatory)]$Template, [string]$Installer, [string]$Name, [switch]$Online)
-    $json = $Template | ConvertTo-Json -Depth 6 | ConvertFrom-Json
-    $file = if ($Installer) { $Installer } elseif ($json.PSObject.Properties['installer']) { $json.installer } else { '' }
-    if ($Online) {
-        $dl = if ($json.PSObject.Properties['download']) { $json.download } else { $null }
-        if (-not $dl -or -not $dl.url) { throw "There is no download for $($Template.name): pick its installer instead." }
-        $json | Add-Member -NotePropertyName downloadUrl -NotePropertyValue $dl.url -Force
-        if ($dl.PSObject.Properties['command'] -and $dl.command) { $json.command = $dl.command }
-    }
-    if ($json.PSObject.Properties['command'] -and $json.command) { $json.command = $json.command.Replace('{installer}', $file) }
-    if ($json.PSObject.Properties['installer']) { $json.installer = $file } else { $json | Add-Member -NotePropertyName installer -NotePropertyValue $file }
-    ConvertTo-AppDefinition -Name $(if ($Name) { $Name } else { $Template.name }) -Json $json
-}
-
-#endregion
-
 #region Online search (winget catalog)
 
 function ConvertFrom-WingetSearch {
@@ -1153,9 +1111,8 @@ function Remove-AppRetry {
 
 Export-ModuleMember -Function ConvertTo-AppDefinition, Get-UninstallNameStem, ConvertTo-DetectionRule, Read-AppPack, Get-AppPackNames, ConvertTo-AppJson, Test-AppPack,
     Find-InstallerFramework, Get-SilentInstallCommand, Get-InstallerTypeNote, Get-InstallerInfo, Get-MsiProperties, Get-MsixIdentity,
-    Get-AppTemplates,
     ConvertFrom-WingetSearch, Remove-ConsoleControl, Get-WingetSearchFailure, Find-WingetPackage, Get-WingetManifestUrl, ConvertFrom-WingetInstallerYaml, Select-WingetInstaller,
-    New-AppDefinitionFromWinget, New-AppFromWinget, Find-AppTemplate, New-AppDefinitionFromTemplate, Get-AppDownload, Get-HttpErrorStatus, Test-AppDownloadFile, Test-AppSignerMatch, Get-AppExpectedSigners,
+    New-AppDefinitionFromWinget, New-AppFromWinget, Get-AppDownload, Get-HttpErrorStatus, Test-AppDownloadFile, Test-AppSignerMatch, Get-AppExpectedSigners,
     Get-MediaAppDownloads, Add-MediaCopyItems,
     Save-AppPack,
     Compare-AppVersion, Get-UninstallEntries, Test-DetectionRule, Test-AppDetection, Update-MsiDetectionRule, Invoke-AppInstall,

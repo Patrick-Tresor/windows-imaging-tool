@@ -113,8 +113,7 @@ function Show-DashboardRows {
         }
     } finally { $script:dashReselecting = $false }
     $hasSearch = -not [string]::IsNullOrWhiteSpace($ui.TxtFilterDash.Text)
-    $ui.BtnDashClearSearch.Visibility = if ($hasSearch) { 'Visible' } else { 'Collapsed' }
-    $ui.TxtDashEmpty.Text = if ($hasSearch -and $script:rowsDash.Count) { 'No matches. Clear the search or try another term.' }
+    $ui.TxtDashEmpty.Text = if ($hasSearch -and $script:rowsDash.Count) { 'No matches. Press Esc in the search box or try another term.' }
         elseif ($script:dashFilter -eq 'History') { 'No archived deployments yet.' }
         elseif ($script:dashFilter -ne 'All') { 'No deployments with this status.' }
         elseif (-not $script:root) { 'Choose a content root to see deployments.' }
@@ -282,8 +281,8 @@ function Show-DashPcOnComputers {
     if (-not $r -or -not $r.ComputerName) { return }
     $name = "$($r.ComputerName)".ToUpperInvariant()
     $ui.Tabs.SelectedItem = $ui.TabComputers
-    if (-not @($script:rowsAd | Where-Object Name -eq $name)) { Show-AdRows }
-    Select-AdRow $name
+    if (-not @($script:rowsComputers | Where-Object Name -eq $name)) { Show-ComputerRows }
+    Select-ComputerRow $name
 }
 
 $ui.GridDash.Add_SelectionChanged({
@@ -350,7 +349,7 @@ $script:consoleRefreshTimer.Add_Tick({
         }
         if ($tab -eq $ui.TabComputers -and $script:nextConsoleRefresh.Computers -le $now) {
             $script:nextConsoleRefresh.Computers = $now.AddSeconds(30)
-            Update-AdRowsLive
+            Update-ComputerRowsLive
         }
         if ($tab -in @($ui.TabDashboard, $ui.TabComputers) -and $script:nextConsoleRefresh.Agents -le $now) {
             $script:nextConsoleRefresh.Agents = $now.AddSeconds(3)
@@ -359,19 +358,9 @@ $script:consoleRefreshTimer.Add_Tick({
     } catch { Set-Status "Refresh failed: $($_.Exception.Message)" }
 })
 $script:consoleRefreshTimer.Start()
-# The "Filter rows" boxes: narrow the grid as you type; the full list stays in the $script:rows* variable.
-$ui.TxtFilterDrivers.Add_TextChanged({ Set-ListFilter -Grid $ui.GridDrivers -Rows $script:rowsDrivers -Box $ui.TxtFilterDrivers })
-$ui.TxtFilterLibrary.Add_TextChanged({ Set-ListFilter -Grid $ui.GridLibrary -Rows $script:rowsLibrary -Box $ui.TxtFilterLibrary })
-$ui.TxtFilterAd.Add_TextChanged({ Set-ListFilter -Grid $ui.GridAd -Rows $script:rowsAd -Box $ui.TxtFilterAd })
+# The search box: narrows the list as you type; Esc clears it, as on every tab (Add-FilterBoxEscape).
 $ui.TxtFilterDash.Add_TextChanged({ Invoke-Safely { Show-DashboardRows } })
-$ui.BtnDashClearSearch.Add_Click({ $ui.TxtFilterDash.Clear(); [void]$ui.TxtFilterDash.Focus() })
-$ui.TxtFilterDash.Add_PreviewKeyDown({
-    param($sender, $e)
-    if ($e.Key -eq 'Escape' -and $sender.Text) {
-        $sender.Clear()
-        $e.Handled = $true
-    }
-})
+Add-FilterBoxEscape $ui.TxtFilterDash
 
 $ui.Tabs.Add_SelectionChanged({
     param($sender, $e)
@@ -393,7 +382,7 @@ $ui.Tabs.Add_SelectionChanged({
     }
     if ($e.OriginalSource -eq $ui.Tabs -and $ui.Tabs.SelectedItem -eq $ui.TabComputers) {
         # The PCs whose agent checks in, read again each time the tab opens (no Active Directory).
-        try { Show-AdRows } catch { Set-Status "Refresh failed: $($_.Exception.Message)" }
+        try { Show-ComputerRows } catch { Set-Status "Refresh failed: $($_.Exception.Message)" }
     }
 })
 # An error in a timer or a queued UI callback (not a button, which runs through Invoke-Safely) would otherwise

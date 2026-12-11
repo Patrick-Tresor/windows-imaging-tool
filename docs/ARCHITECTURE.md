@@ -165,7 +165,7 @@ After Windows Setup and OOBE finish, `FirstBoot.ps1` (as SYSTEM) installs the ap
 options, runs FIRSTBOOT tasks, turns on BitLocker when asked, runs the post-deploy checks, writes
 `C:\ProgramData\ImagingTool\deploy-result.json` and removes only the files it staged in `C:\Temp`.
 `AppPack.psm1` and `TaskPack.psm1` hold the app and task pack formats (`app.json`, `task.json`); what they share
-(pack folders, templates, maker/model check, running with a timeout and a log) is in `LibraryPack.psm1`.
+(pack folders, task templates, maker/model check, running with a timeout and a log) is in `LibraryPack.psm1`.
 Stand-alone scripts log through `ScriptLog.psm1`, staged next to each.
 
 ## BitLocker

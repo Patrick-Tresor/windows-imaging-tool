@@ -320,7 +320,7 @@ $mainXaml = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../src/Conso
 Assert-Equal ($mainXaml -match 'Header="IP address" Binding="\{Binding IpAddress\}"') $true 'the Computers grid has an IP address column'
 $consoleText = (Get-ConsoleCode)
 Assert-Equal ($consoleText -match '\$row\.IpAddress = \$\(if \(\$agent -and \$agent\.ipAddress\)') $true 'each Computers row gets the IP address its agent reported'
-$rowValues = $consoleText.Substring($consoleText.IndexOf('function Set-AdRowValues'))
+$rowValues = $consoleText.Substring($consoleText.IndexOf('function Set-ComputerRowValues'))
 $rowValues = $rowValues.Substring(0, $rowValues.IndexOf("`nfunction "))
 Assert-Equal ($rowValues -match 'Add-Member' -or $rowValues -match 'Find-AgentCheckIn') $false 'the rows are filled from one check-in table, without Add-Member for each value'
 Assert-Equal ($consoleText -match 'Get-RemoteOnlineState|Start-AdOnlineCheck|Search-AdComputers') $false 'no network check or directory search behind the list (Patrick, 2026-12-11)'

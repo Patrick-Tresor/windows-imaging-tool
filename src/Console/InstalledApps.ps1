@@ -31,7 +31,7 @@ function Show-InstalledAppsDialog {
 
     $v.TxtFilter.Add_TextChanged({ & $show })
     $v.BtnClose.Add_Click({ $win.Close() })
-    # Install an app: this window closes and the console sends the agent job (Send-AdAgentJob), as the right-click does.
+    # Install an app: this window closes and the console sends the agent job (Send-ComputerAgentJob), as the right-click does.
     $v.BtnInstallApp.IsEnabled = [bool]$HasAgent
     if (-not $HasAgent) { $v.BtnInstallApp.ToolTip = 'This PC has no agent checking in now: turn it on, or Reinstall agent first (right-click the PC).' }
     [Windows.Controls.ToolTipService]::SetShowOnDisabled($v.BtnInstallApp, $true)

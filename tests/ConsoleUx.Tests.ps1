@@ -32,7 +32,7 @@ foreach ($g in 'GridAnswers', 'GridLibrary', 'GridDash', 'GridDrivers') {
     Assert-Equal ($code -match "Add-RowDeleteKey -DataGrid \`$ui\.$g ") $true "${g}: the Delete key removes the row"
 }
 Assert-Equal ($code -match "Header = 'Update image\.\.\.'" -and $code -match "Header = 'Versions\.\.\.'") $true 'images: Update image and Versions in the right-click menu'
-Assert-Equal ($code -match "Header = 'Reinstall agent'" -and $code -match "Header = 'Reimage\.\.\.'; Click = \{ Start-AdReimage \}") $true 'computers: Reimage and Reinstall agent in the right-click menu'
+Assert-Equal ($code -match "Header = 'Reinstall agent'" -and $code -match "Header = 'Reimage\.\.\.'; Click = \{ Start-ComputerReimage \}") $true 'computers: Reimage and Reinstall agent in the right-click menu'
 Assert-Equal ($code -match "Header = '(Install agent|BitLocker recovery key|LAPS password|Delete old AD account\.\.\.)'") $false 'computers: nothing from Active Directory in the right-click menu (Patrick, 2026-12-11)'
 Assert-Equal ($code -match "Header = 'Remove row'; Click = \{ Remove-DriverRow \}") $true 'driver library: Remove row in the right-click menu'
 Assert-Equal ($code -notmatch "Header = 'Retry failed apps'" -and $code -match "Header = 'Open log'" -and $code -match "Header = 'Remove from the Dashboard'") $true 'dashboard: the PC''s actions in the right-click menu'
@@ -106,17 +106,17 @@ Assert-Equal ($code -match 'Show-DriverImportDialog -Owner \$window') $true 'Imp
 # Second round (Patrick, 2026-12-01): grouped Computers menu, a column chooser, one Details window for lookups,
 # folding Deploy Settings sections, hints on the status line, Erase this PC set apart in red.
 Assert-Equal ($rowSrc -match 'if \(\$Item\.Items\)' -and $rowSrc -match 'Add-RowMenuItem -Menu \$Menu -Item \$c -Parent \$m') $true 'right-click menus can have submenus'
-Assert-Equal ($code -match "Header = 'On the PC'; When = \`$adHasAgent" -and $code -match "Header = 'Look up'; Items = @\(") $true 'computers: agent jobs under On the PC, lookups under Look up'
+Assert-Equal ($code -match "Header = 'On the PC'; When = \`$computerHasAgent" -and $code -match "Header = 'Look up'; Items = @\(") $true 'computers: agent jobs under On the PC, lookups under Look up'
 Assert-Equal ($rowSrc -match 'function Add-ColumnChooser' -and $rowSrc -match 'hiddenColumns') $true 'a column chooser keeps hidden columns in console.json'
 Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridImages -Key 'images' -DefaultHidden 'Editions \(index: name\)'") $true 'images: Editions starts hidden'
 Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridDrivers -Key 'drivers' -DefaultHidden 'Model pattern'") $true 'drivers: Model pattern starts hidden'
-Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridAd -Key 'ad'") $true 'computers: right-click a column header to hide or show columns'
+Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridComputers -Key 'ad'") $true 'computers: right-click a column header to hide or show columns'
 foreach ($f in 'Show-DeployPreview', 'Show-PcDeployHistory') {
     $body = [regex]::Match($code, "(?s)function $f \{.*?\n\}").Value
     Assert-Equal ($body -match 'Show-DetailsWindow' -and $body -notmatch 'MessageBox') $true "${f}: its result opens in the Details window (selectable, Copy all)"
 }
 # One deploy history window, from the Computers tab and the Dashboard (Patrick, 2026-12-06).
-foreach ($f in 'Show-AdDeployHistory', 'Show-DashDeployHistory') {
+foreach ($f in 'Show-ComputerDeployHistory', 'Show-DashDeployHistory') {
     Assert-Equal ([regex]::Match($code, "(?s)function $f \{.*?\n\}").Value -match 'Show-PcDeployHistory') $true "${f}: opens the one deploy history window"
 }
 Assert-Equal ($code -match "Header = 'Deploy history'; Click = \{ Show-DashDeployHistory \}") $true 'Dashboard right-click has Deploy history'
@@ -147,7 +147,7 @@ Assert-Equal ($prompt -match 'Add_TextChanged' -and $prompt -match 'Test-Unatten
 
 # Installed apps: double-click a PC or right-click > Look up; no button of its own beside Search.
 Assert-Equal $byName.ContainsKey('BtnAdInstalledApps') $false 'Computers tab: no Installed apps button (double-click or Look up)'
-Assert-Equal ($code -match "Header = 'Installed apps'; Click = \{ Show-AdInstalledApps \}" -and $code -match 'GridAd\.Add_MouseDoubleClick') $true 'Installed apps opens from Look up and by double-click'
+Assert-Equal ($code -match "Header = 'Installed apps'; Click = \{ Show-ComputerInstalledApps \}" -and $code -match 'GridComputers\.Add_MouseDoubleClick') $true 'Installed apps opens from Look up and by double-click'
 
 # One Check / Update the stick button (Patrick, 2026-12-06): no banner; an old stick turns the button into the update.
 Assert-Equal ($byName.ContainsKey('BdrStickOld') -or $byName.ContainsKey('BtnStickOldUpdate')) $false 'no old-stick banner'
@@ -167,20 +167,25 @@ Assert-Equal ($cmpScript -match '\$report = if \(\$ReportPath\) \{ \$ReportPath 
 
 # Reimage: one window (PCs, answer file, when, what happens) from the right-click menu; no panel under the list.
 foreach ($n in 'CmbAdAnswer', 'CmbAdWhen', 'BtnAdReimage') { Assert-Equal $byName.ContainsKey($n) $false "Computers tab: no $n (the Reimage window has it)" }
-$reimage = [regex]::Match($code, "(?s)function Start-AdReimage \{.*?\n\}").Value
+$reimage = [regex]::Match($code, "(?s)function Start-ComputerReimage \{.*?\n\}").Value
 Assert-Equal ($reimage -match 'Show-ReimageDialog' -and $reimage -notmatch 'Confirm-Action') $true 'Reimage... asks in one window, with no Yes/No after it'
 $reimageWin = Get-Content -Raw -LiteralPath (Join-Path $console 'ReimageWindow.ps1')
 Assert-Equal ($reimageWin -match 'Get-ReimageStartTime' -and $reimageWin -match 'BtnReimageGo\.IsEnabled') $true 'the Reimage window checks the answer file and time before Erase and reimage'
 
 # Computers has one search bar, over the PCs whose agent checks in (Patrick, 2026-12-11).
 foreach ($n in 'TxtAdName', 'TxtAdSearch', 'BtnAdSearch') { Assert-Equal $byName.ContainsKey($n) $false "Computers tab: no $n (one search bar)" }
-Assert-Equal ($byName['TxtFilterAd'].GetAttribute('Tag')) 'Search name or IP' 'the one search bar says what it finds'
-Assert-Equal ($code -match 'TxtFilterAd\.Add_TextChanged') $true 'typing in it filters the list'
+Assert-Equal ($byName['TxtFilterComputers'].GetAttribute('Tag')) 'Search name or IP' 'the one search bar says what it finds'
+Assert-Equal ($code -match 'TxtFilterComputers\.Add_TextChanged') $true 'typing in it filters the list'
 Assert-Equal ($code -match 'LstDashStatus\.Add_SelectionChanged[\s\S]+?Show-DashboardRows') $true 'the dashboard status tiles render the cached results'
 $filters = @($byName['LstDashStatus'].SelectNodes('./*[local-name()="ListBoxItem"]') | ForEach-Object { $_.GetAttribute('Tag') })
 Assert-Equal ($filters -join '|') 'All|Running|Succeeded|Warning|Attention|History' 'all six deployment views remain available'
 Assert-Equal ($code -match 'BtnDashOpenLog\.Add_Click[\s\S]+?Open-DashLog') $true 'the selected deployment exposes its log directly'
-Assert-Equal ($code -match 'BtnDashClearSearch\.Add_Click[\s\S]+?TxtFilterDash\.Clear') $true 'clearing search uses the same Dashboard refresh as typing'
+# One search box behaviour on every tab (Patrick, 2026-12-11): Esc clears it, no Dashboard-only Clear button.
+Assert-Equal $byName.ContainsKey('BtnDashClearSearch') $false 'no Clear button on the Dashboard'
+foreach ($box in 'TxtFilterDrivers', 'TxtFilterLibrary', 'TxtFilterComputers', 'TxtFilterDash') {
+    Assert-Equal ($code -match "Add-FilterBoxEscape \`$ui\.$box\b") $true "Esc clears $box"
+    Assert-Equal ($byName[$box].GetAttribute('ToolTip') -like '*Press Esc to clear.*') $true "$box says Esc clears it"
+}
 Assert-Equal ([object]::ReferenceEquals($byName['TxtUsbMode'].ParentNode, $byName['BtnBuild'].ParentNode)) $true 'the USB outcome is shown next to the build action'
 Assert-Equal ($code -match "Header = 'Open in Computers'") $true 'the Dashboard action describes navigation'
 Complete-Tests 'All console page tests passed.'

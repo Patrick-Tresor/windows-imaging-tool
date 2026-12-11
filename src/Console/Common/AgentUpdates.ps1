@@ -55,7 +55,7 @@ function Start-ConsoleAgentRefresh {
         $changed = Test-AgentFolderChanged $script:agentCache.Rows $snapshot.Rows
         Save-ConsoleAgentSnapshot $folder $snapshot.Files $snapshot.Rows
         if (-not $changed) { return }
-        if ($ui.Tabs.SelectedItem -eq $ui.TabComputers) { Update-AdRowsLive }
+        if ($ui.Tabs.SelectedItem -eq $ui.TabComputers) { Update-ComputerRowsLive }
         elseif ($ui.Tabs.SelectedItem -eq $ui.TabDashboard) { Update-DashboardAgentRows @($snapshot.Rows) }
     }
 }

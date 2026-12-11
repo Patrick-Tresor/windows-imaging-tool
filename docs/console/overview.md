@@ -9,7 +9,7 @@ The side bar shows the tool's version, `v1.NN`, where NN counts the pull request
 (from `src\version.txt` in a downloaded zip, or git in a clone). The same number is written on every
 stick and network boot image, in WinPE and at the top of `Deploy.log`. When a plugged-in stick is older than
 the console, or was built before Deploy Settings last changed something WinPE reads, the Media tab's
-**Check / Update the stick** button turns blue and the status line says so (an older network boot image is
+**Check selected stick** button turns blue as **Update selected stick** and the status line says so (an older network boot image is
 rebuilt by **Reimage...** itself). USB stick and network boot image builds show as cards in
 one **Progress** window; captures, image updates and rollbacks show in the image's row on the Images
 tab, driver downloads in the model's row on the Driver Library, and Reinstall agent and reimages in each
@@ -24,7 +24,7 @@ on the right, with a status line under it. Pick a **content root** (a local fold
 the share) with **Browse...**; a new folder gets the content folders right away. Each tab
 reloads when you open it, so there are no Refresh buttons.
 The long lists (drivers, apps and tasks, computers, the dashboard) have a **Filter rows**
-search box beside the page title: type to keep only the rows that contain the text (any column, case-insensitive); empty shows all again.
+search box beside the page title: type to keep only the rows that contain the text (any column, case-insensitive); empty (or Esc in the box) shows all again.
 Right-click a column header on Images, Driver Library or Computers to show or hide columns; Images
 **Editions** and Driver Library **Model pattern** start hidden.
 Each page has a one-line intro; point at it for the details. Row actions are in each list's right-click

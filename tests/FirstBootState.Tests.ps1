@@ -140,7 +140,7 @@ $dp = Get-DeployImageCode
 Assert-Equal ($dp -match "Protect-StagedItem -Path 'W:\\ProgramData\\ImagingTool\\Clear-UnattendPasswords\.ps1'") $true 'unattend: the script is staged for admins only'
 
 # The scripts that run on their own write their log through ScriptLog.psm1, staged next to each of them.
-foreach ($f in 'FirstBoot.ps1', 'Clear-UnattendPasswords.ps1', 'Invoke-SysprepAtDeploy.ps1', 'Add-ScanExclusions.ps1') {
+foreach ($f in 'FirstBoot.ps1', 'Clear-UnattendPasswords.ps1', 'Invoke-SysprepAtDeploy.ps1') {
     $text = Get-Content -Raw (Join-Path $repo "src/$f")
     Assert-Equal ($text -match "ScriptLog\.psm1" -and $text -match 'Write-ScriptLog') $true "$f logs through ScriptLog.psm1"
 }

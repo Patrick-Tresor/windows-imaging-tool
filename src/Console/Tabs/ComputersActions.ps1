@@ -53,15 +53,15 @@ function Start-PendingReimage {
     if ($p.StartAt -and $p.StartAt -gt (Get-Date)) { $runArgs += @('-StartAt', (ConvertTo-Arg $p.StartAt.ToString('o'))) }
     $job = Start-ConsoleJob -Name 'reimage' -ArgumentList $runArgs
     # Each PC's Reimage column shows its part (RowProgress.ps1), not the Progress window (Patrick, 2026-11-27).
-    $null = Start-RowJob -Job $job -Title "Reimaging $($rows.Count) PC(s) with $($p.Answer)$(if ($p.StartAt) { " at $(Format-ReimageStartTime $p.StartAt)" })" -Grid 'ad' -Column 'Reimage' -Keys @($rows | ForEach-Object Name) `
-        -Noun 'reimage' -Owner $window -OnFinished { try { Show-AdRows } catch { } }
+    $null = Start-RowJob -Job $job -Title "Reimaging $($rows.Count) PC(s) with $($p.Answer)$(if ($p.StartAt) { " at $(Format-ReimageStartTime $p.StartAt)" })" -Grid 'computers' -Column 'Reimage' -Keys @($rows | ForEach-Object Name) `
+        -Noun 'reimage' -Owner $window -OnFinished { try { Show-ComputerRows } catch { } }
     Set-Status "Reimage of $($rows.Count) PC(s) started. Each deploy then shows on the Dashboard.$(if ($left) { " Not reimaged (no agent checking in): $($left -join ', ')." })"
 }
 
 function Start-AgentInstall {
     # Reinstall agent on -Rows (Install-RemoteAgent.ps1, hidden, shown in each PC's Agent column). It waits for each
     # PC's first check-in. -OnFinished runs when it is done. $false when it can't start (the reason was shown).
-    param([object[]]$Rows, [scriptblock]$OnFinished = { try { Show-AdRows } catch { } })
+    param([object[]]$Rows, [scriptblock]$OnFinished = { try { Show-ComputerRows } catch { } })
     $statusFolder = Get-DashboardFolder
     if (-not (Get-ConfiguredShare) -or -not $statusFolder -or $statusFolder -notlike '\\*') {
         Show-Error 'Set Network share on the Deploy Settings tab first: the agents check in to its Status folder.'; return $false
@@ -81,7 +81,7 @@ function Start-AgentInstall {
         $runArgs += @('-CredentialFile', (ConvertTo-Arg $credFile))
     }
     $job = Start-ConsoleJob -Name 'agent' -ArgumentList $runArgs
-    $null = Start-RowJob -Job $job -Title "Installing the agent on $($Rows.Count) PC(s)" -Grid 'ad' -Column 'Agent' -Keys @($Rows | ForEach-Object Name) `
+    $null = Start-RowJob -Job $job -Title "Installing the agent on $($Rows.Count) PC(s)" -Grid 'computers' -Column 'Agent' -Keys @($Rows | ForEach-Object Name) `
         -Noun 'install' -Owner $window -OnFinished $OnFinished
     $true
 }
@@ -89,25 +89,26 @@ function Start-AgentInstall {
 # Right-click a PC: Reimage, Cancel reimage, then two submenus (On the PC: jobs through its agent; Look up: history
 # and installed apps), Reinstall agent, then Open the log and Clear the message.
 # Right-click a column header: tick the columns to show (kept in console.json).
-Add-ColumnChooser -DataGrid $ui.GridAd -Key 'ad' -DefaultHidden @('OU', 'Last seen', 'Model')
-$adHasAgent = { param($r) [bool]($r -and $r.HasAgent) }
-Add-RowJobMenu -DataGrid $ui.GridAd -Grid 'ad' -Items @(
-    @{ Header = 'Reimage...'; Click = { Start-AdReimage } }
-    @{ Header = 'Cancel reimage'; Click = { Stop-AdReimage }; VisibleWhen = { param($grid) [bool](@($grid.SelectedItems | Where-Object ReimagePending).Count) } }
+# Key 'ad': the name console.json has kept the hidden columns under since the Active Directory list.
+Add-ColumnChooser -DataGrid $ui.GridComputers -Key 'ad' -DefaultHidden @('OU', 'Last seen', 'Model')
+$computerHasAgent = { param($r) [bool]($r -and $r.HasAgent) }
+Add-RowJobMenu -DataGrid $ui.GridComputers -Grid 'computers' -Items @(
+    @{ Header = 'Reimage...'; Click = { Start-ComputerReimage } }
+    @{ Header = 'Cancel reimage'; Click = { Stop-ComputerReimage }; VisibleWhen = { param($grid) [bool](@($grid.SelectedItems | Where-Object ReimagePending).Count) } }
     @{ Separator = $true }
-    @{ Header = 'On the PC'; When = $adHasAgent; VisibleWhen = { param($grid, $r) [bool]($r -and $r.HasAgent) }; ToolTip = 'Jobs the PC''s agent runs without a reimage. Needs the agent checking in.'; Items = @(
-        @{ Header = 'Install an app...'; Click = { Send-AdAgentJob -Action installapps }; When = $adHasAgent
+    @{ Header = 'On the PC'; When = $computerHasAgent; VisibleWhen = { param($grid, $r) [bool]($r -and $r.HasAgent) }; ToolTip = 'Jobs the PC''s agent runs without a reimage. Needs the agent checking in.'; Items = @(
+        @{ Header = 'Install an app...'; Click = { Send-ComputerAgentJob -Action installapps }; When = $computerHasAgent
            ToolTip = 'Installs an application pack on this PC through its agent, without reimaging. Whoever is signed in can keep working.' }
-        @{ Header = 'Run a task...'; Click = { Send-AdAgentJob -Action runtask }; When = $adHasAgent
+        @{ Header = 'Run a task...'; Click = { Send-ComputerAgentJob -Action runtask }; When = $computerHasAgent
            ToolTip = 'Runs a script from the task library on this PC now, through its agent, as SYSTEM.' }
-        @{ Header = 'Restart...'; Click = { Send-AdAgentJob -Action restart }; When = $adHasAgent
+        @{ Header = 'Restart...'; Click = { Send-ComputerAgentJob -Action restart }; When = $computerHasAgent
            ToolTip = 'Restarts this PC through its agent, after a 2-minute notice to whoever is signed in.' }
-        @{ Header = 'Rename...'; Click = { Send-AdAgentJob -Action rename }; When = $adHasAgent
+        @{ Header = 'Rename...'; Click = { Send-ComputerAgentJob -Action rename }; When = $computerHasAgent
            ToolTip = 'Renames this PC through its agent, then restarts it. In a domain the PC renames its own computer account, which the domain may refuse: the Agent column then says why.' }
     ) }
     @{ Header = 'Look up'; Items = @(
-        @{ Header = 'Deploy history'; Click = { Show-AdDeployHistory }; ToolTip = 'Every deployment of this PC: date, result, answer file, image and time.' }
-        @{ Header = 'Installed apps'; Click = { Show-AdInstalledApps }; ToolTip = 'Every app installed on this PC, with a search box. Double-clicking the PC opens it too.' }
+        @{ Header = 'Deploy history'; Click = { Show-ComputerDeployHistory }; ToolTip = 'Every deployment of this PC: date, result, answer file, image and time.' }
+        @{ Header = 'Installed apps'; Click = { Show-ComputerInstalledApps }; ToolTip = 'Every app installed on this PC, with a search box. Double-clicking the PC opens it too.' }
     ) }
     @{ Header = 'Reinstall agent'; Click = { Install-AgentOnSelected }
        ToolTip = 'Puts the agent on the selected PCs again over PowerShell remoting or file sharing (an agent that stopped checking in, or trusts another console key). A PC is listed here once its agent checks in: newly deployed PCs get it at deploy; for an older PC, run Install-Agent.cmd from the share''s Agent folder on it as administrator.' }
@@ -171,11 +172,11 @@ function Show-NamePrompt {
     $pick.Value
 }
 
-function Send-AdAgentJob {
+function Send-ComputerAgentJob {
     # Computers tab right-click: Install an app..., Run a task..., Restart..., Rename... through the PC's agent (Patrick, 2026-12-01).
     param([ValidateSet('installapps', 'runtask', 'restart', 'rename')][string]$Action)
     if (-not (Test-RootReady)) { return }
-    $row = $ui.GridAd.SelectedItem
+    $row = $ui.GridComputers.SelectedItem
     if (-not $row) { return }
     $agent = Find-AgentCheckIn -CheckIns (Get-ConsoleAgentCheckIns) -ComputerName $row.Name
     if (-not $agent -or -not $agent.Online) { Show-Error "$($row.Name) has no agent checking in now: turn it on (and connect it to the network), or Reinstall agent."; return }
@@ -223,22 +224,22 @@ function Send-AdAgentJob {
 
 
 
-function Show-AdInstalledApps {
+function Show-ComputerInstalledApps {
     # Every app installed on the selected PC (InstalledApps.ps1), from the list its agent sends every 6 hours.
-    $row = $ui.GridAd.SelectedItem
+    $row = $ui.GridComputers.SelectedItem
     if (-not $row -or -not $row.Name) { Set-Status 'Select a PC first.'; return }
     $folder = $(if (Test-ContentRoot $script:root) { Get-DashboardFolder })
     $next = Show-InstalledAppsDialog -Owner $window -ComputerName "$($row.Name)" -Serial "$($row.Serial)" -StatusFolder "$folder" `
         -HasAgent:([bool]$row.HasAgent)
-    if ($next -eq 'installapps') { Send-AdAgentJob -Action installapps }
+    if ($next -eq 'installapps') { Send-ComputerAgentJob -Action installapps }
 }
 # Double-click a PC (or right-click > Look up > Installed apps): its installed apps (Patrick, 2026-12-01).
-$ui.GridAd.Add_MouseDoubleClick({
+$ui.GridComputers.Add_MouseDoubleClick({
     param($s, $e)
     Invoke-Safely {
         $hit = $e.OriginalSource -as [Windows.DependencyObject]
         while ($hit -and -not ($hit -is [Windows.Controls.DataGridRow])) { $hit = [Windows.Media.VisualTreeHelper]::GetParent($hit) }
-        if ($hit) { Show-AdInstalledApps }
+        if ($hit) { Show-ComputerInstalledApps }
     }
 })
 
@@ -254,8 +255,8 @@ function Show-PcDeployHistory {
     Show-DetailsWindow -Owner $window -Title 'Deploy history' -Heading "${who}: $($lines.Count) deployment(s)" -Lines $lines
 }
 
-function Show-AdDeployHistory {
-    $row = $ui.GridAd.SelectedItem
+function Show-ComputerDeployHistory {
+    $row = $ui.GridComputers.SelectedItem
     if ($row) { Show-PcDeployHistory -Serial "$($row.Serial)" -Name "$($row.Name)" }
 }
 
@@ -263,11 +264,11 @@ function Show-DashDeployHistory {
     $r = $ui.GridDash.SelectedItem
     if ($r) { Show-PcDeployHistory -Serial "$($r.Serial)" -Name "$($r.ComputerName)" }
 }
-function Start-AdReimage {
+function Start-ComputerReimage {
     # Right-click > Reimage...: one window with the selected PCs, the answer file, when, and what will happen to them
     # (Show-ReimageDialog). The answer file and time picked last are offered again.
     if (-not (Test-RootReady)) { return }
-    $rows = @($ui.GridAd.SelectedItems)
+    $rows = @($ui.GridComputers.SelectedItems)
     if (-not $rows) { Set-Status 'Select one or more PCs first (Ctrl+click or Shift+click for several).'; return }
     $self = @($rows | Where-Object { $_.Name -eq "$env:COMPUTERNAME".ToUpperInvariant() })
     if ($self) { Show-Error "$($self[0].Name) is this PC, the one running the console: reimage it from the USB stick."; return }
@@ -299,10 +300,10 @@ function Start-AdReimage {
             ((@($userFiles | Select-Object -First 8) + $(if ($userFiles.Count -gt 8) { "... and $($userFiles.Count - 8) more PC(s)" })) -join "`n")
     }
     $answers = @(Get-ChildItem (Join-Path $script:root 'AnswerFiles') -Filter *.xml -File -ErrorAction SilentlyContinue | ForEach-Object BaseName)
-    $pick = Show-ReimageDialog -Owner $window -Names @($rows | ForEach-Object { "$($_.Name)" }) -Answers $answers -Answer "$script:adLastAnswer" `
-        -When $(if ($script:adLastWhen) { $script:adLastWhen } else { 'Now' }) -Notes $notes
+    $pick = Show-ReimageDialog -Owner $window -Names @($rows | ForEach-Object { "$($_.Name)" }) -Answers $answers -Answer "$script:reimageLastAnswer" `
+        -When $(if ($script:reimageLastWhen) { $script:reimageLastWhen } else { 'Now' }) -Notes $notes
     if (-not $pick) { return }
-    $script:adLastAnswer = $pick.Answer; $script:adLastWhen = $pick.When
+    $script:reimageLastAnswer = $pick.Answer; $script:reimageLastWhen = $pick.When
     $answer = $pick.Answer; $startAt = $pick.StartAt
     if (-not (Test-Path -LiteralPath (Join-Path $share "AnswerFiles\$answer.xml"))) {
         Show-Error "Answer file $answer is not on $share, where the PCs read it. Use the share as the content root, or copy the answer file and its image there."; return
@@ -312,7 +313,7 @@ function Start-AdReimage {
     if ($rebuild -and -not (Start-NetworkBootBuild)) { $script:pendingReimage = $null; return }
     if ($noAgent) {
         $started = Start-AgentInstall -Rows $noAgent -OnFinished {
-            try { Show-AdRows } catch { }
+            try { Show-ComputerRows } catch { }
             if ($script:pendingReimage) { $script:pendingReimage.WaitingAgent = $false }
             Invoke-Safely { Start-PendingReimage }
         }
@@ -326,13 +327,13 @@ function Start-AdReimage {
     }
     Start-PendingReimage
 }
-$script:adLastAnswer = ''
-$script:adLastWhen = 'Now'
+$script:reimageLastAnswer = ''
+$script:reimageLastWhen = 'Now'
 
-function Stop-AdReimage {
+function Stop-ComputerReimage {
     # Cancel reimage (the Computers tab's right-click menu): removes the waiting job of the selected PCs.
     if (-not (Test-RootReady)) { return }
-    $rows = @($ui.GridAd.SelectedItems)
+    $rows = @($ui.GridComputers.SelectedItems)
     if (-not $rows) { Set-Status 'Select the PCs whose reimage to cancel.'; return }
     $share = Get-ConfiguredShare
     if (-not $share) { return }
@@ -346,14 +347,14 @@ function Stop-AdReimage {
             if ($statusFolder) { try { Remove-AgentJob -StatusFolder $statusFolder -Serial $job.serial } catch { } }
         }
     }
-    Show-AdRows
+    Show-ComputerRows
     Set-Status "Cancelled $n waiting reimage(s). A PC already restarting into WinPE then waits for someone at its screen."
 }
 
 function Install-AgentOnSelected {
     # Reinstall agent (the Computers tab's right-click menu).
     if (-not (Test-RootReady)) { return }
-    $rows = @($ui.GridAd.SelectedItems)
+    $rows = @($ui.GridComputers.SelectedItems)
     if (-not $rows) { Set-Status 'Select the PCs to put the agent on (Ctrl+click or Shift+click for several).'; return }
     if (Start-AgentInstall -Rows $rows) { Set-Status "Installing the agent on $($rows.Count) PC(s). Each one checks in within a few minutes." }
 }

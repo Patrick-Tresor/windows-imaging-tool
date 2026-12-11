@@ -5,7 +5,7 @@
 Two sections; click a section's title to fold it. **Save** stays at the bottom of the tab. Save refuses
 the example values (`\\deploy-server`, `DOMAIN\...`), a share not written `\\server\share` and an account not
 written `DOMAIN\user` or `user@domain`. After a change WinPE reads (share, account, password, wired sign-in),
-the Media tab's **Check / Update the stick** button turns blue for sticks built before it.
+the Media tab's **Check selected stick** button turns blue as **Update selected stick** for a stick built before it.
 
 ## 1. Network share and account
 

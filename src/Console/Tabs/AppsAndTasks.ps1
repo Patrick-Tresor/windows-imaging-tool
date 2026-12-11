@@ -86,3 +86,7 @@ $ui.GridLibrary.Add_SelectionChanged({
     if ($row -and $row.Issues) { $ui.TxtLibIssues.SetResourceReference([Windows.Controls.Control]::ForegroundProperty, 'ErrorBrush') }
     else { $ui.TxtLibIssues.ClearValue([Windows.Controls.Control]::ForegroundProperty) }
 })
+
+# The search box: narrows the grid as you type (the full list stays in $script:rowsLibrary); Esc clears it, as on every tab.
+$ui.TxtFilterLibrary.Add_TextChanged({ Set-ListFilter -Grid $ui.GridLibrary -Rows $script:rowsLibrary -Box $ui.TxtFilterLibrary })
+Add-FilterBoxEscape $ui.TxtFilterLibrary

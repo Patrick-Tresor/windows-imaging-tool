@@ -3,7 +3,7 @@
 [Back to the README](../../README.md)
 
 One list of application packs and task scripts, with
-when each runs. **New...** asks first: **Find it online** adds an application from the winget
+when each runs. **New...** asks first: **Find an app online** adds an application from the winget
 catalog (see Find an app online below), **Installer files I have** opens the pack builder, **A task (script)** opens
 the task editor. Double-click a row (or right-click, **Edit...**) to change it, right-click **Delete**
 (or the Delete key) to delete it. The selected row's install command and detection show under the list.
@@ -21,10 +21,9 @@ tab (**New...** > **Installer files I have**), or with **New application...** in
    Changing the installer type changes the silent command too, unless you typed it.
    There is one **Name** box (the folder under `Applications` is made from it);
    version and publisher come from the installer and are shown, not typed.
-2. Or pick a **template** from `config\app-templates.json` (it fills the form in at once,
-   and an installer that matches one picks it by itself). There are templates
-   for Lenovo System Update, Dell Command Update, the .NET 8 Desktop Runtime and VLC. For anything
-   else (Teams, Zoom, Chrome, Firefox...), use **New...** > **Find it online**.
+2. There are no application templates (removed 2026-12-11): for an application you don't have the
+   installer of (Teams, Zoom, Chrome, Firefox, the .NET 8 Desktop Runtime...), use **New...** >
+   **Find an app online** instead.
 3. Check the **install command**, success exit codes and timeout (3010 and 1641
    always mean "installed, restart needed").
 4. Add **detection** rules: MSI product code, program name in Programs and
@@ -68,24 +67,20 @@ from office.com exits 0 without installing anything at first boot.
 One installer needs more than a silent switch:
 
 - **Dell Command | Update 5** needs the .NET 8 Desktop Runtime and exits 4
-  without it. Add the `DotNet-Desktop-Runtime-8` application and list it
+  without it. Add the .NET 8 Desktop Runtime (**Find an app online**) and list it
   before Dell Command | Update in the answer file.
 
-Some applications are ready to download with nothing to get first: the .NET 8 Desktop Runtime
-template has a `download` address, and every application added with **Find an app online** keeps one.
+Some applications download with nothing to get first: every application added with **Find an app
+online** keeps the publisher's address, and the builder's **Download from** box takes one by hand.
 The PC needs internet at first boot; it tries 6 times, 20 seconds apart (about
 two minutes), and a failed download marks the application failed in
 `FirstBoot.log`. A link the server refuses (HTTP 403, 404...) is not tried
 again, and once one download found no internet, the next applications try only
 once.
-To make one, click **New...** > **Installer files I have** on the Apps and Tasks tab and pick the
-template with the installer left empty: the pack gets the publisher's
-link. A pack's details on the Apps and
-Tasks tab show where it downloads from, and the builder's **Download from**
-box takes any other address. When the installer file is
+A pack's details on the Apps and Tasks tab show where it downloads from. When the installer file is
 in the pack folder anyway, it is used and nothing is downloaded.
 
-**Find an app online** (**New...** > **Find it online**) is for every other
+**Find an app online** (**New...** > **Find an app online**) is for every other
 application: type its name (VLC, 7-Zip, Notepad++, Adobe Reader...), press
 Enter or click **Search**, pick the right result and click **Add**. The
 search uses Microsoft's winget catalog, so the console PC needs winget (App

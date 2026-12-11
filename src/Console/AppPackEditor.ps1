@@ -30,11 +30,9 @@ function Show-AppPackEditor {
     $e = $form.Controls
     $win.Title = if ($isNew) { 'New application' } else { "Application: $Name" }
     $state = @{ Saved = $null; AppFolder = if ($isNew) { $null } else { Join-Path $appRoot $Name } }
-    $templates = @(Get-AppTemplates)
 
     # --- Choices -------------------------------------------------------------------------------------------
     $e.CmbType.ItemsSource = @('msi', 'msix', 'nsis', 'inno', 'installshield', 'burn', 'advancedinstaller', 'squirrel', 'exe', 'script')
-    Initialize-TemplatePicker -Controls $e -Templates $templates
     $e.GridRules.Columns[0].ItemsSource = @('msi', 'uninstall', 'file', 'registry', 'appx', 'script')
     $e.GridRules.Columns[3].ItemsSource = @('exists', '>=', '=')
 
@@ -62,7 +60,7 @@ function Show-AppPackEditor {
         $e.TxtDisplayName.Text = $d.displayName
         $e.TxtVersion.Text = $d.version
         $e.TxtPublisher.Text = $d.publisher
-        # Notes come from the template; they show in the pack's details on the Apps and Tasks tab, not here.
+        # Notes (from Find an app online) show in the pack's details on the Apps and Tasks tab, not here.
         $state.Notes = "$($d.notes)"
         if ($d.installer) { $e.CmbInstaller.Text = $d.installer }
         $e.TxtDownloadUrl.Text = $d.downloadUrl
@@ -89,11 +87,6 @@ function Show-AppPackEditor {
         }
     })
     $e.CmbInstaller.ItemsSource = @(& $folderFiles)
-    if ($isNew -and $SuggestedName) {
-        # A missing application in an answer file already has a name. Preselect its template.
-        $t = Find-AppTemplate -Name $SuggestedName -Templates $templates
-        if ($t) { $e.CmbTemplate.SelectedIndex = [array]::IndexOf(@($templates), $t) + 1 }
-    }
 
     # --- Behaviour -------------------------------------------------------------------------------------------
     $collect = {
@@ -148,12 +141,6 @@ function Show-AppPackEditor {
         if (-not $path -or -not (Test-Path $path -PathType Leaf)) { throw 'Pick an installer file (or a folder, then the installer to run) first.' }
         $info = Get-InstallerInfo -Path $path
         & $applyInfo $info
-        # A matching template knows more than the file does (requirements, better detection).
-        $t = Find-AppTemplate -Installer $info.Installer -Templates $templates
-        if ($t) {
-            $e.CmbTemplate.SelectedIndex = [array]::IndexOf(@($templates), $t) + 1
-            $e.TxtTemplateNote.Text = "Matches the $($t.name) template: its settings are filled in. $($t.notes)"
-        }
         $e.TxtProblems.Text = ''
     }
 
@@ -179,29 +166,6 @@ function Show-AppPackEditor {
         if (-not $e.CmbInstaller.IsKeyboardFocusWithin) { return }
         $win.Dispatcher.BeginInvoke([Action]{ if ($e.CmbInstaller.Text) { try { & $inspect } catch { $e.TxtProblems.Text = $_.Exception.Message } } }) | Out-Null
     })
-
-    # Picking a template fills the form in at once (no Apply button).
-    $applyTemplate = {
-        $t = Get-PickedTemplate -Controls $e -Templates $templates
-        if (-not $t) { return }
-        $typed = $state.Name.Trim()
-        $name = if (-not $isNew) { $Name } elseif ($typed -and $typed -ne 'NewApp') { $typed } else { $t.name }
-        # No installer picked and the template has a download: the PC downloads it at first boot.
-        $online = -not $e.TxtSource.Text.Trim() -and -not $e.CmbInstaller.Text.Trim() -and $t.PSObject.Properties['download'] -and $t.download.url
-        $d = New-AppDefinitionFromTemplate -Template $t -Installer $e.CmbInstaller.Text.Trim() -Name $name -Online:$online
-        if (-not $d.version) { $d.version = $e.TxtVersion.Text.Trim() }
-        if (-not $d.command -and $e.CmbInstaller.Text) {
-            # Templates without known switches: use the inspected installer type.
-            $type = if ($e.CmbType.Text) { $e.CmbType.Text } else { 'exe' }
-            $d.installerType = $type
-            $d.command = Get-SilentInstallCommand -Installer $e.CmbInstaller.Text.Trim() -Type $type
-        }
-        & $load $d
-        $e.TxtProblems.Text = if ($d.command -match 'REPLACE_[A-Z_]+') { "Replace $($Matches[0]) in the install command (Install command)." } else { '' }
-    }
-    $e.CmbTemplate.Add_SelectionChanged({ & $applyTemplate })
-    # A template picked before the form opened (rebuilding an imported pack by name) is filled in now.
-    if ($e.CmbTemplate.SelectedIndex -gt 0) { & $applyTemplate }
 
     # Another installer type gives its silent command at once (no Suggest button), unless the command was typed by hand.
     $e.CmbType.Add_SelectionChanged({ $win.Dispatcher.BeginInvoke([Action]{

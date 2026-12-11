@@ -40,7 +40,7 @@ PowerShell.
 - [Driver Library](docs/console/driver-library.md): find, import and match driver packs; newer and missing packs.
 - [Apps and Tasks](docs/console/apps-and-tasks.md): application packs (and **Find an app online**) and task scripts.
 - [Answer Files](docs/console/answer-files.md): deployment profiles, passwords, the target disk.
-- [Media](docs/console/media.md): USB sticks (Everything or WinPE only), **Check / Update the stick**, command line.
+- [Media](docs/console/media.md): USB sticks (**Offline USB** or **Network USB**), **Check selected stick**, command line.
 - [Computers](docs/console/computers.md): the PCs whose agent checks in, the agent, reimage over the network.
 - [Dashboard](docs/console/dashboard.md): live deployments, results, post-deploy checks, history.
 - [Deploy Settings](docs/console/deploy-settings.md): share, WinPE account, more settings; the content root's folders.
@@ -60,7 +60,7 @@ src/Console/         ImagingConsole.ps1 (WPF GUI, MainWindow.xaml) with one file
                      wizard, answer file, application and task editors, Update image, Versions and Progress
                      windows, RowProgress.ps1 (work shown in page rows), Styles.xaml (colours and button styles),
                      ConsoleData.psm1, DriverPacks.psm1 (vendor catalogs), DriverReport.psm1
-config/              default deploy-settings.json, driver-catalog.json, app-templates.json, task-templates.json,
+config/              default deploy-settings.json, driver-catalog.json, task-templates.json,
                      answer-files/Default.xml (commented sample)
 winpe/               startnet.cmd (auto-starts the deploy or capture in WinPE)
 docs/                ARCHITECTURE.md (how it works), REQUIREMENTS.md (what it needs from Windows, the ADK and the
