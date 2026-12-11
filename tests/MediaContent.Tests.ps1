@@ -96,6 +96,13 @@ try {
     Assert-Equal (@($fb | Where-Object { $_.Label -like '*folder missing*' }).Count) 0 'fallback with no folder: not listed'
     Set-Content (Join-Path $root 'config/driver-catalog.json') $savedCatalog
     Remove-Item -Recurse -Force (Join-Path $root 'Drivers/HP/_Generic')
+    # A pack inside another listed pack: both sizes right (files under the parent counted once each).
+    Set-Content (Join-Path $root 'config/driver-catalog.json') '{ "entries": [ { "maker": "Dell", "model": "All Dell", "path": "Dell" }, { "maker": "Dell", "model": "Latitude 5440", "path": "Dell\\Latitude 5440" } ], "fallbacks": {} }'
+    $nested = @(Get-MediaDriverPacks -ContentRoot $root)
+    $one = (Get-Item (Join-Path $root 'Drivers/Dell/Latitude 5440/net.inf')).Length
+    $all = [int64](Get-ChildItem (Join-Path $root 'Drivers/Dell') -Recurse -File | Measure-Object Length -Sum).Sum
+    Assert-Equal "$(($nested | Where-Object Path -eq 'Dell').Size)|$(($nested | Where-Object Path -eq 'Dell\Latitude 5440').Size)" "$all|$one" 'driver packs: a pack inside another gets its own size, the outer one all of it'
+    Set-Content (Join-Path $root 'config/driver-catalog.json') $savedCatalog
 
     $c = Get-MediaContent -ContentRoot $root -AnswerFiles 'Default'
     Assert-Equal ($c.Folders -contains 'Drivers') $true 'no pack choice: whole driver folder'

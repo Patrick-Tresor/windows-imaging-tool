@@ -33,23 +33,54 @@ function Get-DriverPackFolders {
         }
     })
     $candidates = @($candidates | Sort-Object -Unique)
-    $prefix = { param($a, $b) $a.StartsWith("$b\", [StringComparison]::OrdinalIgnoreCase) }
+    # Each set is built once, so the work grows with candidates + plan files, not candidates x plan files.
+    # Every folder that is a candidate or holds one, from each candidate's parent folders:
+    $ci = [StringComparer]::OrdinalIgnoreCase
+    $isCandidate = New-Object 'Collections.Generic.HashSet[string]' -ArgumentList $ci
+    $holdsCandidate = New-Object 'Collections.Generic.HashSet[string]' -ArgumentList $ci
+    foreach ($dir in $candidates) {
+        [void]$isCandidate.Add($dir)
+        foreach ($parent in @(Get-ParentFolders $dir)) { [void]$holdsCandidate.Add($parent) }
+    }
+    # Every folder that holds a file of the plan:
+    $hasFiles = New-Object 'Collections.Generic.HashSet[string]' -ArgumentList $ci
+    foreach ($item in @($Plan.Items)) {
+        foreach ($parent in @(Get-ParentFolders "$($item.Relative)")) { if (-not $hasFiles.Add($parent)) { break } }
+    }
     @(foreach ($dir in $candidates) {
-        $nested = @($candidates | Where-Object { $_ -ine $dir -and ((& $prefix $_ $dir) -or (& $prefix $dir $_)) })
-        if ($nested) { continue }
-        $has = @($Plan.Items | Where-Object { & $prefix $_.Relative $dir } | Select-Object -First 1)
-        if ($has) { $dir }
+        # Nested: another candidate holds this one, or this one holds another.
+        if ($holdsCandidate.Contains($dir)) { continue }
+        if (@(Get-ParentFolders $dir | Where-Object { $isCandidate.Contains($_) }).Count) { continue }
+        if ($hasFiles.Contains($dir)) { $dir }
     })
+}
+
+function Get-ParentFolders([string]$Path) {
+    # The folders a relative path is in, nearest first: Drivers\DellŪ1.inf -> Drivers\DellŪ1, Drivers\Dell, Drivers.
+    $i = $Path.LastIndexOf('\')
+    while ($i -gt 0) {
+        $Path = $Path.Substring(0, $i)
+        $Path
+        $i = $Path.LastIndexOf('\')
+    }
 }
 
 function Get-DriverPackFileKey {
     # Changes when any file in the pack changes (name, size or modified time), so a changed pack is packed again.
     param([Parameter(Mandatory)][object[]]$Items, [Parameter(Mandatory)][string]$Folder)
-    $lines = @("format $script:DriverPackFileFormat") + @($Items | Sort-Object Relative | ForEach-Object {
-        '{0}|{1}|{2}' -f $_.Relative.Substring($Folder.Length + 1).ToLowerInvariant(), $_.Length, [IO.File]::GetLastWriteTimeUtc($_.Source).Ticks
-    })
+    # One line per file fed to the hash as it is made (the same bytes as the lines joined with `n), so a pack of
+    # thousands of files never builds the whole text in memory.
+    $utf8 = [Text.Encoding]::UTF8
     $sha = [Security.Cryptography.SHA256]::Create()
-    try { $hash = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($lines -join "`n"))) } finally { $sha.Dispose() }
+    try {
+        $feed = { param([string]$Text) $b = $utf8.GetBytes($Text); [void]$sha.TransformBlock($b, 0, $b.Length, $null, 0) }
+        & $feed "format $script:DriverPackFileFormat"
+        foreach ($i in @($Items | Sort-Object Relative)) {
+            & $feed ("`n{0}|{1}|{2}" -f $i.Relative.Substring($Folder.Length + 1).ToLowerInvariant(), $i.Length, [IO.File]::GetLastWriteTimeUtc($i.Source).Ticks)
+        }
+        [void]$sha.TransformFinalBlock([byte[]]@(), 0, 0)
+        $hash = $sha.Hash
+    } finally { $sha.Dispose() }
     (-join ($hash | ForEach-Object { $_.ToString('x2') })).Substring(0, 24)
 }
 
@@ -84,19 +115,41 @@ function ConvertTo-PackedDriverPlan {
     )
     if (-not $Packer) { $Packer = { param($f, $d, $n) New-DriverPackWim -Folder $f -Destination $d -Name $n } }
     [void][IO.Directory]::CreateDirectory($CacheRoot)
-    $items = @($Plan.Items)
-    $dirs = @($Plan.Directories)
+    $folderList = @($Folders)
+    # The plan's files sorted into their pack folder in one pass (a file in two listed folders goes to the first);
+    # the rest stay as they are.
+    $ci = [StringComparer]::OrdinalIgnoreCase
+    $order = New-Object 'Collections.Generic.Dictionary[string,int]' -ArgumentList $ci
+    for ($f = 0; $f -lt $folderList.Count; $f++) { if (-not $order.ContainsKey($folderList[$f])) { $order[$folderList[$f]] = $f } }
+    $byFolder = @{}
+    $owner = New-Object 'Collections.Generic.List[int]'
+    foreach ($item in @($Plan.Items)) {
+        $best = -1
+        foreach ($parent in @(Get-ParentFolders "$($item.Relative)")) {
+            $at = 0
+            if ($order.TryGetValue($parent, [ref]$at) -and ($best -lt 0 -or $at -lt $best)) { $best = $at }
+        }
+        $owner.Add($best)
+        if ($best -ge 0) {
+            if (-not $byFolder.ContainsKey($best)) { $byFolder[$best] = New-Object 'Collections.Generic.List[object]' }
+            $byFolder[$best].Add($item)
+        }
+    }
+    $done = New-Object 'Collections.Generic.HashSet[int]'
+    $wims = New-Object 'Collections.Generic.List[object]'
+    $packedFolders = New-Object 'Collections.Generic.HashSet[string]' -ArgumentList $ci
     $packed = New-Object System.Collections.ArrayList
     $failed = New-Object System.Collections.ArrayList
     $n = 0
-    foreach ($folder in @($Folders)) {
+    for ($f = 0; $f -lt $folderList.Count; $f++) {
+        $folder = $folderList[$f]
         $n++
-        $inside = @($items | Where-Object { $_.Relative.StartsWith("$folder\", [StringComparison]::OrdinalIgnoreCase) })
+        $inside = @(if ($byFolder.ContainsKey($f)) { $byFolder[$f].ToArray() })
         if (-not $inside) { continue }
         $key = Get-DriverPackFileKey -Items $inside -Folder $folder
         $cached = [IO.Path]::Combine($CacheRoot, "$key.wim")
         $reused = [IO.File]::Exists($cached)
-        if ($OnPack) { & $OnPack $folder $n @($Folders).Count $reused }
+        if ($OnPack) { & $OnPack $folder $n $folderList.Count $reused }
         if (-not $reused) {
             $tmp = "$cached.partial"
             try {
@@ -112,11 +165,19 @@ function ConvertTo-PackedDriverPlan {
         $bytes = [int64]0
         foreach ($i in $inside) { $bytes += $i.Length }
         $length = ([IO.FileInfo]$cached).Length
-        $items = @($items | Where-Object { -not $_.Relative.StartsWith("$folder\", [StringComparison]::OrdinalIgnoreCase) }) +
-            @([pscustomobject]@{ Relative = "$folder.wim"; Source = $cached; Length = [int64]$length })
-        $dirs = @($dirs | Where-Object { $_ -ine $folder -and -not $_.StartsWith("$folder\", [StringComparison]::OrdinalIgnoreCase) })
+        [void]$done.Add($f)
+        [void]$packedFolders.Add($folder)
+        $wims.Add([pscustomobject]@{ Relative = "$folder.wim"; Source = $cached; Length = [int64]$length })
         [void]$packed.Add([pscustomobject]@{ Folder = $folder; Files = $inside.Count; Bytes = $bytes; PackedBytes = [int64]$length; Reused = $reused })
     }
+    # The new plan in one pass: files of packed folders out, each pack file in, after the rest, in pack order.
+    $all = @($Plan.Items)
+    $items = @(for ($i = 0; $i -lt $all.Count; $i++) { if (-not $done.Contains($owner[$i])) { $all[$i] } }) + $wims.ToArray()
+    $dirs = @(foreach ($d in @($Plan.Directories)) {
+        if ($packedFolders.Contains($d)) { continue }
+        if (@(Get-ParentFolders "$d" | Where-Object { $packedFolders.Contains($_) }).Count) { continue }
+        $d
+    })
     $total = [int64]0
     foreach ($i in $items) { $total += $i.Length }
     $out = $Plan.PSObject.Copy()

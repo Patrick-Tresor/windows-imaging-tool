@@ -25,6 +25,15 @@ Assert-Equal "$(@($d.Apps.Added).Count)|$(@($d.Apps.Removed).Count)" '0|0' 'no S
 $text = Format-ImageComparison -Comparison $d -OldLabel 'v1' -NewLabel 'v2'
 Assert-Equal "$($text -match '\+ Microsoft 365 Apps 16\.0')|$($text -match '- 7-Zip 24\.08')|$($text -match 'Store apps \(provisioned\):\r?\n  no change')" 'True|True|True' 'the text'
 Assert-Equal ((Format-ImageComparison -Comparison (Compare-ImageInventory -Old $old -New $old)) -match 'No change between these two images') $true 'the same image'
+# Case is ignored as -contains did, and a big inventory compares in one pass each way.
+$caseDiff = Compare-ImageInventory -Old ([pscustomobject]@{ build = '1'; updates = @('KB1'); apps = @(); programs = @('7-Zip 24.08') }) -New ([pscustomobject]@{ build = '1'; updates = @('kb1'); apps = @(); programs = @('7-zip 24.08') })
+Assert-Equal "$(@($caseDiff.Updates.Added).Count)|$(@($caseDiff.Programs.Removed).Count)" '0|0' 'a change of case only is no change'
+$big = @(1..20000 | ForEach-Object { "Program $_ 1.0" })
+$watch = [Diagnostics.Stopwatch]::StartNew()
+$bigDiff = Compare-ImageInventory -Old ([pscustomobject]@{ build = '1'; updates = $big; apps = @(); programs = @() }) -New ([pscustomobject]@{ build = '1'; updates = @($big + 'KB9'); apps = @(); programs = @() })
+$watch.Stop()
+Assert-Equal "$(@($bigDiff.Updates.Added) -join ',')|$(@($bigDiff.Updates.Removed).Count)" 'KB9|0' '20,000 lines: the one new line found'
+Assert-Equal ($watch.Elapsed.TotalSeconds -lt 20) $true "20,000 lines compare quickly ($([int]$watch.Elapsed.TotalSeconds) s)"
 
 $dir = Join-Path ([IO.Path]::GetTempPath()) ("inventory-" + [guid]::NewGuid())
 try {

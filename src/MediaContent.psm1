@@ -73,6 +73,75 @@ function Get-MediaSecretExcludes {
     $out
 }
 
+function Read-MediaAnswer {
+    # What one answer file puts on the stick (its image, language packs, driver, application and task folders) and
+    # its problems and notes. Get-MediaContent adds these up; Get-MediaAnswerChoices reads one per row.
+    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Name, [bool]$PickPacks, [string[]]$Packs)
+    $packs = @($Packs | Where-Object { $_ })
+    $folders = @(); $files = @(); $problems = @(); $notes = @(); $driverRoots = @(); $packsCopied = @(); $row = $null
+    $out = { [pscustomobject]@{ Row = $row; Folders = $folders; Files = $files; Problems = $problems; Notes = $notes; DriverRoots = $driverRoots; PacksCopied = $packsCopied } }
+    $path = Join-ContentPath $ContentRoot "AnswerFiles\$name.xml"
+    if (-not (Test-Path $path)) { $problems += "Answer file $name is not in $ContentRoot\AnswerFiles."; return (& $out) }
+    $files += "AnswerFiles\$name.xml"
+    $a = $null
+    try { $a = Read-AnswerFile -Path $path -SkipValidation } catch { $problems += "Answer file $name can't be read: $($_.Exception.Message)" }
+    if (-not $a) { return (& $out) }
+
+    $image = "$($a.ImageFile)"
+    $size = [int64]0
+    if (-not $image) { $problems += "Answer file $name names no image. Choose one on its Image page." }
+    elseif (Test-MediaRooted $image) {
+        $notes += "Answer file $name reads its image from $image, which is not copied: the PC needs that path at deploy time."
+    } else {
+        $current = Join-ContentPath $ContentRoot $image
+        $sp = Split-MediaPath $image
+        if ($a.ImageVersion) {
+            # A pinned answer file deploys the copy in Images\Previous\<name>_<version>; copy that whole folder.
+            $pinned = $null
+            try { $pinned = Get-ImageVersionPath -ImagePath $current -Version $a.ImageVersion }
+            catch { $problems += "Answer file $name uses image $image version $($a.ImageVersion): $($_.Exception.Message)" }
+            if ($pinned) {
+                $folders += Join-MediaRelative $sp.Dir, 'Previous', "$($sp.Base)_$($a.ImageVersion)"
+                $size = [int64](Get-ImageFileItem -ImagePath $pinned | Measure-Object Length -Sum).Sum
+            }
+        } else {
+            $parts = @(Get-ImageFileItem -ImagePath $current)
+            if (-not $parts) { $problems += "Answer file $name uses image $image, which is not in $ContentRoot. Capture it or pick another image on the answer file's Image page." }
+            foreach ($part in $parts) { $files += Join-MediaRelative $sp.Dir, $part.Name }
+            if (Test-Path (Join-Path (Split-Path $current -Parent) "$($sp.Base).updates.json")) {
+                $files += Join-MediaRelative $sp.Dir, "$($sp.Base).updates.json"
+            }
+            if ($parts) { $size = [int64]($parts | Measure-Object Length -Sum).Sum }
+        }
+    }
+    $row = [pscustomobject]@{ Name = $name; Image = $image; Version = $a.ImageVersion; Size = $size }
+    # Language packs the answer file adds at deploy (LanguagePacks\<tag>).
+    foreach ($lang in @($(if ($a.PSObject.Properties['LanguagePacks']) { $a.LanguagePacks }) | Where-Object { $_ })) {
+        $lpDir = "LanguagePacks\$lang"
+        if (Test-Path (Join-ContentPath $ContentRoot $lpDir)) { $folders += $lpDir }
+        else { $notes += "Answer file $name adds language $lang, but $ContentRoot\$lpDir is not there: put that language's .cab files in it." }
+    }
+
+    # The deploy wizard offers every application in the library, so copy the whole folder, not only this file's.
+    # The task library is small (scripts), so it goes whole too.
+    $taskDir = if ($a.PSObject.Properties['TaskLocation']) { $a.TaskLocation } else { 'Tasks' }
+    foreach ($dir in @($a.DriverRoot, $a.AppLocation, $taskDir)) {
+        if (-not $dir) { continue }
+        if (Test-MediaRooted $dir) { $notes += "Answer file $name reads $dir at deploy time; it is not copied."; continue }
+        if ($dir -eq $a.DriverRoot) { $driverRoots += ConvertTo-MediaRelative $dir }
+        if ($pickPacks -and $dir -eq $a.DriverRoot) {
+            # Only the chosen packs; PCs whose pack is left off get the maker fallback if it is on, else inbox drivers.
+            foreach ($p in $packs) {
+                $packDir = Join-MediaRelative $dir, $p
+                if (Test-Path (Join-ContentPath $ContentRoot $packDir)) { $folders += $packDir; $packsCopied += $p }
+            }
+            continue
+        }
+        if (Test-Path (Join-ContentPath $ContentRoot $dir)) { $folders += $dir }
+    }
+    & $out
+}
+
 function Get-MediaContent {
     <#
     .SYNOPSIS
@@ -102,65 +171,10 @@ function Get-MediaContent {
     foreach ($dir in 'config', 'Tools', 'Drivers\_WinPE') { if (Test-Path (Join-ContentPath $ContentRoot $dir)) { $folders += $dir } }
 
     foreach ($name in $names) {
-        $path = Join-ContentPath $ContentRoot "AnswerFiles\$name.xml"
-        if (-not (Test-Path $path)) { $problems += "Answer file $name is not in $ContentRoot\AnswerFiles."; continue }
-        $files += "AnswerFiles\$name.xml"
-        $a = $null
-        try { $a = Read-AnswerFile -Path $path -SkipValidation } catch { $problems += "Answer file $name can't be read: $($_.Exception.Message)" }
-        if (-not $a) { continue }
-
-        $image = "$($a.ImageFile)"
-        $size = [int64]0
-        if (-not $image) { $problems += "Answer file $name names no image. Choose one on its Image page." }
-        elseif (Test-MediaRooted $image) {
-            $notes += "Answer file $name reads its image from $image, which is not copied: the PC needs that path at deploy time."
-        } else {
-            $current = Join-ContentPath $ContentRoot $image
-            $sp = Split-MediaPath $image
-            if ($a.ImageVersion) {
-                # A pinned answer file deploys the copy in Images\Previous\<name>_<version>; copy that whole folder.
-                $pinned = $null
-                try { $pinned = Get-ImageVersionPath -ImagePath $current -Version $a.ImageVersion }
-                catch { $problems += "Answer file $name uses image $image version $($a.ImageVersion): $($_.Exception.Message)" }
-                if ($pinned) {
-                    $folders += Join-MediaRelative $sp.Dir, 'Previous', "$($sp.Base)_$($a.ImageVersion)"
-                    $size = [int64](Get-ImageFileItem -ImagePath $pinned | Measure-Object Length -Sum).Sum
-                }
-            } else {
-                $parts = @(Get-ImageFileItem -ImagePath $current)
-                if (-not $parts) { $problems += "Answer file $name uses image $image, which is not in $ContentRoot. Capture it or pick another image on the answer file's Image page." }
-                foreach ($part in $parts) { $files += Join-MediaRelative $sp.Dir, $part.Name }
-                if (Test-Path (Join-Path (Split-Path $current -Parent) "$($sp.Base).updates.json")) {
-                    $files += Join-MediaRelative $sp.Dir, "$($sp.Base).updates.json"
-                }
-                if ($parts) { $size = [int64]($parts | Measure-Object Length -Sum).Sum }
-            }
-        }
-        $rows += [pscustomobject]@{ Name = $name; Image = $image; Version = $a.ImageVersion; Size = $size }
-        # Language packs the answer file adds at deploy (LanguagePacks\<tag>).
-        foreach ($lang in @($(if ($a.PSObject.Properties['LanguagePacks']) { $a.LanguagePacks }) | Where-Object { $_ })) {
-            $lpDir = "LanguagePacks\$lang"
-            if (Test-Path (Join-ContentPath $ContentRoot $lpDir)) { $folders += $lpDir }
-            else { $notes += "Answer file $name adds language $lang, but $ContentRoot\$lpDir is not there: put that language's .cab files in it." }
-        }
-
-        # The deploy wizard offers every application in the library, so copy the whole folder, not only this file's.
-        # The task library is small (scripts), so it goes whole too.
-        $taskDir = if ($a.PSObject.Properties['TaskLocation']) { $a.TaskLocation } else { 'Tasks' }
-        foreach ($dir in @($a.DriverRoot, $a.AppLocation, $taskDir)) {
-            if (-not $dir) { continue }
-            if (Test-MediaRooted $dir) { $notes += "Answer file $name reads $dir at deploy time; it is not copied."; continue }
-            if ($dir -eq $a.DriverRoot) { $driverRoots += ConvertTo-MediaRelative $dir }
-            if ($pickPacks -and $dir -eq $a.DriverRoot) {
-                # Only the chosen packs; PCs whose pack is left off get the maker fallback if it is on, else inbox drivers.
-                foreach ($p in $packs) {
-                    $packDir = Join-MediaRelative $dir, $p
-                    if (Test-Path (Join-ContentPath $ContentRoot $packDir)) { $folders += $packDir; $packsCopied += $p }
-                }
-                continue
-            }
-            if (Test-Path (Join-ContentPath $ContentRoot $dir)) { $folders += $dir }
-        }
+        $r = Read-MediaAnswer -ContentRoot $ContentRoot -Name $name -PickPacks $pickPacks -Packs $packs
+        $folders += $r.Folders; $files += $r.Files; $problems += $r.Problems; $notes += $r.Notes
+        $driverRoots += $r.DriverRoots; $packsCopied += $r.PacksCopied
+        if ($r.Row) { $rows += $r.Row }
     }
 
     # Same path once, in the order first seen; a folder already copied whole covers the files and folders inside it.
@@ -196,9 +210,10 @@ function Get-MediaContent {
 function Get-MediaAnswerChoices {
     # One row per answer file for the Media tab's list: name, the image it deploys, and that image's size.
     param([Parameter(Mandatory)][string]$ContentRoot)
+    # Each answer file is read once (Read-MediaAnswer), without looking for the answer files and shared folders again.
     foreach ($name in Get-AnswerFileNames -ContentRoot $ContentRoot) {
-        $c = Get-MediaContent -ContentRoot $ContentRoot -AnswerFiles $name
-        $r = $c.AnswerFiles | Select-Object -First 1
+        $c = Read-MediaAnswer -ContentRoot $ContentRoot -Name $name
+        $r = $c.Row
         $image = if (-not $r) { '(unreadable)' } elseif (-not $r.Image) { '(no image)' } elseif ($r.Version) { "$($r.Image) version $($r.Version)" } else { $r.Image }
         $size = if ($r -and $r.Size) { ' ({0:N1} GB)' -f ($r.Size / 1GB) } else { '' }
         $state = if ($c.Problems) { "  - $($c.Problems[0])" } else { '' }
@@ -246,11 +261,32 @@ function Get-MediaDriverPacks {
             $byPath[(ConvertTo-MediaRelative $p.Value).ToLowerInvariant()].Maker = $p.Name
         }
     }
+    # Sizes: each existing folder that is not inside another listed one is walked once, and every file counts for each
+    # listed folder it is in, so a pack inside another pack (Dell and Dell\Latitude 5521) is not read twice.
+    $sizes = @{}
+    $existing = @(foreach ($row in $byPath.Values) {
+        if (Test-Path (Join-ContentPath $ContentRoot (Join-MediaRelative $DriverRoot, $row.Path))) { $row.Path }
+    })
+    foreach ($path in $existing) { $sizes[$path.ToLowerInvariant()] = [int64]0 }
+    foreach ($path in $existing) {
+        $key = $path.ToLowerInvariant()
+        if (@($existing | Where-Object { $key.StartsWith("$($_.ToLowerInvariant())\") }).Count) { continue }
+        $full = Join-ContentPath $ContentRoot (Join-MediaRelative $DriverRoot, $path)
+        $base = (Get-Item -LiteralPath $full).FullName.TrimEnd('\', '/')
+        foreach ($file in Get-ChildItem -LiteralPath $full -Recurse -File -ErrorAction SilentlyContinue) {
+            # The file's folder relative to the driver root, then each folder above it up to this one.
+            $rel = $key + $file.DirectoryName.Substring($base.Length).Replace('/', '\').ToLowerInvariant()
+            while ($rel.Length -ge $key.Length) {
+                if ($sizes.ContainsKey($rel)) { $sizes[$rel] += $file.Length }
+                $cut = $rel.LastIndexOf('\')
+                if ($cut -lt 0) { break }
+                $rel = $rel.Substring(0, $cut)
+            }
+        }
+    }
     foreach ($row in $byPath.Values) {
-        $full = Join-ContentPath $ContentRoot (Join-MediaRelative $DriverRoot, $row.Path)
-        $exists = Test-Path $full
-        $size = [int64]0
-        if ($exists) { $size = [int64](Get-ChildItem -Path $full -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum }
+        $exists = $sizes.ContainsKey($row.Path.ToLowerInvariant())
+        $size = if ($exists) { [int64]$sizes[$row.Path.ToLowerInvariant()] } else { [int64]0 }
         $what = @($row.Models | Where-Object { $_ }) -join ', '
         if ($row.Fallback) { $what = (@("$($row.Maker) fallback for unlisted models") + @($row.Models)) -join ', ' }
         # A maker fallback with no folder is left out: there is nothing to copy, and the deploy gives unlisted
