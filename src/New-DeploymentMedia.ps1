@@ -187,6 +187,12 @@ if ($content) {
     # Every file to copy and the total, for the progress bar and to check the stick is big enough before it is erased.
     $copyPlan = Get-MediaCopyPlan -ContentRoot $ContentSource -Folders $content.Folders -Files $content.Files -Exclude $content.Exclude
     Write-Host ('Content to copy: {0} files, {1}' -f $copyPlan.FileCount, (Format-ByteSize $copyPlan.TotalBytes))
+    $scanErrors = @($copyPlan.ScanErrors | Where-Object { $_ })
+    if ($scanErrors.Count) {
+        # Those files are not copied, and an update deletes nothing from the stick (Get-MediaUpdatePlan).
+        Write-Warning ('{0} folder(s) or file(s) in the content root could not be read and are not on the stick. An update deletes nothing this time.' -f $scanErrors.Count)
+        foreach ($e in @($scanErrors | Select-Object -First 10)) { Write-Warning "  $e" }
+    }
 }
 if ($Target -eq 'Usb') {
     # Keep the selected device's identity through the long build, even if Windows reuses the disk number.
@@ -526,6 +532,10 @@ switch ($Target) {
                 $update = Get-MediaUpdatePlan -Plan $copyPlan -Destination "${dataLetter}:\" -VerifyChecksum:$VerifyContent
                 $payload = $update.Copy
                 $stickDetail = '{0} file(s) to copy, {1} unchanged, {2} to delete' -f $payload.FileCount, $update.Unchanged, @($update.Stale).Count
+                if ($update.DeletionSkipped) {
+                    $stickDetail = '{0} file(s) to copy, {1} unchanged, nothing deleted (content root not fully readable)' -f $payload.FileCount, $update.Unchanged
+                    Write-Warning $update.DeletionSkipped
+                }
                 Write-Host "Update: $stickDetail"
                 $usable = $sticks.Data.FreeBytes - 64MB
                 if ($update.StagingBytes -and $update.StagingBytes -gt $usable) {

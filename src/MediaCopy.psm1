@@ -43,7 +43,9 @@ function Get-MediaCopyPlan {
     .SYNOPSIS
         Every file to copy for the given content folders and files, with its size, and the total, so the copy can
         show overall progress and the build can check the stick is big enough before it is erased.
-        Relative paths use backslashes, as in Get-MediaContent.
+        Relative paths use backslashes, as in Get-MediaContent. ScanErrors lists every folder or file that could
+        not be read (access denied, a path too long, a share that dropped): the plan is then incomplete, and
+        Get-MediaUpdatePlan deletes nothing from the stick.
     #>
     param(
         [Parameter(Mandatory)][string]$ContentRoot,
@@ -61,17 +63,19 @@ function Get-MediaCopyPlan {
     $items = New-Object System.Collections.ArrayList
     $dirs = New-Object System.Collections.ArrayList
     $missing = @()
+    $scanErr = @()
     $rootFull = (Get-Item -LiteralPath $ContentRoot).FullName.TrimEnd([IO.Path]::DirectorySeparatorChar)
     foreach ($folder in @($Folders | Where-Object { $_ })) {
         $full = Join-ContentPath $ContentRoot $folder
         if (-not (Test-Path -LiteralPath $full -PathType Container)) { $missing += $folder; continue }
         [void]$dirs.Add($folder)
         # Sorted so the copy order (and the tests) are the same on every run; -Force includes hidden files like robocopy.
-        foreach ($d in Get-ChildItem -LiteralPath $full -Recurse -Directory -Force -ErrorAction SilentlyContinue | Sort-Object FullName) {
+        # Unreadable folders are skipped but recorded (ScanErrors): a silent gap would look like deleted content.
+        foreach ($d in Get-ChildItem -LiteralPath $full -Recurse -Directory -Force -ErrorAction SilentlyContinue -ErrorVariable +scanErr | Sort-Object FullName) {
             $relDir = ($d.FullName.Substring($rootFull.Length + 1)) -replace '/', '\'
             if (-not (& $isSkipped $relDir)) { [void]$dirs.Add($relDir) }
         }
-        foreach ($f in Get-ChildItem -LiteralPath $full -Recurse -File -Force -ErrorAction SilentlyContinue | Sort-Object FullName) {
+        foreach ($f in Get-ChildItem -LiteralPath $full -Recurse -File -Force -ErrorAction SilentlyContinue -ErrorVariable +scanErr | Sort-Object FullName) {
             $rel = $f.FullName.Substring($rootFull.Length + 1) -replace '/', '\'
             if (& $isSkipped $rel) { continue }
             $row = [pscustomobject]@{ Relative = $rel; Source = $f.FullName; Length = [int64]$f.Length }
@@ -88,12 +92,18 @@ function Get-MediaCopyPlan {
     }
     $total = [int64]0
     foreach ($i in $items) { $total += $i.Length }
+    # The folder and file listings report the same unreadable folder twice: once is enough.
+    $scanErrors = @($scanErr | Where-Object { $_ } | ForEach-Object {
+        $where = if ($_.TargetObject) { "$($_.TargetObject)" } else { $_.CategoryInfo.TargetName }
+        '{0}: {1}' -f $where, $_.Exception.Message
+    } | Select-Object -Unique)
     [pscustomobject]@{
         Items       = @($items)
         Directories = @($dirs)
         TotalBytes  = $total
         FileCount   = $items.Count
         Missing     = $missing
+        ScanErrors  = $scanErrors
     }
 }
 
@@ -391,6 +401,8 @@ function Get-MediaUpdatePlan {
         What updating a stick in place has to do: the files of Plan (Get-MediaCopyPlan) missing on Destination or
         different there (size, or modified time more than 2 s apart: FAT and NTFS round times differently), and
         the files on the stick to delete. Copy is a plan for Copy-MediaContent.
+        Nothing is deleted when the plan is incomplete: with ScanErrors (part of the content root could not be
+        read) Stale is empty and DeletionSkipped says why; a Missing folder or file keeps its copy on the stick.
     #>
     param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][string]$Destination, [string[]]$Keep = @('Drivers\_WinPE'), [switch]$VerifyChecksum)
     $wanted = @{}
@@ -415,8 +427,12 @@ function Get-MediaUpdatePlan {
     $destFull = (Get-Item -LiteralPath $Destination).FullName.TrimEnd([IO.Path]::DirectorySeparatorChar)
     $stale = New-Object System.Collections.ArrayList
     $staleBytes = [int64]0
-    $keepAll = @($Keep | Where-Object { $_ } | ForEach-Object { ($_ -replace '/', '\').Trim('\').ToLowerInvariant() })
-    foreach ($folder in $script:ManagedFolders) {
+    $keepAll = @(@($Keep) + @($Plan.Missing) | Where-Object { $_ } | ForEach-Object { ($_ -replace '/', '\').Trim('\').ToLowerInvariant() })
+    $scanErrors = @($Plan.ScanErrors | Where-Object { $_ })
+    $skipped = if ($scanErrors.Count) {
+        '{0} folder(s) or file(s) in the content root could not be read, so nothing was deleted from the stick (first: {1})' -f $scanErrors.Count, $scanErrors[0]
+    }
+    foreach ($folder in @(if (-not $skipped) { $script:ManagedFolders })) {
         $full = Join-ContentPath $Destination $folder
         if (-not (Test-Path -LiteralPath $full -PathType Container)) { continue }
         foreach ($f in Get-ChildItem -LiteralPath $full -Recurse -File -Force -ErrorAction SilentlyContinue | Sort-Object FullName) {
@@ -434,6 +450,8 @@ function Get-MediaUpdatePlan {
         Copy           = [pscustomobject]@{ Items = @($copy); Directories = @($Plan.Directories); TotalBytes = $total; FileCount = $copy.Count; Missing = @($Plan.Missing) }
         Stale          = @($stale)
         StaleBytes     = $staleBytes
+        DeletionSkipped = $skipped
+        ScanErrors     = $scanErrors
         Unchanged      = $same
         UnchangedBytes = $sameBytes
         ReplacedBytes  = $replacedBytes
@@ -452,16 +470,32 @@ function Compare-StickContent {
         Get-MediaCopyPlan for the stick's answer files and driver packs. Missing: files not on the stick; Changed:
         a different size or date (an older copy); Extra: files the content no longer has (Applications is left out:
         a build downloads installers there). A driver pack the stick holds as one <folder>.wim (DriverPackFile.psm1)
-        counts as present: its files are inside it (Packed).
+        counts as present: its files are inside it (Packed). Only real driver pack folders count: PackFolders
+        (Get-DriverPackFolders) when given, else folders under Drivers\ (not Drivers\_WinPE), so a stray .wim next
+        to an image or app folder can't hide its missing files.
     #>
-    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][string]$StickRoot)
+    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][string]$StickRoot, [string[]]$PackFolders)
+    $ci = [StringComparer]::OrdinalIgnoreCase
+    $packList = $null
+    if ($PSBoundParameters.ContainsKey('PackFolders')) {
+        $packList = New-Object 'Collections.Generic.HashSet[string]' -ArgumentList $ci
+        foreach ($p in @($PackFolders | Where-Object { $_ })) { [void]$packList.Add(("$p" -replace '/', '\').Trim('\')) }
+    }
+    $isPackFolder = {
+        param([string]$Key)
+        if ($null -ne $packList) { return $packList.Contains($Key) }
+        $Key.StartsWith('Drivers\', [StringComparison]::OrdinalIgnoreCase) -and
+            -not ($Key -ieq 'Drivers\_WinPE' -or $Key.StartsWith('Drivers\_WinPE\', [StringComparison]::OrdinalIgnoreCase))
+    }
     $packedDirs = @{}
     $isPacked = {
         param([string]$Rel)
         $dir = [IO.Path]::GetDirectoryName($Rel.Replace('\', [IO.Path]::DirectorySeparatorChar))
         while ($dir) {
             $key = $dir.Replace([IO.Path]::DirectorySeparatorChar, '\')
-            if (-not $packedDirs.ContainsKey($key)) { $packedDirs[$key] = [IO.File]::Exists([IO.Path]::Combine($StickRoot, "$dir.wim")) }
+            if (-not $packedDirs.ContainsKey($key)) {
+                $packedDirs[$key] = (& $isPackFolder $key) -and [IO.File]::Exists([IO.Path]::Combine($StickRoot, "$dir.wim"))
+            }
             if ($packedDirs[$key]) { return $key }
             $dir = [IO.Path]::GetDirectoryName($dir)
         }
@@ -472,7 +506,7 @@ function Compare-StickContent {
         $folder = & $isPacked $i.Relative
         if ($folder) { $packed[$folder] = $true } else { $i }
     })
-    $sub = [pscustomobject]@{ Items = $items; Directories = @($Plan.Directories); TotalBytes = [int64]0; FileCount = $items.Count; Missing = @($Plan.Missing) }
+    $sub = [pscustomobject]@{ Items = $items; Directories = @($Plan.Directories); TotalBytes = [int64]0; FileCount = $items.Count; Missing = @($Plan.Missing); ScanErrors = @($Plan.ScanErrors | Where-Object { $_ }) }
     $u = Get-MediaUpdatePlan -Plan $sub -Destination $StickRoot
     $missing = @(); $changed = @()
     foreach ($c in @($u.Copy.Items)) {
@@ -488,7 +522,9 @@ function Compare-StickContent {
         Unchanged = $u.Unchanged
         # Files the content root itself lacks (an answer file's image deleted): the stick can't be made complete.
         NotInRoot = @($Plan.Missing)
-        UpToDate  = -not $missing -and -not $changed -and -not @($Plan.Missing).Count
+        # Parts of the content root that could not be read: the comparison is incomplete.
+        Unreadable = @($u.ScanErrors)
+        UpToDate  = -not $missing -and -not $changed -and -not @($Plan.Missing).Count -and -not @($u.ScanErrors).Count
     }
 }
 
@@ -499,7 +535,7 @@ function Format-StickCheck {
     $lines += if ($Check.UpToDate) { "$StickRoot matches $ContentRoot." }
               else { "$StickRoot is not up to date with $ContentRoot. Media tab > Build media updates it (only what changed is copied)." }
     $lines += "Files that match: $($Check.Unchanged)$(if (@($Check.Packed).Count) { "; driver packs as one file: $(@($Check.Packed).Count) (their contents are not compared)" })"
-    foreach ($k in @(@('Missing', 'Missing on the stick'), @('Changed', 'Older or different on the stick'), @('Extra', 'On the stick but no longer in the content (deleted at the next update)'), @('NotInRoot', 'Missing in the content root too'))) {
+    foreach ($k in @(@('Missing', 'Missing on the stick'), @('Changed', 'Older or different on the stick'), @('Extra', 'On the stick but no longer in the content (deleted at the next update)'), @('NotInRoot', 'Missing in the content root too'), @('Unreadable', 'Could not be read in the content root (the check is incomplete)'))) {
         $list = @($Check.($k[0]))
         if (-not $list.Count) { continue }
         $lines += ''

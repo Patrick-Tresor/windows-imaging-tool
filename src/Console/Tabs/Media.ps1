@@ -207,10 +207,13 @@ function Show-StickCheck {
         $ErrorActionPreference = 'Stop'
         Import-Module (Join-Path $src 'MediaContent.psm1') -DisableNameChecking
         Import-Module (Join-Path $src 'MediaCopy.psm1') -DisableNameChecking
+        Import-Module (Join-Path $src 'DriverPackFile.psm1') -DisableNameChecking
         $content = Get-MediaContent -ContentRoot $root -AnswerFiles $names -DriverPacks @($packs)
         if ($content.Problems) { throw ($content.Problems -join [Environment]::NewLine) }
         $plan = Get-MediaCopyPlan -ContentRoot $root -Folders $content.Folders -Files $content.Files -Exclude $content.Exclude
-        Compare-StickContent -Plan $plan -StickRoot $stick
+        # Only the folders a build packs into one .wim count as packed on the stick.
+        $packFolders = @(Get-DriverPackFolders -Plan $plan -CatalogPath ([IO.Path]::Combine($root, 'config', 'driver-catalog.json')) -DriverRoots $content.DriverRoots)
+        Compare-StickContent -Plan $plan -StickRoot $stick -PackFolders $packFolders
     } -Done {
         param($result, $context)
         $script:stickComparison = $null

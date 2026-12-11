@@ -25,7 +25,8 @@ there with the server's share (`\\SERVER\Share`, never a mapped letter) as the c
 kind of stick then takes everything from the server. **Check selected stick** compares the selected
 stick this tool built with the content root, for the answer files and driver packs it holds,
 and shows the list in a Details window (select or **Copy all**): files missing on the stick, older or different there, and left over (a driver
-pack on the stick as one `.wim` counts as there; its contents are not compared), then offers to update it.
+pack on the stick as one `.wim` counts as there, but only for the folders a build packs; its contents are not compared;
+parts of the content root that could not be read are listed and the stick is never called up to date), then offers to update it.
 When the selected stick was built with an older version of the tool or before the last change to a setting WinPE
 reads (share, account, password, wired sign-in), the button becomes **Update selected stick** and the status line
 explains why. The update keeps the stick's existing selection of answer files and driver packs. The Defender troubleshooting tip lists build folders.
@@ -45,7 +46,9 @@ pack is left off gets its maker's fallback pack if that is on the stick, otherwi
 A stick you built before (it has WINPE and DEPLOY partitions) is refreshed without erasing it
 (`-UpdateOnly`); to start one fresh, format it in File Explorer first. WinPE is replaced, only files whose size or date changed are copied, and
 files the new content no longer has are deleted from `AnswerFiles`, `Images`, `Drivers`,
-`Applications`, `Tasks`, `Tools` and `config` (the stick's `Logs` folder is kept). Each changed file is
+`Applications`, `Tasks`, `Tools` and `config` (the stick's `Logs` folder is kept). When part of the content root
+could not be read (access denied, a path too long, a share that dropped), the build warns and deletes nothing
+from the stick that time; a folder the content root lacks keeps its copy on the stick. Each changed file is
 copied next to the old one first, so a stopped update leaves the old file working; when the stick is too full
 for that, the build warns and overwrites in place, and a stopped update then needs another Update. The boot menu key
 is printed when the stick is ready: Dell F12, HP F9, Lenovo F12 or the Novo button, Surface: hold
