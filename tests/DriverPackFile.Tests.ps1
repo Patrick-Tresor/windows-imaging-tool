@@ -58,6 +58,16 @@ try {
     Assert-Equal ($rels -contains 'Drivers\Loose\c.inf') $true 'plan: folders outside the catalog are untouched'
     Assert-Equal (@($packed.Directories | Where-Object { $_ -like 'Drivers\Dell\Latitude 5521*' }).Count) 0 'plan: no empty pack folder made on the stick'
     Assert-Equal $packed.FileCount $rels.Count 'plan: file count'
+    # The cache key is the hash of the lines joined with `n, as before it was streamed: old cached packs are reused.
+    $dellItems = @($plan.Items | Where-Object { $_.Relative -like 'Drivers\Dell\Latitude 5521\*' })
+    $oldText = (@('format 1') + @($dellItems | Sort-Object Relative | ForEach-Object { '{0}|{1}|{2}' -f $_.Relative.Substring('Drivers\Dell\Latitude 5521'.Length + 1).ToLowerInvariant(), $_.Length, [IO.File]::GetLastWriteTimeUtc($_.Source).Ticks })) -join "`n"
+    $oldSha = [Security.Cryptography.SHA256]::Create()
+    $oldKey = (-join ($oldSha.ComputeHash([Text.Encoding]::UTF8.GetBytes($oldText)) | ForEach-Object { $_.ToString('x2') })).Substring(0, 24); $oldSha.Dispose()
+    Assert-Equal (Get-DriverPackFileKey -Items $dellItems -Folder 'Drivers\Dell\Latitude 5521') $oldKey 'key: same as before, so packs already cached are reused'
+    # A catalog folder that holds another one: neither is packed (Dell holds Dell\Latitude 5521).
+    $nestedCatalog = Join-T $base 'nested-catalog.json'
+    '{ "entries": [ { "maker": "Dell", "path": "Dell" }, { "maker": "Dell", "model": "Latitude 5521", "path": "Dell\\Latitude 5521" }, { "maker": "HP", "model": "x", "path": "HP\\Elite\\G9" } ] }' | Set-Content -LiteralPath $nestedCatalog
+    Assert-Equal (@(Get-DriverPackFolders -Plan $plan -CatalogPath $nestedCatalog -DriverRoots 'Drivers') -join ',') 'Drivers\HP\Elite\G9' 'folders: a parent and child pack both stay plain files'
     $sum = [int64]0; foreach ($i in $packed.Items) { $sum += $i.Length }
     Assert-Equal $packed.TotalBytes $sum 'plan: total bytes'
     Assert-Equal "$($calls.Count)|$($calls -contains '_Generic')|$($calls -contains 'Latitude 5521')" '2|True|True' 'pack: each folder packed once, named after its folder'

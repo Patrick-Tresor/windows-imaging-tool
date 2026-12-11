@@ -71,7 +71,15 @@ function Compare-ImageInventory {
         An app or program whose version changed shows as removed (old version) and added (new version).
     #>
     param([Parameter(Mandatory)]$Old, [Parameter(Mandatory)]$New)
-    $diff = { param($a, $b) [pscustomobject]@{ Added = @(@($b) | Where-Object { $_ -and @($a) -notcontains $_ }); Removed = @(@($a) | Where-Object { $_ -and @($b) -notcontains $_ }) } }
+    # Each list goes into a set once (same case rule as -contains), so a big inventory is not searched per line.
+    $diff = {
+        param($a, $b)
+        $inA = New-Object 'Collections.Generic.HashSet[string]' -ArgumentList ([StringComparer]::InvariantCultureIgnoreCase)
+        $inB = New-Object 'Collections.Generic.HashSet[string]' -ArgumentList ([StringComparer]::InvariantCultureIgnoreCase)
+        foreach ($x in @($a)) { if ($null -ne $x) { [void]$inA.Add("$x") } }
+        foreach ($x in @($b)) { if ($null -ne $x) { [void]$inB.Add("$x") } }
+        [pscustomobject]@{ Added = @(@($b) | Where-Object { $_ -and -not $inA.Contains("$_") }); Removed = @(@($a) | Where-Object { $_ -and -not $inB.Contains("$_") }) }
+    }
     [pscustomobject]@{
         Build    = $(if ("$($Old.build)" -ne "$($New.build)") { "$($Old.build) -> $($New.build)" } else { '' })
         Updates  = & $diff $Old.updates $New.updates
