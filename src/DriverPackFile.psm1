@@ -56,7 +56,7 @@ function Get-DriverPackFolders {
 }
 
 function Get-ParentFolders([string]$Path) {
-    # The folders a relative path is in, nearest first: Drivers\DellŪ1.inf -> Drivers\DellŪ1, Drivers\Dell, Drivers.
+    # The folders a relative path is in, nearest first: Drivers\Dell\X1\a.inf -> Drivers\Dell\X1, Drivers\Dell, Drivers.
     $i = $Path.LastIndexOf('\')
     while ($i -gt 0) {
         $Path = $Path.Substring(0, $i)
