@@ -517,7 +517,7 @@ Assert-Equal "$(ConvertTo-ComputerOU 'CN=PC01,OU=Laptops,OU=Sales,DC=corp,DC=loc
 Assert-Equal "$(ConvertTo-ComputerOU 'CN=PC\,3,OU=Smith\, John,DC=corp,DC=local')" 'OU=Smith\, John,DC=corp,DC=local' 'an escaped comma stays in its part'
 Assert-Equal ((New-AgentCheckIn -Identity ([pscustomobject]@{ serial = 'OU1' }) -AgentId 'a' -OU 'OU=Lab,DC=corp,DC=local').ou) 'OU=Lab,DC=corp,DC=local' 'the check-in carries it'
 Assert-Equal ((Get-Content -Raw -LiteralPath (Join-Path $repo 'src/ImagingAgent.ps1')) -match '-OU \(Get-AgentComputerOU\)') $true 'the agent sends it with every check-in'
-Assert-Equal ($console -match "ou = \$_\.JoinOU") $true 'Reimage joins the PC back into that OU'
+Assert-Equal ($console -match 'ou = \$_\.JoinOU') $true 'Reimage joins the PC back into that OU'
 Assert-Equal ($console -match "'-StatusFolder'.*'-KeyRoot'") $true 'the console tells the reimage where the agents check in and which key signs'
 Assert-Equal ($console -match 'Install-RemoteAgent\.ps1') $true 'Reinstall agent puts it on a PC again'
 $xaml = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Console/MainWindow.xaml')
