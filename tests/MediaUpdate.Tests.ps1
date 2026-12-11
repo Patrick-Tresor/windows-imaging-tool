@@ -188,4 +188,89 @@ try {
     Assert-Equal ($text -match 'not up to date' -and $text -match 'Missing on the stick \(1\)' -and $text -match 'Older or different on the stick \(1\)') $true 'check: the text lists each kind'
 } finally { Remove-Item -LiteralPath $cb -Recurse -Force -ErrorAction SilentlyContinue }
 
+# An incomplete scan of the content root must never delete from the stick: files it could not read look like
+# content that was removed. A Missing folder (unreachable) keeps its copy on the stick too.
+$sb = Join-Path ([IO.Path]::GetTempPath()) ("imaging-scan-" + [guid]::NewGuid())
+$ssrc = Join-Path $sb 'src'; $sst = Join-Path $sb 'stick'
+try {
+    New-File (Join-Path $ssrc 'Drivers/Dell/5521/a.inf') 'drv'
+    New-File (Join-Path $ssrc 'Drivers/HP/840/b.inf') 'hp'
+    New-File (Join-Path $ssrc 'config/deploy-settings.json') '{}'
+    $plan = Get-MediaCopyPlan -ContentRoot $ssrc -Folders 'Drivers', 'config'
+    Assert-Equal @($plan.ScanErrors).Count 0 'scan: a readable content root has no scan errors'
+    # The stick as a build left it (plain copies: only presence matters here).
+    foreach ($i in @($plan.Items)) { New-File (Join-Path $sst ($i.Relative -replace '\\', '/')) 'x' }
+    New-File (Join-Path $sst 'Drivers/Old/c.inf') 'old'
+
+    # The same plan as if the HP folder could not be read: its files are absent from the plan.
+    $partial = [pscustomobject]@{ Items = @($plan.Items | Where-Object { $_.Relative -notlike 'Drivers\HP\*' }); Directories = @($plan.Directories)
+        TotalBytes = [int64]0; FileCount = 0; Missing = @(); ScanErrors = @('Drivers\HP\840: Access to the path is denied.') }
+    $u = Get-MediaUpdatePlan -Plan $partial -Destination $sst
+    Assert-Equal @($u.Stale).Count 0 'scan errors: nothing on the stick is marked for deletion'
+    Assert-Equal ([bool]$u.DeletionSkipped -and $u.DeletionSkipped -match 'could not be read') $true 'scan errors: the update says why nothing is deleted'
+    Remove-StaleMediaFiles -UpdatePlan $u -Destination $sst
+    Assert-Equal ((Test-Path (Join-Path $sst 'Drivers/HP/840/b.inf')) -and (Test-Path (Join-Path $sst 'Drivers/Old/c.inf'))) $true 'scan errors: stick files stay'
+
+    # A folder the content root lacks (a share that dropped) keeps its copy; a really dropped pack still goes.
+    $gone = [pscustomobject]@{ Items = @($plan.Items | Where-Object { $_.Relative -notlike 'Drivers\HP\*' }); Directories = @($plan.Directories)
+        TotalBytes = [int64]0; FileCount = 0; Missing = @('Drivers\HP\840') }
+    $u = Get-MediaUpdatePlan -Plan $gone -Destination $sst
+    Assert-Equal (@($u.Stale.Relative) -join ';') 'Drivers\Old\c.inf' 'missing folder: its stick copy is kept, a dropped pack is deleted'
+    Assert-Equal ($null -eq $u.DeletionSkipped) $true 'no scan errors: deletions go ahead'
+
+    # A real unreadable folder: Get-MediaCopyPlan reports it and the update deletes nothing.
+    $locked = Join-Path $ssrc 'Drivers/HP/840'
+    $canLock = $false
+    if ($IsLinux -or $IsMacOS) {
+        if ((& id -u) -ne '0') { & chmod 000 $locked; $canLock = $true }
+    } else {
+        $acl = Get-Acl -LiteralPath $locked
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $deny = New-Object Security.AccessControl.FileSystemAccessRule($me, 'ListDirectory', 'Deny')
+        $acl.AddAccessRule($deny); Set-Acl -LiteralPath $locked -AclObject $acl
+        $canLock = $true
+    }
+    if ($canLock) {
+        try {
+            $plan = Get-MediaCopyPlan -ContentRoot $ssrc -Folders 'Drivers', 'config'
+            Assert-Equal (@($plan.ScanErrors).Count -ge 1) $true 'scan: an unreadable folder is reported'
+            Assert-Equal (@($plan.Items | Where-Object { $_.Relative -like 'Drivers\HP\*' }).Count) 0 'scan: its files are not in the plan'
+            $u = Get-MediaUpdatePlan -Plan $plan -Destination $sst
+            Assert-Equal "$(@($u.Stale).Count)|$([bool]$u.DeletionSkipped)" '0|True' 'scan: an update after a failed scan deletes nothing'
+            $c = Compare-StickContent -Plan $plan -StickRoot $sst
+            Assert-Equal "$($c.UpToDate)|$(@($c.Unreadable).Count -ge 1)" 'False|True' 'check the stick: an unreadable content root is not "up to date"'
+            Assert-Equal ((Format-StickCheck -Check $c) -match 'Could not be read') $true 'check the stick: the text names the unreadable part'
+        } finally {
+            if ($IsLinux -or $IsMacOS) { & chmod 755 $locked }
+            else { $acl = Get-Acl -LiteralPath $locked; [void]$acl.RemoveAccessRule($deny); Set-Acl -LiteralPath $locked -AclObject $acl }
+        }
+    } else { Write-Host 'Skipped the unreadable-folder check: running as root, which reads every folder.' }
+} finally { Remove-Item -LiteralPath $sb -Recurse -Force -ErrorAction SilentlyContinue }
+
+# Packed driver packs: only real driver pack folders count, so a stray .wim next to another folder can't hide its files.
+$pb = Join-Path ([IO.Path]::GetTempPath()) ("imaging-packed-" + [guid]::NewGuid())
+$psrc = Join-Path $pb 'src'; $pst = Join-Path $pb 'stick'
+try {
+    New-File (Join-Path $psrc 'Drivers/Dell/5521/a.inf') 'drv'
+    New-File (Join-Path $psrc 'Drivers/HP/840/b.inf') 'hp'
+    New-File (Join-Path $psrc 'Applications/Zoom/app.json') '{}'
+    $plan = Get-MediaCopyPlan -ContentRoot $psrc -Folders 'Drivers', 'Applications'
+    New-File (Join-Path $pst 'Drivers/Dell/5521.wim') 'packed'
+    New-File (Join-Path $pst 'Drivers/HP/840.wim') 'stray'
+    New-File (Join-Path $pst 'Applications/Zoom.wim') 'stray'
+    $c = Compare-StickContent -Plan $plan -StickRoot $pst
+    Assert-Equal "$(@($c.Packed) -join ',')|$($c.Missing -join ',')" 'Drivers\Dell\5521,Drivers\HP\840|Applications\Zoom\app.json' 'packed: a .wim outside Drivers does not hide missing files'
+    $c = Compare-StickContent -Plan $plan -StickRoot $pst -PackFolders 'Drivers\Dell\5521'
+    Assert-Equal "$(@($c.Packed) -join ',')|$(@($c.Missing | Sort-Object) -join ',')|$($c.UpToDate)" 'Drivers\Dell\5521|Applications\Zoom\app.json,Drivers\HP\840\b.inf|False' 'packed: only the listed pack folders count'
+    Assert-Equal ($c.Extra -contains 'Drivers\HP\840.wim') $true 'packed: a .wim of a folder that is not packed is extra'
+    New-File (Join-Path $pst 'Drivers/_WinPE.wim') 'stray'
+    New-File (Join-Path $psrc 'Drivers/_WinPE/x.inf') 'pe'
+    $plan = Get-MediaCopyPlan -ContentRoot $psrc -Folders 'Drivers'
+    $c = Compare-StickContent -Plan $plan -StickRoot $pst
+    Assert-Equal ($c.Missing -contains 'Drivers\_WinPE\x.inf') $true 'packed: Drivers\_WinPE always stays plain files'
+    # The console passes the build's pack folders.
+    $media = Get-ConsoleCode
+    Assert-Equal ($media -match 'Compare-StickContent -Plan \$plan -StickRoot \$stick -PackFolders \$packFolders') $true 'console: Check the stick passes the pack folders'
+} finally { Remove-Item -LiteralPath $pb -Recurse -Force -ErrorAction SilentlyContinue }
+
 Complete-Tests 'All media update checks passed'
