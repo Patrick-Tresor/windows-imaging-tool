@@ -61,17 +61,17 @@ function Get-MediaCopyPlan {
     $items = New-Object System.Collections.ArrayList
     $dirs = New-Object System.Collections.ArrayList
     $missing = @()
-    $rootFull = (Get-Item -LiteralPath $ContentRoot).FullName.TrimEnd([IO.Path]::DirectorySeparatorChar)
+    $rootFull = (Get-Item -ErrorAction Stop -LiteralPath $ContentRoot).FullName.TrimEnd([IO.Path]::DirectorySeparatorChar)
     foreach ($folder in @($Folders | Where-Object { $_ })) {
         $full = Join-ContentPath $ContentRoot $folder
-        if (-not (Test-Path -LiteralPath $full -PathType Container)) { $missing += $folder; continue }
+        if (-not (Test-Path -ErrorAction Stop -LiteralPath $full -PathType Container)) { $missing += $folder; continue }
         [void]$dirs.Add($folder)
         # Sorted so the copy order (and the tests) are the same on every run; -Force includes hidden files like robocopy.
-        foreach ($d in Get-ChildItem -LiteralPath $full -Recurse -Directory -Force -ErrorAction SilentlyContinue | Sort-Object FullName) {
+        foreach ($d in Get-ChildItem -LiteralPath $full -Recurse -Directory -Force -ErrorAction Stop | Sort-Object FullName) {
             $relDir = ($d.FullName.Substring($rootFull.Length + 1)) -replace '/', '\'
             if (-not (& $isSkipped $relDir)) { [void]$dirs.Add($relDir) }
         }
-        foreach ($f in Get-ChildItem -LiteralPath $full -Recurse -File -Force -ErrorAction SilentlyContinue | Sort-Object FullName) {
+        foreach ($f in Get-ChildItem -LiteralPath $full -Recurse -File -Force -ErrorAction Stop | Sort-Object FullName) {
             $rel = $f.FullName.Substring($rootFull.Length + 1) -replace '/', '\'
             if (& $isSkipped $rel) { continue }
             $row = [pscustomobject]@{ Relative = $rel; Source = $f.FullName; Length = [int64]$f.Length }
@@ -81,8 +81,8 @@ function Get-MediaCopyPlan {
     foreach ($file in @($Files | Where-Object { $_ })) {
         if (& $isSkipped ($file -replace '/', '\')) { continue }
         $full = Join-ContentPath $ContentRoot $file
-        if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { $missing += $file; continue }
-        $f = Get-Item -LiteralPath $full -Force
+        if (-not (Test-Path -ErrorAction Stop -LiteralPath $full -PathType Leaf)) { $missing += $file; continue }
+        $f = Get-Item -ErrorAction Stop -LiteralPath $full -Force
         $row = [pscustomobject]@{ Relative = ($file -replace '/', '\'); Source = $f.FullName; Length = [int64]$f.Length }
         [void]$items.Add($row)
     }
@@ -393,6 +393,7 @@ function Get-MediaUpdatePlan {
         the files on the stick to delete. Copy is a plan for Copy-MediaContent.
     #>
     param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][string]$Destination, [string[]]$Keep = @('Drivers\_WinPE'), [switch]$VerifyChecksum)
+    if ($Plan.Missing) { throw "Cannot update from incomplete content. Missing: $($Plan.Missing -join ', ')" }
     $wanted = @{}
     $copy = New-Object System.Collections.ArrayList
     $same = 0; $sameBytes = [int64]0; $replacedBytes = [int64]0
@@ -454,13 +455,19 @@ function Compare-StickContent {
         a build downloads installers there). A driver pack the stick holds as one <folder>.wim (DriverPackFile.psm1)
         counts as present: its files are inside it (Packed).
     #>
-    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][string]$StickRoot)
+    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][string]$StickRoot, [string[]]$DriverRoots = @('Drivers'))
     $packedDirs = @{}
     $isPacked = {
         param([string]$Rel)
+        # Only descendants of a configured driver root can be packed.
+        $root = foreach ($candidate in $DriverRoots) {
+            if ($candidate -and $Rel.StartsWith("$candidate\", [StringComparison]::OrdinalIgnoreCase)) { $candidate; break }
+        }
+        if (-not $root) { return }
         $dir = [IO.Path]::GetDirectoryName($Rel.Replace('\', [IO.Path]::DirectorySeparatorChar))
         while ($dir) {
             $key = $dir.Replace([IO.Path]::DirectorySeparatorChar, '\')
+            if ($key -eq $root -or $key -eq "$root\_WinPE" -or $key.StartsWith("$root\_WinPE\", [StringComparison]::OrdinalIgnoreCase)) { break }
             if (-not $packedDirs.ContainsKey($key)) { $packedDirs[$key] = [IO.File]::Exists([IO.Path]::Combine($StickRoot, "$dir.wim")) }
             if ($packedDirs[$key]) { return $key }
             $dir = [IO.Path]::GetDirectoryName($dir)
@@ -472,7 +479,8 @@ function Compare-StickContent {
         $folder = & $isPacked $i.Relative
         if ($folder) { $packed[$folder] = $true } else { $i }
     })
-    $sub = [pscustomobject]@{ Items = $items; Directories = @($Plan.Directories); TotalBytes = [int64]0; FileCount = $items.Count; Missing = @($Plan.Missing) }
+    # Read-only comparison reports missing source paths separately in NotInRoot.
+    $sub = [pscustomobject]@{ Items = $items; Directories = @($Plan.Directories); TotalBytes = [int64]0; FileCount = $items.Count; Missing = @() }
     $u = Get-MediaUpdatePlan -Plan $sub -Destination $StickRoot
     $missing = @(); $changed = @()
     foreach ($c in @($u.Copy.Items)) {

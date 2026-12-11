@@ -186,6 +186,7 @@ $copyPlan = $null
 if ($content) {
     # Every file to copy and the total, for the progress bar and to check the stick is big enough before it is erased.
     $copyPlan = Get-MediaCopyPlan -ContentRoot $ContentSource -Folders $content.Folders -Files $content.Files -Exclude $content.Exclude
+    if ($copyPlan.Missing) { throw "Cannot build from incomplete content. Missing: $($copyPlan.Missing -join ', ')" }
     Write-Host ('Content to copy: {0} files, {1}' -f $copyPlan.FileCount, (Format-ByteSize $copyPlan.TotalBytes))
 }
 if ($Target -eq 'Usb') {

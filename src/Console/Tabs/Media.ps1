@@ -210,7 +210,7 @@ function Show-StickCheck {
         $content = Get-MediaContent -ContentRoot $root -AnswerFiles $names -DriverPacks @($packs)
         if ($content.Problems) { throw ($content.Problems -join [Environment]::NewLine) }
         $plan = Get-MediaCopyPlan -ContentRoot $root -Folders $content.Folders -Files $content.Files -Exclude $content.Exclude
-        Compare-StickContent -Plan $plan -StickRoot $stick
+        Compare-StickContent -Plan $plan -StickRoot $stick -DriverRoots $content.DriverRoots
     } -Done {
         param($result, $context)
         $script:stickComparison = $null
