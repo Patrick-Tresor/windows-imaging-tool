@@ -20,11 +20,11 @@ function Get-DeployWizardStepIndexes {
 
 # Colours of the WinPE windows: the same palette as the admin console (src\Console\Styles.xaml).
 $script:ThemeColors = @{
-    Accent = '#2563EB'; AccentHover = '#1D4ED8'; AccentPressed = '#1E40AF'; AccentOff = '#93C5FD'
-    Text = '#1E293B'; Muted = '#64748B'; Line = '#E2E8F0'; ControlBorder = '#CBD5E1'
-    Hover = '#F1F5F9'; Pressed = '#E2E8F0'; Subtle = '#F8FAFC'; Track = '#E2E8F0'
-    Sidebar = '#0F172A'; SidebarSelected = '#1E3A8A'; SidebarText = '#FFFFFF'; SidebarDone = '#94A3B8'; SidebarTodo = '#64748B'
-    Good = '#15803D'; Warning = '#B45309'; Bad = '#B91C1C'
+    Accent = '#0E6B5C'; AccentHover = '#0B5A4D'; AccentPressed = '#084638'; AccentOff = '#9CC9BE'
+    Text = '#1C1D1F'; Muted = '#65676B'; Line = '#E3E1DA'; ControlBorder = '#CCC9C0'
+    Hover = '#F3F2EE'; Pressed = '#E7E5DE'; Subtle = '#F8F7F3'; Track = '#E3E1DA'
+    Sidebar = '#191B1D'; SidebarSelected = '#2D3136'; SidebarText = '#FFFFFF'; SidebarDone = '#A3A5A9'; SidebarTodo = '#8A8D92'
+    Good = '#1E7A3C'; Warning = '#A4580A'; Bad = '#B42318'
 }
 
 function Get-ThemeColor {
@@ -44,7 +44,7 @@ function New-WinPEWallpaper {
     <#
     .SYNOPSIS
         Draws WinPE's desktop background (Windows\System32\winpe.jpg in boot.wim): the logo and "Deploy Windows"
-        in the middle of the dark blue of the deploy windows, seen while WinPE starts and before the full-screen
+        in the middle of the dark graphite of the deploy windows, seen while WinPE starts and before the full-screen
         wizard opens. The stick build puts it in place of WinPE's plain blue.
     #>
     param(

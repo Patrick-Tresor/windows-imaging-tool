@@ -399,7 +399,7 @@ try {
     Copy-Item "$repo\src\*.ps1", "$repo\src\*.psm1" $deployDir
     # The logo shown in the WinPE wizard and progress window.
     Copy-Item "$repo\src\Assets" "$deployDir\Assets" -Recurse -Force
-    # WinPE's desktop background, seen while it starts: the logo on the deploy windows' dark blue instead of plain blue.
+    # WinPE's desktop background, seen while it starts: the logo on the deploy windows' dark graphite instead of plain blue.
     # winpe.jpg belongs to TrustedInstaller, so Administrators (by SID: the group has another name on a French PC)
     # take it first. A failure keeps the plain blue.
     try {

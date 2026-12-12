@@ -7,7 +7,7 @@
       <Setter Property="SelectionMode" Value="Single"/>
     </Style>
     <Style x:Key="SectionTitle" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="22"/>
+      <Setter Property="FontSize" Value="24"/>
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Margin" Value="0,0,0,4"/>
@@ -19,8 +19,8 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ListBoxItem">
-            <Border x:Name="Tile" Padding="10,6" CornerRadius="8" BorderThickness="1"
-                    Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}">
+            <Border x:Name="Tile" Padding="10,6" CornerRadius="5" BorderThickness="1"
+                    Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}">
               <StackPanel>
                 <TextBlock x:Name="Count" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
                            Text="{Binding Path=(AutomationProperties.ItemStatus), RelativeSource={RelativeSource TemplatedParent}}"/>
@@ -64,11 +64,11 @@
         </StackPanel>
 
         <!-- The content root: where images, drivers, apps and answer files live. -->
-        <Border DockPanel.Dock="Bottom" Margin="12,8,12,14" Padding="12,10,12,12" CornerRadius="10" Background="{DynamicResource SidebarHoverBrush}">
+        <Border DockPanel.Dock="Bottom" Margin="12,8,12,14" Padding="12,10,12,12" CornerRadius="8" Background="{DynamicResource SidebarHoverBrush}">
           <StackPanel>
             <DockPanel Margin="0,0,0,4">
               <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource SidebarMutedBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
-              <TextBlock Text="CONTENT ROOT" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource SidebarMutedBrush}" VerticalAlignment="Center"/>
+              <TextBlock Text="Content root" FontSize="12" Foreground="{DynamicResource SidebarMutedBrush}" VerticalAlignment="Center"/>
             </DockPanel>
             <TextBox x:Name="TxtRoot" IsReadOnly="True" Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0"
                      Foreground="White" FontSize="12" TextWrapping="Wrap" MaxHeight="34" Cursor="Arrow"
@@ -99,12 +99,12 @@
     </Border>
 
     <!-- Status bar: one quiet line under the page. -->
-    <Border DockPanel.Dock="Bottom" Padding="20,0,20,8">
+    <Border DockPanel.Dock="Bottom" Padding="36,0,36,10">
       <TextBlock x:Name="TxtStatus" Text="Ready" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis"
                  ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
     </Border>
 
-    <TabControl x:Name="Tabs" Margin="14,14,14,8" Padding="22,20" Style="{StaticResource PageTabs}">
+    <TabControl x:Name="Tabs" Margin="0,22,0,4" Padding="36,4,36,8" Style="{StaticResource PageTabs}">
       <TabControl.Resources>
         <!-- The side bar picks the page, so the tab headers stay hidden (Ctrl+Tab still switches pages). -->
         <Style TargetType="TabItem">
@@ -114,7 +114,7 @@
 
       <!-- Tabs in the order of the work: images, drivers, apps, answer files, media, then reimage and watch. -->
       <!-- Images -->
-      <TabItem x:Name="TabImages" Header="Images" Tag="&#xEDA2;" AutomationProperties.HelpText="PREPARE">
+      <TabItem x:Name="TabImages" Header="Images" Tag="&#xEDA2;" AutomationProperties.HelpText="Prepare">
         <DockPanel>
           <StackPanel DockPanel.Dock="Top">
             <TextBlock Style="{StaticResource SectionTitle}" Text="Golden images"/>
@@ -337,7 +337,7 @@
       </TabItem>
 
       <!-- Computers: the PCs whose agent checks in (no Active Directory, Patrick 2026-12-11) -->
-      <TabItem x:Name="TabComputers" Header="Computers" Tag="&#xE7F4;" AutomationProperties.HelpText="DEPLOY">
+      <TabItem x:Name="TabComputers" Header="Computers" Tag="&#xE7F4;" AutomationProperties.HelpText="Deploy">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <DockPanel MinHeight="460" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
@@ -526,7 +526,7 @@
       </TabItem>
 
       <!-- Settings -->
-      <TabItem Header="Deploy Settings" Tag="&#xE713;" AutomationProperties.HelpText="SETTINGS">
+      <TabItem Header="Deploy Settings" Tag="&#xE713;" AutomationProperties.HelpText="Settings">
         <DockPanel>
         <!-- Save stays at the bottom of the page, visible without scrolling. -->
         <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,8,0,0">

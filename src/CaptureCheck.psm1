@@ -195,7 +195,7 @@ function Get-CaptureCheckView {
         [pscustomobject]@{
             Id = $id; Name = $name; Detail = $detail
             Mark  = $(if ($ok -eq $true) { $tick } elseif ($ok -eq $false) { $cross } else { $wait })
-            Color = $(if ($ok -eq $true) { '#15803D' } elseif ($ok -eq $false) { '#B91C1C' } else { '#94A3B8' })
+            Color = $(if ($ok -eq $true) { '#1E7A3C' } elseif ($ok -eq $false) { '#B42318' } else { '#9B9C9E' })
         }
     }
     $rows = New-Object Collections.ArrayList
