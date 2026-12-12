@@ -161,8 +161,14 @@ try {
     $timer.add_Tick({
         $this.Stop()
         foreach ($f in @([Windows.Forms.Application]::OpenForms)) {
+            # A picture of the screen: DrawToBitmap paints sibling panels in the wrong order (the card's edge
+            # came out on top of the page). DrawToBitmap stays as the fallback when the screen can't be read.
             $bmp = New-Object Drawing.Bitmap($f.Width, $f.Height)
-            $f.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $f.Width, $f.Height)))
+            try {
+                $f.Activate(); $f.Refresh()
+                $g = [Drawing.Graphics]::FromImage($bmp)
+                try { $g.CopyFromScreen($f.Location, [Drawing.Point]::Empty, $f.Size) } finally { $g.Dispose() }
+            } catch { $f.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $f.Width, $f.Height))) }
             $file = [IO.Path]::Combine($global:wizShotDir, '98-WinPE-wizard.png')
             $bmp.Save($file, [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
             Write-Host "Saved $file"

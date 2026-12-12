@@ -235,7 +235,7 @@
                   <StackPanel>
                     <TextBlock Style="{StaticResource CardHeading}" Text="Library" Margin="18,14,18,10"/>
                     <ItemsControl x:Name="LstHomeCounts" ItemTemplate="{StaticResource CountTemplate}">
-                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     </ItemsControl>
                     <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="18,12,10,12">
                       <WrapPanel>
