@@ -25,6 +25,7 @@ $script:ThemeColors = @{
     Hover = '#F3F2EE'; Pressed = '#E7E5DE'; Subtle = '#F8F7F3'; Track = '#E3E1DA'
     Sidebar = '#191B1D'; SidebarSelected = '#2D3136'; SidebarText = '#FFFFFF'; SidebarDone = '#A3A5A9'; SidebarTodo = '#8A8D92'
     Good = '#1E7A3C'; Warning = '#A4580A'; Bad = '#B42318'
+    Window = '#F2F1EC'; SidebarAccent = '#4CC2A8'
 }
 
 function Get-ThemeColor {
@@ -184,6 +185,9 @@ function New-DeploySidebar {
         }
         $panel.Controls.Add($l); $l
     }
+    # The accent bar left of the current step (Set-DeploySidebarStep moves it), as in the console's side bar.
+    $bar = New-Object Windows.Forms.Panel -Property @{ Name = 'StepBar'; Width = 3; Left = 8; Visible = $false; BackColor = (Get-ThemeColor 'SidebarAccent') }
+    $panel.Controls.Add($bar); $bar.BringToFront()
     $Form.Controls.Add($panel)
     $labels
 }
@@ -295,10 +299,15 @@ function Set-DeploySidebarStep {
             $Labels[$i].Text = '{0}   {1}' -f $number, $script:DeploySteps[$i]
         }
         $Labels[$i].Font = New-Object Drawing.Font('Segoe UI', 10, $(if ($i -eq $Current) { [Drawing.FontStyle]::Bold } else { [Drawing.FontStyle]::Regular }))
-        $Labels[$i].ForeColor = Get-ThemeColor $(if ($i -eq $Current) { 'SidebarText' } elseif ($i -lt $Current) { 'SidebarDone' } else { 'SidebarTodo' })
+        $Labels[$i].ForeColor = Get-ThemeColor $(if ($i -eq $Current) { 'SidebarText' } elseif ($i -lt $Current) { 'SidebarAccent' } else { 'SidebarTodo' })
         $Labels[$i].BackColor = Get-ThemeColor $(if ($i -eq $Current) { 'SidebarSelected' } else { 'Sidebar' })
         Set-FittingFont -Label $Labels[$i]
     }
+    $bar = $Labels[0].Parent.Controls['StepBar']
+    if ($bar -and $Current -ge 0 -and $Current -lt $Labels.Count -and $Labels[$Current].Visible) {
+        $bar.SetBounds($Labels[$Current].Left - 4, $Labels[$Current].Top + 6, 3, $Labels[$Current].Height - 12)
+        $bar.Visible = $true
+    } elseif ($bar) { $bar.Visible = $false }
 }
 
 function Format-DiskChoice {
@@ -429,7 +438,7 @@ function Show-DeployWizard {
     $form = New-Object Windows.Forms.Form -Property @{
         Text = 'Deploy Windows'; ClientSize = New-Object Drawing.Size(920, 540); Font = $font
         StartPosition = 'CenterScreen'; FormBorderStyle = 'FixedDialog'; MaximizeBox = $false; MinimizeBox = $false
-        BackColor = [Drawing.Color]::White
+        BackColor = (Get-ThemeColor 'Window')
     }
     # The whole screen, so WinPE shows the wizard and nothing else (the console behind is hidden, see
     # Set-DeployConsoleWindow). Not TopMost: Command prompt and the log open over it.
@@ -466,12 +475,20 @@ function Show-DeployWizard {
     })
     $tools.add_Click({ $w = $script:wiz; $w.ToolsMenu.Show($w.Tools, 0, $w.Tools.Height) })
     $form.CancelButton = $cancel
-    $form.Controls.AddRange(@($title, $hwLabel, $err, $back, $next, $cancel, $tools))
+    # 2026-12-12 layout: the page sits on a white card on the warm window, the buttons on a footer band, and the
+    # header says which step of how many this is. Update-DeployWizardLayout places them.
+    $stepText = New-Object Windows.Forms.Label -Property @{ TextAlign = 'MiddleRight'; ForeColor = (Get-ThemeColor 'Muted') }
+    $cardEdge = New-Object Windows.Forms.Panel -Property @{ BackColor = (Get-ThemeColor 'Line') }
+    $card = New-Object Windows.Forms.Panel -Property @{ BackColor = [Drawing.Color]::White }
+    $footer = New-Object Windows.Forms.Panel -Property @{ BackColor = (Get-ThemeColor 'Subtle') }
+    $footerLine = New-Object Windows.Forms.Panel -Property @{ BackColor = (Get-ThemeColor 'Line'); Height = 1 }
+    $form.Controls.AddRange(@($title, $stepText, $hwLabel, $err, $back, $next, $cancel, $tools, $footerLine, $footer, $card, $cardEdge))
+    foreach ($c in $footerLine, $footer, $card, $cardEdge) { $c.SendToBack() }
     $w.Sidebar = New-DeploySidebar -Form $form
 
     $pages = foreach ($i in 0..5) {
-        $p = New-Object Windows.Forms.Panel -Property @{ Location = (New-Object Drawing.Point(224, 84)); Size = (New-Object Drawing.Size(672, 320)); Visible = $false }
-        $form.Controls.Add($p); $p
+        $p = New-Object Windows.Forms.Panel -Property @{ Location = (New-Object Drawing.Point(224, 84)); Size = (New-Object Drawing.Size(672, 320)); Visible = $false; BackColor = [Drawing.Color]::White }
+        $form.Controls.Add($p); $p.BringToFront(); $p
     }
 
     # Page 0: answer file.
@@ -533,6 +550,7 @@ function Show-DeployWizard {
     $w.EraseConfirm.add_CheckedChanged({ if ($script:wiz.Page -eq 5) { $script:wiz.Next.Enabled = $script:wiz.EraseConfirm.Checked } })
 
     $w.Pages = $pages; $w.Title = $title; $w.Error = $err; $w.Back = $back; $w.Next = $next; $w.Cancel = $cancel; $w.Form = $form
+    $w.StepText = $stepText; $w.Card = $card; $w.CardEdge = $cardEdge; $w.Footer = $footer; $w.FooterLine = $footerLine
     $w.HwLabel = $hwLabel; $w.IsDomain = $true; $w.Tools = $tools; $w.ToolsMenu = $toolsMenu; $w.Maintenance = $maintenance; $w.Serial = $Hardware.Serial
     $w.Layout = { Update-DeployWizardLayout -Wiz $script:wiz }
     Set-ModernLook -Root $form -Primary $next
@@ -540,6 +558,9 @@ function Show-DeployWizard {
         $w = $script:wiz
         $visible = @(if ($w.Page -ne 5) { Get-DeployWizardStepIndexes -NeedsPasswords:([bool]$w.SecretRows.Count) -CustomizeApps:$w.CustomizeApps.Checked })
         Set-DeploySidebarStep -Labels $w.Sidebar -Current $w.Page -VisibleIndexes $visible
+        # "Step 2 of 5" in the header, counting the steps before Install Windows (the ones the operator answers).
+        $asked = @($visible | Where-Object { $_ -lt 5 })
+        $w.StepText.Text = if ($w.Page -in $asked) { 'Step {0} of {1}' -f ([array]::IndexOf([int[]]$asked, [int]$w.Page) + 1), $asked.Count } else { '' }
     }
     $w.CustomizeApps.add_CheckedChanged({ & $script:wiz.UpdateSteps })
 
@@ -749,9 +770,11 @@ function Update-DeployWizardLayout {
     $client = $w.Form.ClientSize
     $left = $w.Title.Left; $width = $client.Width - $left - 24
     foreach ($c in $w.Title, $w.HwLabel, $w.Error) { $c.Left = $left; $c.Width = $width }
+    if ($w.StepText) { $w.Title.Width = $width - 150 }
     Set-FittedHeight -Control $w.Title -MaxLines 1
     Set-FittedHeight -Control $w.HwLabel -MaxLines 1
     $headerBottom = Set-StackLayout -Controls @($w.Title, $w.HwLabel) -Top 12 -Gap 2
+    if ($w.StepText) { $w.StepText.SetBounds($left + $width - 140, $w.Title.Top, 140, $w.Title.Height) }
 
     $buttonsTop = Set-ButtonRow -Buttons @($w.Back, $w.Next, $w.Cancel) -Right ($client.Width - 24) -Bottom ($client.Height - 12)
     if ($w.Tools) { [void](Set-ButtonRow -Buttons @($w.Tools) -Right $left -Bottom ($client.Height - 12) -FromLeft) }
@@ -761,6 +784,21 @@ function Update-DeployWizardLayout {
 
     $pageTop = $headerBottom + 10
     $pageHeight = [Math]::Max(120, $pagesBottom - 6 - $pageTop)
+    # The footer band behind the buttons, from the side bar to the right edge.
+    if ($w.Footer) {
+        $sideWidth = [Math]::Max(0, $left - 24)
+        $footTop = $buttonsTop - 12
+        $w.Footer.SetBounds($sideWidth, $footTop, $client.Width - $sideWidth, $client.Height - $footTop)
+        $w.FooterLine.SetBounds($sideWidth, $footTop - 1, $client.Width - $sideWidth, 1)
+        $w.Error.Top = [Math]::Min($w.Error.Top, $footTop - 4 - $w.Error.Height)
+        $pageHeight = [Math]::Max(120, $w.Error.Top - 6 - $pageTop)
+    }
+    # The white card the page sits on: the page goes inside it with room around (the step's controls use $width).
+    if ($w.Card) {
+        $w.CardEdge.SetBounds($left, $pageTop, $width, $pageHeight)
+        $w.Card.SetBounds($left + 1, $pageTop + 1, $width - 2, $pageHeight - 2)
+        $left += 22; $width -= 44; $pageTop += 18; $pageHeight -= 36
+    }
     foreach ($p in $w.Pages) { $p.SetBounds($left, $pageTop, $width, $pageHeight) }
 
     # Page 0: label, then the list and what the answer file does side by side.
