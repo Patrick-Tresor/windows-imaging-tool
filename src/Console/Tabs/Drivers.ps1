@@ -92,7 +92,7 @@ $window.Add_Closing({
 })
 # Newer driver packs: each time the Driver Library opens, the Dell, HP and Lenovo catalogs (read from the cache,
 # downloaded at most once a day) are checked in the background for packs newer than the downloaded ones in the
-# library. Their rows say "Newer pack: A12, 2026-11-02"; the blue bar's Update downloads them (Patrick, 2026-11-30, 2026-12-06).
+# library. Their rows say "Newer pack: A12, 2026-11-02"; the tinted bar's Update downloads them (Patrick, 2026-11-30, 2026-12-06).
 # The same check finds the pack of every row whose folder is missing or empty and downloads it by itself, each pack
 # at most once a day (Patrick, 2026-12-05: when the files are missing, look online and download them).
 $script:driverUpdates = @{}
@@ -192,7 +192,7 @@ function Show-DriverPackUpdates {
         $u = $script:driverUpdates["$($row.Path)"]
         if (-not $u) { continue }
         if ("$($row.Status)" -like 'Newer pack*') { continue }
-        $row.StatusTip = "$($row.Status) in the library ($($u.Have.version), $($u.Have.released)). $($u.Pack.Maker) has a newer pack: $($u.Pack.Version), $($u.Pack.Released), $($u.Pack.SizeMB) MB.`nClick Update in the blue bar above the library."
+        $row.StatusTip = "$($row.Status) in the library ($($u.Have.version), $($u.Have.released)). $($u.Pack.Maker) has a newer pack: $($u.Pack.Version), $($u.Pack.Released), $($u.Pack.SizeMB) MB.`nClick Update in the bar above the library."
         $row.Status = Format-DriverPackUpdate $u
     }
 }

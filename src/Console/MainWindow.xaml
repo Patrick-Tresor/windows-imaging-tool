@@ -7,28 +7,34 @@
       <Setter Property="SelectionMode" Value="Single"/>
     </Style>
     <Style x:Key="SectionTitle" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="22"/>
+      <Setter Property="FontSize" Value="24"/>
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Margin" Value="0,0,0,4"/>
     </Style>
     <Style x:Key="DeploymentFilterTile" TargetType="ListBoxItem">
-      <Setter Property="Margin" Value="0,0,6,0"/>
+      <Setter Property="Margin" Value="0,0,8,6"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ListBoxItem">
-            <Border x:Name="Tile" Padding="10,6" CornerRadius="8" BorderThickness="1"
-                    Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}">
-              <StackPanel>
-                <TextBlock x:Name="Count" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
+            <!-- One slim pill per state (2026-12-12 layout): a dot in the state's colour, the count, the label. -->
+            <Border x:Name="Tile" Padding="10,6" CornerRadius="16" BorderThickness="1"
+                    Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}">
+              <DockPanel>
+                <Ellipse x:Name="Stripe" Width="8" Height="8" Fill="{DynamicResource ControlBorderBrush}" VerticalAlignment="Center" Margin="2,0,8,0"/>
+                <TextBlock x:Name="Count" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" Margin="0,0,6,0"
                            Text="{Binding Path=(AutomationProperties.ItemStatus), RelativeSource={RelativeSource TemplatedParent}}"/>
-                <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource BodyBrush}" TextTrimming="CharacterEllipsis"
+                <TextBlock FontSize="12" Foreground="{DynamicResource BodyBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                            Text="{TemplateBinding Content}"/>
-              </StackPanel>
+              </DockPanel>
             </Border>
             <ControlTemplate.Triggers>
+              <Trigger Property="Content" Value="Deploying"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource AccentBrush}"/></Trigger>
+              <Trigger Property="Content" Value="Succeeded"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource SuccessBrush}"/></Trigger>
+              <Trigger Property="Content" Value="With warnings"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource WarningBrush}"/></Trigger>
+              <Trigger Property="Content" Value="Need attention"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource ErrorBrush}"/></Trigger>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Tile" Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
                 <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource ControlBorderHoverBrush}"/>
@@ -51,60 +57,74 @@
   </Window.Resources>
 
   <DockPanel>
-    <!-- Side bar: the tool, its pages and the content root (Patrick, 2026-12-04: a nicer layout). -->
-    <Border DockPanel.Dock="Left" Width="206" Background="{DynamicResource SidebarBrush}">
+    <!-- Side bar: the tool and its pages; Collapse leaves the icons only (2026-12-12 layout, remembered in console.json). -->
+    <Border x:Name="BrdSidebar" DockPanel.Dock="Left" Width="206" Background="{DynamicResource SidebarBrush}">
       <DockPanel>
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="18,20,12,8">
-          <Image x:Name="ImgLogo" Width="36" Height="36" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
-          <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
-            <TextBlock Text="Imaging Console" Foreground="White" FontSize="16" FontWeight="SemiBold"/>
+        <StackPanel x:Name="PnlBrand" DockPanel.Dock="Top" Orientation="Horizontal" Margin="16,18,12,8">
+          <Image x:Name="ImgLogo" Width="34" Height="34" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+          <StackPanel x:Name="PnlBrandText" Margin="11,0,0,0" VerticalAlignment="Center">
+            <TextBlock Text="Imaging Console" Foreground="White" FontSize="15" FontWeight="SemiBold"/>
             <TextBlock x:Name="TxtToolVersion" Foreground="{DynamicResource SidebarMutedBrush}" FontSize="11" Margin="0,1,0,0"
                        MaxWidth="150" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
           </StackPanel>
         </StackPanel>
 
-        <!-- The content root: where images, drivers, apps and answer files live. -->
-        <Border DockPanel.Dock="Bottom" Margin="12,8,12,14" Padding="12,10,12,12" CornerRadius="10" Background="{DynamicResource SidebarHoverBrush}">
-          <StackPanel>
-            <DockPanel Margin="0,0,0,4">
-              <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource SidebarMutedBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
-              <TextBlock Text="CONTENT ROOT" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource SidebarMutedBrush}" VerticalAlignment="Center"/>
-            </DockPanel>
-            <TextBox x:Name="TxtRoot" IsReadOnly="True" Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0"
-                     Foreground="White" FontSize="12" TextWrapping="Wrap" MaxHeight="34" Cursor="Arrow"
-                     ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-            <UniformGrid Columns="2" Margin="0,10,0,0">
-              <Button x:Name="BtnBrowseRoot" Content="Browse..." Style="{StaticResource SideButton}" Margin="0,0,4,0" ToolTip="Pick another content root"/>
-              <Button x:Name="BtnOpenRoot" Content="Open" Style="{StaticResource SideButton}" Margin="4,0,0,0" ToolTip="Opens the content root in File Explorer"/>
-            </UniformGrid>
+        <Button x:Name="BtnSideCollapse" DockPanel.Dock="Bottom" Style="{StaticResource SideButton}" Margin="10,6,10,14" BorderThickness="0"
+                HorizontalContentAlignment="Left" ToolTip="Show only the icons of the pages, for more room">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock x:Name="TxtSideCollapseIcon" Text="&#xE76B;" FontFamily="Segoe MDL2 Assets" FontSize="12" Width="22" VerticalAlignment="Center"/>
+            <TextBlock x:Name="TxtSideCollapse" Text="Collapse" Margin="8,0,0,0" VerticalAlignment="Center"/>
           </StackPanel>
-        </Border>
-        <!-- Shown while a progress window exists (build, capture, reimage), also one that was closed: shows them again. -->
-        <Button x:Name="BtnShowProgress" DockPanel.Dock="Bottom" Content="Show progress" Style="{StaticResource SideButton}" Margin="12,0" Visibility="Collapsed"
-                ToolTip="Opens the progress windows again, also the ones you closed while the work goes on."/>
+        </Button>
 
         <!-- The tabs supply the order, labels, and identity for the sidebar. -->
-        <ListBox Style="{StaticResource SideNav}" ItemsSource="{Binding Items, ElementName=Tabs}"
+        <ListBox x:Name="LstNav" Style="{StaticResource SideNav}" ItemsSource="{Binding Items, ElementName=Tabs}"
                  SelectedItem="{Binding SelectedItem, ElementName=Tabs, Mode=TwoWay}">
           <ListBox.ItemTemplate>
             <DataTemplate>
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Style="{StaticResource NavIcon}" Text="{Binding Tag}"/>
-                <TextBlock Text="{Binding Header}"/>
+              <StackPanel Orientation="Horizontal" ToolTip="{Binding Header}" ToolTipService.Placement="Right">
+                <TextBlock x:Name="Icon" Style="{StaticResource NavIcon}" Text="{Binding Tag}"/>
+                <TextBlock x:Name="Label" Text="{Binding Header}"/>
               </StackPanel>
+              <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="Narrow">
+                  <Setter TargetName="Label" Property="Visibility" Value="Collapsed"/>
+                  <Setter TargetName="Icon" Property="Margin" Value="0"/>
+                </DataTrigger>
+              </DataTemplate.Triggers>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
       </DockPanel>
     </Border>
 
+    <!-- Top bar: the content root (where images, drivers, apps and answer files live) and the progress button. -->
+    <Border DockPanel.Dock="Top" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="36,8,28,8">
+      <DockPanel>
+        <!-- Shown while a progress window exists (build, capture, reimage), also one that was closed: shows them again. -->
+        <Button x:Name="BtnShowProgress" DockPanel.Dock="Right" Content="Show progress" Style="{StaticResource Primary}" Margin="12,0,0,0" MinHeight="28" Padding="12,3" Visibility="Collapsed"
+                ToolTip="Opens the progress windows again, also the ones you closed while the work goes on."/>
+        <Button x:Name="BtnOpenRoot" DockPanel.Dock="Right" Content="Open" Margin="8,0,0,0" MinWidth="0" MinHeight="28" Padding="12,3" ToolTip="Opens the content root in File Explorer"/>
+        <Button x:Name="BtnBrowseRoot" DockPanel.Dock="Right" Content="Change..." Margin="8,0,0,0" MinWidth="0" MinHeight="28" Padding="12,3" ToolTip="Pick another content root"/>
+        <Border DockPanel.Dock="Right" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="5" Padding="8,3" MaxWidth="420">
+          <StackPanel Orientation="Horizontal">
+            <Ellipse x:Name="DotRoot" Width="7" Height="7" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
+            <TextBox x:Name="TxtRoot" IsReadOnly="True" Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0" Cursor="Arrow"
+                     FontSize="12" TextWrapping="NoWrap" VerticalAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+          </StackPanel>
+        </Border>
+        <TextBlock DockPanel.Dock="Right" Text="Content root" Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
+        <TextBlock Text="{Binding SelectedItem.Header, ElementName=Tabs}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+    </Border>
+
     <!-- Status bar: one quiet line under the page. -->
-    <Border DockPanel.Dock="Bottom" Padding="20,0,20,8">
+    <Border DockPanel.Dock="Bottom" Padding="36,0,36,10">
       <TextBlock x:Name="TxtStatus" Text="Ready" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis"
                  ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
     </Border>
 
-    <TabControl x:Name="Tabs" Margin="14,14,14,8" Padding="22,20" Style="{StaticResource PageTabs}">
+    <TabControl x:Name="Tabs" Margin="0,22,0,4" Padding="36,4,36,8" Style="{StaticResource PageTabs}">
       <TabControl.Resources>
         <!-- The side bar picks the page, so the tab headers stay hidden (Ctrl+Tab still switches pages). -->
         <Style TargetType="TabItem">
@@ -112,21 +132,143 @@
         </Style>
       </TabControl.Resources>
 
+      <!-- Home (2026-12-12 layout): the next thing to do, whether the content is ready to deploy, the library and the latest
+           deployments. Filled by Tabs\Home.ps1 from the rows the other pages already loaded. -->
+      <TabItem x:Name="TabHome" Header="Home" Tag="&#xE80F;">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="0,0,0,8">
+            <TextBlock Style="{StaticResource SectionTitle}" Text="Home"/>
+            <TextBlock x:Name="TxtHomeSummary" Style="{StaticResource Hint}" Margin="0,0,0,14"/>
+
+            <!-- The one next step, with its button. -->
+            <Border x:Name="BrdHomeNext" Background="{DynamicResource AccentBrush}" CornerRadius="10" Padding="22,16" Margin="0,0,0,16">
+              <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                  <Button x:Name="BtnHomeNext2" Style="{StaticResource OnAccentOutline}" Visibility="Collapsed"/>
+                  <Button x:Name="BtnHomeNext" Style="{StaticResource OnAccentButton}"/>
+                </StackPanel>
+                <TextBlock x:Name="TxtHomeNextIcon" Text="&#xE88E;" FontFamily="Segoe MDL2 Assets" FontSize="26" Foreground="{DynamicResource OnAccentBrush}"
+                           VerticalAlignment="Center" Margin="0,0,18,0"/>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock x:Name="TxtHomeNextTitle" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource OnAccentBrush}" TextWrapping="Wrap"/>
+                  <TextBlock x:Name="TxtHomeNextDetail" Foreground="{DynamicResource OnAccentBrush}" Opacity="0.85" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="6*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="5*"/></Grid.ColumnDefinitions>
+              <StackPanel>
+                <Border Style="{StaticResource ListCard}">
+                  <StackPanel>
+                    <TextBlock Style="{StaticResource CardHeading}" Text="Ready to deploy?" Margin="18,14,18,10"/>
+                    <ItemsControl x:Name="LstHomeChecks">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="18,9">
+                            <DockPanel>
+                              <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="{Binding Action}" Tag="{Binding Go}" Margin="12,0,0,0"/>
+                              <Border x:Name="Dot" Width="22" Height="22" CornerRadius="11" Background="{DynamicResource SuccessSoftBrush}" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock x:Name="Mark" Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource SuccessBrush}"/>
+                              </Border>
+                              <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Item}" FontWeight="SemiBold"/>
+                                <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+                              </StackPanel>
+                            </DockPanel>
+                          </Border>
+                          <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Tone}" Value="Warning">
+                              <Setter TargetName="Dot" Property="Background" Value="{DynamicResource WarningSoftBrush}"/>
+                              <Setter TargetName="Mark" Property="Text" Value="&#xE7BA;"/>
+                              <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Tone}" Value="Error">
+                              <Setter TargetName="Dot" Property="Background" Value="{DynamicResource ErrorSoftBrush}"/>
+                              <Setter TargetName="Mark" Property="Text" Value="&#xE711;"/>
+                              <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
+                            </DataTrigger>
+                          </DataTemplate.Triggers>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+
+              <StackPanel Grid.Column="2">
+              <Border Style="{StaticResource ListCard}">
+                <StackPanel>
+                  <DockPanel Margin="18,14,18,10">
+                    <Button x:Name="BtnHomeDashboard" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Open dashboard"/>
+                    <TextBlock Style="{StaticResource CardHeading}" Text="Latest deployments"/>
+                  </DockPanel>
+                  <ItemsControl x:Name="LstHomeDeployCounts" ItemTemplate="{StaticResource CountTemplate}">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  </ItemsControl>
+                  <ItemsControl x:Name="LstHomeDeploys">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="18,9">
+                          <DockPanel>
+                            <Border DockPanel.Dock="Right" Style="{StaticResource ToneTag}" Margin="10,0,0,0">
+                              <TextBlock Style="{StaticResource ToneTagText}" Text="{Binding StateText}"/>
+                            </Border>
+                            <TextBlock DockPanel.Dock="Left" Text="{Binding Name}" FontWeight="SemiBold" Width="110" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                            <StackPanel VerticalAlignment="Center">
+                              <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"/>
+                              <ProgressBar x:Name="Bar" Value="{Binding Percent, Mode=OneWay}" Maximum="100" Height="5" MinHeight="5" Margin="0,4,0,0" Width="130"
+                                           HorizontalAlignment="Left" Visibility="Collapsed" Foreground="{DynamicResource AccentBrush}"/>
+                            </StackPanel>
+                          </DockPanel>
+                        </Border>
+                        <DataTemplate.Triggers>
+                          <DataTrigger Binding="{Binding Running}" Value="True"><Setter TargetName="Bar" Property="Visibility" Value="Visible"/></DataTrigger>
+                        </DataTemplate.Triggers>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock x:Name="TxtHomeNoDeploys" Text="No deployments have reported yet." Margin="18,4,18,16" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Border>
+                <Border Style="{StaticResource ListCard}">
+                  <StackPanel>
+                    <TextBlock Style="{StaticResource CardHeading}" Text="Library" Margin="18,14,18,10"/>
+                    <ItemsControl x:Name="LstHomeCounts" ItemTemplate="{StaticResource CountTemplate}">
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                    <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="18,12,10,12">
+                      <WrapPanel>
+                        <Button x:Name="BtnHomeCapture" Content="Capture an image..." Margin="0,0,8,0"/>
+                        <Button x:Name="BtnHomeDrivers" Content="Add a driver pack..." Margin="0,0,8,0"/>
+                        <Button x:Name="BtnHomeApp" Content="New app or task..." Margin="0,0,8,0"/>
+                      </WrapPanel>
+                    </Border>
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </Grid>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
       <!-- Tabs in the order of the work: images, drivers, apps, answer files, media, then reimage and watch. -->
       <!-- Images -->
-      <TabItem x:Name="TabImages" Header="Images" Tag="&#xEDA2;" AutomationProperties.HelpText="PREPARE">
+      <TabItem x:Name="TabImages" Header="Images" Tag="&#xEDA2;" AutomationProperties.HelpText="Prepare">
         <DockPanel>
           <StackPanel DockPanel.Dock="Top">
-            <TextBlock Style="{StaticResource SectionTitle}" Text="Golden images"/>
-            <TextBlock Style="{StaticResource HelpHint}" Text="The Windows images PCs are deployed with. Right-click an image to update it or see its versions. &#x24D8;"
+            <DockPanel>
+              <Button x:Name="BtnCapture" DockPanel.Dock="Right" Content="Capture new image..." Style="{StaticResource HeaderAction}"/>
+              <TextBlock Style="{StaticResource SectionTitle}" Text="Golden images"/>
+            </DockPanel>
+            <TextBlock Style="{StaticResource HelpHint}" Text="The Windows images PCs are deployed with. Click an image for its details, versions and actions. &#x24D8;"
                        ToolTip="Images in the content root's Images folder. Capture new image prepares a reference machine (ideally a VM) and captures it. Right-click an image: Update image adds the latest Windows updates without capturing it again, Versions keeps a copy, rolls back or deletes old ones (double-click opens it too), Open the log shows its last capture or update. Answer files choose which image a PC gets."/>
           </StackPanel>
-          <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
-            <Button x:Name="BtnCapture" Content="Capture new image..." Style="{StaticResource Primary}"/>
-          </StackPanel>
+          <!-- The selected row: its details and actions (Common\Layout.ps1). -->
+          <Border x:Name="PnlImageDetails" Style="{StaticResource DetailsPanel}"/>
           <DataGrid x:Name="GridImages" IsReadOnly="True">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*"/>
+              <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" ElementStyle="{StaticResource KeyCell}"/>
               <DataGridTextColumn Header="Used by" Binding="{Binding UsedBy}" Width="2*"/>
               <DataGridTextColumn Header="Size (GB)" Binding="{Binding SizeGB}" Width="90"/>
               <DataGridTextColumn Header="Earlier versions" Binding="{Binding Versions}" Width="110"/>
@@ -152,16 +294,14 @@
           <DockPanel MinHeight="440" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
             <StackPanel DockPanel.Dock="Top">
               <DockPanel>
+                <Button x:Name="BtnDriverImport" DockPanel.Dock="Right" Content="Add a pack..." Style="{StaticResource HeaderAction}"
+                        ToolTip="From Dell, HP or Lenovo (search by model, SKU or machine type, then download), or a pack you already have: an extracted folder, a .cab (Dell, Lenovo) or a .zip"/>
                 <TextBox x:Name="TxtFilterDrivers" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4"
                          ToolTip="Type to keep only the rows that contain the text (any column, case-insensitive). Press Esc to clear."/>
                 <TextBlock Style="{StaticResource SectionTitle}" Text="Driver library"/>
               </DockPanel>
               <TextBlock Style="{StaticResource HelpHint}" Text="Each row maps a PC model to its driver folder. Edits save by themselves; right-click a row to remove it. &#x24D8;"
                          ToolTip="The deploy matches SKU first, then Lenovo machine type, then exact model, then model pattern (wildcards allowed). Run Get-HardwareIdentity in WinPE to see a PC's values. Type in a cell to change it: the row is saved when you press Enter or click another row. Right-click a row (or press Delete) to remove it; the driver files stay on disk. Add a pack... downloads one from Dell, HP or Lenovo, or adds one you already have."/>
-              <StackPanel Orientation="Horizontal" Margin="0,4,0,10">
-                <Button x:Name="BtnDriverImport" Content="Add a pack..." Margin="0" Style="{StaticResource Primary}"
-                        ToolTip="From Dell, HP or Lenovo (search by model, SKU or machine type, then download), or a pack you already have: an extracted folder, a .cab (Dell, Lenovo) or a .zip"/>
-              </StackPanel>
               <!-- Driver packs in the library that their maker has replaced with a newer one (Patrick, 2026-12-05: tell me
                    so I can click Update). Hidden when there are none. -->
               <Border x:Name="BdrDriverUpdates" Visibility="Collapsed" Margin="0,0,0,10" Padding="12,8" Background="{DynamicResource InfoSoftBrush}" BorderBrush="{DynamicResource InfoLineBrush}" BorderThickness="1" CornerRadius="8">
@@ -173,10 +313,12 @@
               </Border>
             </StackPanel>
 
+            <!-- The selected row: its details and actions (Common\Layout.ps1). -->
+            <Border x:Name="PnlDriverDetails" Style="{StaticResource DetailsPanel}"/>
             <DataGrid x:Name="GridDrivers" CanUserAddRows="True" CanUserDeleteRows="False">
               <DataGrid.Columns>
                 <DataGridTextColumn Header="Maker" Binding="{Binding Maker}" Width="90"/>
-                <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="2*"/>
+                <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="2*" ElementStyle="{StaticResource KeyCell}"/>
                 <DataGridTextColumn Header="SKU" Binding="{Binding Sku}" Width="70"/>
                 <DataGridTextColumn Header="Machine type" Binding="{Binding MachineType}" Width="100"/>
                 <DataGridTextColumn Header="Model pattern" Binding="{Binding ModelPattern}" Width="*"/>
@@ -196,6 +338,7 @@
         <DockPanel>
           <StackPanel DockPanel.Dock="Top">
             <DockPanel>
+              <Button x:Name="BtnAppNew" DockPanel.Dock="Right" Content="New..." Style="{StaticResource HeaderAction}"/>
               <TextBox x:Name="TxtFilterLibrary" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4"
                        ToolTip="Type to keep only the rows that contain the text (any column, case-insensitive). Press Esc to clear."/>
               <TextBlock Style="{StaticResource SectionTitle}" Text="Applications and tasks"/>
@@ -203,15 +346,14 @@
             <TextBlock Style="{StaticResource HelpHint}" Text="Installers and scripts the answer files pick from. Double-click to edit; right-click to edit or delete. &#x24D8;"
                        ToolTip="Applications: an installer with its silent command, detection rules and the PCs it is for, installed at first boot. Tasks: scripts to run during or after a deployment (PowerShell, batch or a program) with arguments, timeout and success exit codes; POSTIMAGE and FIRSTBOOT runs are logged in C:\Windows\Temp\Task-&lt;name&gt;.log on the PC. Answer files pick which ones each PC gets. New... adds an application (from installer files you have, or found in Microsoft's winget catalog: the PC then downloads it from the publisher at install) or a task."/>
           </StackPanel>
-          <WrapPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
-            <Button x:Name="BtnAppNew" Content="New..." Style="{StaticResource Primary}"/>
-          </WrapPanel>
           <!-- The selected row's details; shown only while a row is selected, in red when it has a problem. -->
           <TextBox x:Name="TxtLibIssues" DockPanel.Dock="Bottom" MaxHeight="90" Margin="0,10,0,0" IsReadOnly="True" Visibility="Collapsed"
                    TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"/>
+          <!-- The selected row: its details and actions (Common\Layout.ps1). -->
+          <Border x:Name="PnlLibraryDetails" Style="{StaticResource DetailsPanel}"/>
           <DataGrid x:Name="GridLibrary" IsReadOnly="True">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*"/>
+              <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" ElementStyle="{StaticResource KeyCell}"/>
               <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" Width="90"/>
               <DataGridTextColumn Header="Runs" Binding="{Binding Runs}" Width="120"/>
               <DataGridTextColumn Header="Details" Binding="{Binding Detail}" Width="2*"/>
@@ -227,19 +369,21 @@
       <TabItem x:Name="TabAnswers" Header="Answer Files" Tag="&#xE8A5;">
         <DockPanel>
           <StackPanel DockPanel.Dock="Top">
-            <TextBlock Style="{StaticResource SectionTitle}" Text="Answer files"/>
+            <DockPanel>
+              <Button x:Name="BtnAnswerNew" DockPanel.Dock="Right" Content="New..." Style="{StaticResource HeaderAction}"/>
+              <TextBlock Style="{StaticResource SectionTitle}" Text="Answer files"/>
+            </DockPanel>
             <TextBlock Style="{StaticResource HelpHint}" Text="One deployment profile each. Double-click to edit; right-click to edit or delete. &#x24D8;"
                        ToolTip="An answer file is one deployment profile: image, applications, regional settings, computer naming, domain join, tasks and BitLocker. The PC picks one at boot, and the Computers tab picks one for each reimage. Passwords are saved in the answer file, encrypted; the key stays in config\secrets. Delete (right-click or the Delete key) asks first; its image and applications stay."/>
-          </StackPanel>
-          <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
-            <Button x:Name="BtnAnswerNew" Content="New..." Style="{StaticResource Primary}"/>
           </StackPanel>
           <!-- Shown only while the selected answer file has a problem. -->
           <TextBox x:Name="TxtAnswerIssues" DockPanel.Dock="Bottom" MaxHeight="90" Margin="0,10,0,0" IsReadOnly="True" Visibility="Collapsed"
                    TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" Foreground="{DynamicResource ErrorBrush}"/>
+          <!-- The selected row: its details and actions (Common\Layout.ps1). -->
+          <Border x:Name="PnlAnswerDetails" Style="{StaticResource DetailsPanel}"/>
           <DataGrid x:Name="GridAnswers" IsReadOnly="True">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*"/>
+              <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" ElementStyle="{StaticResource KeyCell}"/>
               <DataGridTextColumn Header="Mode" Binding="{Binding Mode}" Width="90"/>
               <DataGridTextColumn Header="Image" Binding="{Binding Image}" Width="2*"/>
               <DataGridTextColumn Header="Apps" Binding="{Binding Apps}" Width="50"/>
@@ -277,56 +421,91 @@
             </DockPanel>
           </Border>
 
-          <Grid Margin="0,4,0,0">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="170"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
-
-            <Label Content="_USB disk" Target="{Binding ElementName=CmbUsb}"/>
-            <ComboBox x:Name="CmbUsb" Grid.Column="1" DisplayMemberPath="Label" AutomationProperties.Name="USB destination"/>
-            <StackPanel Grid.Column="2" Orientation="Horizontal">
-              <Button x:Name="BtnStickCheck" Content="Check selected stick" Margin="8,0,0,0"
-                      ToolTip="Compares a plugged-in stick built by this tool with the content root (files missing, older or no longer needed), and offers to update it. Blue when a plugged-in stick is out of date: a click updates it."/>
-            </StackPanel>
-
-            <Label Grid.Row="2" Content="Deployment mode" VerticalAlignment="Top"/>
-            <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2">
-              <RadioButton x:Name="RdoMediaFull" GroupName="MediaKind" IsChecked="True" Content="Offline USB (images, drivers and apps)"/>
-              <RadioButton x:Name="RdoMediaShare" GroupName="MediaKind" Margin="0,6,0,0" Content="Network USB (WinPE only)"/>
-              <TextBlock x:Name="TxtMediaShare" Style="{StaticResource Hint}" Margin="0,4,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
-            </StackPanel>
-
-            <Label x:Name="LblMediaAnswers" Grid.Row="4" Content="Answer files" VerticalAlignment="Top" Target="{Binding ElementName=LstMediaAnswers}"/>
-            <DockPanel x:Name="PnlMediaAnswers" Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2">
-              <TextBlock DockPanel.Dock="Top" Style="{StaticResource HelpHint}" Margin="0,0,0,4" Text="Select answer files to include their images. &#x24D8;"
-                         ToolTip="The stick gets the answer files checked below, the image each one deploys, drivers, applications and config. An answer file names the image it deploys (Answer Files tab, Image page)."/>
-              <ListBox x:Name="LstMediaAnswers" SelectionMode="Multiple" MaxHeight="160" ItemTemplate="{DynamicResource CheckItemTemplate}"/>
-            </DockPanel>
-
-            <Label x:Name="LblMediaPacks" Grid.Row="6" Content="Driver packs" VerticalAlignment="Top" Target="{Binding ElementName=LstMediaPacks}"/>
-            <DockPanel x:Name="PnlMediaPacks" Grid.Row="6" Grid.Column="1" Grid.ColumnSpan="2">
-              <TextBlock DockPanel.Dock="Top" Style="{StaticResource HelpHint}" Margin="0,0,0,4" Text="Select packs for the PCs you plan to image. &#x24D8;"
-                         ToolTip="The packs for the models you have are checked (from the Dashboard and the agents); check others for models this stick will image. A PC whose pack is left off gets its maker's fallback pack if that is checked, otherwise Windows inbox drivers. Packs come from the Driver Library tab."/>
-              <DockPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
-                <TextBlock x:Name="TxtMediaPacks" VerticalAlignment="Center" TextWrapping="Wrap"/>
+          <!-- Three steps, one card each (2026-12-12 layout): the stick, what goes on it, the password; Build stays at the bottom. -->
+          <Border Style="{StaticResource Card}" Padding="18,14" Margin="0,0,0,12">
+            <DockPanel>
+              <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                <Border Width="24" Height="24" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,10,0">
+                  <TextBlock Text="1" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <TextBlock Text="Choose the stick" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock Text="Plug in a USB stick: it is erased, or updated when this tool built it." Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="10,1,0,0" TextTrimming="CharacterEllipsis"/>
               </DockPanel>
-              <ListBox x:Name="LstMediaPacks" SelectionMode="Multiple" MaxHeight="160" ItemTemplate="{DynamicResource CheckItemTemplate}"/>
-            </DockPanel>
-
-
-            <Label Grid.Row="8" Content="WinPE password" VerticalAlignment="Top" Target="{Binding ElementName=PwdWinPE}"/>
-            <StackPanel Grid.Row="8" Grid.Column="1" Grid.ColumnSpan="2">
-              <StackPanel Orientation="Horizontal">
-                <PasswordBox x:Name="PwdWinPE" Width="200"/>
-                <StackPanel x:Name="PnlWinPEAgain" Orientation="Horizontal">
-                  <TextBlock Text="Again" VerticalAlignment="Center" Margin="12,0,8,0"/>
-                  <PasswordBox x:Name="PwdWinPE2" Width="200" AutomationProperties.Name="Confirm WinPE password"/>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="10"/><RowDefinition/></Grid.RowDefinitions>
+                <Label Content="_USB disk" Target="{Binding ElementName=CmbUsb}"/>
+                <ComboBox x:Name="CmbUsb" Grid.Column="1" DisplayMemberPath="Label" AutomationProperties.Name="USB destination"/>
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                  <Button x:Name="BtnStickCheck" Content="Check selected stick" Margin="8,0,0,0"
+                          ToolTip="Compares a plugged-in stick built by this tool with the content root (files missing, older or no longer needed), and offers to update it. Blue when a plugged-in stick is out of date: a click updates it."/>
                 </StackPanel>
-              </StackPanel>
-              <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"
-                         Text="Required, at least 8 characters. WinPE asks for this one password when it starts, and nothing else: the join, local Administrator and other passwords go inside the boot image, encrypted with it. Remembered for your Windows account on this PC after a build."/>
-            </StackPanel>
-          </Grid>
-
+                <Label Grid.Row="2" Content="Deployment mode" VerticalAlignment="Top"/>
+                <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2">
+                  <RadioButton x:Name="RdoMediaFull" GroupName="MediaKind" IsChecked="True" Content="Offline USB (images, drivers and apps)"/>
+                  <RadioButton x:Name="RdoMediaShare" GroupName="MediaKind" Margin="0,6,0,0" Content="Network USB (WinPE only)"/>
+                  <TextBlock x:Name="TxtMediaShare" Style="{StaticResource Hint}" Margin="0,4,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                </StackPanel>
+              </Grid>
+            </DockPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Padding="18,14" Margin="0,0,0,12">
+            <DockPanel>
+              <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                <Border Width="24" Height="24" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,10,0">
+                  <TextBlock Text="2" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <TextBlock Text="Choose what goes on it" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock Text="Answer files bring their images; packs are for the models you will image." Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="10,1,0,0" TextTrimming="CharacterEllipsis"/>
+              </DockPanel>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="10"/><RowDefinition/></Grid.RowDefinitions>
+                <Label x:Name="LblMediaAnswers" Grid.Row="0" Content="Answer files" VerticalAlignment="Top" Target="{Binding ElementName=LstMediaAnswers}"/>
+                <DockPanel x:Name="PnlMediaAnswers" Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2">
+                  <TextBlock DockPanel.Dock="Top" Style="{StaticResource HelpHint}" Margin="0,0,0,4" Text="Select answer files to include their images. &#x24D8;"
+                             ToolTip="The stick gets the answer files checked below, the image each one deploys, drivers, applications and config. An answer file names the image it deploys (Answer Files tab, Image page)."/>
+                  <ListBox x:Name="LstMediaAnswers" SelectionMode="Multiple" MaxHeight="160" ItemTemplate="{DynamicResource CheckItemTemplate}"/>
+                </DockPanel>
+                <Label x:Name="LblMediaPacks" Grid.Row="2" Content="Driver packs" VerticalAlignment="Top" Target="{Binding ElementName=LstMediaPacks}"/>
+                <DockPanel x:Name="PnlMediaPacks" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2">
+                  <TextBlock DockPanel.Dock="Top" Style="{StaticResource HelpHint}" Margin="0,0,0,4" Text="Select packs for the PCs you plan to image. &#x24D8;"
+                             ToolTip="The packs for the models you have are checked (from the Dashboard and the agents); check others for models this stick will image. A PC whose pack is left off gets its maker's fallback pack if that is checked, otherwise Windows inbox drivers. Packs come from the Driver Library tab."/>
+                  <DockPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
+                    <TextBlock x:Name="TxtMediaPacks" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  </DockPanel>
+                  <ListBox x:Name="LstMediaPacks" SelectionMode="Multiple" MaxHeight="160" ItemTemplate="{DynamicResource CheckItemTemplate}"/>
+                </DockPanel>
+              </Grid>
+            </DockPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Padding="18,14" Margin="0,0,0,12">
+            <DockPanel>
+              <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                <Border Width="24" Height="24" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,10,0">
+                  <TextBlock Text="3" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <TextBlock Text="Protect it and build" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock Text="WinPE asks for this password when it starts." Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="10,1,0,0" TextTrimming="CharacterEllipsis"/>
+              </DockPanel>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition/></Grid.RowDefinitions>
+                <Label Grid.Row="0" Content="WinPE password" VerticalAlignment="Top" Target="{Binding ElementName=PwdWinPE}"/>
+                <StackPanel Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2">
+                  <StackPanel Orientation="Horizontal">
+                    <PasswordBox x:Name="PwdWinPE" Width="200"/>
+                    <StackPanel x:Name="PnlWinPEAgain" Orientation="Horizontal">
+                      <TextBlock Text="Again" VerticalAlignment="Center" Margin="12,0,8,0"/>
+                      <PasswordBox x:Name="PwdWinPE2" Width="200" AutomationProperties.Name="Confirm WinPE password"/>
+                    </StackPanel>
+                  </StackPanel>
+                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"
+                             Text="Required, at least 8 characters. WinPE asks for this one password when it starts, and nothing else: the join, local Administrator and other passwords go inside the boot image, encrypted with it. Remembered for your Windows account on this PC after a build."/>
+                </StackPanel>
+              </Grid>
+            </DockPanel>
+          </Border>
 
           <Expander Header="Build troubleshooting" Margin="0,12,0,0">
             <Button x:Name="BtnBuildPaths" Content="Show build folders" HorizontalAlignment="Left"/>
@@ -337,7 +516,7 @@
       </TabItem>
 
       <!-- Computers: the PCs whose agent checks in (no Active Directory, Patrick 2026-12-11) -->
-      <TabItem x:Name="TabComputers" Header="Computers" Tag="&#xE7F4;" AutomationProperties.HelpText="DEPLOY">
+      <TabItem x:Name="TabComputers" Header="Computers" Tag="&#xE7F4;" AutomationProperties.HelpText="Deploy">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <DockPanel MinHeight="460" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
@@ -348,9 +527,11 @@
               </DockPanel>
               <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="The PCs whose agent checks in. Every PC deployed while the network share is set gets the agent; for an older PC, run Install-Agent.cmd from the share's Agent folder on it as administrator."/>
             </StackPanel>
+            <!-- The selected row: its details and actions (Common\Layout.ps1). -->
+            <Border x:Name="PnlComputerDetails" Style="{StaticResource DetailsPanel}"/>
             <DataGrid x:Name="GridComputers" IsReadOnly="True" SelectionMode="Extended" MinHeight="100">
               <DataGrid.Columns>
-                <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="120"/>
+                <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="120" ElementStyle="{StaticResource KeyCell}"/>
                 <DataGridTextColumn Header="IP address" Binding="{Binding IpAddress}" Width="120"/>
                 <DataGridTextColumn Header="OU" Binding="{Binding OUPath}" Width="*"/>
                 <DataGridTextColumn Header="Operating system" Binding="{Binding OperatingSystem}" Width="*"/>
@@ -394,14 +575,14 @@
                      Background="Transparent" ItemContainerStyle="{StaticResource DeploymentFilterTile}" SelectedIndex="0"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Filter deployments by status">
               <ListBox.ItemsPanel>
-                <ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate>
+                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
               </ListBox.ItemsPanel>
               <ListBoxItem Tag="All" Content="All" AutomationProperties.Name="All deployments" AutomationProperties.ItemStatus="0"/>
               <ListBoxItem Tag="Running" Content="Deploying" AutomationProperties.ItemStatus="0"/>
               <ListBoxItem Tag="Succeeded" Content="Succeeded" AutomationProperties.ItemStatus="0"/>
               <ListBoxItem Tag="Warning" Content="With warnings" AutomationProperties.ItemStatus="0"/>
               <ListBoxItem Tag="Attention" Content="Need attention" AutomationProperties.ItemStatus="0"/>
-              <ListBoxItem Tag="History" Content="History" AutomationProperties.ItemStatus="0" Margin="0"/>
+              <ListBoxItem Tag="History" Content="History" AutomationProperties.ItemStatus="0"/>
             </ListBox>
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
               <TextBlock x:Name="TxtDashRefresh" DockPanel.Dock="Right" Foreground="{DynamicResource MutedBrush}" FontSize="11"
@@ -431,7 +612,7 @@
                   </Style>
                 </DataGrid.RowStyle>
                 <DataGrid.Columns>
-                  <DataGridTextColumn Header="Computer" Binding="{Binding ComputerName}" Width="120"/>
+                  <DataGridTextColumn Header="Computer" Binding="{Binding ComputerName}" Width="120" ElementStyle="{StaticResource KeyCell}"/>
                   <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="*"/>
                   <DataGridTextColumn Header="IP" Binding="{Binding IpAddress}" Width="100"/>
                   <DataGridTextColumn Header="Last seen" Binding="{Binding LastSeenText}" Width="100"/>
@@ -526,7 +707,7 @@
       </TabItem>
 
       <!-- Settings -->
-      <TabItem Header="Deploy Settings" Tag="&#xE713;" AutomationProperties.HelpText="SETTINGS">
+      <TabItem x:Name="TabSettings" Header="Deploy Settings" Tag="&#xE713;" AutomationProperties.HelpText="Settings">
         <DockPanel>
         <!-- Save stays at the bottom of the page, visible without scrolling. -->
         <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,8,0,0">
@@ -534,6 +715,17 @@
             <Button x:Name="BtnSettingsSave" Content="Save" Style="{StaticResource Primary}" VerticalAlignment="Center"/>
             <TextBlock x:Name="TxtSettingsProblem" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource ErrorBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
           </DockPanel>
+        </Border>
+        <!-- The sections of the page: a click scrolls to one (and unfolds it). 2026-12-12 layout, Common\Layout.ps1. -->
+        <Border DockPanel.Dock="Left" Width="180" Margin="0,0,16,0" Padding="0,46,0,0">
+          <ListBox x:Name="LstSettingsNav" Background="Transparent" BorderThickness="0" AutomationProperties.Name="Settings sections">
+            <ListBoxItem Content="Network share and account" Tag="ExpSettingsShare" Padding="10,7"/>
+            <ListBoxItem Content="PCs at once" Tag="HdSetAtOnce" Padding="10,7"/>
+            <ListBoxItem Content="Wired network sign-in" Tag="HdSetWired" Padding="10,7"/>
+            <ListBoxItem Content="Earlier image versions" Tag="HdSetVersions" Padding="10,7"/>
+            <ListBoxItem Content="Checks after deploy" Tag="HdSetChecks" Padding="10,7"/>
+            <ListBoxItem Content="Message when a deploy ends" Tag="HdSetNotify" Padding="10,7"/>
+          </ListBox>
         </Border>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,16,0">
@@ -560,33 +752,45 @@
                  console sign in with, and the domain controller the Computers tab reads. -->
             <Expander x:Name="ExpSettingsShare" Style="{StaticResource SettingsSection}">
               <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="Network share and account"/></Expander.Header>
-              <StackPanel>
-                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="The content root on your server. Network boot and the Computers tab load from it, and every PC reports its progress to its Status folder for the Dashboard (a USB stick still deploys from the stick). Leave it empty to use USB sticks only."/>
-                <Grid>
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                  <Label Content="Share"/>
-                  <TextBox x:Name="TxtSharePath" Grid.Column="1" ToolTip="For example \\SERVER01\Deploy."/>
-                </Grid>
-                <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0" Text="After the restart, Windows reports as the computer account: give Domain Computers Modify on the share's Status folder, or the PC shows Stalled after first boot."/>
-                <StackPanel x:Name="PnlShareAccount">
-                  <TextBlock Style="{StaticResource Hint}" Margin="0,12,0,6" Text="An account that can read the share (and write to its Status folder). Leave it empty if the share allows guests. The password is saved encrypted (AES-256) in deploy-settings.json, like the answer files' passwords: there is no password file."/>
+              <!-- Two rows, each with what it is for on the left and its boxes on the right (2026-12-12 redesign). -->
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="20"/><RowDefinition/></Grid.RowDefinitions>
+                <StackPanel>
+                  <TextBlock FontWeight="SemiBold" Text="Content share"/>
+                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="The content root on your server. Network boot and the Computers tab load from it, and every PC reports its progress to its Status folder for the Dashboard (a USB stick still deploys from the stick). Leave it empty to use USB sticks only."/>
+                </StackPanel>
+                <StackPanel Grid.Column="2">
                   <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Label Content="Share"/>
+                    <TextBox x:Name="TxtSharePath" Grid.Column="1" ToolTip="For example \\SERVER01\Deploy."/>
+                  </Grid>
+                  <TextBlock Style="{StaticResource Hint}" Margin="100,8,0,0" Text="After the restart, Windows reports as the computer account: give Domain Computers Modify on the share's Status folder, or the PC shows Stalled after first boot."/>
+                </StackPanel>
+                <Border Grid.Row="1" Grid.ColumnSpan="3" Height="1" VerticalAlignment="Center" Background="{DynamicResource LineBrush}"/>
+                <StackPanel Grid.Row="2">
+                  <TextBlock FontWeight="SemiBold" Text="Account"/>
+                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="An account that can read the share (and write to its Status folder). Leave it empty if the share allows guests. The password is saved encrypted (AES-256) in deploy-settings.json, like the answer files' passwords: there is no password file."/>
+                </StackPanel>
+                <StackPanel x:Name="PnlShareAccount" Grid.Row="2" Grid.Column="2">
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
                     <Label Content="Account"/>
-                    <TextBox x:Name="TxtShareUser" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="CORP\svc-deploy or svc-deploy@corp.example.com"/>
+                    <TextBox x:Name="TxtShareUser" Grid.Column="1" MaxWidth="320" HorizontalAlignment="Stretch" ToolTip="CORP\svc-deploy or svc-deploy@corp.example.com"/>
                     <Label Grid.Row="2" Content="Password"/>
-                    <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
-                      <PasswordBox x:Name="PwdShare" Width="320" Padding="4,3" VerticalContentAlignment="Center"/>
-                      <TextBlock x:Name="TxtSharePwState" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource MutedBrush}"/>
-                    </StackPanel>
+                    <DockPanel Grid.Row="2" Grid.Column="1">
+                      <TextBlock x:Name="TxtSharePwState" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource MutedBrush}"/>
+                      <PasswordBox x:Name="PwdShare" MaxWidth="320" HorizontalAlignment="Stretch" Padding="4,3" VerticalContentAlignment="Center"/>
+                    </DockPanel>
                     <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal">
                       <Button x:Name="BtnShareTest" Content="Test connection"/>
-                      <TextBlock x:Name="TxtShareTest" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="560"/>
+                      <TextBlock x:Name="TxtShareTest" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="360"/>
                     </StackPanel>
                   </Grid>
                 </StackPanel>
-              </StackPanel>
+              </Grid>
             </Expander>
 
             <!-- 4. Settings few people change, together and folded (Patrick, 2026-12-06). -->
@@ -594,7 +798,7 @@
               <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="More settings"/></Expander.Header>
               <StackPanel>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,4" Text="Settings most sites never change: how many PCs copy the image at once, wired network sign-in, earlier image versions to keep, the driver check, and messages when a deploy ends."/>
-                <TextBlock Style="{StaticResource SubHead}" Text="PCs at once"/>
+                <TextBlock x:Name="HdSetAtOnce" Style="{StaticResource SubHead}" Text="PCs at once"/>
                 <!-- At most this many PCs copy the image from the share at once; the others wait their turn in WinPE. -->
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -603,7 +807,7 @@
                            ToolTip="How many PCs may copy the image from the share at the same time. The others wait their turn in WinPE, so a big batch does not overload the network. Empty: no limit."/>
                   <TextBlock Grid.Column="2" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0" Text="copy the image from the share at the same time; the others wait their turn. Empty: no limit."/>
                 </Grid>
-                <TextBlock Style="{StaticResource SubHead}" Text="Wired network sign-in"/>
+                <TextBlock x:Name="HdSetWired" Style="{StaticResource SubHead}" Text="Wired network sign-in"/>
                 <CheckBox x:Name="ChkNetworkSignIn" Margin="0" Content="Sign in to the wired network with this account (802.1X)"/>
                 <StackPanel Margin="0,4,0,0" IsEnabled="{Binding IsChecked, ElementName=ChkNetworkSignIn}">
                   <TextBlock Style="{StaticResource Hint}" Text="PEAP verifies the RADIUS server against these names and the trusted root certificate. Rebuild the media after changing this setting."/>
@@ -612,7 +816,7 @@
                   <Label Content="Root CA thumbprint"/>
                   <TextBox x:Name="TxtRadiusRootThumbprint" ToolTip="The trusted root CA's 40-digit SHA-1 certificate thumbprint. The build adds that CA to WinPE from config\wired-root.cer or this PC&apos;s Trusted Root certificates. Empty with no server names: no server check."/>
                 </StackPanel>
-                <TextBlock Style="{StaticResource SubHead}" Text="Earlier image versions"/>
+                <TextBlock x:Name="HdSetVersions" Style="{StaticResource SubHead}" Text="Earlier image versions"/>
                 <!-- versionsToKeep in deploy-settings.json, one number for every image (it was in the Versions window until 2026-12-08, Patrick). -->
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -621,7 +825,7 @@
                            ToolTip="How many of the newest earlier versions each image keeps in Images\Previous. Older ones are deleted when a capture, update or rollback next replaces the image. Versions an answer file uses are never deleted. Empty or 0: keep them all."/>
                   <TextBlock Grid.Column="2" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0" Text="newest earlier versions of each image; older ones go at the next capture or update. Empty: keep all."/>
                 </Grid>
-                <TextBlock Style="{StaticResource SubHead}" Text="Checks after deploy"/>
+                <TextBlock x:Name="HdSetChecks" Style="{StaticResource SubHead}" Text="Checks after deploy"/>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,8"
                            Text="At the end of first boot, every PC checks its name, domain join, applications, device drivers and BitLocker, and the result shows on the Dashboard (BitLocker and driver problems are warnings)."/>
                 <Grid>
@@ -630,7 +834,7 @@
                   <TextBox x:Name="TxtCheckIgnore" Grid.Column="1"
                            ToolTip="Device names or ids to leave out of the driver check, separated by semicolons. Wildcards work, for example *Smart Card*; PCI\VEN_8086&amp;DEV_9D3A*"/>
                 </Grid>
-                <TextBlock Style="{StaticResource SubHead}" Text="Message when a deploy ends"/>
+                <TextBlock x:Name="HdSetNotify" Style="{StaticResource SubHead}" Text="Message when a deploy ends"/>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
                            Text="One setting for every message about a finished deploy, so nobody has to watch the Dashboard."/>
                 <Grid Margin="0,0,0,8">

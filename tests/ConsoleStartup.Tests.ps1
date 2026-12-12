@@ -31,7 +31,7 @@ function Invoke-ConsoleStartup([string]$Name, [string]$ContentRoot) {
         foreach ($l in $lines) { Write-Host "  $l" }
         $bad = @($lines | Where-Object { $_ -match '^(STOPPED|ERROR|ASKED):' })
         Assert-Equal ($bad -join ' | ') '' "$Name : no error, stop or question at start"
-        Assert-Equal @($lines | Where-Object { $_ -like 'TAB: *' }).Count 8 "$Name : every tab opened"
+        Assert-Equal @($lines | Where-Object { $_ -like 'TAB: *' }).Count 9 "$Name : every tab opened"
         Assert-Equal ($lines -contains 'CLOSED') $true "$Name : the console closed normally"
         Assert-Equal $p.ExitCode 0 "$Name : exit code 0"
         $crash = [IO.Path]::Combine($env:LOCALAPPDATA, 'ImagingConsole', 'console-error.log')
