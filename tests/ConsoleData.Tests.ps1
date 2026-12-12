@@ -301,11 +301,9 @@ Assert-Equal ($folders[3] -like 'D:\Deploy*Images') $true 'scan tip: the content
 Assert-Equal @(Get-ScanExclusionFolders -ContentRoot '\\server\Deploy').Count 3 'scan tip: a network share is not listed (its server scans it)'
 Assert-Equal (@($folders | Where-Object { $_ -match '^[A-Za-z]:\\?$' -or $_ -match '\.exe$' }).Count) 0 'scan tip: never a drive root or a program'
 # Deploy Settings: message when a deploy ends.
-$ns = ConvertTo-NotifySettings -Only 'all' -TeamsUrl ' https://t.example/hook ' -To 'it@corp.com, tech@corp.com' -SmtpServer 'smtp.corp.local:587' -From 'img@corp.com'
-Assert-Equal "$(@($ns.Problems).Count)|$($ns.Settings.only)|$($ns.Settings.smtpServer)|$($ns.Settings.smtpPort)|$($ns.Settings.to)" '0|all|smtp.corp.local|587|it@corp.com; tech@corp.com' 'notify page: server:port and addresses'
-Assert-Equal (ConvertTo-NotifySettings).Settings $null 'notify page: empty boxes send nothing'
-Assert-Equal @((ConvertTo-NotifySettings -To 'it@corp.com').Problems)[0] 'Type the mail server that sends the mail.' 'notify page: mail needs a server'
+$ns = ConvertTo-NotifySettings -TeamsUrl ' https://t.example/hook '
+Assert-Equal "$(@($ns.Problems).Count)|$($ns.Settings.teamsWebhook)" '0|https://t.example/hook' 'notify page: the Teams webhook'
+Assert-Equal (ConvertTo-NotifySettings).Settings $null 'notify page: an empty box sends nothing'
 Assert-Equal @((ConvertTo-NotifySettings -TeamsUrl 'teams').Problems)[0] 'The Teams webhook must be the https:// link Teams gave you.' 'notify page: Teams needs its link'
-Assert-Equal @((ConvertTo-NotifySettings -To 'nobody' -SmtpServer 'smtp').Problems)[0] 'nobody is not a mail address.' 'notify page: bad address'
 
 Complete-Tests 'All tests passed'

@@ -80,7 +80,7 @@ bcdedit.exe (reimage from Windows), icacls.exe, cmd.exe, powershell.exe, taskkil
   (raw.githubusercontent.com/microsoft/winget-pkgs).
 - **Downloads at first boot**: an application pack with a download link fetches its installer from the publisher.
   A PC without internet access needs the installer inside the pack instead.
-- **Deployment messages** (optional): a Teams webhook or an SMTP relay in Deploy Settings.
+- **Deployment messages** (optional): a Teams webhook in Deploy Settings.
 
 ## What the automated tests cover, and what only hardware can
 

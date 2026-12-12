@@ -100,16 +100,11 @@ try {
     Remove-ImageVersions -ContentRoot $root -ImageName 'Win11.wim' -Version @($prune.Version)
     Assert-Equal ((Get-ImageVersions -ImagePath $wim).Version -join ',') '20261022-1600,20261015-1430' 'pruned versions are gone'
 
-    # Retention: versions beyond versionsToKeep go, pinned ones stay.
-    $settingsPath = Join-Path $root 'config/deploy-settings.json'
-    $settings = Get-Content -Raw $settingsPath | ConvertFrom-Json
-    $settings | Add-Member -NotePropertyName versionsToKeep -NotePropertyValue 0
-    $settings | ConvertTo-Json | Set-Content $settingsPath
-    Assert-Equal (@(Invoke-ImageVersionRetention -ContentRoot $root -ImagePath $wim)).Count 0 'retention 0 keeps every version'
-    $settings.versionsToKeep = 1
-    $settings | ConvertTo-Json | Set-Content $settingsPath
+    # Retention: the newest 2 by default (fixed, 2026-12-12), pinned ones stay.
+    Assert-Equal (@(Invoke-ImageVersionRetention -ContentRoot $root -ImagePath $wim -Keep 0)).Count 0 'retention 0 keeps every version'
+    Assert-Equal (@(Invoke-ImageVersionRetention -ContentRoot $root -ImagePath $wim)).Count 0 'the default keeps the newest 2: nothing to delete here'
     Save-ImageVersion -ImagePath $wim -Date ([datetime]'2026-10-23 17:00') | Out-Null
-    $gone = @(Invoke-ImageVersionRetention -ContentRoot $root -ImagePath $wim)
+    $gone = @(Invoke-ImageVersionRetention -ContentRoot $root -ImagePath $wim -Keep 1)
     Assert-Equal ($gone.Version -join ',') '20261022-1600' 'retention deletes the unpinned version beyond the newest one'
     Assert-Equal ((Get-ImageVersions -ImagePath $wim).Version -join ',') '20261023-1700,20261015-1430' 'retention keeps the newest and the pinned version'
 
@@ -119,14 +114,7 @@ try {
     Assert-Equal ((Get-ImageVersions -ImagePath $wim).Version -join ',') "20261023-1700,$($ten.Version),20261015-1430" 'the protected version is still listed'
     Remove-ImageVersion -ImagePath $wim -Version $ten.Version
 
-    # Deploy Settings stores one keep count for the content root, not one file per image.
-    $settings.versionsToKeep = 5
-    $settings | ConvertTo-Json | Set-Content $settingsPath
-    Assert-Equal (Get-VersionsToKeep -ContentRoot $root) 5 'the keep count is read from deploy-settings.json'
     Set-Content (Join-Path $images 'Win11.versions.json') '{"keep":9}'
-    Assert-Equal (Get-VersionsToKeep -ContentRoot $root -ImagePath $wim) 5 'an old per-image limit is ignored'
-    $settings.versionsToKeep = 1
-    $settings | ConvertTo-Json | Set-Content $settingsPath
     Assert-Equal ((Get-ImageList -ContentRoot $root | Where-Object Name -eq 'Win11.wim').Name) 'Win11.wim' 'limit files do not show up as images'
     Assert-Equal (Test-ImageHardLinks -Path $images) $true 'the hard link check runs on the images folder'
 

@@ -77,10 +77,9 @@ so a bad capture or update never leaves you without a working image:
   answer file that doesn't name a version. It links the file rather than copying
   it, so it is quick and uses no extra space. The image you roll away from is kept
   as a version too, so a rollback can itself be undone.
-- **Versions to keep** (Deploy Settings > More settings, one number for every image) deletes
-  the oldest unpinned versions after a rollback, a capture or an update, keeping
-  the newest N. 0 keeps every version, which is the default. The version you
-  just rolled back to is never deleted by this.
+- Each image keeps its **newest 2 earlier versions**: the oldest unpinned ones are
+  deleted after a rollback, a capture or an update. The version you just rolled
+  back to is never deleted by this.
 - **Pin an answer file** to a version on its *Image and disk* page (the
   `<image><version>` element). Use it to keep a lab or a pilot group on a
   known-good build while the current image moves on, or the other way round.

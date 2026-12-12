@@ -831,36 +831,21 @@ function Format-Duration($Span) {
 function Get-DeployNotifySettings {
     <#
     .SYNOPSIS
-        Where a PC sends one message when its deployment ends (Patrick, 2026-11-30: nobody has to watch the Dashboard
-        during a long deploy): deploy-settings.json "notify" = { teamsWebhook, smtpServer, smtpPort, from, to, only }.
-        teamsWebhook: a Teams channel's incoming webhook or Workflows "When a Teams webhook request is received" URL.
-        smtpServer: a mail relay that takes mail from the PCs without a password (port 25 by default). to: addresses
-        separated by ; or ,. only: 'problems' (the default: failed, not ready or with warnings) or 'all'.
-        $null when neither Teams nor mail is set up.
+        Where a PC sends one message when its deployment ends with a problem (Patrick, 2026-11-30: nobody has to watch
+        the Dashboard during a long deploy): deploy-settings.json "notify" = { teamsWebhook }, a Teams channel's
+        incoming webhook or Workflows "When a Teams webhook request is received" URL. Mail was removed 2026-12-12
+        (Patrick: fewer settings); older settings with mail fields send to Teams only. $null when no webhook is set.
     #>
     param($Settings)
     $n = if ($Settings -and $Settings.PSObject.Properties['notify']) { $Settings.notify } else { $null }
-    if (-not $n) { return $null }
-    $get = { param($k) if ($n.PSObject.Properties[$k] -and $null -ne $n.$k) { "$($n.$k)".Trim() } else { '' } }
-    $port = 0
-    if (-not [int]::TryParse((& $get 'smtpPort'), [ref]$port) -or $port -le 0) { $port = 25 }
-    $o = [pscustomobject]@{
-        TeamsUrl   = & $get 'teamsWebhook'
-        SmtpServer = & $get 'smtpServer'
-        SmtpPort   = $port
-        From       = & $get 'from'
-        To         = @((& $get 'to') -split '[;,]' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-        Only       = if ((& $get 'only') -eq 'all') { 'all' } else { 'problems' }
-    }
-    if (-not $o.TeamsUrl -and -not ($o.SmtpServer -and $o.To.Count)) { return $null }
-    if (-not $o.From) { $o.From = 'imaging-tool@' + $(if ($env:USERDNSDOMAIN) { $env:USERDNSDOMAIN.ToLowerInvariant() } else { 'localhost' }) }
-    $o
+    if (-not $n -or -not $n.PSObject.Properties['teamsWebhook'] -or -not "$($n.teamsWebhook)".Trim()) { return $null }
+    [pscustomobject]@{ TeamsUrl = "$($n.teamsWebhook)".Trim() }
 }
 
 function Test-DeployNotifyWanted {
-    # Is a message sent for this result (Ready, Warning, NotReady, Failed)? 'problems' leaves Ready out.
+    # Is a message sent for this result (Ready, Warning, NotReady, Failed)? Only problems: Ready sends nothing.
     param($Notify, [string]$Result)
-    [bool]($Notify -and ($Notify.Only -eq 'all' -or $Result -ne 'Ready'))
+    [bool]($Notify -and $Result -ne 'Ready')
 }
 
 function New-DeployNotice {
@@ -886,9 +871,8 @@ function ConvertTo-TeamsMessage {
 function Send-DeployNotice {
     <#
     .SYNOPSIS
-        Sends the message to Teams and/or by mail. Never throws: returns one line per way that failed (empty when all
-        worked), for the log. -Poster { param($Url, $Json) } and -Mailer { param($Notify, $Subject, $Body) } replace
-        the real sending in tests.
+        Sends the message to Teams. Never throws: returns a line when it failed (empty when it worked), for the log.
+        -Poster { param($Url, $Json) } replaces the real sending in tests.
     #>
     param(
         [Parameter(Mandatory)]$Notify, [Parameter(Mandatory)][string]$Subject, [string]$Body,
@@ -898,27 +882,12 @@ function Send-DeployNotice {
             try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
             $bytes = [Text.Encoding]::UTF8.GetBytes($Json)
             [void](Invoke-WebRequest -Uri $Url -Method Post -ContentType 'application/json; charset=utf-8' -Body $bytes -UseBasicParsing -TimeoutSec 30)
-        },
-        [scriptblock]$Mailer = {
-            param($Notify, $Subject, $Body)
-            $client = New-Object Net.Mail.SmtpClient($Notify.SmtpServer, $Notify.SmtpPort)
-            $client.EnableSsl = $Notify.SmtpPort -ne 25
-            $client.Timeout = 30000
-            $msg = New-Object Net.Mail.MailMessage
-            $msg.From = $Notify.From
-            foreach ($t in $Notify.To) { $msg.To.Add($t) }
-            $msg.Subject = $Subject; $msg.Body = $Body
-            try { $client.Send($msg) } finally { $msg.Dispose(); $client.Dispose() }
         }
     )
     $failed = @()
     if ($Notify.TeamsUrl) {
         try { & $Poster $Notify.TeamsUrl (ConvertTo-TeamsMessage -Subject $Subject -Body $Body) }
         catch { $failed += "Teams message not sent: $($_.Exception.Message)" }
-    }
-    if ($Notify.SmtpServer -and $Notify.To.Count) {
-        try { & $Mailer $Notify $Subject $Body }
-        catch { $failed += "Mail to $($Notify.To -join ', ') not sent: $($_.Exception.GetBaseException().Message)" }
     }
     $failed
 }

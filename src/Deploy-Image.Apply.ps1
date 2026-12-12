@@ -26,7 +26,7 @@ function Invoke-PcErase([object[]]$Disks, $Hardware, [string]$Root, [string]$Too
     Write-DeployLog 'Every disk is erased. No Windows was installed: turn the PC off.'
 }
 
-function Install-DeployImage([string]$Root, $Answer, [string]$ImagePath, $Settings, $StatusTarget, $Hardware) {
+function Install-DeployImage($Answer, [string]$ImagePath) {
     # 1. Partition: EFI, MSR, Windows, Recovery.
     Set-DeployStatus -Step 'Partitioning the disk' -Percent 8
     $dp = Join-Path $env:TEMP 'diskpart.txt'
@@ -37,27 +37,12 @@ function Install-DeployImage([string]$Root, $Answer, [string]$ImagePath, $Settin
     $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\')
     # The longest step: DISM's percentage maps to 10-70 % overall. The window on this PC follows every few seconds;
     # the dashboard gets a write at most every 15 s (Update-NativeStepStatus).
-    # From the share, at most share.maxDeploysAtOnce PCs copy the image at the same time (Deploy Settings): the
-    # others wait their turn here, so a big batch does not overload the network. Never from a USB stick.
-    $copySlot = $null
-    $maxAtOnce = Get-MaxDeploysAtOnce $settings
-    if ($maxAtOnce -and $statusTarget -and $statusTarget.Local -and $null -eq (Get-ContentDiskNumber $root)) {
-        try {
-            $copySlot = Enter-ImageCopySlot -Folder ([IO.Path]::Combine($statusTarget.Local, 'Slots')) -Max $maxAtOnce -Id "$($Hardware.Serial)" -OnWait {
-                param($Busy)
-                Set-DeployStatus -Step "Waiting for its turn: $Busy PCs are copying the image from the share" -Percent 9
-            }
-            Write-DeployLog "Copying the image now (at most $maxAtOnce PCs at once): $copySlot"
-        } catch { Write-DeployLog "Could not wait for a turn to copy the image, copying now: $($_.Exception.Message)" -Level WARN }
-    }
     Set-DeployStatus -Step 'Applying the image' -Percent 10
-    try {
-        Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList $applyArgs -OnProgress {
-            param($pct)
-            if ($null -ne $pct) { Update-NativeStepStatus -Step "Applying the image: $pct %" -Percent (10 + [int]($pct * 0.6)) }
-            else { Update-NativeStepStatus }
-        }
-    } finally { Exit-ImageCopySlot $copySlot }
+    Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList $applyArgs -OnProgress {
+        param($pct)
+        if ($null -ne $pct) { Update-NativeStepStatus -Step "Applying the image: $pct %" -Percent (10 + [int]($pct * 0.6)) }
+        else { Update-NativeStepStatus }
+    }
 }
 
 function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPackName, $Hardware) {

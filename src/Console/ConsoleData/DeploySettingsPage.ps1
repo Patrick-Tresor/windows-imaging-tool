@@ -111,7 +111,6 @@ function Save-DeploySettingsPage {
         [ordered]@{
             SharePath = "$($o.share.path)"
             ShareUser = "$($o.share.user)"
-            MaxAtOnce = if ($o.share.maxDeploysAtOnce) { [int]$o.share.maxDeploysAtOnce } else { 0 }
             Network = $o.network
             ChecksEnabled = if ($o.checks -and $o.checks.PSObject.Properties['enabled']) { [bool]$o.checks.enabled } else { $true }
             IgnoreDevices = @($o.checks.ignoreDevices | Where-Object { $_ })
@@ -131,24 +130,14 @@ function Save-DeploySettingsPage {
 
     & $set $s.share 'path' $SharePath
     & $set $s.share 'user' $(if ($SharePath) { "$ShareUser".Trim() } else { '' })
-    if ($Options.ContainsKey('MaxAtOnce')) {
-        if ($Options.MaxAtOnce -gt 0) { & $set $s.share 'maxDeploysAtOnce' $Options.MaxAtOnce }
-        else { $s.share.PSObject.Properties.Remove('maxDeploysAtOnce') }
-    }
     if ($Options.ContainsKey('Network')) {
         if ($Options.Network) { & $set $s 'network' $Options.Network }
         else { $s.PSObject.Properties.Remove('network') }
-    }
-    if ($Options.ContainsKey('IgnoreDevices')) {
-        if (-not $s.checks) { & $set $s 'checks' ([pscustomobject]@{}) }
-        & $set $s.checks 'enabled' $true
-        & $set $s.checks 'ignoreDevices' @($Options.IgnoreDevices)
     }
     if ($Options.ContainsKey('Notify')) {
         if ($Options.Notify) { & $set $s 'notify' $Options.Notify }
         else { $s.PSObject.Properties.Remove('notify') }
     }
-    if ($Options.ContainsKey('VersionsToKeep')) { & $set $s 'versionsToKeep' $Options.VersionsToKeep }
     $outOfDate = [bool]$NewPassword -or (& $winpe $s) -ne $oldWinpe
     # When it changed something WinPE reads: a stick built before then turns the Media tab's Check / Update the stick button blue.
     if ($outOfDate) { & $set $s 'winpeChangedAt' (Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fffffff', [Globalization.CultureInfo]::InvariantCulture) }
@@ -228,30 +217,15 @@ function Test-ShareConnection {
 function ConvertTo-NotifySettings {
     <#
     .SYNOPSIS
-        deploy-settings.json "notify" from the Deploy Settings page's boxes (Get-DeployNotifySettings in
-        DeployStatus.psm1 reads it on the PCs). "server:587" in the mail server box gives the port. Problems: what
-        stops it from saving, one short sentence each. Settings is $null when every box is empty.
+        deploy-settings.json "notify" from the Deploy Settings page's Teams box (Get-DeployNotifySettings in
+        DeployStatus.psm1 reads it on the PCs). Problems: what stops it from saving. Settings is $null when the box is
+        empty.
     #>
-    param([string]$Only, [string]$TeamsUrl, [string]$To, [string]$SmtpServer, [string]$From)
-    $TeamsUrl = "$TeamsUrl".Trim(); $To = "$To".Trim(); $SmtpServer = "$SmtpServer".Trim(); $From = "$From".Trim()
+    param([string]$TeamsUrl)
+    $TeamsUrl = "$TeamsUrl".Trim()
     $problems = @()
-    $port = 25
-    if ($SmtpServer -match '^(?<h>[^:\s]+):(?<p>\d{1,5})$') { $SmtpServer = $Matches.h; $port = [int]$Matches.p }
-    $addresses = @($To -split '[;,]' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     if ($TeamsUrl -and $TeamsUrl -notmatch '^https://\S+$') { $problems += 'The Teams webhook must be the https:// link Teams gave you.' }
-    foreach ($a in @($addresses) + @($(if ($From) { $From }))) {
-        if ($a -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { $problems += "$a is not a mail address." }
-    }
-    if ($addresses -and -not $SmtpServer) { $problems += 'Type the mail server that sends the mail.' }
-    if ($SmtpServer -and -not $addresses) { $problems += 'Type who gets the mail (Mail to).' }
-    if ($SmtpServer -and $SmtpServer -notmatch '^[A-Za-z0-9.-]+$') { $problems += "The mail server must be a name like smtp.boreal.local, not $SmtpServer." }
-    $settings = $null
-    if ($TeamsUrl -or $addresses -or $SmtpServer -or $From) {
-        $settings = [pscustomobject][ordered]@{
-            only = $(if ($Only -eq 'all') { 'all' } else { 'problems' })
-            teamsWebhook = $TeamsUrl; to = ($addresses -join '; '); smtpServer = $SmtpServer; smtpPort = $port; from = $From
-        }
-    }
+    $settings = if ($TeamsUrl) { [pscustomobject]@{ teamsWebhook = $TeamsUrl } } else { $null }
     [pscustomobject]@{ Settings = $settings; Problems = @($problems) }
 }
 

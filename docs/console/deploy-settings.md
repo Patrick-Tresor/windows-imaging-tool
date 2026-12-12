@@ -15,7 +15,7 @@ top bar). **Change...** picks another one and applies at once, without **Save** 
 
 ## 1. Network share and account
 
-One card for the server and the account:
+One card for the server, the account and the wired network:
 
 - **Share**: the content root on your server, left empty for USB sticks only. The Computers tab and the
   network boot image need it; with a share, every PC, USB ones too, reports to its `Status` folder for the
@@ -24,41 +24,33 @@ One card for the server and the account:
   too): type its password in the console (saved encrypted in `deploy-settings.json`, like the answer files'
   passwords, no password file) and click **Test connection** to check the sign-in and that the Dashboard's
   `Status` folder can be written.
-
-## 2. More settings
-
-Folded by default: settings most sites never change.
-
-- **PCs at once**: how many PCs may copy the image from the share at the same time (empty = no limit). The
-  others wait their turn in WinPE (**Waiting for its turn** on the PC and the Dashboard), so a big batch does
-  not overload the network; a turn held over 2 hours (a PC that lost power) is freed. USB deploys never wait.
 - **Wired network sign-in (802.1X)**: for switch ports that only let a PC through once it signs in (Windows
   does it with a Group Policy wired profile; a PC in WinPE gets a restricted address where only DNS answers).
-  WinPE starts Wired AutoConfig (`WinPE-Dot3Svc`, in every boot image), signs in with the section 1 account
-  (PEAP with MS-CHAP v2), renews DHCP, then maps the share. Enter the exact RADIUS server DNS names and the
-  trusted root CA's 40-digit certificate thumbprint. The build puts that CA in the boot image (WinPE has almost no
+  WinPE starts Wired AutoConfig (`WinPE-Dot3Svc`, in every boot image), signs in with the account above
+  (PEAP with MS-CHAP v2), renews DHCP, then maps the share. Enter the exact **RADIUS servers** DNS names and the
+  trusted **Root CA**'s 40-digit certificate thumbprint. The build puts that CA in the boot image (WinPE has almost no
   root certificates of its own): from `config/wired-root.cer` in the content root when it is there, otherwise from
   the building PC's Trusted Root certificates (a domain PC already has the enterprise CA). If neither has it, the
   build stops and says so. The certificate must match the thumbprint.
   Leave both boxes empty to sign in without checking the server, the same as the network's Group Policy wired
   profile; filling only one of them is refused. Save the settings and rebuild existing boot media before
   using it on ports that require 802.1X. `Deploy.log` shows the sign-in results.
-- **Earlier image versions**: **Versions to keep** is how many of the newest earlier versions each image keeps
-  in `Images\Previous` (empty = keep them all). Older ones are deleted when a capture, update or rollback next
-  replaces the image; versions an answer file is pinned to are never deleted (see
-  [Image versions and rollback](images.md#image-versions-and-rollback)).
-- **Checks after deploy**: they always run; only the devices to ignore are set here (see
-  [Post-deploy checks](dashboard.md#post-deploy-checks)).
-- **Message when a deploy ends**: one **Tell me** setting for every message about a finished deploy.
-  **On this PC** (the default): a Windows notification and a flashing taskbar button while the console is
-  open and not showing the Dashboard; click it to open the Dashboard on that PC. **Nowhere** turns that off
-  (a choice of this console PC only, kept in `console.json`). **On this PC, and in Teams or by mail** also
-  shows the boxes below: each PC sends one message to a Teams channel (a Workflows "Post to a
-  channel when a webhook request is received" link) and/or by mail (a relay that takes mail from the PCs
-  without a password, `server` or `server:587`), for **Problems only** (failed, not ready, warnings) or
-  **Every deploy**. The message is the first lines of `DeployResult.txt`: the PC, the verdict and one line per
-  part. First boot sends it; a deploy that fails in WinPE sends its error from there. **Send a test** sends
-  one from the console PC. A message that can't be sent is a line in the log, never a failed deploy.
+
+## 2. More settings
+
+Folded by default.
+
+- **Message when a deploy fails**: this console PC always shows a Windows notification and flashes its taskbar
+  button when a deploy ends while the console is open and not showing the Dashboard; click it to open the
+  Dashboard on that PC. Add a **Teams webhook** (a Workflows "Post to a channel when a webhook request is
+  received" link) and each PC also sends one message to that channel when its deploy fails, is not ready or has
+  warnings. The message is the first lines of `DeployResult.txt`: the PC, the verdict and one line per part.
+  First boot sends it; a deploy that fails in WinPE sends its error from there. **Send a test** sends one from
+  the console PC. A message that can't be sent is a line in the log, never a failed deploy.
+
+Removed on 2026-12-12 to keep the page short: **PCs at once** (no limit now), **Ignore devices** for the driver
+check (a driver problem is only a warning), mail messages, and **Versions to keep**: each image keeps its
+newest 2 earlier versions (see [Image versions and rollback](images.md#image-versions-and-rollback)).
 
 ## The content root
 
@@ -76,7 +68,7 @@ Tasks\         Set-Wallpaper\task.json + script.ps1, ... (scripts answer files r
 config\        deploy-settings.json, driver-catalog.json, secrets\ (answer-key.txt)
 Logs\          one log per deployed PC or capture; Erase\ the erase reports
 Reports\       Drivers\<serial>.json: which drivers each deployed PC got (for the Driver Library)
-Status\        <serial>.json + <serial>.log per PC, for the Dashboard; Slots\ for PCs at once
+Status\        <serial>.json + <serial>.log per PC, for the Dashboard
 Boot\          boot.wim + boot.json: the network boot image
 Reimage\       <serial>.json per PC waiting to be reimaged, Started\ for the ones WinPE took
 ```

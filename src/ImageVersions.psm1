@@ -167,24 +167,11 @@ function Get-ImageVersionUsage {
     }.GetNewClosure()
 }
 
-function Get-VersionsToKeep {
-    # How many earlier versions to keep of each image: versionsToKeep in deploy-settings.json, else 0 (keep all).
-    # One number for every image, set on Deploy Settings > More settings. (An older per-image Images\<name>.versions.json is
-    # no longer read.)
-    # Keep the obsolete parameter out of completion while old callers move to the content-root setting.
-    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(DontShow=$true)][string]$ImagePath)
-    $settingsPath = Join-Path (Join-Path $ContentRoot 'config') 'deploy-settings.json'
-    if (-not (Test-Path -LiteralPath $settingsPath)) { return 0 }
-    $settings = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
-    if ($settings.PSObject.Properties['versionsToKeep']) { [int]$settings.versionsToKeep } else { 0 }
-}
-
 function Invoke-ImageVersionRetention {
-    # Deletes the oldest unpinned versions beyond the newest N (N from Get-VersionsToKeep unless -Keep is given).
-    # Versions an answer file is pinned to, and -Protect (e.g. the version just rolled back to), are never deleted.
-    # Returns the versions deleted.
-    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ImagePath, [int]$Keep = -1, [string[]]$Protect = @())
-    if ($Keep -lt 0) { $Keep = Get-VersionsToKeep -ContentRoot $ContentRoot }
+    # Deletes the oldest unpinned versions beyond the newest 2 (fixed since 2026-12-12, Patrick: one setting fewer; the
+    # old versionsToKeep in deploy-settings.json is no longer read). Versions an answer file is pinned to, and -Protect
+    # (e.g. the version just rolled back to), are never deleted. Returns the versions deleted.
+    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ImagePath, [int]$Keep = 2, [string[]]$Protect = @())
     if ($Keep -le 0) { return @() }
     $pinned = @((Get-ImageVersionUsage -ContentRoot $ContentRoot -ImageName (Split-Path $ImagePath -Leaf)).Keys) + $Protect
     $old = @(Get-ImageVersionsToPrune -ImagePath $ImagePath -Keep $Keep -Pinned $pinned)
@@ -406,5 +393,5 @@ function Publish-CapturedImage {
 
 Export-ModuleMember -Function Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
     Save-ImageVersion, Restore-ImageVersion, Remove-ImageVersion, Get-ImageVersionsToPrune,
-    Get-ImageVersionUsage, Get-VersionsToKeep, Invoke-ImageVersionRetention,
+    Get-ImageVersionUsage, Invoke-ImageVersionRetention,
     Test-ImageHardLinks
