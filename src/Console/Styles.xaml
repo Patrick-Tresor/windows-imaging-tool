@@ -444,14 +444,19 @@
     </Setter>
   </Style>
 
-  <!-- A list's Status text: green when Ready, amber when ready with a note, red for a problem. -->
+  <!-- A list's Status text as a tinted tag: green when Ready, amber when ready with a note, red for a problem. -->
   <Style x:Key="StatusText" TargetType="TextBlock">
     <Setter Property="Foreground" Value="{StaticResource ErrorBrush}"/>
+    <Setter Property="Background" Value="{StaticResource ErrorSoftBrush}"/>
+    <Setter Property="Padding" Value="7,2"/>
+    <Setter Property="HorizontalAlignment" Value="Left"/>
     <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
     <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
     <Style.Triggers>
-      <DataTrigger Binding="{Binding Status}" Value="Ready"><Setter Property="Foreground" Value="{StaticResource SuccessBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></DataTrigger>
-      <DataTrigger Binding="{Binding Status}" Value="Ready (no detection)"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger>
+      <DataTrigger Binding="{Binding Status}" Value="Ready"><Setter Property="Foreground" Value="{StaticResource SuccessBrush}"/><Setter Property="Background" Value="{StaticResource SuccessSoftBrush}"/></DataTrigger>
+      <DataTrigger Binding="{Binding Status}" Value="Ready (no detection)"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/><Setter Property="Background" Value="{StaticResource WarningSoftBrush}"/></DataTrigger>
+      <DataTrigger Binding="{Binding Status}" Value=""><Setter Property="Background" Value="Transparent"/></DataTrigger>
+      <DataTrigger Binding="{Binding Status}" Value="{x:Null}"><Setter Property="Background" Value="Transparent"/></DataTrigger>
     </Style.Triggers>
   </Style>
 
@@ -841,6 +846,16 @@
         </Setter>
       </Trigger>
     </Style.Triggers>
+  </Style>
+
+  <!-- The column a row is known by (Name, Model, Computer): set a weight heavier than the rest of the row. -->
+  <Style x:Key="KeyCell" TargetType="TextBlock">
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <!-- A page's main action, at the right end of its title row (beside the filter box when it has one). -->
+  <Style x:Key="HeaderAction" TargetType="Button" BasedOn="{StaticResource Primary}">
+    <Setter Property="Margin" Value="12,0,0,4"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
   </Style>
 
   <!-- Text -->

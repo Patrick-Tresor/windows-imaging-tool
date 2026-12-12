@@ -22,6 +22,8 @@
             <Border x:Name="Tile" Padding="10,6" CornerRadius="5" BorderThickness="1"
                     Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}">
               <StackPanel>
+                <!-- A stripe in the colour of what the tile counts. -->
+                <Border x:Name="Stripe" Height="3" Margin="-10,-6,-10,6" CornerRadius="5,5,0,0" Background="{DynamicResource LineBrush}"/>
                 <TextBlock x:Name="Count" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
                            Text="{Binding Path=(AutomationProperties.ItemStatus), RelativeSource={RelativeSource TemplatedParent}}"/>
                 <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource BodyBrush}" TextTrimming="CharacterEllipsis"
@@ -29,6 +31,10 @@
               </StackPanel>
             </Border>
             <ControlTemplate.Triggers>
+              <Trigger Property="Content" Value="Deploying"><Setter TargetName="Stripe" Property="Background" Value="{DynamicResource AccentBrush}"/></Trigger>
+              <Trigger Property="Content" Value="Succeeded"><Setter TargetName="Stripe" Property="Background" Value="{DynamicResource SuccessBrush}"/></Trigger>
+              <Trigger Property="Content" Value="With warnings"><Setter TargetName="Stripe" Property="Background" Value="{DynamicResource WarningBrush}"/></Trigger>
+              <Trigger Property="Content" Value="Need attention"><Setter TargetName="Stripe" Property="Background" Value="{DynamicResource ErrorBrush}"/></Trigger>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Tile" Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
                 <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource ControlBorderHoverBrush}"/>
@@ -117,16 +123,16 @@
       <TabItem x:Name="TabImages" Header="Images" Tag="&#xEDA2;" AutomationProperties.HelpText="Prepare">
         <DockPanel>
           <StackPanel DockPanel.Dock="Top">
-            <TextBlock Style="{StaticResource SectionTitle}" Text="Golden images"/>
+            <DockPanel>
+              <Button x:Name="BtnCapture" DockPanel.Dock="Right" Content="Capture new image..." Style="{StaticResource HeaderAction}"/>
+              <TextBlock Style="{StaticResource SectionTitle}" Text="Golden images"/>
+            </DockPanel>
             <TextBlock Style="{StaticResource HelpHint}" Text="The Windows images PCs are deployed with. Right-click an image to update it or see its versions. &#x24D8;"
                        ToolTip="Images in the content root's Images folder. Capture new image prepares a reference machine (ideally a VM) and captures it. Right-click an image: Update image adds the latest Windows updates without capturing it again, Versions keeps a copy, rolls back or deletes old ones (double-click opens it too), Open the log shows its last capture or update. Answer files choose which image a PC gets."/>
           </StackPanel>
-          <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
-            <Button x:Name="BtnCapture" Content="Capture new image..." Style="{StaticResource Primary}"/>
-          </StackPanel>
           <DataGrid x:Name="GridImages" IsReadOnly="True">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*"/>
+              <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" ElementStyle="{StaticResource KeyCell}"/>
               <DataGridTextColumn Header="Used by" Binding="{Binding UsedBy}" Width="2*"/>
               <DataGridTextColumn Header="Size (GB)" Binding="{Binding SizeGB}" Width="90"/>
               <DataGridTextColumn Header="Earlier versions" Binding="{Binding Versions}" Width="110"/>
@@ -152,16 +158,14 @@
           <DockPanel MinHeight="440" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
             <StackPanel DockPanel.Dock="Top">
               <DockPanel>
+                <Button x:Name="BtnDriverImport" DockPanel.Dock="Right" Content="Add a pack..." Style="{StaticResource HeaderAction}"
+                        ToolTip="From Dell, HP or Lenovo (search by model, SKU or machine type, then download), or a pack you already have: an extracted folder, a .cab (Dell, Lenovo) or a .zip"/>
                 <TextBox x:Name="TxtFilterDrivers" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4"
                          ToolTip="Type to keep only the rows that contain the text (any column, case-insensitive). Press Esc to clear."/>
                 <TextBlock Style="{StaticResource SectionTitle}" Text="Driver library"/>
               </DockPanel>
               <TextBlock Style="{StaticResource HelpHint}" Text="Each row maps a PC model to its driver folder. Edits save by themselves; right-click a row to remove it. &#x24D8;"
                          ToolTip="The deploy matches SKU first, then Lenovo machine type, then exact model, then model pattern (wildcards allowed). Run Get-HardwareIdentity in WinPE to see a PC's values. Type in a cell to change it: the row is saved when you press Enter or click another row. Right-click a row (or press Delete) to remove it; the driver files stay on disk. Add a pack... downloads one from Dell, HP or Lenovo, or adds one you already have."/>
-              <StackPanel Orientation="Horizontal" Margin="0,4,0,10">
-                <Button x:Name="BtnDriverImport" Content="Add a pack..." Margin="0" Style="{StaticResource Primary}"
-                        ToolTip="From Dell, HP or Lenovo (search by model, SKU or machine type, then download), or a pack you already have: an extracted folder, a .cab (Dell, Lenovo) or a .zip"/>
-              </StackPanel>
               <!-- Driver packs in the library that their maker has replaced with a newer one (Patrick, 2026-12-05: tell me
                    so I can click Update). Hidden when there are none. -->
               <Border x:Name="BdrDriverUpdates" Visibility="Collapsed" Margin="0,0,0,10" Padding="12,8" Background="{DynamicResource InfoSoftBrush}" BorderBrush="{DynamicResource InfoLineBrush}" BorderThickness="1" CornerRadius="8">
@@ -176,7 +180,7 @@
             <DataGrid x:Name="GridDrivers" CanUserAddRows="True" CanUserDeleteRows="False">
               <DataGrid.Columns>
                 <DataGridTextColumn Header="Maker" Binding="{Binding Maker}" Width="90"/>
-                <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="2*"/>
+                <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="2*" ElementStyle="{StaticResource KeyCell}"/>
                 <DataGridTextColumn Header="SKU" Binding="{Binding Sku}" Width="70"/>
                 <DataGridTextColumn Header="Machine type" Binding="{Binding MachineType}" Width="100"/>
                 <DataGridTextColumn Header="Model pattern" Binding="{Binding ModelPattern}" Width="*"/>
@@ -196,6 +200,7 @@
         <DockPanel>
           <StackPanel DockPanel.Dock="Top">
             <DockPanel>
+              <Button x:Name="BtnAppNew" DockPanel.Dock="Right" Content="New..." Style="{StaticResource HeaderAction}"/>
               <TextBox x:Name="TxtFilterLibrary" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,4"
                        ToolTip="Type to keep only the rows that contain the text (any column, case-insensitive). Press Esc to clear."/>
               <TextBlock Style="{StaticResource SectionTitle}" Text="Applications and tasks"/>
@@ -203,15 +208,12 @@
             <TextBlock Style="{StaticResource HelpHint}" Text="Installers and scripts the answer files pick from. Double-click to edit; right-click to edit or delete. &#x24D8;"
                        ToolTip="Applications: an installer with its silent command, detection rules and the PCs it is for, installed at first boot. Tasks: scripts to run during or after a deployment (PowerShell, batch or a program) with arguments, timeout and success exit codes; POSTIMAGE and FIRSTBOOT runs are logged in C:\Windows\Temp\Task-&lt;name&gt;.log on the PC. Answer files pick which ones each PC gets. New... adds an application (from installer files you have, or found in Microsoft's winget catalog: the PC then downloads it from the publisher at install) or a task."/>
           </StackPanel>
-          <WrapPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
-            <Button x:Name="BtnAppNew" Content="New..." Style="{StaticResource Primary}"/>
-          </WrapPanel>
           <!-- The selected row's details; shown only while a row is selected, in red when it has a problem. -->
           <TextBox x:Name="TxtLibIssues" DockPanel.Dock="Bottom" MaxHeight="90" Margin="0,10,0,0" IsReadOnly="True" Visibility="Collapsed"
                    TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"/>
           <DataGrid x:Name="GridLibrary" IsReadOnly="True">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*"/>
+              <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" ElementStyle="{StaticResource KeyCell}"/>
               <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" Width="90"/>
               <DataGridTextColumn Header="Runs" Binding="{Binding Runs}" Width="120"/>
               <DataGridTextColumn Header="Details" Binding="{Binding Detail}" Width="2*"/>
@@ -227,19 +229,19 @@
       <TabItem x:Name="TabAnswers" Header="Answer Files" Tag="&#xE8A5;">
         <DockPanel>
           <StackPanel DockPanel.Dock="Top">
-            <TextBlock Style="{StaticResource SectionTitle}" Text="Answer files"/>
+            <DockPanel>
+              <Button x:Name="BtnAnswerNew" DockPanel.Dock="Right" Content="New..." Style="{StaticResource HeaderAction}"/>
+              <TextBlock Style="{StaticResource SectionTitle}" Text="Answer files"/>
+            </DockPanel>
             <TextBlock Style="{StaticResource HelpHint}" Text="One deployment profile each. Double-click to edit; right-click to edit or delete. &#x24D8;"
                        ToolTip="An answer file is one deployment profile: image, applications, regional settings, computer naming, domain join, tasks and BitLocker. The PC picks one at boot, and the Computers tab picks one for each reimage. Passwords are saved in the answer file, encrypted; the key stays in config\secrets. Delete (right-click or the Delete key) asks first; its image and applications stay."/>
-          </StackPanel>
-          <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
-            <Button x:Name="BtnAnswerNew" Content="New..." Style="{StaticResource Primary}"/>
           </StackPanel>
           <!-- Shown only while the selected answer file has a problem. -->
           <TextBox x:Name="TxtAnswerIssues" DockPanel.Dock="Bottom" MaxHeight="90" Margin="0,10,0,0" IsReadOnly="True" Visibility="Collapsed"
                    TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" Foreground="{DynamicResource ErrorBrush}"/>
           <DataGrid x:Name="GridAnswers" IsReadOnly="True">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*"/>
+              <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" ElementStyle="{StaticResource KeyCell}"/>
               <DataGridTextColumn Header="Mode" Binding="{Binding Mode}" Width="90"/>
               <DataGridTextColumn Header="Image" Binding="{Binding Image}" Width="2*"/>
               <DataGridTextColumn Header="Apps" Binding="{Binding Apps}" Width="50"/>
@@ -350,7 +352,7 @@
             </StackPanel>
             <DataGrid x:Name="GridComputers" IsReadOnly="True" SelectionMode="Extended" MinHeight="100">
               <DataGrid.Columns>
-                <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="120"/>
+                <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="120" ElementStyle="{StaticResource KeyCell}"/>
                 <DataGridTextColumn Header="IP address" Binding="{Binding IpAddress}" Width="120"/>
                 <DataGridTextColumn Header="OU" Binding="{Binding OUPath}" Width="*"/>
                 <DataGridTextColumn Header="Operating system" Binding="{Binding OperatingSystem}" Width="*"/>
@@ -431,7 +433,7 @@
                   </Style>
                 </DataGrid.RowStyle>
                 <DataGrid.Columns>
-                  <DataGridTextColumn Header="Computer" Binding="{Binding ComputerName}" Width="120"/>
+                  <DataGridTextColumn Header="Computer" Binding="{Binding ComputerName}" Width="120" ElementStyle="{StaticResource KeyCell}"/>
                   <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="*"/>
                   <DataGridTextColumn Header="IP" Binding="{Binding IpAddress}" Width="100"/>
                   <DataGridTextColumn Header="Last seen" Binding="{Binding LastSeenText}" Width="100"/>
@@ -560,33 +562,45 @@
                  console sign in with, and the domain controller the Computers tab reads. -->
             <Expander x:Name="ExpSettingsShare" Style="{StaticResource SettingsSection}">
               <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="Network share and account"/></Expander.Header>
-              <StackPanel>
-                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6" Text="The content root on your server. Network boot and the Computers tab load from it, and every PC reports its progress to its Status folder for the Dashboard (a USB stick still deploys from the stick). Leave it empty to use USB sticks only."/>
-                <Grid>
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                  <Label Content="Share"/>
-                  <TextBox x:Name="TxtSharePath" Grid.Column="1" ToolTip="For example \\SERVER01\Deploy."/>
-                </Grid>
-                <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0" Text="After the restart, Windows reports as the computer account: give Domain Computers Modify on the share's Status folder, or the PC shows Stalled after first boot."/>
-                <StackPanel x:Name="PnlShareAccount">
-                  <TextBlock Style="{StaticResource Hint}" Margin="0,12,0,6" Text="An account that can read the share (and write to its Status folder). Leave it empty if the share allows guests. The password is saved encrypted (AES-256) in deploy-settings.json, like the answer files' passwords: there is no password file."/>
+              <!-- Two rows, each with what it is for on the left and its boxes on the right (2026-12-12 redesign). -->
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="20"/><RowDefinition/></Grid.RowDefinitions>
+                <StackPanel>
+                  <TextBlock FontWeight="SemiBold" Text="Content share"/>
+                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="The content root on your server. Network boot and the Computers tab load from it, and every PC reports its progress to its Status folder for the Dashboard (a USB stick still deploys from the stick). Leave it empty to use USB sticks only."/>
+                </StackPanel>
+                <StackPanel Grid.Column="2">
                   <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Label Content="Share"/>
+                    <TextBox x:Name="TxtSharePath" Grid.Column="1" ToolTip="For example \\SERVER01\Deploy."/>
+                  </Grid>
+                  <TextBlock Style="{StaticResource Hint}" Margin="100,8,0,0" Text="After the restart, Windows reports as the computer account: give Domain Computers Modify on the share's Status folder, or the PC shows Stalled after first boot."/>
+                </StackPanel>
+                <Border Grid.Row="1" Grid.ColumnSpan="3" Height="1" VerticalAlignment="Center" Background="{DynamicResource LineBrush}"/>
+                <StackPanel Grid.Row="2">
+                  <TextBlock FontWeight="SemiBold" Text="Account"/>
+                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="An account that can read the share (and write to its Status folder). Leave it empty if the share allows guests. The password is saved encrypted (AES-256) in deploy-settings.json, like the answer files' passwords: there is no password file."/>
+                </StackPanel>
+                <StackPanel x:Name="PnlShareAccount" Grid.Row="2" Grid.Column="2">
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
                     <Label Content="Account"/>
-                    <TextBox x:Name="TxtShareUser" Grid.Column="1" Width="320" HorizontalAlignment="Left" ToolTip="CORP\svc-deploy or svc-deploy@corp.example.com"/>
+                    <TextBox x:Name="TxtShareUser" Grid.Column="1" MaxWidth="320" HorizontalAlignment="Stretch" ToolTip="CORP\svc-deploy or svc-deploy@corp.example.com"/>
                     <Label Grid.Row="2" Content="Password"/>
-                    <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
-                      <PasswordBox x:Name="PwdShare" Width="320" Padding="4,3" VerticalContentAlignment="Center"/>
-                      <TextBlock x:Name="TxtSharePwState" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource MutedBrush}"/>
-                    </StackPanel>
+                    <DockPanel Grid.Row="2" Grid.Column="1">
+                      <TextBlock x:Name="TxtSharePwState" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource MutedBrush}"/>
+                      <PasswordBox x:Name="PwdShare" MaxWidth="320" HorizontalAlignment="Stretch" Padding="4,3" VerticalContentAlignment="Center"/>
+                    </DockPanel>
                     <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal">
                       <Button x:Name="BtnShareTest" Content="Test connection"/>
-                      <TextBlock x:Name="TxtShareTest" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="560"/>
+                      <TextBlock x:Name="TxtShareTest" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="360"/>
                     </StackPanel>
                   </Grid>
                 </StackPanel>
-              </StackPanel>
+              </Grid>
             </Expander>
 
             <!-- 4. Settings few people change, together and folded (Patrick, 2026-12-06). -->
