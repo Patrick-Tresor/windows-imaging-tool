@@ -232,7 +232,7 @@ $ui.LstSettingsNav.Add_SelectionChanged({ Invoke-Safely {
     if (-not $item) { return }
     $target = $window.FindName("$($item.Tag)")
     if (-not $target) { return }
-    if ($target -ne $ui.ExpSettingsShare) { $ui.ExpSettingsMore.IsExpanded = $true } else { $ui.ExpSettingsShare.IsExpanded = $true }
+    if ($target -is [Windows.Controls.Expander]) { $target.IsExpanded = $true } else { $ui.ExpSettingsMore.IsExpanded = $true }
     $window.UpdateLayout()
     $target.BringIntoView([Windows.Rect]::new(0, 0, 1, 400))
 } })

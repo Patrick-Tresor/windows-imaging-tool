@@ -18,10 +18,10 @@ by itself once nothing is left; a failed job, or one with a failed row (such as 
 it again after you close it.
 
 The window has a dark side bar on the left: the logo and version at the top, the pages with an
-icon each in three groups (Prepare, Deploy, Settings), and at the bottom the **content root** with
-**Browse...** and **Open** (plus **Show progress** while a job runs). The page shows on a white card
-on the right, with a status line under it. Pick a **content root** (a local folder, the USB `DEPLOY` volume, or
-the share) with **Browse...**; a new folder gets the content folders right away. Each tab
+icon each in three groups (Prepare, Deploy, Settings). A slim bar over the page shows its name (plus
+**Show progress** while a job runs), with a status line under the page. Pick the **content root** (a local folder,
+the USB `DEPLOY` volume, or the share) on **Deploy Settings** > **Content root** with **Change...**; a new folder
+gets the content folders right away. Each tab
 reloads when you open it, so there are no Refresh buttons.
 The long lists (drivers, apps and tasks, computers, the dashboard) have a **Filter rows**
 search box beside the page title: type to keep only the rows that contain the text (any column, case-insensitive); empty (or Esc in the box) shows all again.

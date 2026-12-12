@@ -1,5 +1,5 @@
-# Admin console, the content root bar at the top (dot-sourced into ImagingConsole.ps1, so it shares its scope):
-# Show progress, Open and Browse... (which makes a new folder a content root).
+# Admin console: the top bar's Show progress, and the content root on Deploy Settings (dot-sourced into
+# ImagingConsole.ps1, so it shares its scope): Open and Change... (which makes a new folder a content root).
 
 $ui.BtnShowProgress.Add_Click({ Invoke-Safely { Show-ProgressWindows } })
 

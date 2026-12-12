@@ -16,7 +16,7 @@ PowerShell.
 ## First image, first stick, first deploy
 
 1. **Open the console.** Download this repository (Code > Download ZIP, then extract it) and double-click
-   `ImagingConsole.cmd`. Click **Browse...** at the bottom of the side bar and pick the content root; a new
+   `ImagingConsole.cmd`. On **Deploy Settings** > **Content root**, click **Change...** and pick the folder; a new
    folder gets its content folders at once. After an update, download the zip again.
 2. **Capture the image.** Prepare the reference VM as [docs/REFERENCE-PC.md](docs/REFERENCE-PC.md) says, then
    on the **Images** tab click **Capture new image...** and follow the wizard

@@ -152,7 +152,7 @@ function Invoke-ConsoleButton($Button) {
 function Invoke-HomeGo([string]$Go) {
     # Home's links and buttons: open a page, or run that page's own button.
     switch ($Go) {
-        'root'      { Invoke-ConsoleButton $ui.BtnBrowseRoot }
+        'root'      { $ui.Tabs.SelectedItem = $ui.TabSettings; Invoke-ConsoleButton $ui.BtnBrowseRoot }
         'capture'   { $ui.Tabs.SelectedItem = $ui.TabImages; Invoke-ConsoleButton $ui.BtnCapture }
         'images'    { $ui.Tabs.SelectedItem = $ui.TabImages }
         'answers'   { $ui.Tabs.SelectedItem = $ui.TabAnswers }
