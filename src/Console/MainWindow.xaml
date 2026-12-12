@@ -832,7 +832,7 @@
                 <StackPanel Grid.Column="2">
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <Label Content="Teams webhook"/>
+                    <Label Content="Teams link"/>
                     <TextBox x:Name="TxtNotifyTeams" Grid.Column="1"
                              ToolTip="In Teams: the channel's ... menu > Workflows > 'Post to a channel when a webhook request is received', then copy its URL here. Empty: no Teams message."/>
                   </Grid>
