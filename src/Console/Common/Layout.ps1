@@ -261,16 +261,6 @@ Add-RowDetails -DataGrid $ui.GridAnswers -Panel $ui.PnlAnswerDetails -Keep 'Imag
 }
 Add-RowDetails -DataGrid $ui.GridComputers -Panel $ui.PnlComputerDetails -Keep 'IP address', 'Last seen', 'Agent'
 
-# Deploy Settings: the section list on the left scrolls the page to a section, unfolding More settings when needed.
-$ui.LstSettingsNav.Add_SelectionChanged({ Invoke-Safely {
-    $item = $ui.LstSettingsNav.SelectedItem
-    if (-not $item) { return }
-    $target = $window.FindName("$($item.Tag)")
-    if (-not $target) { return }
-    if ($target -is [Windows.Controls.Expander]) { $target.IsExpanded = $true } else { $ui.ExpSettingsMore.IsExpanded = $true }
-    $window.UpdateLayout()
-    $target.BringIntoView([Windows.Rect]::new(0, 0, 1, 400))
-} })
 
 #region Pages: the page that opens fades in and rises a few pixels
 

@@ -711,18 +711,6 @@
             <TextBlock x:Name="TxtSettingsProblem" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{DynamicResource ErrorBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
           </DockPanel>
         </Border>
-        <!-- The sections of the page: a click scrolls to one (and unfolds it). 2026-12-12 layout, Common\Layout.ps1. -->
-        <Border DockPanel.Dock="Left" Width="180" Margin="0,0,16,0" Padding="0,46,0,0">
-          <ListBox x:Name="LstSettingsNav" Background="Transparent" BorderThickness="0" AutomationProperties.Name="Settings sections">
-            <ListBoxItem Content="Content root" Tag="ExpSettingsRoot" Padding="10,7"/>
-            <ListBoxItem Content="Network share and account" Tag="ExpSettingsShare" Padding="10,7"/>
-            <ListBoxItem Content="PCs at once" Tag="HdSetAtOnce" Padding="10,7"/>
-            <ListBoxItem Content="Wired network sign-in" Tag="HdSetWired" Padding="10,7"/>
-            <ListBoxItem Content="Earlier image versions" Tag="HdSetVersions" Padding="10,7"/>
-            <ListBoxItem Content="Checks after deploy" Tag="HdSetChecks" Padding="10,7"/>
-            <ListBoxItem Content="Message when a deploy ends" Tag="HdSetNotify" Padding="10,7"/>
-          </ListBox>
-        </Border>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,16,0">
             <StackPanel.Resources>
@@ -823,7 +811,7 @@
               <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="More settings"/></Expander.Header>
               <StackPanel>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,4" Text="Settings most sites never change: how many PCs copy the image at once, wired network sign-in, earlier image versions to keep, the driver check, and messages when a deploy ends."/>
-                <TextBlock x:Name="HdSetAtOnce" Style="{StaticResource SubHead}" Text="PCs at once"/>
+                <TextBlock Style="{StaticResource SubHead}" Text="PCs at once"/>
                 <!-- At most this many PCs copy the image from the share at once; the others wait their turn in WinPE. -->
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -832,7 +820,7 @@
                            ToolTip="How many PCs may copy the image from the share at the same time. The others wait their turn in WinPE, so a big batch does not overload the network. Empty: no limit."/>
                   <TextBlock Grid.Column="2" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0" Text="copy the image from the share at the same time; the others wait their turn. Empty: no limit."/>
                 </Grid>
-                <TextBlock x:Name="HdSetWired" Style="{StaticResource SubHead}" Text="Wired network sign-in"/>
+                <TextBlock Style="{StaticResource SubHead}" Text="Wired network sign-in"/>
                 <CheckBox x:Name="ChkNetworkSignIn" Margin="0" Content="Sign in to the wired network with this account (802.1X)"/>
                 <StackPanel Margin="0,4,0,0" IsEnabled="{Binding IsChecked, ElementName=ChkNetworkSignIn}">
                   <TextBlock Style="{StaticResource Hint}" Text="PEAP verifies the RADIUS server against these names and the trusted root certificate. Rebuild the media after changing this setting."/>
@@ -841,7 +829,7 @@
                   <Label Content="Root CA thumbprint"/>
                   <TextBox x:Name="TxtRadiusRootThumbprint" ToolTip="The trusted root CA's 40-digit SHA-1 certificate thumbprint. The build adds that CA to WinPE from config\wired-root.cer or this PC&apos;s Trusted Root certificates. Empty with no server names: no server check."/>
                 </StackPanel>
-                <TextBlock x:Name="HdSetVersions" Style="{StaticResource SubHead}" Text="Earlier image versions"/>
+                <TextBlock Style="{StaticResource SubHead}" Text="Earlier image versions"/>
                 <!-- versionsToKeep in deploy-settings.json, one number for every image (it was in the Versions window until 2026-12-08, Patrick). -->
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -850,7 +838,7 @@
                            ToolTip="How many of the newest earlier versions each image keeps in Images\Previous. Older ones are deleted when a capture, update or rollback next replaces the image. Versions an answer file uses are never deleted. Empty or 0: keep them all."/>
                   <TextBlock Grid.Column="2" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0" Text="newest earlier versions of each image; older ones go at the next capture or update. Empty: keep all."/>
                 </Grid>
-                <TextBlock x:Name="HdSetChecks" Style="{StaticResource SubHead}" Text="Checks after deploy"/>
+                <TextBlock Style="{StaticResource SubHead}" Text="Checks after deploy"/>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,8"
                            Text="At the end of first boot, every PC checks its name, domain join, applications, device drivers and BitLocker, and the result shows on the Dashboard (BitLocker and driver problems are warnings)."/>
                 <Grid>
@@ -859,7 +847,7 @@
                   <TextBox x:Name="TxtCheckIgnore" Grid.Column="1"
                            ToolTip="Device names or ids to leave out of the driver check, separated by semicolons. Wildcards work, for example *Smart Card*; PCI\VEN_8086&amp;DEV_9D3A*"/>
                 </Grid>
-                <TextBlock x:Name="HdSetNotify" Style="{StaticResource SubHead}" Text="Message when a deploy ends"/>
+                <TextBlock Style="{StaticResource SubHead}" Text="Message when a deploy ends"/>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
                            Text="One setting for every message about a finished deploy, so nobody has to watch the Dashboard."/>
                 <Grid Margin="0,0,0,8">
