@@ -219,7 +219,7 @@ function Show-RowDetails($Grid) {
 
 # The lists with a details panel. Their right-click menus were made by their tabs, loaded before this file.
 # Images show as cards with their own buttons (Tabs\Images.ps1), no details panel.
-Add-RowDetails -DataGrid $ui.GridDrivers -Panel $ui.PnlDriverDetails -Keep 'Maker', 'Status'
+Add-RowDetails -DataGrid $ui.GridDrivers -Panel $ui.PnlDriverDetails -Keep 'Maker', 'Model', 'Status'
 Add-RowDetails -DataGrid $ui.GridLibrary -Panel $ui.PnlLibraryDetails -Keep 'Kind', 'Status'
 Add-RowDetails -DataGrid $ui.GridAnswers -Panel $ui.PnlAnswerDetails -Keep 'Image', 'Status' -Extra {
     param($row)

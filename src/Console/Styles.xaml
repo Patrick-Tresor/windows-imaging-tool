@@ -1146,6 +1146,6 @@
     <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
     <Setter Property="BorderBrush" Value="{StaticResource LineBrush}"/>
     <Setter Property="BorderThickness" Value="0,0,0,1"/>
-    <Setter Property="Padding" Value="32,16,32,12"/>
+    <Setter Property="Padding" Value="32,16,32,6"/>
   </Style>
 </ResourceDictionary>

@@ -87,7 +87,7 @@ Set-Variable -Name RowDetails -Scope Script -Value $global:RowDetails
     @{ Header = 'Update pack'; Click = { } }
     @{ Separator = $true }
     @{ Header = 'Remove row'; Click = { } }))
-Add-RowDetails -DataGrid $c['GridDrivers'] -Panel $c['PnlDriverDetails'] -Keep 'Maker', 'Status'
+Add-RowDetails -DataGrid $c['GridDrivers'] -Panel $c['PnlDriverDetails'] -Keep 'Maker', 'Model', 'Status'
 $c['GridImages'].ItemsSource[0] | Add-Member -NotePropertyName UpdatedDetail -NotePropertyValue 'Last updated 2026-11-20, 22 days ago. File saved 2026-11-20 14:02.'
 $c['LstHomeChecks'].ItemsSource = @(
     [pscustomobject]@{ Item = 'Golden image'; Detail = 'Win11-24H2-Base.wim, up to date.'; Tone = 'Success'; Action = 'Images'; Go = 'images' }
