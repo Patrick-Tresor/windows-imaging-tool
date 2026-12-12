@@ -169,20 +169,14 @@ try {
     Add-DeployDrivers -DriverPack '' -DriverMatch $null -DriverPackName 'inbox only' -Hardware $hw
     Assert-Equal $script:native.Count 0 'drivers: no pack, no DISM'
 
-    $script:slotExited = $false
     function New-DiskpartScript { 'select disk 0' }
     function Invoke-Native { param([string]$FilePath, [string[]]$ArgumentList, [switch]$NoThrow) $script:native.Add("$FilePath $($ArgumentList -join ' ')") }
-    function Get-MaxDeploysAtOnce { 2 }
-    function Enter-ImageCopySlot { 'slot-1' }
-    function Exit-ImageCopySlot($Slot) { $script:slotExited = $Slot -eq 'slot-1' }
     $savedTemp = $env:TEMP; $env:TEMP = $tmp
-    Assert-Throws { Install-DeployImage -Root 'Z:' -Answer ([pscustomobject]@{ DiskNumber = 0; ImageIndex = 1 }) -ImagePath 'Z:\Images\Lab.wim' -Settings $null -StatusTarget ([pscustomobject]@{ Local = 'R:\Status' }) -Hardware $hw } '*exited with code 2*' 'apply: a DISM error stops the deploy'
-    Assert-Equal $script:slotExited $true 'apply: the copy turn is given back even when DISM fails'
-    function Enter-ImageCopySlot { throw 'Slots folder is read-only' }
+    Assert-Throws { Install-DeployImage -Answer ([pscustomobject]@{ DiskNumber = 0; ImageIndex = 1 }) -ImagePath 'Z:\Images\Lab.wim' } '*exited with code 2*' 'apply: a DISM error stops the deploy'
     function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress) $script:native.Add("$FilePath $($ArgumentList -join ' ')") }
     Reset-Records; $script:native.Clear()
-    Install-DeployImage -Root 'Z:' -Answer ([pscustomobject]@{ DiskNumber = 0; ImageIndex = 1 }) -ImagePath 'Z:\Images\Lab.wim' -Settings $null -StatusTarget ([pscustomobject]@{ Local = 'R:\Status' }) -Hardware $hw
-    Assert-Equal "$(@(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*copying now*' }).Count)|$(@($script:native | Where-Object { $_ -like 'dism.exe /Apply-Image*' }).Count)" '1|1' 'apply: no copy turn (slots folder unusable) warns and copies anyway'
+    Install-DeployImage -Answer ([pscustomobject]@{ DiskNumber = 0; ImageIndex = 1 }) -ImagePath 'Z:\Images\Lab.wim'
+    Assert-Equal @($script:native | Where-Object { $_ -like 'dism.exe /Apply-Image*' }).Count 1 'apply: the image is applied once'
 
     Reset-Records
     function Get-LanguagePackPlan { [pscustomobject]@{ Missing = @('fr-CA'); Packs = @() } }

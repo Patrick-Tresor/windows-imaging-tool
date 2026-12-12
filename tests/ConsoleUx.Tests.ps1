@@ -66,10 +66,9 @@ Assert-Equal "$($byName.ContainsKey('BtnTaskNew'))|$($byName['BtnAppNew'].GetAtt
 Assert-Equal ($newApp -match "From = 'task'" -and $code -match "(?s)function New-LibraryItem \{.*?From -eq 'task'.*?Edit-LibraryItem -Kind Task") $true 'New... > A task (script) opens the task editor'
 # The Images grid has one date, Last updated (the Modified column folded into it, Patrick 2026-12-07).
 Assert-Equal ([bool]($xamlText -match 'Header="Modified"')) $false 'Images: no Modified column'
-# Versions to keep is a Deploy Settings field saved by the page's Save, not in the Versions window (Patrick, 2026-12-08).
+# The newest 2 image versions are kept: no setting anywhere (Patrick, 2026-12-12).
 $versionsXaml = Get-Content -Raw -LiteralPath (Join-Path $console 'ImageVersions.xaml')
-Assert-Equal "$($byName.ContainsKey('TxtVersionsToKeep'))|$($versionsXaml -match 'TxtLimit|BtnLimitSave')|$($code -match '(?s)BtnSettingsSave\.Add_Click.*?VersionsToKeep = \$keep.*?Save-DeploySettingsPage')" 'True|False|True' 'Versions to keep: on Deploy Settings, stored with the other settings'
-Assert-Equal ($code -match '\$keepText -and[^\r\n]*TryParse[^\r\n]*\$keep -lt 0\)\)') $true 'Versions to keep accepts older non-negative settings, including values above 99'
+Assert-Equal ($versionsXaml -match 'TxtLimit|BtnLimitSave') $false 'Versions window: no keep limit (the newest 2 are kept)'
 Assert-Equal ((Get-Content -Raw -LiteralPath (Join-Path $console 'CaptureWizard.xaml')) -match 'BtnSaveToDefault') $false 'Capture wizard: no Default button next to Save to'
 
 # Build media and Save: outside the page's scrolling part, so always visible.
@@ -134,8 +133,12 @@ foreach ($e in 'ExpSettingsRoot', 'ExpSettingsShare', 'ExpSettingsMore') {
     Assert-Equal ($byName.ContainsKey($e) -and $byName[$e].LocalName -eq 'Expander') $true "Deploy Settings: $e folds"
 }
 Assert-Equal $byName['ExpSettingsMore'].GetAttribute('IsExpanded') 'False' 'More settings starts folded and Save leaves its state alone'
-foreach ($n in 'TxtMaxAtOnce', 'ChkNetworkSignIn', 'TxtCheckIgnore', 'TxtNotifyTeams') {
-    Assert-Equal ($byName[$n] -and $byName['ExpSettingsMore'].OuterXml.Contains("x:Name=`"$n`"")) $true "Deploy Settings: $n is under More settings"
+# Fewer settings (Patrick "all", 2026-12-12): wired sign-in with the share and account, only a Teams box under More
+# settings; PCs at once, Ignore devices, mail and Versions to keep are gone.
+Assert-Equal ($byName['ExpSettingsShare'].OuterXml.Contains('x:Name="ChkNetworkSignIn"')) $true 'Deploy Settings: wired sign-in is in the share and account card'
+Assert-Equal ($byName['ExpSettingsMore'].OuterXml.Contains('x:Name="TxtNotifyTeams"')) $true 'Deploy Settings: the Teams box is under More settings'
+foreach ($n in 'TxtMaxAtOnce', 'TxtCheckIgnore', 'TxtVersionsToKeep', 'CmbNotifyWhere', 'CmbNotifyOnly', 'TxtNotifyTo', 'TxtNotifySmtp', 'TxtNotifyFrom', 'LstSettingsNav') {
+    Assert-Equal $byName.ContainsKey($n) $false "Deploy Settings: no $n"
 }
 
 Assert-Equal ($code -match "Show-Error '(Select |Choose the )") $false 'no pop-up only to say to select something first: the status line says it'

@@ -71,8 +71,9 @@ with every check listed under the PC's details):
 
 Any failed check turns the deployment into Warning, with the failed checks
 named. BitLocker and device driver problems are warnings only. The checks always
-run; the **Deploy Settings** tab lists devices to ignore (wildcards, for
-example `*Smart Card*`), saved as `checks` in `deploy-settings.json`.
+run. Devices to leave out of the driver check can still be listed by hand in
+`deploy-settings.json` (`checks.ignoreDevices`, wildcards such as `*Smart Card*`);
+the console no longer has a box for it.
 
 The application pack's detection rules (set on the Apps and Tasks tab) catch
 installers that exit 0 without installing anything: first boot checks them after

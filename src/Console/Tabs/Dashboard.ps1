@@ -193,8 +193,6 @@ function Set-DashboardLogVisible([bool]$Show) {
 # finishes or fails, while the console is not in front on the Dashboard.
 $script:dashLastStates = $null
 $script:dashNotifyIcon = $null
-# Deploy Settings > Tell me > Nowhere (console.json deployNotices = off): no notification, no flashing button.
-$script:deployNoticesOff = $config.PSObject.Properties['deployNotices'] -and "$($config.deployNotices)" -eq 'off'
 Add-Type -Namespace ImagingTool -Name TaskbarFlash -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential)] public struct FLASHWINFO { public uint cbSize; public IntPtr hwnd; public uint dwFlags; public uint uCount; public uint dwTimeout; }
 [DllImport("user32.dll")] public static extern bool FlashWindowEx(ref FLASHWINFO pwfi);
@@ -208,7 +206,7 @@ function Show-DashboardNotices([object[]]$Rows) {
     $notices = @(Get-DeployNotices -Rows $Rows -Previous $script:dashLastStates)
     $script:dashLastStates = @{}
     foreach ($r in $Rows) { $script:dashLastStates["$($r.Id)"] = "$($r.State)" }
-    if (-not $notices -or $script:deployNoticesOff) { return }
+    if (-not $notices) { return }
     if ($window.IsActive -and $ui.Tabs.SelectedItem -eq $ui.TabDashboard) { return }
     try {
         if (-not $script:dashNotifyIcon) {

@@ -219,7 +219,7 @@ try {
     $contentFn = $deploy.IndexOf('function Get-DeployContent(')
     Assert-Equal ($checkAt -gt $contentFn -and $contentFn -gt 0 -and $checkAt -lt $deploy.IndexOf('function', $contentFn + 10)) $true 'Get-DeployContent checks the unattend'
     $mainContent = $deploy.IndexOf('$content = Get-DeployContent -Root $root')
-    Assert-Equal ($mainContent -gt 0 -and $mainContent -lt $deploy.IndexOf('Install-DeployImage -Root $root')) $true 'Deploy-Image checks the unattend before the disk is partitioned'
+    Assert-Equal ($mainContent -gt 0 -and $mainContent -lt $deploy.IndexOf('Install-DeployImage -Answer $answer')) $true 'Deploy-Image checks the unattend before the disk is partitioned'
 
     $j.JoinUser = 'svc'; $j.JoinDomain = 'svc\CORP'
     Assert-Equal @(@(Test-AnswerFile $j) -like "*account's domain 'svc\CORP'*").Count 1 'an account domain with a backslash is caught before the disk is wiped'

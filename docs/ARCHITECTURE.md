@@ -61,7 +61,7 @@ runs it with `-CheckOnly -ResultPath`; the converted disk is reused while its `.
 
 `ImageVersions.psm1` (WinPE and console) treats each `Images\Previous\<name>_<stamp>\` folder as a version.
 A rollback moves the current image to a new version and hard-links the chosen one back, so answer files pinned
-to it keep a valid path. Retention (`versionsToKeep` in deploy-settings.json) never deletes a version an answer
+to it keep a valid path. Retention keeps the newest 2 versions of each image and never deletes a version an answer
 file names. `Update-OfflineImage.ps1` adds .msu/.cab updates to every index of a local copy (DISM mounts must be
 on local NTFS), exports to a new WIM, and only then archives and replaces the original; the history goes to
 `Images\<name>.updates.json`.

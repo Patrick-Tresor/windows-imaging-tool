@@ -37,7 +37,7 @@ foreach ($t in 'dism.exe', 'diskpart.exe', 'bcdboot.exe', 'reg.exe', 'icacls.exe
 }
 $deploy = Get-DeployImageCode
 $checkAt = $deploy.IndexOf('    Assert-WinPETools')
-Assert-Equal ($checkAt -gt 0 -and $checkAt -lt $deploy.IndexOf('Install-DeployImage -Root $root') -and $checkAt -lt $deploy.IndexOf('Show-DeployWizard -Hardware')) $true 'the deploy checks its tools before the wizard and the erase'
+Assert-Equal ($checkAt -gt 0 -and $checkAt -lt $deploy.IndexOf('Install-DeployImage -Answer $answer') -and $checkAt -lt $deploy.IndexOf('Show-DeployWizard -Hardware')) $true 'the deploy checks its tools before the wizard and the erase'
 
 # The WinPE components named here are the ones the build adds (AdkCheck.psm1).
 $components = @(Get-WinPEComponentNames)

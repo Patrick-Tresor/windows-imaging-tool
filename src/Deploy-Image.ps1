@@ -201,7 +201,7 @@ try {
     foreach ($line in $summary) { Write-DeployLog $line }
 
     # Nothing was written to a disk until here.
-    Install-DeployImage -Root $root -Answer $answer -ImagePath $deployPlan.ImagePath -Settings $settings -StatusTarget $statusTarget -Hardware $hw
+    Install-DeployImage -Answer $answer -ImagePath $deployPlan.ImagePath
     Add-DeployDrivers -DriverPack $deployPlan.DriverPack -DriverMatch $deployPlan.DriverMatch -DriverPackName $content.DriverPackName -Hardware $hw
     Add-DeployLanguagePacks -Answer $answer -Root $root
 
