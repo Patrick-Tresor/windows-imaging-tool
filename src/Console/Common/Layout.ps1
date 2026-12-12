@@ -1,7 +1,7 @@
 # Admin console, the 2026-12-12 layout (dot-sourced into ImagingConsole.ps1 after the tabs, so it shares their scope):
-# the side bar's Collapse button, and the details panel right of a list that shows the selected row.
+# the details panel right of a list that shows the selected row. The pages are in a top menu since round 4 (no side bar).
 
-#region Motion: a page, a details panel or the side bar glides into place (2026-12-12, Patrick "more interactive")
+#region Motion: a page or a details panel glides into place (2026-12-12, Patrick "more interactive")
 
 function Start-SlideIn($Element, [double]$FromX = 0, [double]$FromY = 0, [double]$Seconds = 0.2) {
     # Fades the element in from a few pixels away. Its own values stay as they are: the animations stop at the end
@@ -22,39 +22,11 @@ function Start-SlideIn($Element, [double]$FromX = 0, [double]$FromY = 0, [double
     }
 }
 
-function Start-WidthGlide($Element, [double]$From, [double]$To, [double]$Seconds = 0.18) {
-    # Sets Width to its new value and glides there from the old one.
-    $Element.Width = $To
-    if (-not [Windows.SystemParameters]::ClientAreaAnimation -or [double]::IsNaN($From) -or $From -eq $To) { return }
-    $ease = New-Object Windows.Media.Animation.QuadraticEase -Property @{ EasingMode = 'EaseOut' }
-    $a = New-Object Windows.Media.Animation.DoubleAnimation -Property @{ From = $From; To = $To; Duration = [Windows.Duration]::new([TimeSpan]::FromSeconds($Seconds)); EasingFunction = $ease; FillBehavior = 'Stop' }
-    $Element.BeginAnimation([Windows.FrameworkElement]::WidthProperty, $a)
-}
-
 #endregion
 
-#region Side bar: Collapse leaves the page icons only (remembered in console.json as sideNarrow)
+#region Top menu: on a narrow window only the logo stays left of the pages, so every page name still fits
 
-function Set-SideBarNarrow([bool]$Narrow) {
-    Start-WidthGlide $ui.BrdSidebar $ui.BrdSidebar.Width $(if ($Narrow) { 64 } else { 206 })
-    $ui.LstNav.Tag = if ($Narrow) { 'Narrow' } else { $null }
-    $ui.LstNav.Padding = if ($Narrow) { [Windows.Thickness]::new(6, 0, 6, 0) } else { [Windows.Thickness]::new(10, 0, 10, 0) }
-    $ui.PnlBrandText.Visibility = if ($Narrow) { 'Collapsed' } else { 'Visible' }
-    $ui.PnlBrand.Margin = if ($Narrow) { [Windows.Thickness]::new(15, 18, 0, 8) } else { [Windows.Thickness]::new(16, 18, 12, 8) }
-    $ui.TxtSideCollapse.Visibility = if ($Narrow) { 'Collapsed' } else { 'Visible' }
-    $ui.TxtSideCollapseIcon.Text = if ($Narrow) { [string][char]0xE76C } else { [string][char]0xE76B }
-    $ui.BtnSideCollapse.ToolTip = if ($Narrow) { 'Show the names of the pages' } else { 'Show only the icons of the pages, for more room' }
-    $script:sideNarrow = $Narrow
-}
-
-$script:sideNarrow = [bool]($config.PSObject.Properties['sideNarrow'] -and $config.sideNarrow)
-Set-SideBarNarrow $script:sideNarrow
-$ui.BtnSideCollapse.Add_Click({ Invoke-Safely {
-    Set-SideBarNarrow (-not $script:sideNarrow)
-    $c = Get-ConsoleConfig
-    $c | Add-Member -NotePropertyName sideNarrow -NotePropertyValue $script:sideNarrow -Force
-    Save-ConsoleConfig $c
-} })
+$window.Add_SizeChanged({ $ui.PnlBrandText.Visibility = if ($window.ActualWidth -lt 1120) { 'Collapsed' } else { 'Visible' } })
 
 #endregion
 
@@ -246,14 +218,8 @@ function Show-RowDetails($Grid) {
 #endregion
 
 # The lists with a details panel. Their right-click menus were made by their tabs, loaded before this file.
-Add-RowDetails -DataGrid $ui.GridImages -Panel $ui.PnlImageDetails -Keep 'Size (GB)', 'Last updated', 'Status' -Extra {
-    param($row)
-    if (-not $row.PSObject.Properties['FullName'] -or -not $row.FullName) { return }
-    $v = @(try { Get-ImageVersions -ImagePath $row.FullName } catch { })
-    @{ Title = 'Updates'; Lines = @("$($row.UpdatedDetail)".Trim()) }
-    @{ Title = "Earlier versions ($($v.Count))"; Lines = @(if ($v) { $v | Select-Object -First 5 | ForEach-Object { "$($_.Archived.ToString('yyyy-MM-dd')): $($_.Reason)$(if ($_.Note) { " - $($_.Note)" })" } } else { 'None kept yet. A capture or update keeps the image it replaces here.' }) }
-}
-Add-RowDetails -DataGrid $ui.GridDrivers -Panel $ui.PnlDriverDetails -Keep 'Maker', 'Status'
+# Images show as cards with their own buttons (Tabs\Images.ps1), no details panel.
+Add-RowDetails -DataGrid $ui.GridDrivers -Panel $ui.PnlDriverDetails -Keep 'Maker', 'Model', 'Status'
 Add-RowDetails -DataGrid $ui.GridLibrary -Panel $ui.PnlLibraryDetails -Keep 'Kind', 'Status'
 Add-RowDetails -DataGrid $ui.GridAnswers -Panel $ui.PnlAnswerDetails -Keep 'Image', 'Status' -Extra {
     param($row)

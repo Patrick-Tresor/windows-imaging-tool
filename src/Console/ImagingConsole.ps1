@@ -158,7 +158,7 @@ $script:imageCompares = @()
 . (Join-Path $PSScriptRoot 'Common\AgentUpdates.ps1')
 . (Join-Path $PSScriptRoot 'Common\ContentRoot.ps1')
 
-# One file per tab (src\Console\Tabs), in the order of the side bar.
+# One file per tab (src\Console\Tabs), in the order of the top menu.
 . (Join-Path $PSScriptRoot 'Tabs\Images.ps1')
 . (Join-Path $PSScriptRoot 'Tabs\AnswerFiles.ps1')
 . (Join-Path $PSScriptRoot 'Tabs\AppsAndTasks.ps1')
@@ -169,7 +169,7 @@ $script:imageCompares = @()
 . (Join-Path $PSScriptRoot 'Tabs\Settings.ps1')
 . (Join-Path $PSScriptRoot 'Tabs\Dashboard.ps1')
 . (Join-Path $PSScriptRoot 'Tabs\Home.ps1')        # after the others: Home reads their rows
-. (Join-Path $PSScriptRoot 'Common\Layout.ps1')    # side bar Collapse, details panels
+. (Join-Path $PSScriptRoot 'Common\Layout.ps1')    # details panels, motion
 
 
 Update-All
