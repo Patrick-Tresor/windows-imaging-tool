@@ -155,7 +155,7 @@
                     <ItemsControl x:Name="LstHomeChecks">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                          <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="18,9">
+                          <Border x:Name="Row" Background="Transparent" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="18,9">
                             <DockPanel>
                               <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="{Binding Action}" Tag="{Binding Go}" Margin="12,0,0,0"/>
                               <Border x:Name="Dot" Width="22" Height="22" CornerRadius="11" Background="{DynamicResource SuccessSoftBrush}" VerticalAlignment="Center" Margin="0,0,12,0">
@@ -168,6 +168,10 @@
                             </DockPanel>
                           </Border>
                           <DataTemplate.Triggers>
+                            <!-- The line under the mouse lights up (2026-12-12 motion). -->
+                            <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
+                              <Setter TargetName="Row" Property="Background" Value="{DynamicResource SubtleBrush}"/>
+                            </Trigger>
                             <DataTrigger Binding="{Binding Tone}" Value="Warning">
                               <Setter TargetName="Dot" Property="Background" Value="{DynamicResource WarningSoftBrush}"/>
                               <Setter TargetName="Mark" Property="Text" Value="&#xE7BA;"/>
@@ -199,7 +203,7 @@
                   <ItemsControl x:Name="LstHomeDeploys">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
-                        <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="18,9">
+                        <Border x:Name="Row" Background="Transparent" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="18,9">
                           <DockPanel>
                             <Border DockPanel.Dock="Right" Style="{StaticResource ToneTag}" Margin="10,0,0,0">
                               <TextBlock Style="{StaticResource ToneTagText}" Text="{Binding StateText}"/>
@@ -214,6 +218,7 @@
                         </Border>
                         <DataTemplate.Triggers>
                           <DataTrigger Binding="{Binding Running}" Value="True"><Setter TargetName="Bar" Property="Visibility" Value="Visible"/></DataTrigger>
+                          <Trigger SourceName="Row" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource SubtleBrush}"/></Trigger>
                         </DataTemplate.Triggers>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
