@@ -750,7 +750,8 @@
                   <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Where the images, drivers, applications, tasks and answer files live: a local folder, the USB DEPLOY volume or the share. Change... applies at once (no Save needed); a new folder gets the content folders."/>
                 </StackPanel>
                 <Grid Grid.Column="2" VerticalAlignment="Top">
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
                   <Label Content="Folder"/>
                   <Border Grid.Column="1" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="8,0" MinHeight="32">
                     <DockPanel VerticalAlignment="Center">
@@ -759,8 +760,10 @@
                                TextWrapping="NoWrap" VerticalAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                     </DockPanel>
                   </Border>
-                  <Button x:Name="BtnBrowseRoot" Grid.Column="2" Content="Change..." Margin="8,0,0,0" ToolTip="Pick another content root"/>
-                  <Button x:Name="BtnOpenRoot" Grid.Column="3" Content="Open" Margin="8,0,0,0" ToolTip="Opens the content root in File Explorer"/>
+                  <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
+                    <Button x:Name="BtnBrowseRoot" Content="Change..." ToolTip="Pick another content root"/>
+                    <Button x:Name="BtnOpenRoot" Content="Open" Margin="8,0,0,0" ToolTip="Opens the content root in File Explorer"/>
+                  </StackPanel>
                 </Grid>
               </Grid>
             </Expander>
