@@ -239,7 +239,7 @@ function Show-RowDetails($Grid) {
     $panel.Child = $scroll
     $panel.Visibility = 'Visible'
     # The panel slides in from the right when it opens; another row only fades its details in.
-    if ($wasHidden) { Start-SlideIn $panel 24 0 } else { Start-SlideIn $scroll 0 0 0.12 }
+    try { if ($wasHidden) { Start-SlideIn $panel 24 0 } else { Start-SlideIn $scroll 0 0 0.12 } } catch { }
     Set-RowDetailsColumns $Grid $true
 }
 
@@ -278,7 +278,8 @@ $ui.Tabs.Add_SelectionChanged({
     param($sender, $e)
     if ($e.OriginalSource -ne $ui.Tabs) { return }
     $page = $ui.Tabs.SelectedContent
-    if ($page -is [Windows.UIElement]) { Start-SlideIn $page 0 10 0.22 }
+    # Motion is a nicety: a failure never stops the page from opening.
+    if ($page -is [Windows.UIElement]) { try { Start-SlideIn $page 0 10 0.22 } catch { } }
 })
 
 #endregion
