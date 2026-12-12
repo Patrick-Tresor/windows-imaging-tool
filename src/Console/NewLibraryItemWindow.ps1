@@ -12,8 +12,6 @@ function Show-NewLibraryItemDialog {
     $update = {
         $online = [bool]$a.RdoAppOnline.IsChecked
         $a.PnlAppOnline.Visibility = if ($online) { 'Visible' } else { 'Collapsed' }
-        $a.TxtAppHaveNote.Visibility = if ($a.RdoAppHave.IsChecked) { 'Visible' } else { 'Collapsed' }
-        $a.TxtTaskNote.Visibility = if ($a.RdoTaskNew.IsChecked) { 'Visible' } else { 'Collapsed' }
         $a.BtnNewAppGo.Content = if ($online) { 'Add' } else { 'Next...' }
         $a.BtnNewAppGo.IsEnabled = (-not $online) -or ($a.CmbAppFound.SelectedIndex -ge 0)
         $a.TxtNewAppProblem.Text = ''
@@ -62,7 +60,6 @@ function Show-NewLibraryItemDialog {
         }
         $dlg.DialogResult = $true
     })
-    $a.ExpOnlineCatalog.Add_Collapsed({ if ($a.RdoAppOnline.IsChecked) { $a.RdoAppHave.IsChecked = $true } })
     $dlg.Add_Closed({ Stop-ConsoleCall $state.Search })
     & $update
     [void]$dlg.ShowDialog()

@@ -300,7 +300,7 @@
         <ControlTemplate TargetType="RadioButton">
           <Grid Background="Transparent" SnapsToDevicePixels="True">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Grid Width="17" Height="17" VerticalAlignment="Center">
+            <Grid Width="17" Height="17" VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
               <Ellipse x:Name="Ring" StrokeThickness="1.5" Stroke="{StaticResource ControlBorderHoverBrush}" Fill="{StaticResource SurfaceBrush}"/>
               <Ellipse x:Name="Dot" Width="7" Height="7" Fill="White" Visibility="Collapsed"/>
             </Grid>
