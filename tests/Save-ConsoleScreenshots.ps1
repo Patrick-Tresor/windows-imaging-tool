@@ -152,6 +152,33 @@ try {
     Write-Host "Saved $file"
 } finally { $win.Close() }
 
+# The New... window (Apps and Tasks), once as it opens and once with Find an app online chosen and a search done.
+foreach ($shot in @(@{ File = '97-New-item.png'; Online = $false }, @{ File = '97-New-item-online.png'; Online = $true })) {
+    $n = New-ConsoleWindow 'NewLibraryItemWindow.xaml'
+    $nw = $n.Window; $nc = $n.Controls
+    $nw.WindowStartupLocation = 'Manual'; $nw.Left = -6000; $nw.Top = -6000; $nw.ShowInTaskbar = $false; $nw.ShowActivated = $false
+    if ($shot.Online) {
+        $nc['RdoAppOnline'].IsChecked = $true
+        $nc['TxtAppFind'].Text = '7-Zip'
+        [void]$nc['CmbAppFound'].Items.Add('7-Zip  (7zip.7zip 24.09)'); $nc['CmbAppFound'].IsEnabled = $true; $nc['CmbAppFound'].SelectedIndex = 0
+        $nc['BtnNewAppGo'].Content = 'Add'; $nc['BtnNewAppGo'].IsEnabled = $true
+    } else {
+        $nc['PnlAppOnline'].Visibility = 'Collapsed'; $nc['BtnNewAppGo'].Content = 'Next...'; $nc['BtnNewAppGo'].IsEnabled = $true
+    }
+    try {
+        $nw.Show(); $nw.UpdateLayout(); $nw.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle); $nw.UpdateLayout()
+        $w = [int]($nw.Content.ActualWidth); $h = [int]($nw.Content.ActualHeight)
+        $bmp = [Windows.Media.Imaging.RenderTargetBitmap]::new($w * 2, $h * 2, 192, 192, [Windows.Media.PixelFormats]::Pbgra32)
+        $bmp.Render($nw.Content)
+        $png = [Windows.Media.Imaging.PngBitmapEncoder]::new()
+        $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
+        $file = [IO.Path]::Combine($OutDir, $shot.File)
+        $fs = [IO.File]::Create($file)
+        try { $png.Save($fs) } finally { $fs.Dispose() }
+        Write-Host "Saved $file"
+    } catch { Write-Host "New window picture skipped: $($_.Exception.Message)" } finally { $nw.Close() }
+}
+
 # The WinPE deploy wizard (WinForms), first page, as it opens full screen: drawn once it is idle, then closed.
 try {
     Import-Module (Join-Path (Split-Path $console -Parent) 'DeployWizard.psm1') -Force

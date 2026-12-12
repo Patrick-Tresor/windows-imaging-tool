@@ -9,34 +9,45 @@
         <Button Content="Cancel" Margin="0" IsCancel="True"/>
       </StackPanel>
     </Border>
-    <StackPanel Margin="24,20">
+    <StackPanel Margin="24,20,24,16">
       <TextBlock Style="{StaticResource Title}" Text="New application or task"/>
-      <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-        <RadioButton x:Name="RdoAppHave" GroupName="AppFrom" Content="Installer files I have" IsChecked="True" Margin="0,0,20,0"/>
-        <RadioButton x:Name="RdoTaskNew" GroupName="AppFrom" Content="A task (script)"/>
-      </StackPanel>
-      <Expander x:Name="ExpOnlineCatalog" Header="Advanced online catalog" Margin="0,12,0,0">
+      <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,14" Text="What do you want to add?"/>
+      <!-- One group of choices, one per line: circle, name, then a muted line that says what Next or Add does.
+           The online search sits under its own choice, lined up with the choice's text (25 px = circle + gap). -->
+      <RadioButton x:Name="RdoAppHave" GroupName="AppFrom" IsChecked="True" VerticalContentAlignment="Top">
         <StackPanel>
-          <RadioButton x:Name="RdoAppOnline" GroupName="AppFrom" Content="Find an app online"/>
-          <Grid x:Name="PnlAppOnline" Margin="0,8,0,0">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <TextBlock Text="Installer files I have" FontWeight="SemiBold"/>
+          <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
+                     Text="Opens the application builder: the installer file or folder, install command, detection and which PCs get it."/>
+        </StackPanel>
+      </RadioButton>
+      <RadioButton x:Name="RdoTaskNew" GroupName="AppFrom" Margin="0,14,0,0" VerticalContentAlignment="Top">
+        <StackPanel>
+          <TextBlock Text="A task (script)" FontWeight="SemiBold"/>
+          <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
+                     Text="Opens the task editor: a PowerShell, batch or program file to run during or after a deployment."/>
+        </StackPanel>
+      </RadioButton>
+      <RadioButton x:Name="RdoAppOnline" GroupName="AppFrom" Margin="0,14,0,0" VerticalContentAlignment="Top">
+        <StackPanel>
+          <TextBlock Text="Find an app online" FontWeight="SemiBold"/>
+          <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
+                     Text="Advanced: searches Microsoft's winget catalog. The PC downloads the installer when it installs it."/>
+        </StackPanel>
+      </RadioButton>
+      <Grid x:Name="PnlAppOnline" Margin="25,12,0,0">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="60"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
-        <Label Content="Name"/>
+        <Label Content="Name" Padding="0"/>
         <DockPanel Grid.Column="1">
           <Button x:Name="BtnAppFind" DockPanel.Dock="Right" Content="Search" Margin="8,0,0,0" ToolTip="Searches Microsoft's winget catalog (the console PC needs winget)"/>
           <TextBox x:Name="TxtAppFind" VerticalContentAlignment="Center"
                    ToolTip="Type the application's name (VLC, 7-Zip, Notepad++, Adobe Reader...) and press Enter or Search"/>
         </DockPanel>
-        <Label Grid.Row="2" Content="Found"/>
+        <Label Grid.Row="2" Content="Found" Padding="0"/>
         <ComboBox x:Name="CmbAppFound" Grid.Row="2" Grid.Column="1" IsEnabled="False"
                   ToolTip="Results from Microsoft's winget catalog: name, id and latest version. Add keeps the publisher's download address and the file's SHA256; the PC downloads it when it installs it."/>
-          </Grid>
-        </StackPanel>
-      </Expander>
-      <TextBlock x:Name="TxtAppHaveNote" Margin="0,12,0,0" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource MutedBrush}"
-                 Text="Next opens the application builder: pick the installer file or folder, then the install command, detection and which PCs get it."/>
-      <TextBlock x:Name="TxtTaskNote" Margin="0,12,0,0" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource MutedBrush}"
-                 Text="Next opens the task editor: a PowerShell, batch or program file to run during or after a deployment, with its arguments, timeout and success exit codes."/>
+      </Grid>
       <TextBlock x:Name="TxtNewAppProblem" Margin="0,10,0,0" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"/>
     </StackPanel>
   </DockPanel>
