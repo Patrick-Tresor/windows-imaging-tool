@@ -2,10 +2,16 @@
 
 [Back to the README](../../README.md)
 
-Two sections; click a section's title to fold it. **Save** stays at the bottom of the tab. Save refuses
+Three sections; click a section's title to fold it. **Save** stays at the bottom of the tab. Save refuses
 the example values (`\\deploy-server`, `DOMAIN\...`), a share not written `\\server\share` and an account not
 written `DOMAIN\user` or `user@domain`. After a change WinPE reads (share, account, password, wired sign-in),
 the Media tab's **Check selected stick** button turns blue as **Update selected stick** for a stick built before it.
+
+## Content root
+
+The folder this console works on: a local folder, the USB `DEPLOY` volume or the share (it used to sit in the
+top bar). **Change...** picks another one and applies at once, without **Save** (it is kept in the console's own
+`console.json`); a new folder gets the content folders. **Open** shows it in File Explorer.
 
 ## 1. Network share and account
 

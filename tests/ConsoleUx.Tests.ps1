@@ -126,7 +126,11 @@ Assert-Equal ($detailsXaml -match 'x:Name="TxtDetails"[^>]*IsReadOnly="True"' -a
 foreach ($e in 'ExpSettingsAccount', 'ExpSettingsAd') { Assert-Equal $byName.ContainsKey($e) $false "Deploy Settings: no separate $e card" }
 $shareCard = $byName['ExpSettingsShare'].OuterXml
 Assert-Equal ($shareCard -match 'x:Name="TxtSharePath"' -and $shareCard -match 'x:Name="TxtShareUser"' -and $shareCard -match 'x:Name="BtnShareTest"' -and -not $byName.ContainsKey('TxtAdServer')) $true 'Deploy Settings: share, account, Test connection and domain controller in one card'
-foreach ($e in 'ExpSettingsShare', 'ExpSettingsMore') {
+# The content root is on Deploy Settings, not in the top bar (Patrick, 2026-12-12).
+$rootCard = $byName['ExpSettingsRoot'].OuterXml
+Assert-Equal (($rootCard -match 'x:Name="TxtRoot"') -and ($rootCard -match 'x:Name="BtnBrowseRoot"') -and ($rootCard -match 'x:Name="BtnOpenRoot"')) $true 'Deploy Settings: content root, Change... and Open in one card'
+Assert-Equal ($byName['BtnShowProgress'].ParentNode.OuterXml -match 'TxtRoot|BtnBrowseRoot') $false 'Top bar: no content root'
+foreach ($e in 'ExpSettingsRoot', 'ExpSettingsShare', 'ExpSettingsMore') {
     Assert-Equal ($byName.ContainsKey($e) -and $byName[$e].LocalName -eq 'Expander') $true "Deploy Settings: $e folds"
 }
 Assert-Equal $byName['ExpSettingsMore'].GetAttribute('IsExpanded') 'False' 'More settings starts folded and Save leaves its state alone'

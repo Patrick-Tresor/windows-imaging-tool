@@ -79,7 +79,7 @@ function global:Invoke-Safely([scriptblock]$Action) { & $Action }
 $global:window = $win; $window = $win
 $global:ui = $c; $ui = $c
 Import-ConsoleFunctions 'RowProgress.ps1' 'Add-RowMenu', 'Add-RowMenuItem'
-Import-ConsoleFunctions 'Common/Layout.ps1' 'Set-SideBarNarrow', 'Set-RowDetailsColumns', 'Add-RowDetails', 'Get-RowDetailValue', 'New-DetailsText', 'New-DetailsSection', 'Get-RowMenuButtons', 'Show-RowDetails'
+Import-ConsoleFunctions 'Common/Layout.ps1' 'Set-SideBarNarrow', 'Set-RowDetailsColumns', 'Add-RowDetails', 'Get-RowDetailValue', 'New-DetailsText', 'New-DetailsSection', 'Get-RowMenuButtons', 'Show-RowDetails', 'Start-SlideIn', 'Start-WidthGlide'
 $global:RowDetails = @{}
 Set-Variable -Name RowDetails -Scope Script -Value $global:RowDetails
 [void](Add-RowMenu -DataGrid $c['GridImages'] -Items @(
@@ -124,7 +124,10 @@ try {
         $i++
         $c['Tabs'].SelectedItem = $tab
         $win.UpdateLayout()
-        # Let bindings, templates and the grids' column fitting run before the picture is taken.
+        # Let bindings, templates and the grids' column fitting run before the picture is taken, and let the
+        # page's fade-in and the folds' slide (about 0.2 s) end.
+        $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
+        Start-Sleep -Milliseconds 400
         $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
         $win.UpdateLayout()
         $w = [int]($win.Content.ActualWidth); $h = [int]($win.Content.ActualHeight)
@@ -140,7 +143,9 @@ try {
     # The side bar collapsed to its icons, on the Images page.
     Set-SideBarNarrow $true
     $c['Tabs'].SelectedItem = $c['TabImages']
-    $win.UpdateLayout(); $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle); $win.UpdateLayout()
+    $win.UpdateLayout(); $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    Start-Sleep -Milliseconds 400
+    $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle); $win.UpdateLayout()
     $w = [int]($win.Content.ActualWidth); $h = [int]($win.Content.ActualHeight)
     $bmp = [Windows.Media.Imaging.RenderTargetBitmap]::new($w * 2, $h * 2, 192, 192, [Windows.Media.PixelFormats]::Pbgra32)
     $bmp.Render($win)
@@ -166,7 +171,9 @@ foreach ($shot in @(@{ File = '97-New-item.png'; Online = $false }, @{ File = '9
         $nc['PnlAppOnline'].Visibility = 'Collapsed'; $nc['BtnNewAppGo'].Content = 'Next...'; $nc['BtnNewAppGo'].IsEnabled = $true
     }
     try {
-        $nw.Show(); $nw.UpdateLayout(); $nw.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle); $nw.UpdateLayout()
+        $nw.Show(); $nw.UpdateLayout(); $nw.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
+        Start-Sleep -Milliseconds 400
+        $nw.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle); $nw.UpdateLayout()
         $w = [int]($nw.Content.ActualWidth); $h = [int]($nw.Content.ActualHeight)
         $bmp = [Windows.Media.Imaging.RenderTargetBitmap]::new($w * 2, $h * 2, 192, 192, [Windows.Media.PixelFormats]::Pbgra32)
         $bmp.Render($nw.Content)

@@ -1,10 +1,42 @@
 # Admin console, the 2026-12-12 layout (dot-sourced into ImagingConsole.ps1 after the tabs, so it shares their scope):
 # the side bar's Collapse button, and the details panel right of a list that shows the selected row.
 
+#region Motion: a page, a details panel or the side bar glides into place (2026-12-12, Patrick "more interactive")
+
+function Start-SlideIn($Element, [double]$FromX = 0, [double]$FromY = 0, [double]$Seconds = 0.2) {
+    # Fades the element in from a few pixels away. Its own values stay as they are: the animations stop at the end
+    # (FillBehavior Stop) and leave no transform behind. Off when Windows' "Animation effects" setting is off.
+    if (-not $Element -or -not [Windows.SystemParameters]::ClientAreaAnimation) { return }
+    $span = [Windows.Duration]::new([TimeSpan]::FromSeconds($Seconds))
+    $ease = New-Object Windows.Media.Animation.QuadraticEase -Property @{ EasingMode = 'EaseOut' }
+    $fade = New-Object Windows.Media.Animation.DoubleAnimation -Property @{ From = 0; To = 1; Duration = $span; FillBehavior = 'Stop' }
+    $Element.BeginAnimation([Windows.UIElement]::OpacityProperty, $fade)
+    if ($FromX -or $FromY) {
+        $move = New-Object Windows.Media.TranslateTransform
+        $Element.RenderTransform = $move
+        foreach ($p in @(@([Windows.Media.TranslateTransform]::XProperty, $FromX), @([Windows.Media.TranslateTransform]::YProperty, $FromY))) {
+            if (-not $p[1]) { continue }
+            $a = New-Object Windows.Media.Animation.DoubleAnimation -Property @{ From = $p[1]; To = 0; Duration = $span; EasingFunction = $ease; FillBehavior = 'Stop' }
+            $move.BeginAnimation($p[0], $a)
+        }
+    }
+}
+
+function Start-WidthGlide($Element, [double]$From, [double]$To, [double]$Seconds = 0.18) {
+    # Sets Width to its new value and glides there from the old one.
+    $Element.Width = $To
+    if (-not [Windows.SystemParameters]::ClientAreaAnimation -or [double]::IsNaN($From) -or $From -eq $To) { return }
+    $ease = New-Object Windows.Media.Animation.QuadraticEase -Property @{ EasingMode = 'EaseOut' }
+    $a = New-Object Windows.Media.Animation.DoubleAnimation -Property @{ From = $From; To = $To; Duration = [Windows.Duration]::new([TimeSpan]::FromSeconds($Seconds)); EasingFunction = $ease; FillBehavior = 'Stop' }
+    $Element.BeginAnimation([Windows.FrameworkElement]::WidthProperty, $a)
+}
+
+#endregion
+
 #region Side bar: Collapse leaves the page icons only (remembered in console.json as sideNarrow)
 
 function Set-SideBarNarrow([bool]$Narrow) {
-    $ui.BrdSidebar.Width = if ($Narrow) { 64 } else { 206 }
+    Start-WidthGlide $ui.BrdSidebar $ui.BrdSidebar.Width $(if ($Narrow) { 64 } else { 206 })
     $ui.LstNav.Tag = if ($Narrow) { 'Narrow' } else { $null }
     $ui.LstNav.Padding = if ($Narrow) { [Windows.Thickness]::new(6, 0, 6, 0) } else { [Windows.Thickness]::new(10, 0, 10, 0) }
     $ui.PnlBrandText.Visibility = if ($Narrow) { 'Collapsed' } else { 'Visible' }
@@ -203,8 +235,11 @@ function Show-RowDetails($Grid) {
     }
 
     $scroll = New-Object Windows.Controls.ScrollViewer -Property @{ VerticalScrollBarVisibility = 'Auto'; HorizontalScrollBarVisibility = 'Disabled'; Content = $stack }
+    $wasHidden = $panel.Visibility -ne 'Visible'
     $panel.Child = $scroll
     $panel.Visibility = 'Visible'
+    # The panel slides in from the right when it opens; another row only fades its details in.
+    try { if ($wasHidden) { Start-SlideIn $panel 24 0 } else { Start-SlideIn $scroll 0 0 0.12 } } catch { }
     Set-RowDetailsColumns $Grid $true
 }
 
@@ -232,7 +267,19 @@ $ui.LstSettingsNav.Add_SelectionChanged({ Invoke-Safely {
     if (-not $item) { return }
     $target = $window.FindName("$($item.Tag)")
     if (-not $target) { return }
-    if ($target -ne $ui.ExpSettingsShare) { $ui.ExpSettingsMore.IsExpanded = $true } else { $ui.ExpSettingsShare.IsExpanded = $true }
+    if ($target -is [Windows.Controls.Expander]) { $target.IsExpanded = $true } else { $ui.ExpSettingsMore.IsExpanded = $true }
     $window.UpdateLayout()
     $target.BringIntoView([Windows.Rect]::new(0, 0, 1, 400))
 } })
+
+#region Pages: the page that opens fades in and rises a few pixels
+
+$ui.Tabs.Add_SelectionChanged({
+    param($sender, $e)
+    if ($e.OriginalSource -ne $ui.Tabs) { return }
+    $page = $ui.Tabs.SelectedContent
+    # Motion is a nicety: a failure never stops the page from opening.
+    if ($page -is [Windows.UIElement]) { try { Start-SlideIn $page 0 10 0.22 } catch { } }
+})
+
+#endregion

@@ -98,22 +98,12 @@
       </DockPanel>
     </Border>
 
-    <!-- Top bar: the content root (where images, drivers, apps and answer files live) and the progress button. -->
+    <!-- Top bar: the page's name and the progress button. The content root is on Deploy Settings (Patrick, 2026-12-12). -->
     <Border DockPanel.Dock="Top" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="36,8,28,8">
-      <DockPanel>
+      <DockPanel MinHeight="28">
         <!-- Shown while a progress window exists (build, capture, reimage), also one that was closed: shows them again. -->
         <Button x:Name="BtnShowProgress" DockPanel.Dock="Right" Content="Show progress" Style="{StaticResource Primary}" Margin="12,0,0,0" MinHeight="28" Padding="12,3" Visibility="Collapsed"
                 ToolTip="Opens the progress windows again, also the ones you closed while the work goes on."/>
-        <Button x:Name="BtnOpenRoot" DockPanel.Dock="Right" Content="Open" Margin="8,0,0,0" MinWidth="0" MinHeight="28" Padding="12,3" ToolTip="Opens the content root in File Explorer"/>
-        <Button x:Name="BtnBrowseRoot" DockPanel.Dock="Right" Content="Change..." Margin="8,0,0,0" MinWidth="0" MinHeight="28" Padding="12,3" ToolTip="Pick another content root"/>
-        <Border DockPanel.Dock="Right" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="5" Padding="8,3" MaxWidth="420">
-          <StackPanel Orientation="Horizontal">
-            <Ellipse x:Name="DotRoot" Width="7" Height="7" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
-            <TextBox x:Name="TxtRoot" IsReadOnly="True" Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0" Cursor="Arrow"
-                     FontSize="12" TextWrapping="NoWrap" VerticalAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-          </StackPanel>
-        </Border>
-        <TextBlock DockPanel.Dock="Right" Text="Content root" Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
         <TextBlock Text="{Binding SelectedItem.Header, ElementName=Tabs}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
     </Border>
@@ -165,7 +155,7 @@
                     <ItemsControl x:Name="LstHomeChecks">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                          <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="18,9">
+                          <Border x:Name="Row" Background="Transparent" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="18,9">
                             <DockPanel>
                               <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="{Binding Action}" Tag="{Binding Go}" Margin="12,0,0,0"/>
                               <Border x:Name="Dot" Width="22" Height="22" CornerRadius="11" Background="{DynamicResource SuccessSoftBrush}" VerticalAlignment="Center" Margin="0,0,12,0">
@@ -178,6 +168,10 @@
                             </DockPanel>
                           </Border>
                           <DataTemplate.Triggers>
+                            <!-- The line under the mouse lights up (2026-12-12 motion). -->
+                            <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
+                              <Setter TargetName="Row" Property="Background" Value="{DynamicResource SubtleBrush}"/>
+                            </Trigger>
                             <DataTrigger Binding="{Binding Tone}" Value="Warning">
                               <Setter TargetName="Dot" Property="Background" Value="{DynamicResource WarningSoftBrush}"/>
                               <Setter TargetName="Mark" Property="Text" Value="&#xE7BA;"/>
@@ -209,7 +203,7 @@
                   <ItemsControl x:Name="LstHomeDeploys">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
-                        <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="18,9">
+                        <Border x:Name="Row" Background="Transparent" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="18,9">
                           <DockPanel>
                             <Border DockPanel.Dock="Right" Style="{StaticResource ToneTag}" Margin="10,0,0,0">
                               <TextBlock Style="{StaticResource ToneTagText}" Text="{Binding StateText}"/>
@@ -224,6 +218,7 @@
                         </Border>
                         <DataTemplate.Triggers>
                           <DataTrigger Binding="{Binding Running}" Value="True"><Setter TargetName="Bar" Property="Visibility" Value="Visible"/></DataTrigger>
+                          <Trigger SourceName="Row" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource SubtleBrush}"/></Trigger>
                         </DataTemplate.Triggers>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -719,6 +714,7 @@
         <!-- The sections of the page: a click scrolls to one (and unfolds it). 2026-12-12 layout, Common\Layout.ps1. -->
         <Border DockPanel.Dock="Left" Width="180" Margin="0,0,16,0" Padding="0,46,0,0">
           <ListBox x:Name="LstSettingsNav" Background="Transparent" BorderThickness="0" AutomationProperties.Name="Settings sections">
+            <ListBoxItem Content="Content root" Tag="ExpSettingsRoot" Padding="10,7"/>
             <ListBoxItem Content="Network share and account" Tag="ExpSettingsShare" Padding="10,7"/>
             <ListBoxItem Content="PCs at once" Tag="HdSetAtOnce" Padding="10,7"/>
             <ListBoxItem Content="Wired network sign-in" Tag="HdSetWired" Padding="10,7"/>
@@ -747,6 +743,35 @@
             </StackPanel.Resources>
             <TextBlock Style="{StaticResource SectionTitle}" Text="Deploy settings"/>
             <TextBlock Style="{StaticResource Hint}" Text="How PCs reach the deployment, where they report, and what they check at the end. Everything else about a deployment is in the answer files."/>
+
+            <!-- The content root this console works on (moved here from the top bar, Patrick 2026-12-12). It is the
+                 console's own setting (console.json): Change... applies at once, without Save. -->
+            <Expander x:Name="ExpSettingsRoot" Style="{StaticResource SettingsSection}">
+              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="Content root"/></Expander.Header>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock FontWeight="SemiBold" Text="Folder this console works on"/>
+                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Where the images, drivers, applications, tasks and answer files live: a local folder, the USB DEPLOY volume or the share. Change... applies at once (no Save needed); a new folder gets the content folders."/>
+                </StackPanel>
+                <Grid Grid.Column="2" VerticalAlignment="Top">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
+                  <Label Content="Folder"/>
+                  <Border Grid.Column="1" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="8,0" MinHeight="32">
+                    <DockPanel VerticalAlignment="Center">
+                      <Ellipse x:Name="DotRoot" DockPanel.Dock="Left" Width="7" Height="7" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                      <TextBox x:Name="TxtRoot" IsReadOnly="True" Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0" Cursor="Arrow"
+                               TextWrapping="NoWrap" VerticalAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                    </DockPanel>
+                  </Border>
+                  <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
+                    <Button x:Name="BtnBrowseRoot" Content="Change..." MinWidth="0" Padding="14,5" ToolTip="Pick another content root"/>
+                    <Button x:Name="BtnOpenRoot" Content="Open" Margin="8,0,0,0" MinWidth="0" Padding="14,5" ToolTip="Opens the content root in File Explorer"/>
+                  </StackPanel>
+                </Grid>
+              </Grid>
+            </Expander>
 
             <!-- 1. The server and the account, in one card (Patrick, 2026-12-07): the share, the account WinPE and the
                  console sign in with, and the domain controller the Computers tab reads. -->
