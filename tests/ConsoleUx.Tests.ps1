@@ -17,7 +17,7 @@ foreach ($n in $xaml.SelectNodes('//*[@*[local-name()="Name"]]')) { $byName[$n.G
 
 # Tabs follow the work.
 $tabs = @($xaml.SelectNodes('//*[local-name()="TabItem"]') | ForEach-Object { $_.GetAttribute('Header') })
-Assert-Equal ($tabs -join ', ') 'Images, Driver Library, Apps and Tasks, Answer Files, Media, Computers, Dashboard, Deploy Settings' 'tabs in the order of the work'
+Assert-Equal ($tabs -join ', ') 'Home, Images, Driver Library, Apps and Tasks, Answer Files, Media, Computers, Dashboard, Deploy Settings' 'tabs in the order of the work'
 
 # Row actions: in right-click menus, no buttons for them.
 foreach ($b in 'BtnImageVersions', 'BtnImageUpdate', 'BtnAnswerEdit', 'BtnAnswerDelete', 'BtnLibEdit', 'BtnLibDelete',

@@ -150,6 +150,7 @@ $script:drivers = New-Object 'Collections.ObjectModel.ObservableCollection[Imagi
 # The full, unfiltered rows of each list grid; the "Filter rows" boxes only narrow what the grid shows.
 $script:rowsImages = @(); $script:rowsAnswers = @(); $script:rowsLibrary = @()
 $script:rowsDrivers = $null; $script:rowsComputers = @(); $script:rowsDash = @()
+$script:dashboardLive = @(); $script:dashboardHistory = @()
 $script:imageCompares = @()
 
 # Shared helpers, the agents and the content root bar (src\Console\Common), then one file per tab.
@@ -167,6 +168,8 @@ $script:imageCompares = @()
 . (Join-Path $PSScriptRoot 'Tabs\Media.ps1')
 . (Join-Path $PSScriptRoot 'Tabs\Settings.ps1')
 . (Join-Path $PSScriptRoot 'Tabs\Dashboard.ps1')
+. (Join-Path $PSScriptRoot 'Tabs\Home.ps1')        # after the others: Home reads their rows
+. (Join-Path $PSScriptRoot 'Common\Layout.ps1')    # side bar Collapse, details panels
 
 
 Update-All

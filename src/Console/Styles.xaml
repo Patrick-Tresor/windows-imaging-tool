@@ -575,6 +575,8 @@
                 <StackPanel>
                   <TextBlock x:Name="Group" Text="{Binding (AutomationProperties.HelpText)}" Margin="12,18,0,6"
                              FontSize="12" Foreground="{StaticResource SidebarMutedBrush}" IsHitTestVisible="False"/>
+                  <!-- Icons-only side bar (Collapse): a short line between the groups instead of their headings. -->
+                  <Border x:Name="Rule" Height="1" Margin="8,10" Background="{StaticResource SidebarLineBrush}" Visibility="Collapsed"/>
                   <Border x:Name="Bd" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}" Margin="0,1" SnapsToDevicePixels="True">
                     <Grid>
                       <Border x:Name="Bar" Width="3" Margin="-12,2,0,2" HorizontalAlignment="Left" CornerRadius="2"
@@ -587,6 +589,18 @@
                   <DataTrigger Binding="{Binding (AutomationProperties.HelpText)}" Value="">
                     <Setter TargetName="Group" Property="Visibility" Value="Collapsed"/>
                   </DataTrigger>
+                  <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="Narrow">
+                    <Setter TargetName="Group" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="Rule" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="Bd" Property="Padding" Value="12,9"/>
+                  </DataTrigger>
+                  <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                      <Condition Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="Narrow"/>
+                      <Condition Binding="{Binding (AutomationProperties.HelpText)}" Value=""/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="Rule" Property="Visibility" Value="Collapsed"/>
+                  </MultiDataTrigger>
                   <Trigger SourceName="Bd" Property="IsMouseOver" Value="True">
                     <Setter TargetName="Bd" Property="Background" Value="{StaticResource SidebarHoverBrush}"/>
                   </Trigger>
@@ -986,4 +1000,121 @@
       </DataTrigger>
     </DataTemplate.Triggers>
   </DataTemplate>
+
+  <!-- 2026-12-12 layout round 3 (Home page, details panels, top bar). -->
+  <!-- A text-only accent button: the "Open dashboard" and "Images" links on Home. -->
+  <Style x:Key="LinkButton" TargetType="Button">
+    <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="Margin" Value="0"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+            <TextBlock x:Name="Txt" Text="{TemplateBinding Content}" TextTrimming="CharacterEllipsis"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Txt" Property="TextDecorations" Value="Underline"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Txt" Property="TextDecorations" Value="Underline"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <!-- Buttons on the accent banner of Home: white filled, and outlined. -->
+  <Style x:Key="OnAccentButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Background" Value="{StaticResource OnAccentBrush}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource OnAccentBrush}"/>
+    <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Margin" Value="10,0,0,0"/>
+    <Setter Property="Padding" Value="18,8"/>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{StaticResource AccentSoftBrush}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource AccentSoftBrush}"/>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="OnAccentOutline" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="#80FFFFFF"/>
+    <Setter Property="Foreground" Value="{StaticResource OnAccentBrush}"/>
+    <Setter Property="Margin" Value="10,0,0,0"/>
+    <Setter Property="Padding" Value="18,8"/>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="#1AFFFFFF"/>
+        <Setter Property="BorderBrush" Value="{StaticResource OnAccentBrush}"/>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <!-- A white card with no inner padding: a heading row and lines with a rule between them (Home). -->
+  <Style x:Key="ListCard" TargetType="Border" BasedOn="{StaticResource Card}">
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="Margin" Value="0,0,0,16"/>
+  </Style>
+  <Style x:Key="CardHeading" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <!-- A big number over its label (Home: library and deployment counts). -->
+  <DataTemplate x:Key="CountTemplate">
+    <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,1,0" Padding="16,10">
+      <StackPanel>
+        <TextBlock x:Name="Num" Text="{Binding Count}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+        <TextBlock Text="{Binding Label}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
+      </StackPanel>
+    </Border>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding Tone}" Value="Success"><Setter TargetName="Num" Property="Foreground" Value="{DynamicResource SuccessBrush}"/></DataTrigger>
+      <DataTrigger Binding="{Binding Tone}" Value="Warning"><Setter TargetName="Num" Property="Foreground" Value="{DynamicResource WarningBrush}"/></DataTrigger>
+      <DataTrigger Binding="{Binding Tone}" Value="Error"><Setter TargetName="Num" Property="Foreground" Value="{DynamicResource ErrorBrush}"/></DataTrigger>
+      <DataTrigger Binding="{Binding Tone}" Value="Accent"><Setter TargetName="Num" Property="Foreground" Value="{DynamicResource AccentBrush}"/></DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
+  <!-- A small coloured tag (Tone: Success, Warning, Error, Accent, else grey). -->
+  <Style x:Key="ToneTag" TargetType="Border">
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="Padding" Value="7,2"/>
+    <Setter Property="Background" Value="{StaticResource SubtleBrush}"/>
+    <Setter Property="HorizontalAlignment" Value="Left"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding Tone}" Value="Success"><Setter Property="Background" Value="{StaticResource SuccessSoftBrush}"/></DataTrigger>
+      <DataTrigger Binding="{Binding Tone}" Value="Warning"><Setter Property="Background" Value="{StaticResource WarningSoftBrush}"/></DataTrigger>
+      <DataTrigger Binding="{Binding Tone}" Value="Error"><Setter Property="Background" Value="{StaticResource ErrorSoftBrush}"/></DataTrigger>
+      <DataTrigger Binding="{Binding Tone}" Value="Accent"><Setter Property="Background" Value="{StaticResource AccentSoftBrush}"/></DataTrigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="ToneTagText" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding Tone}" Value="Success"><Setter Property="Foreground" Value="{StaticResource SuccessBrush}"/></DataTrigger>
+      <DataTrigger Binding="{Binding Tone}" Value="Warning"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger>
+      <DataTrigger Binding="{Binding Tone}" Value="Error"><Setter Property="Foreground" Value="{StaticResource ErrorBrush}"/></DataTrigger>
+      <DataTrigger Binding="{Binding Tone}" Value="Accent"><Setter Property="Foreground" Value="{StaticResource AccentBrush}"/></DataTrigger>
+    </Style.Triggers>
+  </Style>
+  <!-- The selected row's details, right of a list (Images, Driver Library, Apps and Tasks, Answer Files, Computers):
+       hidden until a row is selected, filled by Show-RowDetails (Common\Layout.ps1). -->
+  <Style x:Key="DetailsPanel" TargetType="Border">
+    <Setter Property="DockPanel.Dock" Value="Right"/>
+    <Setter Property="Width" Value="300"/>
+    <Setter Property="Margin" Value="16,0,0,0"/>
+    <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource LineBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Visibility" Value="Collapsed"/>
+  </Style>
 </ResourceDictionary>

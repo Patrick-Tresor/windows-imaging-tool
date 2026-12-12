@@ -67,8 +67,58 @@ $c['TxtUsbMode'].Foreground = $win.FindResource('WarningBrush')
 $c['BtnBuild'].Content = 'Erase and build...'
 $c['BtnBuild'].IsEnabled = $true
 
+# The 2026-12-12 layout: Home, and the details panel of the selected image, built by the console's own functions.
+function Import-ConsoleFunctions([string]$File, [string[]]$Names) {
+    $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $console $File), [ref]$null, [ref]$null)
+    foreach ($n in $Names) {
+        $f = $ast.Find({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true)
+        . ([scriptblock]::Create($f.Extent.Text.Replace("function $n", "function global:$n")))
+    }
+}
+function global:Invoke-Safely([scriptblock]$Action) { & $Action }
+$global:window = $win; $window = $win
+$global:ui = $c; $ui = $c
+Import-ConsoleFunctions 'RowProgress.ps1' 'Add-RowMenu', 'Add-RowMenuItem'
+Import-ConsoleFunctions 'Common/Layout.ps1' 'Set-SideBarNarrow', 'Add-RowDetails', 'Get-RowDetailValue', 'New-DetailsText', 'New-DetailsSection', 'Get-RowMenuButtons', 'Show-RowDetails'
+$global:RowDetails = @{}
+Set-Variable -Name RowDetails -Scope Script -Value $global:RowDetails
+[void](Add-RowMenu -DataGrid $c['GridImages'] -Items @(
+    @{ Header = 'Update image...'; Click = { } }
+    @{ Header = 'Versions...'; Click = { } }
+    @{ Separator = $true }
+    @{ Header = 'Open the log'; Click = { } }))
+$c['GridImages'].ItemsSource[0] | Add-Member -NotePropertyName UpdatedDetail -NotePropertyValue 'Last updated 2026-11-20, 22 days ago. File saved 2026-11-20 14:02.'
+Add-RowDetails -DataGrid $c['GridImages'] -Panel $c['PnlImageDetails'] -Extra {
+    param($row)
+    @{ Title = 'Updates'; Lines = @("$($row.UpdatedDetail)") }
+    @{ Title = 'Earlier versions (2)'; Lines = @('2026-10-22: Kept by an offline update', '2026-10-14: Kept by a capture - first capture') }
+}
+$c['LstHomeChecks'].ItemsSource = @(
+    [pscustomobject]@{ Item = 'Golden image'; Detail = 'Win11-24H2-Base.wim, up to date.'; Tone = 'Success'; Action = 'Images'; Go = 'images' }
+    [pscustomobject]@{ Item = 'Answer files'; Detail = '2 answer files, all ready.'; Tone = 'Success'; Action = 'Answer files'; Go = 'answers' }
+    [pscustomobject]@{ Item = 'Driver packs'; Detail = '2 models seen on the network have no pack.'; Tone = 'Warning'; Action = 'Driver Library'; Go = 'drivers' }
+    [pscustomobject]@{ Item = 'Network share'; Detail = '\\SERVER01\Deploy. Deployed PCs report to its Status folder.'; Tone = 'Success'; Action = 'Settings'; Go = 'settings' }
+    [pscustomobject]@{ Item = 'USB stick'; Detail = 'The USB stick in E: was built with version 1.69 on 2026-11-28; this console is 1.71.'; Tone = 'Warning'; Action = 'Update'; Go = 'stick-update' })
+$c['TxtHomeSummary'].Text = 'Saturday, December 12 - 2 things to look at before the next deployment.'
+$c['TxtHomeNextTitle'].Text = 'Next step: update the USB stick'
+$c['TxtHomeNextDetail'].Text = 'The USB stick in E: was built with version 1.69 on 2026-11-28. Updating copies only what changed.'
+$c['BtnHomeNext'].Content = 'Update the stick'
+$c['BtnHomeNext2'].Content = 'Media'; $c['BtnHomeNext2'].Visibility = 'Visible'
+$c['LstHomeCounts'].ItemsSource = @(foreach ($p in @(('Images', 2), ('Driver packs', 3), ('Apps', 12), ('Tasks', 7), ('Answer files', 2))) { [pscustomobject]@{ Label = $p[0]; Count = "$($p[1])"; Tone = '' } })
+$c['LstHomeDeployCounts'].ItemsSource = @(
+    [pscustomobject]@{ Label = 'Deploying'; Count = '1'; Tone = 'Accent' }
+    [pscustomobject]@{ Label = 'Succeeded'; Count = '14'; Tone = 'Success' }
+    [pscustomobject]@{ Label = 'Need attention'; Count = '1'; Tone = 'Error' })
+$c['LstHomeDeploys'].ItemsSource = @(
+    [pscustomobject]@{ Name = 'GWHZLG3'; Detail = 'Latitude 5521 - Applying the image'; StateText = '40%'; Tone = 'Accent'; Running = $true; Percent = [double]40 }
+    [pscustomobject]@{ Name = 'ELB-017'; Detail = 'EliteBook 840 G9 - Not ready: VPN client failed'; StateText = 'Not ready'; Tone = 'Error'; Running = $false; Percent = [double]0 }
+    [pscustomobject]@{ Name = 'T14-0042'; Detail = 'ThinkPad T14 Gen 6 - 41 min'; StateText = 'Ready'; Tone = 'Success'; Running = $false; Percent = [double]0 }
+    [pscustomobject]@{ Name = 'OPT-7010'; Detail = 'OptiPlex 7010 - 38 min'; StateText = 'Ready'; Tone = 'Success'; Running = $false; Percent = [double]0 })
+$c['TxtHomeNoDeploys'].Visibility = 'Collapsed'
+
 $win.Show()
 try {
+    $c['GridImages'].SelectedIndex = 0
     $i = 0
     foreach ($tab in @($c['Tabs'].Items)) {
         $i++
@@ -87,4 +137,17 @@ try {
         try { $png.Save($fs) } finally { $fs.Dispose() }
         Write-Host "Saved $file"
     }
+    # The side bar collapsed to its icons, on the Images page.
+    Set-SideBarNarrow $true
+    $c['Tabs'].SelectedItem = $c['TabImages']
+    $win.UpdateLayout(); $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle); $win.UpdateLayout()
+    $w = [int]($win.Content.ActualWidth); $h = [int]($win.Content.ActualHeight)
+    $bmp = [Windows.Media.Imaging.RenderTargetBitmap]::new($w * 2, $h * 2, 192, 192, [Windows.Media.PixelFormats]::Pbgra32)
+    $bmp.Render($win)
+    $png = [Windows.Media.Imaging.PngBitmapEncoder]::new()
+    $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
+    $file = [IO.Path]::Combine($OutDir, '99-Images-collapsed.png')
+    $fs = [IO.File]::Create($file)
+    try { $png.Save($fs) } finally { $fs.Dispose() }
+    Write-Host "Saved $file"
 } finally { $win.Close() }
