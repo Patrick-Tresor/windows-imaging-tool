@@ -79,7 +79,7 @@ function global:Invoke-Safely([scriptblock]$Action) { & $Action }
 $global:window = $win; $window = $win
 $global:ui = $c; $ui = $c
 Import-ConsoleFunctions 'RowProgress.ps1' 'Add-RowMenu', 'Add-RowMenuItem'
-Import-ConsoleFunctions 'Common/Layout.ps1' 'Set-SideBarNarrow', 'Add-RowDetails', 'Get-RowDetailValue', 'New-DetailsText', 'New-DetailsSection', 'Get-RowMenuButtons', 'Show-RowDetails'
+Import-ConsoleFunctions 'Common/Layout.ps1' 'Set-SideBarNarrow', 'Set-RowDetailsColumns', 'Add-RowDetails', 'Get-RowDetailValue', 'New-DetailsText', 'New-DetailsSection', 'Get-RowMenuButtons', 'Show-RowDetails'
 $global:RowDetails = @{}
 Set-Variable -Name RowDetails -Scope Script -Value $global:RowDetails
 [void](Add-RowMenu -DataGrid $c['GridImages'] -Items @(
@@ -88,7 +88,7 @@ Set-Variable -Name RowDetails -Scope Script -Value $global:RowDetails
     @{ Separator = $true }
     @{ Header = 'Open the log'; Click = { } }))
 $c['GridImages'].ItemsSource[0] | Add-Member -NotePropertyName UpdatedDetail -NotePropertyValue 'Last updated 2026-11-20, 22 days ago. File saved 2026-11-20 14:02.'
-Add-RowDetails -DataGrid $c['GridImages'] -Panel $c['PnlImageDetails'] -Extra {
+Add-RowDetails -DataGrid $c['GridImages'] -Panel $c['PnlImageDetails'] -Keep 'Size (GB)', 'Last updated', 'Status' -Extra {
     param($row)
     @{ Title = 'Updates'; Lines = @("$($row.UpdatedDetail)") }
     @{ Title = 'Earlier versions (2)'; Lines = @('2026-10-22: Kept by an offline update', '2026-10-14: Kept by a capture - first capture') }
@@ -108,7 +108,7 @@ $c['LstHomeCounts'].ItemsSource = @(foreach ($p in @(('Images', 2), ('Driver pac
 $c['LstHomeDeployCounts'].ItemsSource = @(
     [pscustomobject]@{ Label = 'Deploying'; Count = '1'; Tone = 'Accent' }
     [pscustomobject]@{ Label = 'Succeeded'; Count = '14'; Tone = 'Success' }
-    [pscustomobject]@{ Label = 'Need attention'; Count = '1'; Tone = 'Error' })
+    [pscustomobject]@{ Label = 'Attention'; Count = '1'; Tone = 'Error' })
 $c['LstHomeDeploys'].ItemsSource = @(
     [pscustomobject]@{ Name = 'GWHZLG3'; Detail = 'Latitude 5521 - Applying the image'; StateText = '40%'; Tone = 'Accent'; Running = $true; Percent = [double]40 }
     [pscustomobject]@{ Name = 'ELB-017'; Detail = 'EliteBook 840 G9 - Not ready: VPN client failed'; StateText = 'Not ready'; Tone = 'Error'; Running = $false; Percent = [double]0 }
@@ -151,3 +151,28 @@ try {
     try { $png.Save($fs) } finally { $fs.Dispose() }
     Write-Host "Saved $file"
 } finally { $win.Close() }
+
+# The WinPE deploy wizard (WinForms), first page, as it opens full screen: drawn once it is idle, then closed.
+try {
+    Import-Module (Join-Path (Split-Path $console -Parent) 'DeployWizard.psm1') -Force
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $global:wizShotDir = $OutDir
+    $timer = New-Object Windows.Forms.Timer -Property @{ Interval = 1500 }
+    $timer.add_Tick({
+        $this.Stop()
+        foreach ($f in @([Windows.Forms.Application]::OpenForms)) {
+            $bmp = New-Object Drawing.Bitmap($f.Width, $f.Height)
+            $f.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $f.Width, $f.Height)))
+            $file = [IO.Path]::Combine($global:wizShotDir, '98-WinPE-wizard.png')
+            $bmp.Save($file, [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+            Write-Host "Saved $file"
+            $f.Close()
+        }
+    })
+    $timer.Start()
+    $hw = [pscustomobject]@{ Maker = 'Dell Inc.'; Model = 'Latitude 5521'; Serial = 'GWHZLG3'; Sku = '0A67' }
+    $disk = [pscustomobject]@{ Number = 0; FriendlyName = 'NVMe PC SN730 512GB'; Size = 512GB; BusType = 'NVMe' }
+    [void](Show-DeployWizard -Hardware $hw -AnswerFiles @('Windows 11 Finance', 'Windows 11 Lab') -Default 'Windows 11 Finance' -Disks @($disk) `
+        -ReadAnswer { param($Name) throw 'preview' } -PreparePlan { param($Answer) })
+    $timer.Dispose()
+} catch { Write-Host "WinPE wizard picture skipped: $($_.Exception.Message)" }

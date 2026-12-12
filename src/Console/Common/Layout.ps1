@@ -36,10 +36,12 @@ function Add-RowDetails {
         Shows the selected row of -DataGrid in -Panel (a Border with the DetailsPanel style): its name, its columns as
         label/value lines, and the grid's right-click menu entries as buttons (the first one filled), so a row's
         actions are one click away. -Extra: a script block given the row that returns more sections,
-        @{ Title; Lines = @('...') }. The panel hides while no row is selected; its close button clears the selection.
+        @{ Title; Lines = @('...') }. -Keep: the column headers the list keeps while the panel is open (the panel
+        shows the others), so its rows stay on one line. The panel hides while no row is selected; its close
+        button clears the selection.
     #>
-    param([Parameter(Mandatory)]$DataGrid, [Parameter(Mandatory)]$Panel, [scriptblock]$Extra, [int]$Buttons = 2)
-    $script:RowDetails[$DataGrid.Name] = @{ Panel = $Panel; Extra = $Extra; Buttons = $Buttons }
+    param([Parameter(Mandatory)]$DataGrid, [Parameter(Mandatory)]$Panel, [scriptblock]$Extra, [int]$Buttons = 2, [string[]]$Keep = @())
+    $script:RowDetails[$DataGrid.Name] = @{ Panel = $Panel; Extra = $Extra; Buttons = $Buttons; Keep = $Keep; Hidden = $null }
     $DataGrid.Add_SelectionChanged({
         param($sender, $e)
         if ($e.OriginalSource -ne $sender) { return }   # a combo box in a cell
@@ -93,12 +95,32 @@ function Get-RowMenuButtons($Grid, $Row) {
     }
 }
 
+function Set-RowDetailsColumns($Grid, [bool]$Open) {
+    # While the panel is open only the -Keep columns stay in the list; closing it gives back the columns as they were
+    # (the ones hidden with the column chooser stay hidden).
+    $t = $script:RowDetails[$Grid.Name]
+    if (-not $t.Keep) { return }
+    if ($Open -and -not $t.Hidden) {
+        $t.Hidden = @(foreach ($c in @($Grid.Columns | Select-Object -Skip 1)) {
+            if ("$($c.Header)" -notin $t.Keep -and $c.Visibility -eq 'Visible') { $c.Visibility = 'Collapsed'; $c }
+        })
+    } elseif (-not $Open -and $t.Hidden) {
+        foreach ($c in $t.Hidden) { $c.Visibility = 'Visible' }
+        $t.Hidden = $null
+    } else { return }
+    try { Update-DataGridFit $Grid } catch { }
+}
+
 function Show-RowDetails($Grid) {
     $t = $script:RowDetails[$Grid.Name]
     if (-not $t) { return }
     $panel = $t.Panel
     $row = $Grid.SelectedItem
-    if (-not $row -or $row.GetType().Name -eq 'NamedObject' -or @($Grid.SelectedItems).Count -gt 1) { $panel.Visibility = 'Collapsed'; $panel.Child = $null; return }
+    if (-not $row -or $row.GetType().Name -eq 'NamedObject' -or @($Grid.SelectedItems).Count -gt 1) {
+        $panel.Visibility = 'Collapsed'; $panel.Child = $null
+        Set-RowDetailsColumns $Grid $false
+        return
+    }
     $cols = @($Grid.Columns)
     $stack = New-Object Windows.Controls.StackPanel
 
@@ -183,25 +205,26 @@ function Show-RowDetails($Grid) {
     $scroll = New-Object Windows.Controls.ScrollViewer -Property @{ VerticalScrollBarVisibility = 'Auto'; HorizontalScrollBarVisibility = 'Disabled'; Content = $stack }
     $panel.Child = $scroll
     $panel.Visibility = 'Visible'
+    Set-RowDetailsColumns $Grid $true
 }
 
 #endregion
 
 # The lists with a details panel. Their right-click menus were made by their tabs, loaded before this file.
-Add-RowDetails -DataGrid $ui.GridImages -Panel $ui.PnlImageDetails -Extra {
+Add-RowDetails -DataGrid $ui.GridImages -Panel $ui.PnlImageDetails -Keep 'Size (GB)', 'Last updated', 'Status' -Extra {
     param($row)
     if (-not $row.PSObject.Properties['FullName'] -or -not $row.FullName) { return }
     $v = @(try { Get-ImageVersions -ImagePath $row.FullName } catch { })
     @{ Title = 'Updates'; Lines = @("$($row.UpdatedDetail)".Trim()) }
     @{ Title = "Earlier versions ($($v.Count))"; Lines = @(if ($v) { $v | Select-Object -First 5 | ForEach-Object { "$($_.Archived.ToString('yyyy-MM-dd')): $($_.Reason)$(if ($_.Note) { " - $($_.Note)" })" } } else { 'None kept yet. A capture or update keeps the image it replaces here.' }) }
 }
-Add-RowDetails -DataGrid $ui.GridDrivers -Panel $ui.PnlDriverDetails
-Add-RowDetails -DataGrid $ui.GridLibrary -Panel $ui.PnlLibraryDetails
-Add-RowDetails -DataGrid $ui.GridAnswers -Panel $ui.PnlAnswerDetails -Extra {
+Add-RowDetails -DataGrid $ui.GridDrivers -Panel $ui.PnlDriverDetails -Keep 'Maker', 'Status'
+Add-RowDetails -DataGrid $ui.GridLibrary -Panel $ui.PnlLibraryDetails -Keep 'Kind', 'Status'
+Add-RowDetails -DataGrid $ui.GridAnswers -Panel $ui.PnlAnswerDetails -Keep 'Image', 'Status' -Extra {
     param($row)
     if ($row.PSObject.Properties['Issues'] -and @($row.Issues).Count) { @{ Title = 'Problems'; Lines = @($row.Issues) } }
 }
-Add-RowDetails -DataGrid $ui.GridComputers -Panel $ui.PnlComputerDetails
+Add-RowDetails -DataGrid $ui.GridComputers -Panel $ui.PnlComputerDetails -Keep 'IP address', 'Last seen', 'Agent'
 
 # Deploy Settings: the section list on the left scrolls the page to a section, unfolding More settings when needed.
 $ui.LstSettingsNav.Add_SelectionChanged({ Invoke-Safely {

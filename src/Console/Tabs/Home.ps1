@@ -100,7 +100,7 @@ function Get-HomeState {
         DeployCounts = @(
             New-HomeCount 'Deploying' $sum.Running $(if ($sum.Running) { 'Accent' })
             New-HomeCount 'Succeeded' $sum.Succeeded $(if ($sum.Succeeded) { 'Success' })
-            New-HomeCount 'Need attention' $sum.Failed $(if ($sum.Failed) { 'Error' })
+            New-HomeCount 'Attention' $sum.Failed $(if ($sum.Failed) { 'Error' })
         )
         Deploys = @(Get-HomeDeployRows $live)
     }
