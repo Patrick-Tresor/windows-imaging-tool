@@ -137,6 +137,19 @@ $form = New-ConsoleWindow 'MainWindow.xaml'
 $window = $form.Window
 $ui = $form.Controls
 
+# Windows 11 showed a plain window icon on the taskbar: with its own app ID and no Start menu shortcut, the taskbar
+# takes the button's icon from the window's relaunch properties, not from Window.Icon. Give the window the ID, the
+# logo as its relaunch icon and ImagingConsole.cmd as its relaunch command (Set-WindowAppIdentity).
+$window.Add_SourceInitialized({
+    try {
+        $hwnd = (New-Object Windows.Interop.WindowInteropHelper $window).Handle
+        $repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+        Set-WindowAppIdentity -Handle $hwnd -AppId 'ImagingTool.ImagingConsole' -DisplayName 'Imaging Console' `
+            -IconPath ([IO.Path]::Combine((Split-Path $PSScriptRoot -Parent), 'Assets', 'logo.ico')) `
+            -Command ('"' + [IO.Path]::Combine($repoRoot, 'ImagingConsole.cmd') + '"')
+    } catch { }
+})
+
 # This copy's version in the header; a stick built with an older one turns the Media tab's stick button into Update (Update-StickButton).
 $script:toolVersion = Get-ToolVersion -SourceRoot $srcDir
 $ui.TxtToolVersion.Text = if ($script:toolVersion.Release) { $script:toolVersion.Release } else { "version $($script:toolVersion.Text)" }
