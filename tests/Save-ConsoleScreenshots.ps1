@@ -140,6 +140,24 @@ try {
         try { $png.Save($fs) } finally { $fs.Dispose() }
         Write-Host "Saved $file"
     }
+    # Deploy Settings scrolled to the end with More settings open: the wired sign-in and the Teams box.
+    $c['Tabs'].SelectedItem = $c['TabSettings']
+    $c['ExpSettingsMore'].IsExpanded = $true
+    $win.UpdateLayout(); $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    $c['BtnNotifyTest'].BringIntoView()
+    Start-Sleep -Milliseconds 400
+    $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle); $win.UpdateLayout()
+    $w = [int]($win.Content.ActualWidth); $h = [int]($win.Content.ActualHeight)
+    $bmp = [Windows.Media.Imaging.RenderTargetBitmap]::new($w * 2, $h * 2, 192, 192, [Windows.Media.PixelFormats]::Pbgra32)
+    $bmp.Render($win)
+    $png = [Windows.Media.Imaging.PngBitmapEncoder]::new()
+    $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
+    $file = [IO.Path]::Combine($OutDir, '9b-Deploy-Settings-end.png')
+    $fs = [IO.File]::Create($file)
+    try { $png.Save($fs) } finally { $fs.Dispose() }
+    Write-Host "Saved $file"
+    $c['ExpSettingsMore'].IsExpanded = $false
+
     # The side bar collapsed to its icons, on the Images page.
     Set-SideBarNarrow $true
     $c['Tabs'].SelectedItem = $c['TabImages']
