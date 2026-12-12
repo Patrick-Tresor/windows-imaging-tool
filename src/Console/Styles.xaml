@@ -612,57 +612,50 @@
     </Setter>
   </Style>
 
-  <!-- The main window's dark side bar: the page list with an icon per page and a small heading over each group
-       (from its TabItem's help text), the selected page lit with an accent bar. -->
-  <Style x:Key="SideNav" TargetType="ListBox">
+  <!-- The main window's dark top menu (round 4, 2026-12-12): the pages side by side, a thin rule before each group
+       (its first TabItem's help text: Prepare, Deploy, Settings), the open page lit with an accent line under it. -->
+  <Style x:Key="TopNav" TargetType="ListBox">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
-    <Setter Property="Padding" Value="10,0"/>
-    <Setter Property="FontSize" Value="13.5"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="VerticalAlignment" Value="Stretch"/>
     <Setter Property="Foreground" Value="{StaticResource SidebarTextBrush}"/>
     <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
-    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled"/>
+    <Setter Property="ItemsPanel">
+      <Setter.Value>
+        <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+      </Setter.Value>
+    </Setter>
     <Setter Property="ItemContainerStyle">
       <Setter.Value>
         <Style TargetType="ListBoxItem">
-          <Setter Property="Padding" Value="12,8"/>
+          <Setter Property="Padding" Value="10,0"/>
           <Setter Property="Cursor" Value="Hand"/>
           <Setter Property="Foreground" Value="{StaticResource SidebarTextBrush}"/>
           <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+          <Setter Property="ToolTipService.ToolTip" Value="{Binding (AutomationProperties.HelpText)}"/>
           <Setter Property="Template">
             <Setter.Value>
               <ControlTemplate TargetType="ListBoxItem">
-                <StackPanel>
-                  <TextBlock x:Name="Group" Text="{Binding (AutomationProperties.HelpText)}" Margin="12,18,0,6"
-                             FontSize="12" Foreground="{StaticResource SidebarMutedBrush}" IsHitTestVisible="False"/>
-                  <!-- Icons-only side bar (Collapse): a short line between the groups instead of their headings. -->
-                  <Border x:Name="Rule" Height="1" Margin="8,10" Background="{StaticResource SidebarLineBrush}" Visibility="Collapsed"/>
-                  <Border x:Name="Bd" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}" Margin="0,1" SnapsToDevicePixels="True">
-                    <Grid>
-                      <Border x:Name="Bar" Width="3" Margin="-12,2,0,2" HorizontalAlignment="Left" CornerRadius="2"
-                              Background="{StaticResource SidebarAccentBrush}" Visibility="Hidden"/>
+                <StackPanel Orientation="Horizontal">
+                  <Border x:Name="Rule" Width="1" Height="20" Margin="7,0" Background="{StaticResource SidebarLineBrush}" VerticalAlignment="Center"/>
+                  <Grid>
+                    <Border x:Name="Bd" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}" Margin="1,10" MinHeight="32" SnapsToDevicePixels="True">
                       <ContentPresenter VerticalAlignment="Center"/>
-                    </Grid>
-                  </Border>
+                    </Border>
+                    <Border x:Name="Bar" Height="3" Margin="8,0" VerticalAlignment="Bottom" CornerRadius="2"
+                            Background="{StaticResource SidebarAccentBrush}" Visibility="Hidden"/>
+                  </Grid>
                 </StackPanel>
                 <ControlTemplate.Triggers>
                   <DataTrigger Binding="{Binding (AutomationProperties.HelpText)}" Value="">
-                    <Setter TargetName="Group" Property="Visibility" Value="Collapsed"/>
-                  </DataTrigger>
-                  <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="Narrow">
-                    <Setter TargetName="Group" Property="Visibility" Value="Collapsed"/>
-                    <Setter TargetName="Rule" Property="Visibility" Value="Visible"/>
-                    <Setter TargetName="Bd" Property="Padding" Value="12,9"/>
-                  </DataTrigger>
-                  <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                      <Condition Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="Narrow"/>
-                      <Condition Binding="{Binding (AutomationProperties.HelpText)}" Value=""/>
-                    </MultiDataTrigger.Conditions>
                     <Setter TargetName="Rule" Property="Visibility" Value="Collapsed"/>
-                  </MultiDataTrigger>
+                  </DataTrigger>
                   <Trigger SourceName="Bd" Property="IsMouseOver" Value="True">
                     <Setter TargetName="Bd" Property="Background" Value="{StaticResource SidebarHoverBrush}"/>
+                    <Setter Property="Foreground" Value="White"/>
                   </Trigger>
                   <Trigger Property="IsSelected" Value="True">
                     <Setter TargetName="Bd" Property="Background" Value="{StaticResource SidebarSelectedBrush}"/>
@@ -681,36 +674,6 @@
         </Style>
       </Setter.Value>
     </Setter>
-  </Style>
-  <!-- A page's icon in the side bar (Segoe MDL2 Assets, part of Windows 10 and 11). -->
-  <Style x:Key="NavIcon" TargetType="TextBlock">
-    <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
-    <Setter Property="FontSize" Value="15"/>
-    <Setter Property="FontWeight" Value="Normal"/>
-    <Setter Property="Width" Value="22"/>
-    <Setter Property="Margin" Value="0,0,10,0"/>
-    <Setter Property="VerticalAlignment" Value="Center"/>
-  </Style>
-  <!-- Buttons on the dark side bar: outlined, light text. -->
-  <Style x:Key="SideButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-    <Setter Property="MinWidth" Value="0"/>
-    <Setter Property="MinHeight" Value="30"/>
-    <Setter Property="Padding" Value="8,5"/>
-    <Setter Property="Margin" Value="0"/>
-    <Setter Property="FontSize" Value="12"/>
-    <Setter Property="Foreground" Value="{StaticResource SidebarTextBrush}"/>
-    <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="BorderBrush" Value="{StaticResource SidebarLineBrush}"/>
-    <Style.Triggers>
-      <Trigger Property="IsMouseOver" Value="True">
-        <Setter Property="Background" Value="{StaticResource SidebarLineBrush}"/>
-        <Setter Property="Foreground" Value="White"/>
-        <Setter Property="BorderBrush" Value="{StaticResource SidebarLineBrush}"/>
-      </Trigger>
-      <Trigger Property="IsPressed" Value="True">
-        <Setter Property="Background" Value="{StaticResource SidebarSelectedBrush}"/>
-      </Trigger>
-    </Style.Triggers>
   </Style>
 
   <!-- A list's Filter rows box: a search field with a magnifier and "Filter rows" while it is empty. -->
@@ -1176,5 +1139,13 @@
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="8"/>
     <Setter Property="Visibility" Value="Collapsed"/>
+  </Style>
+  <!-- A page's title band (round 4 "top menu" layout, 2026-12-12): white, under the top menu, with the page's title,
+     its one-line help and its main button; the page itself sits under it on the window colour. -->
+  <Style x:Key="PageHeader" TargetType="Border">
+    <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource LineBrush}"/>
+    <Setter Property="BorderThickness" Value="0,0,0,1"/>
+    <Setter Property="Padding" Value="32,16,32,12"/>
   </Style>
 </ResourceDictionary>

@@ -67,7 +67,7 @@ $c['TxtUsbMode'].Foreground = $win.FindResource('WarningBrush')
 $c['BtnBuild'].Content = 'Erase and build...'
 $c['BtnBuild'].IsEnabled = $true
 
-# The 2026-12-12 layout: Home, and the details panel of the selected image, built by the console's own functions.
+# The 2026-12-12 layout: Home, and the details panel of the selected driver pack, built by the console's own functions.
 function Import-ConsoleFunctions([string]$File, [string[]]$Names) {
     $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $console $File), [ref]$null, [ref]$null)
     foreach ($n in $Names) {
@@ -79,20 +79,16 @@ function global:Invoke-Safely([scriptblock]$Action) { & $Action }
 $global:window = $win; $window = $win
 $global:ui = $c; $ui = $c
 Import-ConsoleFunctions 'RowProgress.ps1' 'Add-RowMenu', 'Add-RowMenuItem'
-Import-ConsoleFunctions 'Common/Layout.ps1' 'Set-SideBarNarrow', 'Set-RowDetailsColumns', 'Add-RowDetails', 'Get-RowDetailValue', 'New-DetailsText', 'New-DetailsSection', 'Get-RowMenuButtons', 'Show-RowDetails', 'Start-SlideIn', 'Start-WidthGlide'
+Import-ConsoleFunctions 'Common/Layout.ps1' 'Set-RowDetailsColumns', 'Add-RowDetails', 'Get-RowDetailValue', 'New-DetailsText', 'New-DetailsSection', 'Get-RowMenuButtons', 'Show-RowDetails', 'Start-SlideIn'
 $global:RowDetails = @{}
 Set-Variable -Name RowDetails -Scope Script -Value $global:RowDetails
-[void](Add-RowMenu -DataGrid $c['GridImages'] -Items @(
-    @{ Header = 'Update image...'; Click = { } }
-    @{ Header = 'Versions...'; Click = { } }
+[void](Add-RowMenu -DataGrid $c['GridDrivers'] -Items @(
+    @{ Header = 'Open folder'; Click = { } }
+    @{ Header = 'Update pack'; Click = { } }
     @{ Separator = $true }
-    @{ Header = 'Open the log'; Click = { } }))
+    @{ Header = 'Remove row'; Click = { } }))
+Add-RowDetails -DataGrid $c['GridDrivers'] -Panel $c['PnlDriverDetails'] -Keep 'Maker', 'Status'
 $c['GridImages'].ItemsSource[0] | Add-Member -NotePropertyName UpdatedDetail -NotePropertyValue 'Last updated 2026-11-20, 22 days ago. File saved 2026-11-20 14:02.'
-Add-RowDetails -DataGrid $c['GridImages'] -Panel $c['PnlImageDetails'] -Keep 'Size (GB)', 'Last updated', 'Status' -Extra {
-    param($row)
-    @{ Title = 'Updates'; Lines = @("$($row.UpdatedDetail)") }
-    @{ Title = 'Earlier versions (2)'; Lines = @('2026-10-22: Kept by an offline update', '2026-10-14: Kept by a capture - first capture') }
-}
 $c['LstHomeChecks'].ItemsSource = @(
     [pscustomobject]@{ Item = 'Golden image'; Detail = 'Win11-24H2-Base.wim, up to date.'; Tone = 'Success'; Action = 'Images'; Go = 'images' }
     [pscustomobject]@{ Item = 'Answer files'; Detail = '2 answer files, all ready.'; Tone = 'Success'; Action = 'Answer files'; Go = 'answers' }
@@ -119,6 +115,7 @@ $c['TxtHomeNoDeploys'].Visibility = 'Collapsed'
 $win.Show()
 try {
     $c['GridImages'].SelectedIndex = 0
+    $c['GridDrivers'].SelectedIndex = 0
     $i = 0
     foreach ($tab in @($c['Tabs'].Items)) {
         $i++
@@ -158,21 +155,6 @@ try {
     Write-Host "Saved $file"
     $c['ExpSettingsMore'].IsExpanded = $false
 
-    # The side bar collapsed to its icons, on the Images page.
-    Set-SideBarNarrow $true
-    $c['Tabs'].SelectedItem = $c['TabImages']
-    $win.UpdateLayout(); $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
-    Start-Sleep -Milliseconds 400
-    $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle); $win.UpdateLayout()
-    $w = [int]($win.Content.ActualWidth); $h = [int]($win.Content.ActualHeight)
-    $bmp = [Windows.Media.Imaging.RenderTargetBitmap]::new($w * 2, $h * 2, 192, 192, [Windows.Media.PixelFormats]::Pbgra32)
-    $bmp.Render($win)
-    $png = [Windows.Media.Imaging.PngBitmapEncoder]::new()
-    $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
-    $file = [IO.Path]::Combine($OutDir, '99-Images-collapsed.png')
-    $fs = [IO.File]::Create($file)
-    try { $png.Save($fs) } finally { $fs.Dispose() }
-    Write-Host "Saved $file"
 } finally { $win.Close() }
 
 # The New... window (Apps and Tasks), once as it opens and once with Find an app online chosen and a search done.

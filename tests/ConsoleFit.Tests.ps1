@@ -77,10 +77,10 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
         $settings = $ui.Controls.Tabs.Items | Where-Object Header -eq 'Deploy Settings'
         $navigation.SelectedItem = $settings
         $win.Dispatcher.Invoke([Action]{ }, [Windows.Threading.DispatcherPriority]::ContextIdle)
-        Assert-Equal $ui.Controls.Tabs.SelectedItem $settings 'sidebar selection opens the corresponding page'
+        Assert-Equal $ui.Controls.Tabs.SelectedItem $settings 'top menu selection opens the corresponding page'
         $ui.Controls.Tabs.SelectedItem = $ui.Controls.TabImages
         $win.Dispatcher.Invoke([Action]{ }, [Windows.Threading.DispatcherPriority]::ContextIdle)
-        Assert-Equal $navigation.SelectedItem $ui.Controls.TabImages 'page selection updates the sidebar'
+        Assert-Equal $navigation.SelectedItem $ui.Controls.TabImages 'page selection updates the top menu'
         foreach ($size in @(@{ W = 1100; H = 720; Name = 'restored' }, @{ W = 1920; H = 1040; Name = 'maximized' })) {
             $win.Width = $size.W; $win.Height = $size.H
             foreach ($tab in 'Computers', 'Dashboard', 'Images', 'Driver Library', 'Answer Files', 'Apps and Tasks') {

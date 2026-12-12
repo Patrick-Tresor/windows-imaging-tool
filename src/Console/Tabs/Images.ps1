@@ -58,3 +58,43 @@ Add-RowJobMenu -DataGrid $ui.GridImages -Grid 'images' -FallbackLog {
 # orange when the image is over 45 days behind).
 Add-ColumnChooser -DataGrid $ui.GridImages -Key 'images' -DefaultHidden 'Editions (index: name)'
 $ui.GridImages.Add_MouseDoubleClick({ Invoke-Safely { if ($ui.GridImages.SelectedItem) { Show-ImageVersions } } })
+
+# The image cards (round 4 "top menu" layout, 2026-12-12): each card's buttons act on its image, right-click opens the
+# image's menu, double-click opens Versions. The cards show GridImages' rows and share its selection.
+function Open-ImageMenu($Target) {
+    $m = $ui.GridImages.ContextMenu
+    if (-not $m) { return }
+    $m.PlacementTarget = $Target; $m.Placement = 'Bottom'; $m.IsOpen = $true
+}
+$ui.LstImageCards.AddHandler([Windows.Controls.Primitives.ButtonBase]::ClickEvent, [Windows.RoutedEventHandler]{
+    param($sender, $e)
+    $btn = $e.OriginalSource
+    if (-not ($btn -is [Windows.Controls.Button]) -or -not $btn.DataContext) { return }
+    $e.Handled = $true
+    Invoke-Safely {
+        $ui.GridImages.SelectedItem = $btn.DataContext
+        switch ("$($btn.Tag)") {
+            'update' { Start-ImageUpdate }
+            'versions' { Show-ImageVersions }
+            'more' { Open-ImageMenu $btn }
+        }
+    }
+})
+$ui.LstImageCards.Add_PreviewMouseRightButtonUp({
+    param($sender, $e)
+    $item = [Windows.Controls.ItemsControl]::ContainerFromElement($ui.LstImageCards, $e.OriginalSource)
+    if (-not $item) { return }
+    $e.Handled = $true
+    Invoke-Safely { $ui.GridImages.SelectedItem = $item.DataContext; Open-ImageMenu $item }
+})
+$ui.LstImageCards.Add_MouseDoubleClick({
+    param($sender, $e)
+    if ($e.OriginalSource -is [Windows.DependencyObject] -and [Windows.Controls.ItemsControl]::ContainerFromElement($ui.LstImageCards, $e.OriginalSource)) {
+        Invoke-Safely { if ($ui.GridImages.SelectedItem) { Show-ImageVersions } }
+    }
+})
+# "No images yet" while the list is empty.
+[ComponentModel.DependencyPropertyDescriptor]::FromProperty([Windows.Controls.ItemsControl]::ItemsSourceProperty, [Windows.Controls.ListBox]).AddValueChanged($ui.LstImageCards, {
+    $src = $ui.LstImageCards.ItemsSource
+    $ui.TxtImagesNone.Visibility = if ($src -and @($src).Count) { 'Collapsed' } else { 'Visible' }
+})
