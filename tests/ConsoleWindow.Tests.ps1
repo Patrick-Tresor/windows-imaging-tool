@@ -38,4 +38,24 @@ $bad = @(Get-ChildItem (Join-Path $repo 'src') -Recurse -File -Include *.ps1, *.
 })
 Assert-Equal ($bad -join '; ') '' 'no BeginInvoke passes a priority (or anything else) after the action'
 
+# Taskbar icon (Patrick, 2026-12-12): Windows 11 showed a plain window icon on the console's taskbar button. The
+# window carries its app ID, the logo as relaunch icon and ImagingConsole.cmd as relaunch command.
+Assert-Equal ($text -match "Add_SourceInitialized\(\{[\s\S]*?Set-WindowAppIdentity -Handle \`$hwnd -AppId 'ImagingTool\.ImagingConsole'[\s\S]*?logo\.ico[\s\S]*?ImagingConsole\.cmd") $true 'the console window gets its taskbar ID, logo icon and relaunch command'
+$xw = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Console/XamlWindow.psm1')
+Assert-Equal ($xw -match 'SHGetPropertyStoreForWindow' -and $xw -match 'Set\(store, 3, icon\)' -and $xw -match 'Set\(store, 5, appId\)') $true 'Set-WindowAppIdentity sets the relaunch icon before the app ID'
+if ($IsWindows -or $PSVersionTable.PSEdition -eq 'Desktop') {
+    if ([Threading.Thread]::CurrentThread.GetApartmentState() -eq 'STA') {
+        Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+        Import-Module (Join-Path $repo 'src/Console/XamlWindow.psm1') -Force
+        $w = New-Object Windows.Window -Property @{ Left = -4000; Top = -4000; Width = 200; Height = 100; ShowInTaskbar = $false; ShowActivated = $false }
+        $w.Show()
+        try {
+            $h = (New-Object Windows.Interop.WindowInteropHelper $w).Handle
+            $err = ''
+            try { Set-WindowAppIdentity -Handle $h -AppId 'ImagingTool.Test' -DisplayName 'Test' -Command '"C:\x.cmd"' -IconPath (Join-Path $repo 'src/Assets/logo.ico') } catch { $err = $_.Exception.Message }
+            Assert-Equal $err '' 'Set-WindowAppIdentity works on a real window'
+        } finally { $w.Close() }
+    } else { Write-Host 'SKIP taskbar identity on a window: needs an STA thread' -ForegroundColor Yellow }
+}
+
 Complete-Tests 'All tests passed'
