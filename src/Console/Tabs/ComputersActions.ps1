@@ -87,7 +87,7 @@ function Start-AgentInstall {
 }
 
 # Right-click a PC: Reimage, Cancel reimage, then two submenus (On the PC: jobs through its agent; Look up: history
-# and installed apps), Reinstall agent, then Open the log and Clear the message.
+# and installed apps), Reinstall agent, then What happened and Clear the message.
 # Right-click a column header: tick the columns to show (kept in console.json).
 # Key 'ad': the name console.json has kept the hidden columns under since the Active Directory list.
 Add-ColumnChooser -DataGrid $ui.GridComputers -Key 'ad' -DefaultHidden @('OU', 'Last seen', 'Model')

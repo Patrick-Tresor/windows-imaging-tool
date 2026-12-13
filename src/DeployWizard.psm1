@@ -358,7 +358,7 @@ function Resolve-TargetDisk {
     [pscustomobject]@{
         Disk   = $null
         # Short enough for the wizard's two lines; Reason, for the log, says what WinPE sees and how to fix it.
-        Short  = 'No internal disk found, so nothing was erased. WinPE is missing the storage driver; see the log.'
+        Short  = 'No internal disk found, so nothing was erased. WinPE is missing the storage driver.'
         Reason = ('This PC has no internal disk that WinPE can see, so Windows has nowhere to go. Nothing was erased. ' +
             "WinPE sees: $(if ($seen) { $seen -join '; ' } else { 'no disks at all' }). " +
             'The SSD is usually hidden by Intel RST/VMD (Dell 11th gen and later ship with it on): set SATA/NVMe Operation to AHCI/NVMe in the BIOS, ' +

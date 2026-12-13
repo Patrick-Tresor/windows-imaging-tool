@@ -949,7 +949,7 @@ function Get-RemotingProblemText {
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Message, [string]$Account)
     $who = if ($Account) { $Account } else { 'this account' }
     if ($Message -match '(?i)TrustedHosts|cannot be authenticated|workgroup|0x8009030e|0x80090311') {
-        return "This console PC can't sign in to it over WinRM (the console PC is not in the domain?): run the console on a domain PC, or add the PCs to WinRM TrustedHosts on this one (see the log)"
+        return "This console PC can't sign in to it over WinRM (the console PC is not in the domain?): run the console on a domain PC, or add the PCs to WinRM TrustedHosts on this one"
     }
     if ($Message -match '(?i)Access is denied|Acc.s refus|0x80070005|AccessDenied') {
         return "$who is not an administrator on it: untick Use the Deploy Settings account and use an admin account, or add $who to its Administrators"
@@ -958,7 +958,7 @@ function Get-RemotingProblemText {
         return "Wrong password for $who"
     }
     if ($Message -match '(?i)WinRM cannot complete|cannot connect|ERROR_WINRM|0x80338012|network path') {
-        return 'WinRM does not answer on it: turn on PowerShell remoting there (Enable-PSRemoting -Force, or the Group Policy in the log)'
+        return 'WinRM does not answer on it: turn on PowerShell remoting there (Enable-PSRemoting -Force)'
     }
     $line = @("$Message" -split "`r?`n" | Where-Object { $_.Trim() })
     if ($line) { $line[0].Trim() } else { 'PowerShell remoting failed' }

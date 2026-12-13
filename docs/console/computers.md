@@ -11,7 +11,7 @@ Right-click PCs for **Reimage...**, **Cancel reimage**,
 **On the PC** (**Install an app...**, **Run a task...**, **Restart...**, **Rename...**, through the PC's agent, see
 below), **Look up** (**Deploy history**: every deployment of that PC with date, result, answer file, image and
 time; **Installed apps**), **Reinstall agent**,
-**Open the log** and **Clear the message**. Lookups open in a Details window whose text you can select, with
+**What happened** and **Clear the message**. Lookups open in a Details window whose text you can select, with
 **Copy all**. Right-click a column header to hide or show columns (remembered).
 **Installed apps** (double-click a PC, or right-click > **Look up**) lists every app installed on that
 PC with its version and publisher, a search box, **Copy list** and **Install an app...** (through its agent): from the list its agent sends every 6 hours.

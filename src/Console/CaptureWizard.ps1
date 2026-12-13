@@ -140,7 +140,7 @@ function Show-CaptureWizard {
         $result = Read-CaptureCheckResult -Path $state.ResultPath
         $proc = $state.CheckProc
         if ($state.Checklist.Passed -and $proc -and $proc.HasExited -and (-not $result -or "$($result.state)" -eq 'running')) {
-            $result = [pscustomobject]@{ state = 'failed'; error = 'The check stopped before it finished. Open the log to see why.'; convertedPath = '' }
+            $result = [pscustomobject]@{ state = 'failed'; error = 'The check stopped before it finished. Click What happened to see why.'; convertedPath = '' }
         }
         $state.Result = $result
         $view = Get-CaptureCheckView -Checklist $state.Checklist -Result $result -SysprepAtDeploy:((& $getChoice).SysprepAtDeploy)
@@ -188,7 +188,11 @@ function Show-CaptureWizard {
     $checkTimer.Add_Tick({ try { & $refreshCheck } catch { $checkTimer.Stop() } })
     $w.BtnCheckAgain.Add_Click({ try { & $startCheck } catch { Show-WindowMessage $wiz 'Capture Wizard' $_.Exception.Message } })
     $w.BtnCheckLog.Add_Click({
-        if ($state.CheckLog -and (Test-Path -LiteralPath $state.CheckLog)) { Start-Process notepad.exe -ArgumentList (ConvertTo-Arg $state.CheckLog) }
+        if (-not ($state.CheckLog -and (Test-Path -LiteralPath $state.CheckLog))) { return }
+        # What went wrong in plain words (ProblemWindow.ps1), not the log in Notepad.
+        $failed = $state.Result -and "$($state.Result.state)" -eq 'failed'
+        Show-LogReport -Owner $wiz -Path $state.CheckLog -Title 'Check the disk' -Noun 'disk check' -Failed:$failed `
+            -ErrorMessage $(if ($failed) { "$($state.Result.error)" -replace '\s*Click What happened to see why\.$', '' } else { '' })
     })
     $wiz.Add_Closed({ try { & $stopCheck } catch { } })
 

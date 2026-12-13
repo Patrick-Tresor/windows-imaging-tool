@@ -321,7 +321,7 @@ function Start-UsbMediaBuild {
     $buildArgs += @('-WinPEPasswordFile', (ConvertTo-Arg $pwFile))
 
     # Its own hidden process: the build takes minutes and must not freeze the console. The Progress window shows
-    # each step; the build's log (Open log) has every line.
+    # each step; What happened reads the build's log for problems.
     try { $job = Start-ConsoleJob -Name 'media-build' -ArgumentList $buildArgs }
     catch { [IO.File]::Delete($pwFile); throw }
     Show-BuildProgress -Owner $window -ProgressFile $job.ProgressFile -LogPath $job.LogPath -Process $job.Process -Title "Building USB stick $($disk.Label)"

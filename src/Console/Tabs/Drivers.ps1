@@ -198,7 +198,7 @@ function Show-DriverPackUpdates {
 }
 
 # Right-click a row: No pack needed (a Not in library row), Remove row (also the Delete key), and for a
-# download Open the log, Clear the message (as on the Images and Computers tabs).
+# download What happened, Clear the message (as on the Images and Computers tabs).
 Add-RowJobMenu -DataGrid $ui.GridDrivers -Grid 'drivers' -Items @(
     @{ Header = 'No pack needed'; Click = { Set-UnknownRowsInbox }; When = { param($row) [bool]($row -and $row.UnknownModel -and -not $row.DownloadJob) }
        ToolTip = 'For a model that deploys fine with Windows inbox drivers (a VM, say): a catalog entry with no folder, so it is not looked for any more and deploys without a warning.' }

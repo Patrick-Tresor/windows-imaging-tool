@@ -46,7 +46,7 @@ param(
     [switch]$UpdateOnly,             # with -Target Usb: update a stick this tool built (WINPE + DEPLOY) without erasing it
     [switch]$ContentFromShare,       # with -Target Usb: WinPE only on the stick; at deploy it loads everything from the share in the settings
     [string]$ProgressFile,           # JSON file the console's Build progress window reads: each step, its percent and time
-    [string]$LogPath,                # transcript of the build (the progress window's Open log button)
+    [string]$LogPath,                # transcript of the build (the Progress window's What happened button)
     [switch]$Force,                  # skip the USB erase prompt (the console confirms before calling)
     [string]$UsbDiskUniqueId,         # device ID selected by the console, or read at the start of a command-line build
     [switch]$VerifyContent           # verify unchanged candidates by checksum on an offline USB update
@@ -275,7 +275,7 @@ foreach ($vendor in 'Dell', 'HP') {
         Write-Warning $msg
     }
 }
-Complete-BuildStep 'pedrivers' -Detail $(if ($peProblem) { 'Some packs missing, see the log' } else { (@($vendorPacks | ForEach-Object Source) -join ', ') })
+Complete-BuildStep 'pedrivers' -Detail $(if ($peProblem) { 'Some packs missing (What happened lists them)' } else { (@($vendorPacks | ForEach-Object Source) -join ', ') })
 # Other NIC/storage drivers WinPE itself needs: put them in Drivers\_WinPE.
 if ($ContentSource -and (Test-Path "$ContentSource\Drivers\_WinPE")) { $peSources += [pscustomobject]@{ Path = "$ContentSource\Drivers\_WinPE"; Name = 'Drivers\_WinPE' } }
 # x64 drivers only (Dell's pack also has x86), each driver once.
@@ -484,7 +484,7 @@ try {
     Save-JsonFile -Path "$deployDir\config\winpe-drivers.json" -Depth 4 -InputObject ([ordered]@{
         built = (Get-Date).ToString('yyyy-MM-dd HH:mm'); sources = @($peReport); vmd = $vmdAdded; problem = $peProblem })
     Copy-Item "$repo\winpe\startnet.cmd" "$mount\Windows\System32\startnet.cmd" -Force
-    Complete-BuildStep 'configure' -Detail $(if ($vmdAdded) { 'Intel RST/VMD storage driver in' } else { 'No Intel RST/VMD storage driver, see the log' })
+    Complete-BuildStep 'configure' -Detail $(if ($vmdAdded) { 'Intel RST/VMD storage driver in' } else { 'No Intel RST/VMD storage driver (What happened says why)' })
 }
 catch {
     Close-MediaBuild

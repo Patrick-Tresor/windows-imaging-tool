@@ -1,11 +1,13 @@
 # The window WinPE shows while Deploy-Image.ps1 works: hardware, what is being deployed, the current step and a
-# progress bar, the end of the log, then the result with Restart, Shut down, View log and Command prompt buttons.
+# progress bar, the end of the log, then the result with Restart, Shut down, What happened and Command prompt
+# buttons. A failed deploy shows what went wrong in plain words (src\LogProblems.psm1) in place of the log's end.
 # It runs in its own process (DeployProgressWindow.ps1) so it stays responsive while DISM runs, and reads the
 # progress file that DeployStatus.psm1 writes (Start-LocalProgress). WinForms, because WinPE-NetFX has no WPF.
 # Get-ProgressView and Get-LogTail have no UI code, so they are tested anywhere.
 
 Import-Module (Join-Path $PSScriptRoot 'DeployWizard.psm1')
 Import-Module (Join-Path $PSScriptRoot 'DeployStatus.psm1')
+Import-Module (Join-Path $PSScriptRoot 'LogProblems.psm1')
 
 function Read-ProgressFile {
     # The progress record, or $null while it does not exist yet or is being replaced.
@@ -103,7 +105,7 @@ function Get-ProgressView {
         'Stopped' {
             $title = 'Deployment stopped'; $color = 'Bad'
             $detail = "The deploy script ended during: $step"
-            $message = 'See the log for the last thing it did.'
+            $message = 'What happened shows the last thing it did.'
         }
     }
 
@@ -178,7 +180,7 @@ function New-DeployProgressForm {
         ScrollBars = 'Vertical'; WordWrap = $true; BackColor = (Get-ThemeColor 'Subtle')
         Font = New-Object Drawing.Font([Drawing.FontFamily]::GenericMonospace, (9 * $FontScale))
     }
-    $ui.ViewLog  = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(224, 496)); Size = (New-Object Drawing.Size(100, 32)); Text = 'View log' }
+    $ui.ViewLog  = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(224, 496)); Size = (New-Object Drawing.Size(100, 32)); Text = 'What happened' }
     $ui.Cmd      = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(330, 496)); Size = (New-Object Drawing.Size(150, 32)); Text = 'Command prompt' }
     $ui.CopyLogs = New-Object Windows.Forms.Button -Property @{ Text = 'Copy logs' }
     $ui.Change   = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(646, 496)); Size = (New-Object Drawing.Size(250, 32)); Text = 'Change settings' }
@@ -253,6 +255,64 @@ function Update-DeployProgressForm {
     Set-DeploySidebarStep -Labels $Ui.Sidebar -Current $View.SidebarStep
 }
 
+function Get-DeployProblemReport {
+    # What went wrong in this deploy (Get-LogProblems on Deploy.log), with the result's own message and step.
+    param([string]$LogPath, $View)
+    $failed = $View -and "$($View.State)" -in 'Failed', 'Stopped'
+    $err = if ($View -and "$($View.State)" -eq 'Failed' -and "$($View.Message)") { "$($View.Message)" } else { '' }
+    $step = if ($View -and "$($View.Detail)" -match '^(Failed while|The deploy script ended during):\s*(.+)$') { $Matches[2] } else { '' }
+    Get-LogProblems -Path $LogPath -Noun 'deployment' -Failed:$failed -ErrorMessage $err -FailedStep $step
+}
+
+function Show-DeployProblemsForm {
+    # The What happened button: the problems in plain words, with Open full log for the rare time every line is
+    # needed. WinForms, like the rest of WinPE.
+    param([string]$LogPath, $View, $Owner)
+    $form = New-DeployProblemsForm -Report (Get-DeployProblemReport -LogPath $LogPath -View $View)
+    if ($Owner) { [void]$form.ShowDialog($Owner) } else { [void]$form.ShowDialog() }
+    $form.Dispose()
+}
+
+function New-DeployProblemsForm {
+    # The What happened window filled from a Get-LogProblems report, not shown yet.
+    param([Parameter(Mandatory)]$Report)
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $report = $Report
+    $LogPath = $Report.Path
+    $font = New-Object Drawing.Font('Segoe UI', 10)
+    $form = New-Object Windows.Forms.Form -Property @{
+        Text = 'What happened'; ClientSize = New-Object Drawing.Size(760, 520); Font = $font; StartPosition = 'CenterParent'
+        FormBorderStyle = 'Sizable'; MinimizeBox = $false; BackColor = [Drawing.Color]::White
+    }
+    $head = New-Object Windows.Forms.Label -Property @{
+        Dock = 'Top'; Height = 64; Padding = (New-Object Windows.Forms.Padding(16, 14, 16, 0)); Text = $report.Headline
+        Font = New-Object Drawing.Font('Segoe UI Semibold', 13)
+        ForeColor = (Get-ThemeColor $(switch ($report.Verdict) { 'Failed' { 'Bad' } 'Warnings' { 'Warning' } 'Ok' { 'Good' } default { 'Text' } }))
+    }
+    $body = (Format-LogProblemsText -Report $report) -split "`r?`n" | Select-Object -Skip 1
+    $box = New-Object Windows.Forms.TextBox -Property @{
+        Dock = 'Fill'; Multiline = $true; ReadOnly = $true; ScrollBars = 'Vertical'; WordWrap = $true; BackColor = (Get-ThemeColor 'Subtle')
+        Text = (@($body) -join "`r`n").Trim(); Font = New-Object Drawing.Font('Segoe UI', 10)
+    }
+    $bar = New-Object Windows.Forms.Panel -Property @{ Dock = 'Bottom'; Height = 56 }
+    $open = New-Object Windows.Forms.Button -Property @{ Text = 'Open full log'; Size = (New-Object Drawing.Size(130, 32)) }
+    $close = New-Object Windows.Forms.Button -Property @{ Text = 'Close'; Size = (New-Object Drawing.Size(100, 32)); DialogResult = 'OK' }
+    $bar.Controls.AddRange(@($open, $close))
+    $pad = New-Object Windows.Forms.Panel -Property @{ Dock = 'Fill'; Padding = (New-Object Windows.Forms.Padding(16, 8, 16, 0)) }
+    $pad.Controls.Add($box)
+    $form.Controls.AddRange(@($pad, $bar, $head))
+    $form.AcceptButton = $close; $form.CancelButton = $close
+    # The handlers run after this function returns: they find the buttons and the log path from the sender.
+    [void](Set-ButtonRow -Buttons @($open, $close) -Right ($bar.ClientSize.Width - 16) -Bottom ($bar.ClientSize.Height - 12))
+    $bar.add_Resize({ param($s) [void](Set-ButtonRow -Buttons @($s.Controls) -Right ($s.ClientSize.Width - 16) -Bottom ($s.ClientSize.Height - 12)) })
+    $open.Tag = "$LogPath"
+    $open.add_Click({ param($s) $p = "$($s.Tag)"; if ($p -and (Test-Path -LiteralPath $p)) { Start-Process -FilePath 'notepad.exe' -ArgumentList "`"$p`"" } })
+    $open.Enabled = [bool]($LogPath -and (Test-Path -LiteralPath $LogPath))
+    Set-ModernLook -Root $form -Primary $close
+    $box.SelectionStart = 0
+    $form
+}
+
 function Show-DeployProgressWindow {
     <#
     .SYNOPSIS
@@ -272,7 +332,7 @@ function Show-DeployProgressWindow {
     Set-FullScreen -Form $ui.Form
     Update-DeployProgressLayout -Ui $ui
     # Event handlers run outside this function's scope, so everything they share lives here.
-    $script:progress = @{ Ui = $ui; Path = $ProgressPath; Log = $LogPath; Pid = $DeployProcessId; View = $null }
+    $script:progress = @{ Ui = $ui; Path = $ProgressPath; Log = $LogPath; Pid = $DeployProcessId; View = $null; ProblemLines = $null }
 
     $refresh = {
         $p = $script:progress
@@ -280,7 +340,12 @@ function Show-DeployProgressWindow {
             $running = if ($p.Pid) { [bool](Get-Process -Id $p.Pid -ErrorAction SilentlyContinue) } else { $true }
             $previous = $p.View
             $p.View = Get-ProgressView -Record (Read-ProgressFile -Path $p.Path) -DeployRunning $running
-            Update-DeployProgressForm -Ui $p.Ui -View $p.View -LogLines (Get-LogTail -Path $p.Log)
+            # A failed or stopped deploy: the box says what went wrong and what to do, not the log's last lines.
+            $lines = if ("$($p.View.State)" -in 'Failed', 'Stopped') {
+                if (-not $p.ProblemLines) { $p.ProblemLines = @((Format-LogProblemsText -Report (Get-DeployProblemReport -LogPath $p.Log -View $p.View)) -split "`r?`n") }
+                $p.ProblemLines
+            } else { Get-LogTail -Path $p.Log }
+            Update-DeployProgressForm -Ui $p.Ui -View $p.View -LogLines $lines
             if ($p.View.Hidden) {
                 if ($p.Ui.Form.Visible) { $p.Ui.Form.Hide() }
                 return
@@ -296,7 +361,7 @@ function Show-DeployProgressWindow {
     }
     $script:progress.Refresh = $refresh
 
-    $ui.ViewLog.add_Click({ Start-Process -FilePath 'notepad.exe' -ArgumentList "`"$($script:progress.Log)`"" })
+    $ui.ViewLog.add_Click({ Show-DeployProblemsForm -LogPath $script:progress.Log -View $script:progress.View -Owner $script:progress.Ui.Form })
     $ui.Cmd.add_Click({ Start-Process -FilePath 'cmd.exe' })
     $ui.CopyLogs.add_Click({
         $r = try { Copy-DeployLogs } catch { $null }
@@ -331,4 +396,4 @@ function Show-DeployProgressWindow {
 }
 
 Export-ModuleMember -Function Read-ProgressFile, Format-LogTailLine, Get-LogTail, Update-DeployProgressLayout, Get-ProgressView, Test-ProgressRaise, New-DeployProgressForm, Update-DeployProgressForm,
-    Show-DeployProgressWindow
+    Show-DeployProgressWindow, Get-DeployProblemReport, Show-DeployProblemsForm, New-DeployProblemsForm

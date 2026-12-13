@@ -35,7 +35,7 @@ Assert-Equal ($code -match "Header = 'Update image\.\.\.'" -and $code -match "He
 Assert-Equal ($code -match "Header = 'Reinstall agent'" -and $code -match "Header = 'Reimage\.\.\.'; Click = \{ Start-ComputerReimage \}") $true 'computers: Reimage and Reinstall agent in the right-click menu'
 Assert-Equal ($code -match "Header = '(Install agent|BitLocker recovery key|LAPS password|Delete old AD account\.\.\.)'") $false 'computers: nothing from Active Directory in the right-click menu (Patrick, 2026-12-11)'
 Assert-Equal ($code -match "Header = 'Remove row'; Click = \{ Remove-DriverRow \}") $true 'driver library: Remove row in the right-click menu'
-Assert-Equal ($code -notmatch "Header = 'Retry failed apps'" -and $code -match "Header = 'Open log'" -and $code -match "Header = 'Remove from the Dashboard'") $true 'dashboard: the PC''s actions in the right-click menu'
+Assert-Equal ($code -notmatch "Header = 'Retry failed apps'" -and $code -match "Header = 'What happened'" -and $code -match "Header = 'Remove from the Dashboard'") $true 'dashboard: the PC''s actions in the right-click menu'
 $rowSrc = Get-Content -Raw -LiteralPath (Join-Path $console 'RowProgress.ps1')
 Assert-Equal ($rowSrc -match 'GetNewClosure') $false 'menu entries are no closures (they would not see the console''s functions)'
 # Windows PowerShell 5.1 has no try inside plain parentheses: (try { }) stops with 'The term try is not recognized'.

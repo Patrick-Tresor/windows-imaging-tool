@@ -71,7 +71,7 @@ function Set-DeployConsoleWindow {
     <#
     .SYNOPSIS
         Hides or shows the black console window that startnet.cmd and Deploy-Image.ps1 run in. In WinPE the deploy
-        windows are full screen and the log is in their log box and View log, so the console only got in the way.
+        windows are full screen and the log is in their log box and What happened, so the console only got in the way.
         It comes back when a deployment fails with no progress window to show it, so the command prompt that
         startnet.cmd then opens can be seen. Does nothing outside WinPE unless -Force.
     #>

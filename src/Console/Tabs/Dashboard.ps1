@@ -141,7 +141,7 @@ function Update-DashboardDetail {
         $ui.DashDetailsRow.MinHeight = 0
         $ui.DashDetailsRow.Height = [Windows.GridLength]::new(0)
         $ui.TxtDashVerdict.Text = 'Select a PC to see its details.'; $ui.TxtDashInfo.Text = ''
-        $ui.LstDashChecks.ItemsSource = $null; $ui.TxtDashLog.Text = ''; return
+        $ui.LstDashChecks.ItemsSource = $null; return
     }
     if ($ui.PnlDashDetails.Visibility -ne 'Visible') {
         $ui.PnlDashDetails.Visibility = 'Visible'
@@ -150,10 +150,10 @@ function Update-DashboardDetail {
         $ui.DashDetailsRow.Height = [Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)
     }
     if ($history) {
-        $ui.TxtDashVerdict.Text = "Final log of $($r.Serial), $($r.State), $($r.Started.ToString('yyyy-MM-dd HH:mm'))"
+        # A finished deployment: what its final log says went wrong, not the log itself (What happened has more).
+        $ui.TxtDashVerdict.Text = "$($r.Serial), $($r.State), $($r.Started.ToString('yyyy-MM-dd HH:mm'))"
         $ui.TxtDashInfo.Text = ''
-        $ui.LstDashChecks.ItemsSource = $null
-        Set-DashboardLogVisible $true
+        $ui.LstDashChecks.ItemsSource = @(Get-DashLogRows -Row $r)
     } else {
         $name = (@($r.ComputerName, $(if ($r.Model) { "($($r.Model))" })) | Where-Object { $_ }) -join ' '
         $ui.TxtDashVerdict.Text = (@($name, $(if ($r.Result) { $r.Result } else { $r.StatusText })) | Where-Object { $_ }) -join ' - '
@@ -173,18 +173,27 @@ function Update-DashboardDetail {
         if ($r.Warnings) { $lines += [pscustomobject]@{ Item = 'Warnings'; Result = 'Warning'; Detail = "$($r.Warnings)" } }
         if (-not $lines) { $lines = @([pscustomobject]@{ Item = 'Progress'; Result = 'Info'; Detail = "$($r.StatusText) ($($r.Percent) %)" }) }
         $ui.LstDashChecks.ItemsSource = $lines
-        # The details only; the whole log opens with Open log (History shows the final log here).
-        Set-DashboardLogVisible $false
-    }
-    if ($ui.TxtDashLog.Visibility -eq 'Visible') {
-        $text = if ($r.LogPath) { try { [IO.File]::ReadAllText($r.LogPath) } catch { '' } } else { 'No log reported yet.' }
-        if ($text -ne $ui.TxtDashLog.Text) { $ui.TxtDashLog.Text = $text; $ui.TxtDashLog.ScrollToEnd() }
+        # The details only; What happened reads the PC's log for problems (ProblemWindow.ps1).
     }
 }
 
-function Set-DashboardLogVisible([bool]$Show) {
-    $ui.TxtDashLog.Visibility = if ($Show) { 'Visible' } else { 'Collapsed' }
-    $ui.ScrDashChecks.Visibility = if ($Show) { 'Collapsed' } else { 'Visible' }
+function Get-DashLogRows {
+    # A finished deployment's log as the details list: the verdict, then one line per problem with what to do.
+    # Read once per log file and size (the Dashboard refreshes while it is open).
+    param([Parameter(Mandatory)]$Row)
+    if (-not $Row.LogPath) { return @([pscustomobject]@{ Item = 'Log'; Result = 'Info'; Detail = 'No log reported yet.' }) }
+    $size = try { ([IO.FileInfo]$Row.LogPath).Length } catch { -1 }
+    $key = "$($Row.LogPath)|$size"
+    if ($script:dashLogRowsKey -ne $key) {
+        $report = Get-LogProblems -Path $Row.LogPath -Noun 'deployment' -Failed:("$($Row.State)" -in 'Failed', 'Stalled')
+        $rows = @([pscustomobject]@{ Item = 'Result'; Result = $(switch ($report.Verdict) { 'Failed' { 'Failed' } 'Warnings' { 'Warning' } 'Ok' { 'OK' } default { 'Info' } }); Detail = $report.Headline })
+        foreach ($p in $report.Problems) {
+            $rows += [pscustomobject]@{ Item = $p.Title; Result = $(if ($p.Severity -eq 'Error') { 'Failed' } else { 'Warning' })
+                Detail = $(if ($p.Fix) { "What to do: $($p.Fix)" } else { $p.Message }) }
+        }
+        $script:dashLogRows = $rows; $script:dashLogRowsKey = $key
+    }
+    @($script:dashLogRows)
 }
 
 #region Dashboard notices
@@ -268,9 +277,12 @@ $ui.BtnDashExport.Add_Click({ Invoke-Safely {
 } })
 
 function Open-DashLog {
+    # What happened: the PC's log read for problems, with why and what to do (ProblemWindow.ps1), not Notepad.
     $r = $ui.GridDash.SelectedItem
     if (-not $r -or -not $r.LogPath) { Show-Error 'This PC has not sent a log yet.'; return }
-    Start-Process -FilePath notepad.exe -ArgumentList (ConvertTo-Arg $r.LogPath)
+    $who = (@($r.ComputerName, $r.Serial) | Where-Object { $_ }) -join ', '
+    Show-LogReport -Owner $window -Path $r.LogPath -Title $(if ($who) { $who } else { 'Deployment' }) -Noun 'deployment' `
+        -Failed:("$($r.State)" -in 'Failed', 'Stalled') -ErrorMessage "$(if ($r.PSObject.Properties['Message']) { $r.Message })"
 }
 
 function Show-DashPcOnComputers {
@@ -299,11 +311,11 @@ function Remove-DashRow {
     Update-Dashboard
     Set-Status "Removed $($r.Serial) from the dashboard. History has its final log."
 }
-# Right-click a PC: Open log, Deploy history, Reimage..., Remove (also the Delete key). Each is greyed out when it
+# Right-click a PC: What happened, Deploy history, Reimage..., Remove (also the Delete key). Each is greyed out when it
 # does not apply to that PC.
 $dashLive = { param($r) [bool]($r -and -not $r.PSObject.Properties['IsHistory']) }
 [void](Add-RowMenu -DataGrid $ui.GridDash -Items @(
-    @{ Header = 'Open log'; Click = { Open-DashLog }; When = { param($r) [bool]($r -and $r.LogPath) } }
+    @{ Header = 'What happened'; Click = { Open-DashLog }; When = { param($r) [bool]($r -and $r.LogPath) } }
     @{ Header = 'Deploy history'; Click = { Show-DashDeployHistory }; When = { param($r) [bool]($r -and ($r.Serial -or $r.ComputerName)) }
        ToolTip = 'Every deployment of this PC: date, result, answer file, image and time. The same window as Look up > Deploy history on the Computers tab.' }
     @{ Header = 'Open in Computers'; Click = { Show-DashPcOnComputers }; Data = $dashLive

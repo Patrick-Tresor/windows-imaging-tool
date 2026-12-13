@@ -85,7 +85,7 @@ try {
         $agent = Find-AgentCheckIn -Index $index -ComputerName $p.Name
         if (-not $agent -or -not $agent.agentId) {
             Write-Host "$($p.Name): no agent has checked in from it. Select it and click Reinstall agent on the Computers tab (or run <share>\Agent\Install-Agent.cmd on it as administrator), then reimage it."
-            Stop-PcStep $p 'Not reimaged: it has no agent; click Reinstall agent first (see the log)'; continue
+            Stop-PcStep $p 'Not reimaged: it has no agent; click Reinstall agent first'; continue
         }
         if (-not $agent.Online) {
             Write-Host "$($p.Name): its agent last checked in $($agent.LastSeenText): the PC is off, asleep or off the network."
@@ -95,7 +95,7 @@ try {
         if (Test-AgentKeyMismatch -Agent $agent -KeyId $keyId) {
             $trusts = if ($agent.PSObject.Properties['keyIds']) { "console key $(@($agent.keyIds) -join ', ')" } else { 'another console key (its last job was refused as not signed)' }
             Write-Host "$($p.Name): its agent trusts $trusts, not this console's key $keyId, so it refuses this console's jobs. The agent was put there by another console or content root. Select the PC and click Reinstall agent: that gives it this console's key. Then reimage it."
-            Stop-PcStep $p 'Not reimaged: its agent trusts another console key; click Reinstall agent on it, then Reimage (see the log)'; continue
+            Stop-PcStep $p 'Not reimaged: its agent trusts another console key; click Reinstall agent on it, then Reimage'; continue
         }
         try {
             $problems = @(Test-RemoteTarget -Info (ConvertTo-AgentTargetInfo $agent) -ExpectedName $p.Name)
@@ -103,7 +103,7 @@ try {
             # WinPE has no Wi-Fi: on Wi-Fi only, the PC would restart into WinPE and not reach the share.
             if ($agent.PSObject.Properties['wired'] -and $agent.wired -eq $false) {
                 Write-Host "$($p.Name): its agent says it has no network cable connected (Wi-Fi only). WinPE has no Wi-Fi, so it could not reach the share. Connect a cable or a dock, wait for its next check-in (about $(if ($agent.CheckInSeconds -ge 120) { "$([int]($agent.CheckInSeconds / 60)) min" } else { 'a minute' })), then try again."
-                Stop-PcStep $p 'Not reimaged: it is on Wi-Fi only; WinPE needs a network cable or dock (see the log)'; continue
+                Stop-PcStep $p 'Not reimaged: it is on Wi-Fi only; WinPE needs a network cable or dock'; continue
             }
             # An agent from before scheduled jobs would refuse one (it can't check its signature): it updates itself
             # within minutes while the console is open.
@@ -124,7 +124,7 @@ try {
         } catch {
             Write-Host "$($p.Name): could not give the job to its agent: $($_.Exception.Message)"
             if ($p.Serial) { Remove-ReimageJob -ContentRoot $ContentRoot -Serial $p.Serial; Remove-AgentJob -StatusFolder $StatusFolder -Serial $p.Serial }
-            Stop-PcStep $p "Not reimaged: could not give the job to its agent (see the log)"
+            Stop-PcStep $p "Not reimaged: could not give the job to its agent"
         }
     }
 
@@ -165,7 +165,7 @@ try {
                     }
                     Remove-AgentJob -StatusFolder $StatusFolder -Serial $p.Serial
                     Remove-ReimageJob -ContentRoot $ContentRoot -Serial $p.Serial
-                    Stop-PcStep $p "Not reimaged: $why (see the log)"
+                    Stop-PcStep $p "Not reimaged: $why"
                 }
                 continue
             }

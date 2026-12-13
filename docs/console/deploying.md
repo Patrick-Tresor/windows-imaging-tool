@@ -11,7 +11,7 @@ tool wipes the disk, applies the image, injects the
 drivers, and reboots. BitLocker, if set, starts at first boot.
 While it works, a progress window shows the current step, a progress bar,
 the elapsed time and the end of the log. At the end it shows the result, with
-**Restart**, **Shut down**, **View log** and **Command prompt** buttons; a
+**Restart**, **Shut down**, **What happened** and **Command prompt** buttons; a
 failure names the step and the error.
 To retire a PC instead, click **Erase this PC...** in the wizard (in red, apart from Command prompt and Copy logs): it wipes every internal disk
 (diskpart clean all) and saves an erase report under `Logs\Erase` on the stick or share as proof.

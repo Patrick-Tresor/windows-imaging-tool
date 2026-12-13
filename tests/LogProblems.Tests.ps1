@@ -1,0 +1,166 @@
+# Tests for src/LogProblems.psm1: reading a log and saying what went wrong (the What happened window).
+# Run: powershell -File tests/LogProblems.Tests.ps1
+
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
+. (Join-Path $PSScriptRoot 'TestHelpers.ps1')
+Import-Module (Join-Path $repo 'src/LogProblems.psm1') -Force
+
+# Line kinds: the deploy log's levels, first boot's plain lines, transcripts.
+Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 [INFO] Applying the image').Severity $null 'INFO line is not a problem'
+Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 [INFO] 0 FAILED, 12 copied') $null 'a line with its own INFO level is taken at its word'
+$k = Get-LogLineKind '2026-12-13 10:00:00 [ERROR] dism.exe exited with code 2'
+Assert-Equal $k.Severity 'Error' 'ERROR line'
+Assert-Equal $k.Text 'dism.exe exited with code 2' 'date and level taken off'
+Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 [WARN] BitLocker is off').Severity 'Warning' 'WARN line'
+Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 [ERROR] [Run] sysprep failed').Text 'sysprep failed' 'sysprep stage tag taken off'
+Assert-Equal (Get-LogLineKind '  Error: 0x800f081f') $null 'indented tool output is context, not a problem'
+Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 > dism.exe /Apply-Image') $null 'the command itself is not a problem'
+Assert-Equal (Get-LogLineKind 'WARNING: No WinPE driver could be added').Severity 'Warning' 'transcript warning'
+Assert-Equal (Get-LogLineKind 'ERROR: copype failed').Text 'copype failed' 'transcript error'
+Assert-Equal (Get-LogLineKind 'PS>TerminatingError(): "The USB stick would not deploy"').Text 'The USB stick would not deploy' 'transcript terminating error'
+Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00   Zoom FAILED (Failed): exit 1603').Severity 'Error' 'first boot app line (spaces after the time) is a problem'
+Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 Zoom FAILED (Failed): exit 1603').Severity 'Error' 'first boot FAILED line'
+Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 Installed 3 apps, none failed').Severity $null 'lower-case "failed" in a normal sentence is not a problem'
+Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 AD backup attempt 1 failed: no DC').Severity 'Warning' 'a retried attempt is a warning'
+Assert-Equal (Get-LogLineKind '**********************') $null 'transcript header'
+
+# A failed deploy: the error is explained by a known rule, and the lines before it are kept.
+$deploy = @(
+    '2026-12-13 10:00:00 [INFO] Deploy started'
+    '2026-12-13 10:00:05 [INFO] Looking for the internal disk'
+    '2026-12-13 10:00:06 [WARN] Disk 1 is USB: skipped'
+    '2026-12-13 10:00:07 [ERROR] No internal disk found, so nothing was erased.'
+)
+$r = Get-LogProblems -Lines $deploy -Noun 'deployment'
+Assert-Equal $r.Verdict 'Failed' 'an ERROR line fails the run'
+Assert-Equal $r.Problems[0].Title "WinPE can't see the PC's disk" 'known problem title'
+Assert-Equal ([bool]$r.Problems[0].Fix) $true 'known problem has a fix'
+Assert-Equal $r.Problems[0].Severity 'Error' 'errors come before warnings'
+Assert-Equal $r.Problems[1].Severity 'Warning' 'then the warnings'
+Assert-Equal ($r.Problems[0].Lines -join '|' -like '*Looking for the internal disk*') $true 'the lines before the problem are kept'
+Assert-Equal ($r.Headline -like "The deployment failed. WinPE can't see the PC's disk.") $true "headline: $($r.Headline)"
+Assert-Equal $r.Started ([datetime]'2026-12-13 10:00:00') 'first time stamp'
+Assert-Equal $r.Ended ([datetime]'2026-12-13 10:00:07') 'last time stamp'
+
+# The same message ten times (a retry loop) is one problem with a count.
+$retries = 1..10 | ForEach-Object { "2026-12-13 10:0$($_ % 10):00 [WARN] Download of Dell-CommandUpdate failed: HTTP 403 (try $_ of 10)" }
+$r = Get-LogProblems -Lines $retries
+Assert-Equal $r.Problems.Count 1 'one problem for the same message repeated'
+Assert-Equal $r.Problems[0].Count 10 'with its count'
+Assert-Equal $r.Problems[0].Title 'The download was refused (403)' '403 rule'
+Assert-Equal $r.Verdict 'Warnings' 'warnings only'
+Assert-Equal $r.Headline 'The job finished with 1 warning.' 'warning headline'
+
+# Nothing wrong.
+$r = Get-LogProblems -Lines @('2026-12-13 10:00:00 [INFO] Done')
+Assert-Equal $r.Verdict 'Ok' 'clean log'
+Assert-Equal $r.Problems.Count 0 'no problems'
+
+# No log at all.
+$r = Get-LogProblems -Path (Join-Path ([IO.Path]::GetTempPath()) "nolog-$([guid]::NewGuid()).log")
+Assert-Equal $r.Verdict 'NoLog' 'a missing log'
+
+# The job failed but its log has no error line: the job's own error and step are the problem.
+$r = Get-LogProblems -Lines @('Copying files', 'Copied 12 of 40') -Failed -FailedStep 'Copying to the stick' -ErrorMessage 'The volume for a file has been externally altered so that the opened file is no longer valid.' -Noun 'USB stick build'
+Assert-Equal $r.Verdict 'Failed' 'job failed'
+Assert-Equal $r.Problems[0].Title 'The stick changed while it was being written' 'the job error is explained'
+Assert-Equal ($r.Headline -like 'The USB stick build failed while: Copying to the stick.*') $true "headline names the step: $($r.Headline)"
+
+# The job stopped with nothing in the log and no error: say so, and the last lines are there.
+$r = Get-LogProblems -Lines @('Step one', 'Step two') -Failed -Noun 'capture'
+Assert-Equal $r.Problems.Count 0 'no problem line'
+Assert-Equal ($r.Headline -like 'The capture stopped before the end*') $true 'stopped headline'
+Assert-Equal $r.LastLines.Count 2 'last lines kept'
+
+# A failed run puts its last error first: that is the one that stopped it.
+$r = Get-LogProblems -Lines @('ERROR: first thing', 'ERROR: Access is denied') -Failed
+Assert-Equal $r.Problems[0].Title 'Access was denied' 'last error first'
+
+# An unknown message gets a title from its first sentence and no made-up cause.
+$r = Get-LogProblems -Lines @('2026-12-13 10:00:00 [ERROR] The frobnicator stalled. It was red.')
+Assert-Equal $r.Problems[0].Title 'The frobnicator stalled' 'title from the first sentence'
+Assert-Equal $r.Problems[0].Cause '' 'no cause invented'
+
+# A context line explains only with a specific rule, never the generic ones.
+$r = Get-LogProblems -Lines @('2026-12-13 10:00:00 [INFO] Server timed out once', '2026-12-13 10:00:01 [ERROR] Step stopped')
+Assert-Equal $r.Problems[0].Cause '' 'generic rule not taken from a context line'
+
+# The text for Copy.
+$r = Get-LogProblems -Lines $deploy -Noun 'deployment' -Path 'X:\Windows\Temp\Deploy.log'
+$t = Format-LogProblemsText -Report $r -Title 'PC-0042'
+Assert-Equal ($t -like "PC-0042*The deployment failed*Log: X:\Windows\Temp\Deploy.log*1. Problem: WinPE can't see*What to do:*2. Warning:*") $true 'copy text'
+
+# A log being written is still readable (shared read).
+$tmp = Join-Path ([IO.Path]::GetTempPath()) "logproblems-$([guid]::NewGuid()).log"
+$fs = [IO.File]::Open($tmp, 'Create', 'Write', 'ReadWrite')
+try {
+    $b = [Text.Encoding]::UTF8.GetBytes("2026-12-13 10:00:00 [ERROR] Access is denied`r`n")
+    $fs.Write($b, 0, $b.Length); $fs.Flush()
+    $r = Get-LogProblems -Path $tmp
+    Assert-Equal $r.Verdict 'Failed' 'reads a log still open for writing'
+} finally { $fs.Dispose(); Remove-Item -LiteralPath $tmp -Force }
+
+# Nothing opens a log in Notepad any more except Open full log in the What happened windows (and the command-line
+# Compare-ImageVersions without -NoOpen).
+foreach ($f in Get-ChildItem -LiteralPath (Join-Path $repo 'src') -Recurse -Include *.ps1, *.psm1) {
+    if ($f.Name -in 'ProblemWindow.ps1', 'DeployProgress.psm1', 'Compare-ImageVersions.ps1', 'Requirements.psm1', 'AppPack.psm1') { continue }
+    $code = Get-Content -Raw -LiteralPath $f.FullName
+    Assert-Equal ($code -match '(?i)notepad(\.exe)?[''"]?\s+-ArgumentList|Start-Process\s+(-FilePath\s+)?[''"]?notepad|Invoke-Item\s+-LiteralPath\s+\$path') $false "$($f.Name): no log opened in Notepad"
+}
+$dp = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/DeployProgress.psm1')
+Assert-Equal ([regex]::Matches($dp, '(?i)notepad\.exe').Count) 1 'WinPE: Notepad only behind Open full log'
+$pw = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Console/ProblemWindow.ps1')
+Assert-Equal ($pw -match 'GetNewClosure') $false 'What happened window: handlers read the window''s Tag, no closures'
+$console = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Console/ImagingConsole.ps1')
+Assert-Equal ($console -match "LogProblems\.psm1" -and $console -match "ProblemWindow\.ps1") $true 'the console loads the What happened window'
+$bp = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Console/BuildProgress.xaml')
+Assert-Equal ($bp -match 'Tag="log"[^>]*Content="What happened"') $true 'Progress cards: What happened button'
+$cw = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Console/CaptureWizard.xaml')
+Assert-Equal ($cw -match 'x:Name="BtnCheckLog" Content="What happened"') $true 'capture wizard disk check: What happened button'
+
+# The windows themselves (Windows only: WPF in the console, WinForms in WinPE).
+$onWindows = $IsWindows -or $PSVersionTable.PSEdition -eq 'Desktop'
+if (-not $onWindows) {
+    Write-Host 'SKIP window checks: they need Windows' -ForegroundColor Yellow
+} elseif ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
+    Write-Host 'SKIP window checks: WPF needs an STA thread' -ForegroundColor Yellow
+} else {
+    Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+    Import-Module (Join-Path $repo 'src/Console/XamlWindow.psm1') -Force
+    $script:ProblemDot = $null
+    . (Join-Path $repo 'src/Console/ProblemWindow.ps1')
+    $r = Get-LogProblems -Lines $deploy -Noun 'deployment' -Path 'C:\nowhere\Deploy.log'
+    $form = New-ProblemWindow -Report $r -Title 'PC-0042'
+    $win = $form.Window
+    $win.Left = -10000; $win.ShowInTaskbar = $false
+    $win.Show()
+    try {
+        $c = $form.Controls
+        Assert-Equal $c.TxtVerdict.Text 'Failed' 'window: verdict tag'
+        Assert-Equal $c.TxtHeadline.Text $r.Headline 'window: headline'
+        Assert-Equal $c.LstProblems.Items.Count 2 'window: one card per problem'
+        Assert-Equal $c.LstProblems.Items[0].FixVisibility 'Visible' 'window: the known problem has What to do'
+        Assert-Equal $c.LstProblems.Items[1].Tone 'Warning' 'window: the warning card'
+        Assert-Equal $c.BtnOpenLog.IsEnabled $false 'window: Open full log off when the log is not there'
+        Assert-Equal $c.PnlLastLines.Visibility.ToString() 'Collapsed' 'window: no last lines when there are problems'
+    } finally { $win.Close() }
+
+    $r = Get-LogProblems -Lines @('Step one', 'Step two') -Failed -Noun 'capture'
+    $form = New-ProblemWindow -Report $r -Title 'Capture'
+    $form.Window.Left = -10000; $form.Window.ShowInTaskbar = $false
+    $form.Window.Show()
+    try {
+        Assert-Equal $form.Controls.PnlLastLines.Visibility.ToString() 'Visible' 'window: a run that just stopped shows its last lines'
+        Assert-Equal $form.Controls.TxtLastLinesHeading.Text 'The last thing it did' 'window: last lines heading'
+    } finally { $form.Window.Close() }
+
+    Import-Module (Join-Path $repo 'src/DeployProgress.psm1') -Force
+    $wf = New-DeployProblemsForm -Report (Get-LogProblems -Lines $deploy -Noun 'deployment')
+    try {
+        $texts = @($wf.Controls | ForEach-Object { $_; $_.Controls } | ForEach-Object { "$($_.Text)" }) -join "`n"
+        Assert-Equal ($texts -match "WinPE can't see the PC's disk" -and $texts -match 'What to do') $true 'WinPE What happened: the problem and what to do'
+    } finally { $wf.Dispose() }
+}
+
+Complete-Tests

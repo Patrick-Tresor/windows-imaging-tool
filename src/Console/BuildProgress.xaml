@@ -20,7 +20,7 @@
           <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0" LastChildFill="False">
             <Button Tag="remove" DockPanel.Dock="Right" Content="Remove" ToolTip="Take this finished item off the list"
                     Visibility="{Binding Finished, Converter={StaticResource BoolToVisibility}}"/>
-            <Button Tag="log" DockPanel.Dock="Right" Content="Open log" IsEnabled="{Binding HasLog}"/>
+            <Button Tag="log" DockPanel.Dock="Right" Content="What happened" ToolTip="What went wrong and what to do, read from the log" IsEnabled="{Binding HasLog}"/>
           </DockPanel>
           <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{DynamicResource StepRowTemplate}" Margin="0,6,0,0"/>
         </DockPanel>
