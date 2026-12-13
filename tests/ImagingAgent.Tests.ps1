@@ -106,12 +106,12 @@ try {
     Assert-Equal (Format-AgentLastSeen -LastSeen $now -Now $now.AddDays(1).AddHours(-1)) "Yesterday 15:00" 'yesterday'
 
     # The Computers tab's one Agent column (the tab lists only PCs whose agent checks in).
-    $view = Get-AgentRowView -Agent $pc1 -Name 'PC01'
+    $view = Get-AgentRowView -Agent $pc1
     Assert-Equal $view.Agent 'Agent old, seen 4 min ago' 'an agent from before updates: old (Reinstall agent once), and when it last checked in'
     Assert-Equal ($view.AgentDetail -match 'Staff-W11' -and $view.AgentDetail -match 'Result: Ready') $true 'the tooltip has the image and the deploy result'
     $pc1v = $pc1.PSObject.Copy(); $pc1v.agentVersion = 'v1.35'; $pc1v | Add-Member -NotePropertyName agentCode -NotePropertyValue 'c1' -Force
-    Assert-Equal (Get-AgentRowView -Agent $pc1v -Name 'PC01' -CurrentCode 'c1').Agent 'v1.35, seen 4 min ago' 'the Agent column: its version (v1.x) and when it last checked in'
-    Assert-Equal (Get-AgentRowView -Agent $pc1v -Name 'PC01' -CurrentCode 'c2').Agent 'v1.35 updating, seen 4 min ago' 'an agent the console is updating'
+    Assert-Equal (Get-AgentRowView -Agent $pc1v -CurrentCode 'c1').Agent 'v1.35, seen 4 min ago' 'the Agent column: its version (v1.x) and when it last checked in'
+    Assert-Equal (Get-AgentRowView -Agent $pc1v -CurrentCode 'c2').Agent 'v1.35 updating, seen 4 min ago' 'an agent the console is updating'
     # TES: an agent that trusts another console key refuses every job from this one.
     $keyed = New-AgentCheckIn -Identity $identity -AgentId 'agent-1' -KeyIds @('aaaaaaaaaaaa') -Now $now
     Assert-Equal (@($keyed.keyIds) -join ',') 'aaaaaaaaaaaa' 'a check-in says which console keys the agent trusts'
@@ -124,17 +124,17 @@ try {
     $oldRefused.job.message = 'it expired'
     Assert-Equal (Test-AgentKeyMismatch -Agent $oldRefused -KeyId 'bbbbbbbbbbbb') $false 'an old agent that refused a job for another reason'
     $pcKey = $pc1v.PSObject.Copy(); $pcKey | Add-Member -NotePropertyName keyIds -NotePropertyValue @('aaaaaaaaaaaa') -Force
-    $view = Get-AgentRowView -Agent $pcKey -Name 'PC01' -CurrentCode 'c2' -KeyId 'bbbbbbbbbbbb'
+    $view = Get-AgentRowView -Agent $pcKey -CurrentCode 'c2' -KeyId 'bbbbbbbbbbbb'
     Assert-Equal $view.Agent 'v1.35 other key, seen 4 min ago' 'the Agent column says the agent has another console key'
     Assert-Equal ($view.AgentDetail -match 'another console key') $true 'and the tooltip says what to do'
-    Assert-Equal (Get-AgentRowView -Agent $pcKey -Name 'PC01' -CurrentCode 'c1' -KeyId 'aaaaaaaaaaaa').Agent 'v1.35, seen 4 min ago' 'an agent with this console key'
+    Assert-Equal (Get-AgentRowView -Agent $pcKey -CurrentCode 'c1' -KeyId 'aaaaaaaaaaaa').Agent 'v1.35, seen 4 min ago' 'an agent with this console key'
     $consoleText = (Get-ConsoleCode)
     Assert-Equal ($consoleText -match '\$noAgent = \$otherKey') $true 'Reimage installs the agent again first on a PC with another console key'
     Assert-Equal ($console -match 'Test-AgentKeyMismatch -Agent \$agent') $true 'the reimage stops with a clear reason on a PC with another console key'
     $pc1v.agentVersion = 'abc1234 (2026-11-26 10:00)'
-    Assert-Equal (Get-AgentRowView -Agent $pc1v -Name 'PC01' -CurrentCode 'c1').Agent 'abc1234, seen 4 min ago' 'a commit shows without its date'
-    Assert-Equal (Get-AgentRowView -Agent $null -Name 'PC04').Agent 'None' 'no check-in: None'
-    $view = Get-AgentRowView -Agent (Find-AgentCheckIn -CheckIns $rows -ComputerName 'PC02') -Name 'PC02'
+    Assert-Equal (Get-AgentRowView -Agent $pc1v -CurrentCode 'c1').Agent 'abc1234, seen 4 min ago' 'a commit shows without its date'
+    Assert-Equal (Get-AgentRowView -Agent $null).Agent 'None' 'no check-in: None'
+    $view = Get-AgentRowView -Agent (Find-AgentCheckIn -CheckIns $rows -ComputerName 'PC02')
     Assert-Equal ($view.Agent -like '*, off (seen *)') $true 'an agent that stopped checking in shows as off'
     $info = ConvertTo-AgentTargetInfo $pc1
     Assert-Equal "$($info.Firmware)|$($info.Serial)|$($info.FreeC)" "UEFI|abc123|$(50GB)" 'a check-in reads like the network check of a PC'

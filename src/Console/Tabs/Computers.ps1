@@ -121,7 +121,7 @@ function Set-ComputerRowValues($CheckIns) {
         $props = $row.PSObject.Properties
         if (-not $props['Reimage']) { foreach ($col in $script:computerRowColumns) { if (-not $props[$col]) { $props.Add([Management.Automation.PSNoteProperty]::new($col, $null)) } } }
         $agent = if ($row.Name -and $byName.ContainsKey("$($row.Name)")) { $byName["$($row.Name)"] } else { $null }
-        $view = Get-AgentRowView -Agent $agent -Name $row.Name -CurrentCode $script:agentCode -KeyId $keyId
+        $view = Get-AgentRowView -Agent $agent -CurrentCode $script:agentCode -KeyId $keyId
         $row.IpAddress = $(if ($agent -and $agent.ipAddress) { "$($agent.ipAddress)" } else { '' })
         $row.Agent = $view.Agent
         $row.AgentDetail = $view.AgentDetail

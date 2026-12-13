@@ -930,7 +930,7 @@ function Get-AgentRowView {
         PCs whose agent checks in). A reimage goes through the agent, so the column leads with it: "v1.35, seen
         2 min ago", "v1.30 updating, ...", "v1.20 old, ..." (needs Reinstall agent once), "v1.35, off (seen yesterday ...)".
     #>
-    param($Agent, [string]$Name, [string]$CurrentCode, [string]$KeyId)
+    param($Agent, [string]$CurrentCode, [string]$KeyId)
     $version = Get-AgentVersionText -Agent $Agent -CurrentCode $CurrentCode
     $wrongKey = Test-AgentKeyMismatch -Agent $Agent -KeyId $KeyId
     $detail = @()
