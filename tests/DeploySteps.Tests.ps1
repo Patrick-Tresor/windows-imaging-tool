@@ -283,6 +283,37 @@ try {
     Assert-Equal "$(@($script:native | Where-Object { $_ -like 'diskpart.exe*' }).Count)|$(@(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*picked by the operator among disks that look the same (1)*' }).Count)" '1|1' 'apply: a look-alike disk the operator picked is deployed, with a warning'
     $script:disksNow = $null
 
+    # Erase this PC: the same final disk check before diskpart clean all (2026-12-13 list, item 5).
+    $erased = [Collections.Generic.List[string]]::new()
+    function Invoke-DiskErase { param([object[]]$Disks, [scriptblock]$OnProgress) foreach ($d in $Disks) { $erased.Add("$($d.Number)") }
+        @($Disks | ForEach-Object { [pscustomobject]@{ Number = $_.Number; Model = ''; Serial = ''; SizeGB = 1; Bus = 'NVMe'; Started = (Get-Date); Finished = (Get-Date); Result = 'Erased' } }) }
+    $eraseA = [pscustomobject]@{ Number = 0; FriendlyName = 'SSD A'; BusType = 'NVMe'; Size = 256GB; UniqueId = 'id-a'; SerialNumber = 'SA' }
+    $eraseB = [pscustomobject]@{ Number = 1; FriendlyName = 'SSD B'; BusType = 'SATA'; Size = 512GB; UniqueId = 'id-b'; SerialNumber = 'SB' }
+    $eraseHw = [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5521'; Serial = 'GWHZLG3' }
+    $eraseRun = { Invoke-PcErase -Disks @($eraseA, $eraseB) -Hardware $eraseHw -Root $tmp -ToolVersionText 'test' }
+    $swapped = $eraseB.PSObject.Copy(); $swapped.SerialNumber = 'OTHER'
+    $script:disksNow = @($eraseA.PSObject.Copy(), $swapped)
+    Reset-Records; $erased.Clear()
+    Assert-Throws $eraseRun 'Disk 1 changed or its identity could not be verified. Nothing was erased.' 'erase: a disk swapped at the same number stops the erase'
+    Assert-Equal $erased.Count 0 'erase: no disk erased when one check fails'
+    $script:disksNow = @($eraseA.PSObject.Copy())
+    Assert-Throws $eraseRun 'Disk 1 is missing or no longer an internal disk that can be erased. Nothing was erased.' 'erase: a disk that is gone stops the erase'
+    $usb = $eraseB.PSObject.Copy(); $usb.BusType = 'USB'
+    $script:disksNow = @($eraseA.PSObject.Copy(), $usb)
+    Assert-Throws $eraseRun '*no longer an internal disk*' 'erase: a disk that is now removable stops the erase'
+    $script:disksNow = @($eraseA.PSObject.Copy(), $eraseB.PSObject.Copy())
+    function Get-ContentDiskNumber { 1 }
+    Assert-Throws $eraseRun '*Disk 1 is missing or no longer an internal disk*' 'erase: the disk holding the content is never erased'
+    function Get-ContentDiskNumber { }
+    Assert-Equal $erased.Count 0 'erase: nothing erased by any refused erase'
+    $newDisk = [pscustomobject]@{ Number = 2; FriendlyName = 'New'; BusType = 'SATA'; Size = 128GB; UniqueId = 'id-c'; SerialNumber = 'SC' }
+    $script:disksNow = @($eraseA.PSObject.Copy(), $eraseB.PSObject.Copy(), $newDisk)
+    Reset-Records
+    & $eraseRun
+    Assert-Equal ($erased -join ',') '0,1' 'erase: the confirmed disks are erased after the check'
+    Assert-Equal @(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*Disk 2*not on the confirmed list*' }).Count 1 'erase: a disk that appeared after the confirmation is not erased, with a warning'
+    $script:disksNow = $null
+
     Reset-Records
     function Get-LanguagePackPlan { [pscustomobject]@{ Missing = @('fr-CA'); Packs = @() } }
     Add-DeployLanguagePacks -Answer ([pscustomobject]@{ LanguagePacks = @('fr-CA') }) -Root 'E:\'

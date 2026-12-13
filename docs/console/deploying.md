@@ -23,7 +23,10 @@ the elapsed time and the end of the log. At the end it shows the result, with
 **Restart**, **Shut down**, **What happened** and **Command prompt** buttons; a
 failure names the step and the error.
 To retire a PC instead, click **Erase this PC...** in the wizard (in red, apart from Command prompt and Copy logs): it wipes every internal disk
-(diskpart clean all) and saves an erase report under `Logs\Erase` on the stick or share as proof.
+(diskpart clean all) and saves an erase report under `Logs\Erase` on the stick or share as proof. Right before the
+erase it runs the same final disk check as a deploy on every disk you confirmed: a disk that is gone, now removable,
+holds the stick or share content, or is no longer the same disk stops the erase with nothing erased. A disk that
+appeared after you confirmed is left alone, with a warning in the log.
 `Unattended` answer files skip the wizard after their
 countdown (the progress window's **Change settings** button, or any key on the
 console, opens it instead), and `Deploy-Image.ps1 -AnswerFile <name> -NoPrompt` skips it

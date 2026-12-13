@@ -7,6 +7,8 @@ function Invoke-PcErase([object[]]$Disks, $Hardware, [string]$Root, [string]$Too
     # an erase report kept in Logs\Erase on the stick or share as proof.
     $eraseDisks = @($Disks)
     Write-DeployLog "Erase this PC, asked by the operator: $($eraseDisks.Count) disk(s)" -Level WARN
+    # The same final disk check as a deploy, right before diskpart (Deploy-Image.Plan.ps1).
+    Assert-EraseTargets -Disks $eraseDisks -Root $Root
     Set-DeployStatus -Step 'Erasing this PC' -Percent 2 -Fields @{ answerFile = '(erase this PC)'; toolVersion = $ToolVersionText }
     $eraseResults = @(Invoke-DiskErase -Disks $eraseDisks -OnProgress {
         param($Index, $Disk, $Elapsed)

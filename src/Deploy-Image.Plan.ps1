@@ -224,6 +224,28 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
     }
 }
 
+function Assert-EraseTargets([object[]]$Disks, [string]$Root) {
+    # Erase this PC: the same final check as a deploy (Assert-DeployTarget), right before diskpart clean all, on every
+    # disk the operator confirmed (2026-12-13 list, item 5). Each one must still be there at its number, internal, not
+    # the disk holding the stick or share content, and the same disk (Test-SameDisk: ID and serial, or model, with bus
+    # and size). Anything else stops the erase with nothing erased.
+    $confirmed = @($Disks | Where-Object { $_ })
+    if (-not $confirmed) { throw 'No disk to erase. Nothing was erased.' }
+    $exclude = @(Get-ContentDiskNumber $Root -Verify)
+    $targets = @(Select-TargetDisks -Disks @(Get-Disk -ErrorAction Stop) -Exclude $exclude)
+    foreach ($d in $confirmed) {
+        $now = @($targets | Where-Object { $_.Number -eq $d.Number })
+        if ($now.Count -ne 1) { throw "Disk $($d.Number) is missing or no longer an internal disk that can be erased. Nothing was erased." }
+        if (Test-SameDisk -Expected $d -Current $now[0]) { throw "Disk $($d.Number) changed or its identity could not be verified. Nothing was erased." }
+        if (-not (Test-DiskHasId $d)) { Write-DeployLog "Disk $($d.Number) reports no ID or serial number ($(Get-DiskModelKey $d)): checked by its model, bus and size instead" -Level WARN }
+    }
+    # A disk that showed up after the confirmation is not erased: the operator did not see it.
+    foreach ($extra in @($targets | Where-Object { $_.Number -notin @($confirmed | ForEach-Object Number) })) {
+        Write-DeployLog "Disk $($extra.Number) ($(Format-DiskChoice $extra)) was not on the confirmed list: not erased" -Level WARN
+    }
+    Write-DeployLog "Erase this PC: disk(s) $(@($confirmed | ForEach-Object Number) -join ', ') checked again before the erase"
+}
+
 function Get-DeployContent($Root, $Answer, $DeployPlan, $Hardware, [string]$ComputerName) {
     # What goes on the disk, all checked before it is wiped: the driver pack (its name for the dashboard), the
     # applications and tasks for this PC, the passwords and the unattend Windows Setup will read.
