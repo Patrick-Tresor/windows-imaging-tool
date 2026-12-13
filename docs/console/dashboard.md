@@ -5,14 +5,14 @@
 Every PC being deployed, live: computer name, model, IP,
 when it was last heard from, a progress bar with the current step, the result,
 start time and duration. The selected PC's details (one line per application,
-task and check) show underneath, with **Open log** next to the result. Right-click a PC for **Deploy history**
+task and check) show underneath, with **What happened** next to the result. Right-click a PC for **Deploy history**
 (every deployment of that PC, the same window as on the Computers tab), **Open in Computers**, and **Remove from the Dashboard** (or the Delete key). An entry
 that does not apply to that PC is greyed out. At the end, the **Result**
 column says whether the PC is ready (see [Deployment dashboard](#deployment-dashboard)). Refreshes every 10 seconds while it is open.
 The status tiles show the counts for each view. Select a tile and use **Filter deployments** to search within it.
 Esc in the search box clears it (as on every tab). **Status folder** opens the status location in File Explorer. **History**
 lists the final log of each deployment cleared from the Dashboard; capture and
-image update logs open from an image's right-click **Open the log** on the Images tab.
+image update logs open from an image's right-click **What happened** on the Images tab.
 **Export CSV...** saves every deployment, on the Dashboard and in History, to a CSV file that opens in
 Excel (computer, serial, model, state, result, answer file, image, driver pack, date, duration,
 addresses, tool version, log), for an inventory or an audit.

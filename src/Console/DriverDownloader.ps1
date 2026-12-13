@@ -66,7 +66,7 @@ function Start-DriverPackDownload {
         -Noun 'download' -RemoveWhenDoneSeconds 5 -NoWindow -OnFinished { try { Update-Drivers } catch { } } `
         -OnUpdate { param($job) Update-DriverDownloadRows }
     $ctx.Packs = @($Packs)
-    # The shared right-click menu (Add-RowJobMenu): Open the log, Clear the message; one key per pack.
+    # The shared right-click menu (Add-RowJobMenu): What happened, Clear the message; one key per pack.
     $ctx.RowTarget = @{ Grid = 'drivers'; Keys = @(0..(@($Packs).Count - 1)) }
     $ctx.Dismissed = @{}
     Update-DriverDownloadRows
@@ -135,7 +135,7 @@ function Update-DriverDownloadRows {
             if (-not $row.DownloadJob) { $row.LibraryStatus = $row.Status }
             $row.DownloadJob = $job; $row.DownloadIndex = $i
             $row.Status = $st.Text; $row.Percent = $st.Percent; $row.Busy = $st.Busy; $row.Indeterminate = $st.Indeterminate; $row.Failed = $st.Failed
-            $row.StatusTip = if ($st.Failed) { "$($st.Text)`nRight-click the row: Open the log, Clear the message." } else { "$(Format-DriverPackName $p): $($st.Text)" }
+            $row.StatusTip = if ($st.Failed) { "$($st.Text)`nRight-click the row: What happened, Clear the message." } else { "$(Format-DriverPackName $p): $($st.Text)" }
             [void]$shown.Add($row)
         }
     }

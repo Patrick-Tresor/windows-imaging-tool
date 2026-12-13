@@ -63,7 +63,7 @@ try {
         Assert-Equal ($c.Left -ge 200 -and $c.Right -le $ui.Form.ClientSize.Width -and $c.Bottom -le $ui.Form.ClientSize.Height) $true "progress: '$($c.Text)' is inside the window"
     }
     Test-NoOverlap @($ui.Title, $ui.Hardware, $ui.Facts, $ui.Detail, $ui.Bar, $ui.Percent, $ui.Message, $ui.Log, $ui.ViewLog) 'progress:'
-    Assert-Equal ($ui.Cmd.Left -gt $ui.ViewLog.Right) $true 'progress: Command prompt is right of View log'
+    Assert-Equal ($ui.Cmd.Left -gt $ui.ViewLog.Right) $true 'progress: Command prompt is right of What happened'
     Assert-Equal $ui.Log.WordWrap $true 'progress: log lines wrap instead of scrolling sideways'
     Assert-Equal $ui.Percent.Text.StartsWith('Overall 14 %') $true 'progress: overall percent is labelled'
 }

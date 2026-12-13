@@ -43,7 +43,7 @@ function Start-ImageUpdate {
         Set-Status "Updating $($image.Name). Its Status on the Images tab shows each step; right-click it for the log."
     }
 }
-# Right-click an image: Update image, Versions, then Open the log of what runs on it (else its newest capture or
+# Right-click an image: Update image, Versions, then What happened of what runs on it (else its newest capture or
 # update log) and Clear the message. No buttons for them under the list. Double-click opens Versions.
 $imageReady = { param($row) [bool]($row -and -not ($row.PSObject.Properties['IsJobEntry'] -and $row.IsJobEntry)) }
 Add-RowJobMenu -DataGrid $ui.GridImages -Grid 'images' -FallbackLog {

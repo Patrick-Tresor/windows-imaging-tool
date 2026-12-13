@@ -240,7 +240,7 @@
                 <TextBlock Style="{StaticResource SectionTitle}" Text="Golden images"/>
               </DockPanel>
               <TextBlock Style="{StaticResource HelpHint}" Text="The Windows images PCs are deployed with. Click an image for its details, versions and actions. &#x24D8;"
-                         ToolTip="Images in the content root's Images folder. Capture new image prepares a reference machine (ideally a VM) and captures it. Right-click an image: Update image adds the latest Windows updates without capturing it again, Versions keeps a copy, rolls back or deletes old ones (double-click opens it too), Open the log shows its last capture or update. Answer files choose which image a PC gets."/>
+                         ToolTip="Images in the content root's Images folder. Capture new image prepares a reference machine (ideally a VM) and captures it. Right-click an image: Update image adds the latest Windows updates without capturing it again, Versions keeps a copy, rolls back or deletes old ones (double-click opens it too), What happened shows its last capture or update. Answer files choose which image a PC gets."/>
             </StackPanel>
           </Border>
           <DockPanel Margin="32,18,32,8">
@@ -328,7 +328,7 @@
                         <WrapPanel>
                           <Button x:Name="BtnUpdate" Content="Update image..." Tag="update" Style="{StaticResource Primary}" MinWidth="0" Padding="14,6" Margin="0,0,8,0"/>
                           <Button Content="Versions..." Tag="versions" MinWidth="0" Padding="14,6" Margin="0,0,8,0"/>
-                          <Button Content="More..." Tag="more" MinWidth="0" Padding="14,6" ToolTip="Open the log, Clear the message"/>
+                          <Button Content="More..." Tag="more" MinWidth="0" Padding="14,6" ToolTip="What happened, Clear the message"/>
                         </WrapPanel>
                       </Border>
                     </StackPanel>
@@ -772,7 +772,7 @@
                               ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Background="Transparent" Visibility="Collapsed"/>
                 <DockPanel x:Name="PnlDashDetails" Grid.Row="2" Visibility="Collapsed">
                   <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6" LastChildFill="True">
-                    <Button x:Name="BtnDashOpenLog" DockPanel.Dock="Right" Content="Open log" Margin="8,0,0,0" IsEnabled="False"/>
+                    <Button x:Name="BtnDashOpenLog" DockPanel.Dock="Right" Content="What happened" ToolTip="What went wrong on this PC and what to do, read from its log" Margin="8,0,0,0" IsEnabled="False"/>
                     <StackPanel VerticalAlignment="Center">
                       <TextBlock x:Name="TxtDashVerdict" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
                       <TextBlock x:Name="TxtDashInfo" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
@@ -799,8 +799,6 @@
                           </ItemsControl.ItemTemplate>
                         </ItemsControl>
                       </ScrollViewer>
-                      <TextBox x:Name="TxtDashLog" Visibility="Collapsed" IsReadOnly="True" FontFamily="Consolas" FontSize="12" BorderThickness="0"
-                               VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" VerticalContentAlignment="Top"/>
                     </Grid>
                   </Border>
                 </DockPanel>

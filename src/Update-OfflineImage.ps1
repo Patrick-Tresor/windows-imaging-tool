@@ -116,7 +116,7 @@ try {
             if ($fromCatalog) { Complete-BuildStep 'download' -Detail $latest.Kb }
             else { Complete-BuildStep 'download' -State failed -Detail "Catalog unreachable: using $($latest.Kb), downloaded $($latest.Saved)" }
         } else {
-            Complete-BuildStep 'download' -State failed -Detail 'Catalog unreachable: only the chosen packages are added (see the log)'
+            Complete-BuildStep 'download' -State failed -Detail 'Catalog unreachable: only the chosen packages are added (What happened has the details)'
         }
     }
 

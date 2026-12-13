@@ -116,6 +116,7 @@ Import-Module (Join-Path $srcDir 'RemoteReimage.psm1') -Force
 Import-Module (Join-Path $srcDir 'ImagingAgent.psm1') -Force
 Import-Module (Join-Path $srcDir 'PcHealth.psm1') -Force
 Import-Module (Join-Path $srcDir 'ToolVersion.psm1') -Force
+Import-Module (Join-Path $srcDir 'LogProblems.psm1') -Force      # What happened windows (ProblemWindow.ps1)
 Import-Module (Join-Path $srcDir 'NetworkSignIn.psm1') -Force   # Test-WiredSignInEnabled (Deploy Settings)
 . (Join-Path $PSScriptRoot 'CaptureWizard.ps1')
 . (Join-Path $PSScriptRoot 'AnswerEditor.ps1')
@@ -125,6 +126,7 @@ Import-Module (Join-Path $srcDir 'NetworkSignIn.psm1') -Force   # Test-WiredSign
 . (Join-Path $PSScriptRoot 'DriverDownloader.ps1')
 . (Join-Path $PSScriptRoot 'DriverImport.ps1')
 . (Join-Path $PSScriptRoot 'DetailsWindow.ps1')
+. (Join-Path $PSScriptRoot 'ProblemWindow.ps1')
 . (Join-Path $PSScriptRoot 'ReimageWindow.ps1')
 . (Join-Path $PSScriptRoot 'NewLibraryItemWindow.ps1')
 . (Join-Path $PSScriptRoot 'AppPackEditor.ps1')

@@ -12,7 +12,7 @@ param(
     # Written by the console: a JSON array of packs as returned by Get-VendorDriverPacks.
     [Parameter(Mandatory)][string]$JobFile,
     [switch]$KeepDownload,
-    # The progress list reads ProgressFile (one row per pack, with the download percent) and its Open log button
+    # The progress list reads ProgressFile (one row per pack, with the download percent) and its What happened button
     # shows LogPath.
     [string]$ProgressFile,
     [string]$LogPath

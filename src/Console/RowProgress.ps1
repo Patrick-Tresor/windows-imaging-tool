@@ -8,7 +8,7 @@
 #   right-click menu and Clear the message are these).
 # The job runs and is read as before (Start-ConsoleJob, Show-BuildProgress -NoWindow); a job that worked lets go
 # 5 s after it ends and the page reloads; a failed one keeps its message on the row until Clear the message (right-
-# click), and Open the log (right-click) has the details.
+# click), and What happened (right-click) has the details.
 # The image cards show it as a progress panel (Patrick, 2026-12-12: "a well-made progress bar"): the step, Step N of
 # M, the whole job's percent, what DISM is on and the time left, in an ImagingTool.CardProgress on each row (Progress)
 # that changes in place, so the bar's motion never restarts.
@@ -80,7 +80,7 @@ function Get-JobRowStatus {
     $open = @($steps | Where-Object { "$($_.State)" -in 'running', 'pending' })
     if ($jobFailed -and ($open -or -not $steps)) {
         $why = "$($Job.Summary)" -replace '^Failed:\s*', ''
-        if ($why -match 'Open log' -or -not $why) { $why = 'it stopped before the end' }
+        if ($why -match 'Open log|What happened' -or -not $why) { $why = 'it stopped before the end' }
         return [pscustomobject]@{ Text = (& $failedText $why); Percent = 0; Busy = $false; Indeterminate = $false; Failed = $true }
     }
     if ($steps -and -not $open) { return $null }
@@ -200,7 +200,7 @@ function Set-RowStatusValues {
         Status = $(if ($st) { $st.Text } else { '' }); Percent = $(if ($st) { $st.Percent } else { 0 })
         Busy = $(if ($st) { $st.Busy } else { $false }); Indeterminate = $(if ($st) { $st.Indeterminate } else { $false })
         Failed = $(if ($st) { $st.Failed } else { $false })
-        StatusTip = $(if ($st -and $st.Failed) { "$($st.Text)`nRight-click the row: Open the log, Clear the message." } elseif ($st) { $st.Text } else { $null })
+        StatusTip = $(if ($st -and $st.Failed) { "$($st.Text)`nRight-click the row: What happened, Clear the message." } elseif ($st) { $st.Text } else { $null })
     }
     $changed = $false
     foreach ($k in $values.Keys) {
@@ -445,13 +445,14 @@ function Add-RowDeleteKey {
 }
 
 function Add-RowJobMenu {
-    # Add-RowMenu with, after -Items, the entries for the jobs shown on a row of -Grid: Open the log, Clear the
+    # Add-RowMenu with, after -Items, the entries for the jobs shown on a row of -Grid: What happened (the log read
+    # for problems, ProblemWindow.ps1), Clear the
     # message. -FallbackLog: a script block that gives the row's own log when no job is on it (the Images tab:
-    # its last capture or update log), so the page needs no Open log button.
+    # its last capture or update log), so the page needs no log button.
     param([Parameter(Mandatory)]$DataGrid, [Parameter(Mandatory)][string]$Grid, [scriptblock]$FallbackLog, [object[]]$Items = @())
     $t = @{ Grid = $Grid; FallbackLog = $FallbackLog }
     $log = @{
-        Header = 'Open the log'; Data = $t
+        Header = 'What happened'; Data = $t
         When = {
             param($row, $t)
             $on = @(Get-RowJobsOn -Grid $t.Grid -Row $row)
@@ -464,7 +465,7 @@ function Add-RowJobMenu {
             foreach ($s in $on) { Invoke-ProgressJobButton -Ctx $s.Job -Action 'log' }
             if (-not $on -and $row -and $t.FallbackLog) {
                 $path = & $t.FallbackLog $row
-                if ($path) { Invoke-Item -LiteralPath $path }
+                if ($path) { Show-LogReport -Owner $script:window -Path $path -Title "$($row.Name)" -Noun 'last run' }
             }
         }
     }

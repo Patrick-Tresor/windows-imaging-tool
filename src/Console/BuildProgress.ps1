@@ -70,7 +70,7 @@ function Start-ConsoleJob {
     # line, to which -ProgressFile and -LogPath are added, or a script block that gets both paths and returns it.
     # Returns Process, ProgressFile and LogPath.
     # Always hidden, never -NoExit (Patrick, 2026-11-26: the network boot build left an 'Administrateur : Windows
-    # PowerShell' window open). The Progress window shows the steps and Open log has every line.
+    # PowerShell' window open). The Progress window shows the steps and What happened reads the log for problems.
     param(
         [Parameter(Mandatory)][string]$Name,
         [Parameter(Mandatory)]$ArgumentList
@@ -190,12 +190,26 @@ function Show-BuildProgress {
 }
 
 function Invoke-ProgressJobButton {
-    # A card's button: Open log or Remove (a finished job only).
+    # A card's button: What happened (the log read for problems, ProblemWindow.ps1) or Remove (a finished job only).
     param([Parameter(Mandatory)]$Ctx, [Parameter(Mandatory)][string]$Action)
     switch ($Action) {
-        'log' { if ($Ctx.LogPath -and (Test-Path -LiteralPath $Ctx.LogPath)) { Start-Process notepad.exe -ArgumentList "`"$($Ctx.LogPath)`"" } }
+        'log' { Show-JobProblems -Ctx $Ctx }
         'remove' { Remove-ProgressJob -Ctx $Ctx }
     }
+}
+
+function Show-JobProblems {
+    # The What happened window for one job: its log, plus what its progress file knows (the step that failed and
+    # its one-line error), so even a run whose log says little gets a clear answer.
+    param([Parameter(Mandatory)]$Ctx)
+    $failedRow = @($Ctx.Rows | Where-Object { "$($_.State)" -eq 'failed' })[0]
+    $data = try { Read-BuildProgress -Path $Ctx.ProgressFile } catch { $null }
+    $err = if ($data -and $data.PSObject.Properties['error'] -and "$($data.error)") { "$($data.error)" }
+           elseif ($failedRow -and "$($failedRow.Detail)") { "$($failedRow.Detail)" } else { '' }
+    $owner = if ($Ctx.Window -and $Ctx.Window.IsVisible) { $Ctx.Window } else { $script:window }
+    $noun = switch ("$($Ctx.Noun)") { '' { 'job' } 'build' { 'build' } default { "$($Ctx.Noun)" } }
+    Show-LogReport -Owner $owner -Path $Ctx.LogPath -Title "$($Ctx.View.Title)" -Noun $noun `
+        -Failed:("$($Ctx.View.SummaryState)" -eq 'error') -FailedStep $(if ($failedRow) { "$($failedRow.Name)" } else { '' }) -ErrorMessage $err
 }
 
 function Remove-ProgressJob {
@@ -330,8 +344,8 @@ function Update-BuildProgressWindow {
             # Nothing yet: the job is still starting, or it stopped before its first line (a bad parameter).
             $gone = $proc -and $proc.HasExited
             $n = $Ctx.Noun
-            $v.Summary = if ($gone) { "The $n stopped before it started. Click Open log to see why." }
-                elseif (([DateTime]::UtcNow - $Ctx.Started).TotalSeconds -gt 60) { "The $n has not started. Click Open log to see why." }
+            $v.Summary = if ($gone) { "The $n stopped before it started. Click What happened to see why." }
+                elseif (([DateTime]::UtcNow - $Ctx.Started).TotalSeconds -gt 60) { "The $n has not started. Click What happened to see why." }
                 else { 'Starting...' }
             if ($gone) { $v.SummaryState = 'error'; Stop-ProgressJob $Ctx }
             return
@@ -344,7 +358,7 @@ function Update-BuildProgressWindow {
         if ($view.Finished) {
             Stop-ProgressJob $Ctx
         } elseif ($proc -and $proc.HasExited) {
-            $v.Summary = "The $($Ctx.Noun) stopped before the end. Click Open log to see why."
+            $v.Summary = "The $($Ctx.Noun) stopped before the end. Click What happened to see why."
             $v.SummaryState = 'error'
             Stop-ProgressJob $Ctx
         }

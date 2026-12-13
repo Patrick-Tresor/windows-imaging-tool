@@ -244,7 +244,7 @@ if ($status -eq 'OK' -and ($answer.Shutdown -or $answer.Reboot)) {
 }
 if ($status -eq 'OK' -and $answer.Shutdown) { & wpeutil.exe shutdown }
 elseif ($status -eq 'OK' -and $answer.Reboot) { & wpeutil.exe reboot }
-# The progress window shows the result with View log, Command prompt, Restart and Shut down. Once it is closed (or
+# The progress window shows the result with What happened, Command prompt, Restart and Shut down. Once it is closed (or
 # when there is none), the console comes back: startnet.cmd leaves a command prompt there, and an empty screen
 # would look like the PC hung.
 if ($progressWindow -is [Diagnostics.Process]) { try { $progressWindow.WaitForExit() } catch { } }

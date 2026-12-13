@@ -41,7 +41,7 @@ $script:Requirements = @(
     New-Requirement 'mountvol.exe'  Tool    Console 'Windows' 'take off a partition an earlier capture left mounted'
     New-Requirement 'compact.exe'   Tool    Console 'Windows' 'make a compressed VM disk copy mountable'
     New-Requirement 'taskkill.exe'  Tool    Console, Windows 'Windows' 'stop an installer that timed out, or a capture the operator cancelled'
-    New-Requirement 'notepad.exe'   Tool    Console 'Windows' 'open logs from the console'
+    New-Requirement 'notepad.exe'   Tool    Console 'Windows' 'Open full log in the What happened windows'
     New-Requirement 'tar.exe'       Tool    Console 'Windows 10 1803 or later' 'extract a driver pack that its own installer refuses to extract' $false
     New-Requirement 'winget.exe'    Tool    Console 'App Installer (Microsoft Store)' 'Find an app online on the Apps and Tasks page' $false
     New-Requirement 'qemu-img.exe'  Tool    Console 'QEMU for Windows (download)' 'capture a VM disk that is not a VHD/VHDX (VMDK)' $false

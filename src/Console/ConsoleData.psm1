@@ -685,7 +685,7 @@ function Get-DeploymentHistoryRows {
 
 function Get-ImageLogPath {
     # The newest capture or image update log of an image (Logs\CAPTURE-VM-<name>_... or SERVICE-<name>_...), for the
-    # Images tab's Open log button; $null when there is none.
+    # Images tab's What happened menu item; $null when there is none.
     param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ImageName)
     $pattern = "^(CAPTURE-VM|CAPTURE|SERVICE)-$([regex]::Escape($ImageName))$"
     @(Get-DeploymentLogs -ContentRoot $ContentRoot | Where-Object { $_.Serial -match $pattern } | Sort-Object When -Descending |

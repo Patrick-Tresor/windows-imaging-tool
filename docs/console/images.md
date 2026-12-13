@@ -7,7 +7,7 @@ files use them. **Capture new image...** opens the capture wizard (below).
 Right-click an image for **Update image...**, which adds Windows updates to it (see
 [Updating an image](#updating-an-image)), **Versions...** (or double-click the image), which lists its
 earlier versions (see [Image versions and rollback](#image-versions-and-rollback)) and compares one with the
-current image, and **Open the log**
+current image, and **What happened**
 for its capture or update log (or the log of what runs on it now). **Last updated** is the image's one date: its
 last update with the KBs it added, or **Captured** and the date when it was never updated (the file's own date is in
 its tooltip). It turns orange when the image's
@@ -48,7 +48,7 @@ in the image: [docs/REFERENCE-PC.md](../REFERENCE-PC.md).
 Every capture leaves out files Windows makes again by itself: the page file, hibernation file,
 recycle bin, Windows Update downloads, Delivery Optimization cache, `Windows.old` and upgrade
 leftovers, and crash dumps (the list is `Get-CaptureExclusionList` in `src\ImageVersions.psm1`).
-The image is saved to the Save to folder, and right-clicking it on the Images tab, **Open the log** shows its `CAPTURE-VM-<name>` log.
+The image is saved to the Save to folder, and right-clicking it on the Images tab, **What happened** shows its `CAPTURE-VM-<name>` log.
 Without the console: run `Prepare-Reference.ps1` in the VM, then
 `src\Capture-VMImage.ps1 -DiskPath <disk file> -Name <name> -ContentRoot <content root>` on this PC.
 
@@ -120,7 +120,7 @@ the space the old components took), moves the old version to
 `Images\Previous\<name>_<date>\` and puts the new one in its place, under the same
 name, so answer files pick it up without changes. An `.esd` image is exported to a
 .wim, updated and exported back. The Images tab shows when each image was last updated and
-with which KBs, and right-clicking it, **Open the log** shows its `SERVICE-<name>` log.
+with which KBs, and right-clicking it, **What happened** shows its `SERVICE-<name>` log.
 
 It needs about three times the image size free on the system drive (or pass
 `-WorkDir`). A package that does not apply to the image is logged and skipped; any

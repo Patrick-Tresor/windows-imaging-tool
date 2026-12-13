@@ -8,7 +8,7 @@ pack and **Download**: it downloads, checks, extracts and registers it, with the
 **One I already have** imports a pack you have (folder, .cab or .zip). Type in the cells to change how PCs are matched (SKU, machine type, model,
 pattern): a row is saved by itself when you press Enter or click another row (there is no Save button).
 Right-click a row for **Remove row** (or press Delete; the driver files stay on disk), and while a
-download shows in its model's row, **Open the log** or **Clear the message** (the same menu as on
+download shows in its model's row, **What happened** or **Clear the message** (the same menu as on
 Images and Computers). To import, type the model (Latitude 5521, HP EliteBook 840 G8): the maker is
 read from the model or the pack's name, and its SKUs (Dell, HP) or machine types
 (Lenovo, `20FR`) from the maker's catalog. A model the catalog doesn't know is
@@ -23,7 +23,7 @@ extracted. Packs imported by hand are not checked.
 model), the pack of every Dell, HP or Lenovo row whose folder is missing or holds no drivers, and
 downloads it by itself; the row shows the download. Each pack is tried at most once a day, so a
 failed download is not started again on every refresh (the row keeps its reason; right-click
-**Open the log**). A model its maker's catalog doesn't have keeps **Missing folder**: point at it
+**What happened**). A model its maker's catalog doesn't have keeps **Missing folder**: point at it
 for why, and import the pack by hand. Virtual machines (Hyper-V, VMware...) need no pack: they are
 not listed.
 **Not in library**: models PCs were deployed with that had no pack (the maker fallback, inbox drivers only,
