@@ -108,12 +108,15 @@ $publishPath = $null
 $status = 'FAILED'
 $results = @()
 
+# The content root's Updates folder (the dialog's list), or the work folder's cache for an image outside a content root.
+$updatesDir = if ((Split-Path $imagesDir -Leaf) -eq 'Images') { Join-Path $contentRoot 'Updates' } else { Join-Path $WorkDir 'Updates' }
+$appliedFiles = @()
+
 try {
     if ($LatestUpdate) {
         # Before anything is copied: when the catalog fails, the image is not touched.
         Start-BuildStep 'download'
         $build = (Get-WindowsImage -ImagePath $image.FullName -Index (@(Get-WindowsImage -ImagePath $image.FullName)[0].ImageIndex)).Version
-        $updatesDir = if ((Split-Path $imagesDir -Leaf) -eq 'Images') { Join-Path $contentRoot 'Updates' } else { Join-Path $WorkDir 'Updates' }
         try {
             $latest = Save-LatestCumulativeUpdate -Build $build -Folder $updatesDir -OnFile {
                 param($FileName, $Number, $Count)
@@ -150,6 +153,7 @@ try {
         $f
     }
 
+    $appliedFiles = @($packages | ForEach-Object FullName)
     $jobDir = New-ImagingWorkDirectory -Root $WorkDir -Kind service
     # The checkpoint update (KB5043080 for 24H2 and later) is not added on its own: DISM gets the newest cumulative
     # update and reads the checkpoint from the same folder (adding it alone fails with 0x80070228).
@@ -301,6 +305,12 @@ try {
         } catch { Write-DeployLog "Could not apply the keep limit: $($_.Exception.Message)" -Level WARN }
     }
     Write-DeployLog "Updated $($image.Name). Answer files that use it get the updates on the next deploy."
+    # The image has them now: the update files in the Updates folder are deleted, so the folder is empty for the next
+    # update and the dialog does not add them again (Patrick, 2026-12-13). Only after the image was saved; a failed
+    # update keeps them for the next try.
+    $removed = Remove-AppliedUpdateFiles -Folder $updatesDir -Paths $appliedFiles
+    if ($removed.Deleted) { Write-DeployLog "Deleted from ${updatesDir}: $($removed.Deleted -join ', ')" }
+    if ($removed.Failed) { Write-DeployLog "Could not delete from ${updatesDir} (in use?): $($removed.Failed -join ', ')" -Level WARN }
     Complete-BuildStep 'save' -Detail $(if ($backup) { 'Previous version kept' } else { '' })
     Stop-BuildProgress
     $status = 'OK'

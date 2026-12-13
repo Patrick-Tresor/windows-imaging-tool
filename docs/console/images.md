@@ -113,6 +113,8 @@ folder to leave it out: the .NET cumulative update, or one downloaded by hand) i
 servicing stack update (`ssu` in its name) first, then Windows, then .NET,
 oldest KB first. A Windows 11 checkpoint update (KB5043080 for 24H2 and later) is not added on its own: DISM gets only the newest cumulative update and reads the checkpoint from the same folder, as Microsoft documents (adding it alone fails with 0x80070228).
 
+When the update worked and the new image is saved, the update files it added are deleted from `Updates` (with their `latest-<build>.json`), so the folder is empty for next month and they are not added again. Files you keep elsewhere are not touched. A failed update keeps them for the next try.
+
 Each image's card shows its Windows release and build, read from the image (for example *Windows 11 25H2, build 26200.8037*; 26200 is 25H2, 26300 is 26H2); it changes after an update.
 
 It runs `Update-OfflineImage.ps1` in the background on this PC, shown on the image's card on the Images tab: the step (Step 3 of 5), a bar for the whole update that keeps moving while DISM works, what it is on (the edition and the KB being added, with DISM's own percent, read every 2 seconds) and the time left. The copy to the work folder shows how many GB are copied. A failure stays on the card until **More... > Clear the message**. For each edition

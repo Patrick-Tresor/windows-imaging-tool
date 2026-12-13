@@ -108,6 +108,26 @@ $plan = Get-CheckpointPlan -Paths @($lcu, $net)
 Assert-Equal "$(@($plan.Apply).Count)|$(@($plan.Checkpoints).Count)" '2|0' 'one cumulative update: every file is added as before'
 Assert-Equal ($script -match 'Get-CheckpointPlan -Paths') $true 'Update-OfflineImage leaves the checkpoint to DISM'
 
+# After a successful update, the files it added are deleted from Updates (Patrick, 2026-12-13), and only those.
+$upd = [IO.Path]::Combine([IO.Path]::GetTempPath(), "upd-$([guid]::NewGuid().ToString('N'))")
+$elsewhere = [IO.Path]::Combine($upd, 'Elsewhere')
+[void][IO.Directory]::CreateDirectory($elsewhere)
+try {
+    $cpU = [IO.Path]::Combine($upd, 'windows11.0-kb5043080-x64_abc.msu')
+    $lcuU = [IO.Path]::Combine($upd, 'windows11.0-kb5143899-x64_def.msu')
+    $keep = [IO.Path]::Combine($upd, 'windows11.0-kb5000001-x64_keep.msu')
+    $outside = [IO.Path]::Combine($elsewhere, 'windows11.0-kb5000002-x64.msu')
+    foreach ($f in $cpU, $lcuU, $keep, $outside) { [IO.File]::WriteAllText($f, 'x') }
+    [IO.File]::WriteAllText([IO.Path]::Combine($upd, 'latest-10.0.26200.json'), '{"kb":"KB5143899","files":["windows11.0-kb5043080-x64_abc.msu","windows11.0-kb5143899-x64_def.msu"],"saved":"2026-12-13"}')
+    [IO.File]::WriteAllText([IO.Path]::Combine($upd, 'latest-10.0.26100.json'), '{"kb":"KB5000001","files":["windows11.0-kb5000001-x64_keep.msu"],"saved":"2026-12-01"}')
+    $r = Remove-AppliedUpdateFiles -Folder $upd -Paths @($cpU, $lcuU, $outside)
+    Assert-Equal (@($r.Deleted | Sort-Object) -join ',') 'latest-10.0.26200.json,windows11.0-kb5043080-x64_abc.msu,windows11.0-kb5143899-x64_def.msu' 'applied update: both .msu files and their latest-*.json deleted'
+    Assert-Equal "$([IO.File]::Exists($keep))|$([IO.File]::Exists($outside))|$([IO.File]::Exists([IO.Path]::Combine($upd, 'latest-10.0.26100.json')))" 'True|True|True' 'files not applied, outside Updates, and other releases'' records are kept'
+} finally { Remove-Item -LiteralPath $upd -Recurse -Force -ErrorAction SilentlyContinue }
+Assert-Equal ($script -match 'Remove-AppliedUpdateFiles -Folder \$updatesDir') $true 'Update-OfflineImage deletes the applied files after the image is saved'
+$okAt = $script.IndexOf('Remove-AppliedUpdateFiles -Folder'); $catchAt = $script.IndexOf("`ncatch {")
+Assert-Equal ($okAt -gt $script.IndexOf('Save-ImageVersion') -and $okAt -lt $catchAt) $true 'files are deleted only on the success path, after the new image is saved'
+
 $window = Get-Content -Raw (Join-Path $repo 'src/Console/UpdateImage.ps1')
 [xml]$layout = Get-Content -Raw (Join-Path $repo 'src/Console/UpdateImage.xaml')
 $latest = $layout.SelectSingleNode('//*[@*[local-name()="Name"]="ChkLatestUpdate"]')
