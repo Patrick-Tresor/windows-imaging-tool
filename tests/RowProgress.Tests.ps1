@@ -138,6 +138,14 @@ $first.add_PropertyChanged({ param($s, $e) [void]$seen.Add($e.PropertyName) }.Ge
 Set-CardProgress -Row $cardRow -Values (Get-CardProgressValues -State $null)
 Assert-Equal "$([object]::ReferenceEquals($first, $cardRow.Progress))|$($cardRow.Progress.Active)|$($seen -contains 'Active')" 'True|False|True' 'card: the same Progress object changes in place and tells the card'
 Assert-Equal ($rowSrc -match 'Set-CardProgress -Row \$r') $true 'images: every row gets its card progress'
+# What WPF reads through the row (a type descriptor, as a binding does) must be the CardProgress itself, not a PSObject
+# around it: a PSObject has no change events, so the card never moved.
+if (-not ('RowProgressProbe' -as [type])) {
+    Add-Type -TypeDefinition 'public static class RowProgressProbe { public static string Kind(object row) { var d = System.ComponentModel.TypeDescriptor.GetProperties(row)["Progress"]; var v = d == null ? null : d.GetValue(row); return v == null ? "null" : v.GetType().FullName; } }'
+}
+$probeRow = [pscustomobject]@{ Name = 'Win11.wim' }
+Set-CardProgress -Row $probeRow -Values $null
+Assert-Equal ([RowProgressProbe]::Kind($probeRow)) 'ImagingTool.CardProgress' 'card: the binding reads the CardProgress itself, so it hears every change'
 $xamlCard = Get-Content -Raw (Join-Path $repo 'src/Console/MainWindow.xaml')
 Assert-Equal ($xamlCard -match 'Binding Progress\.Percent' -and $xamlCard -match 'CardProgressBar' -and $xamlCard -match 'Binding Progress\.Active') $true 'image cards: the progress panel follows Progress'
 $updSrc = Get-Content -Raw (Join-Path $repo 'src/Console/UpdateImage.ps1')
