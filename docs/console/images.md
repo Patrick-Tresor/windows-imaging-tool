@@ -103,7 +103,9 @@ cumulative update for the Windows build in the [Microsoft Update Catalog](https:
 Automatic downloads go in `Updates\Catalog\<build>`. If lookup fails, the job warns and
 tries a complete saved bundle for that build, including an older `Updates\latest-<build>.json`
 record if available. With no usable cache it uses only the listed manual files. With no
-packages it stops before changing the image.
+packages it stops before changing the image. Cached info never makes an image "up to date": when the
+catalog can't be reached and the image already has the last downloaded update, every step and the log say
+**Catalog unreachable, used cached info**, because a newer update may be out. Run it again once the catalog answers.
 
 Place manual `.msu` and `.cab` files directly in `Updates`. Move unwanted files out before
 starting. With the lookup on, a Windows cumulative update left in `Updates` (for example by an earlier

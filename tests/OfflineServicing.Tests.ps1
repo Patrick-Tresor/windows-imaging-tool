@@ -178,7 +178,16 @@ function Test-AlreadyInstalled([string]$Case) {
     Assert-Equal @(Get-ImageVersions -ImagePath $ImagePath).Count 0 "$Case - no new version"
     Assert-Equal @(Get-ImageServicingHistory -ImagePath $ImagePath).Count 1 "$Case - no history entry added"
     Assert-Equal @($view.Rows | Where-Object State -ne 'skipped').Count 0 "$Case - every step skipped"
-    Assert-Equal ((Get-Content -Raw -LiteralPath $LogPath) -match 'already up to date') $true "$Case - log says the image is up to date"
+    $log = Get-Content -Raw -LiteralPath $LogPath
+    if ($Case -eq 'cached') {
+        # The catalog could not be reached: cached info never makes the image "up to date" (2026-12-13 list, item 7).
+        Assert-Equal ($log -match 'already up to date') $false 'cached - the log never says up to date from cached info'
+        Assert-Equal ($log -match 'Catalog unreachable, used cached info') $true 'cached - the log says the catalog was unreachable and cached info was used'
+        Assert-Equal @($view.Rows | Where-Object { $_.Detail -match 'up to date' }).Count 0 'cached - no step says up to date'
+        Assert-Equal @($view.Rows | Where-Object { $_.Detail -eq 'Catalog unreachable, used cached info' }).Count $view.Rows.Count 'cached - every step says the catalog was unreachable'
+    } else {
+        Assert-Equal ($log -match 'already up to date') $true "$Case - log says the image is up to date"
+    }
 }
 
 $base = Join-Path ([IO.Path]::GetTempPath()) ('offline-' + [guid]::NewGuid())
