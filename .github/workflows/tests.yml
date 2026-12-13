@@ -108,3 +108,46 @@ jobs:
           LAYOUT_RESULT: ${{ needs.layout.result }}
           SUITES_RESULT: ${{ needs.suites.result }}
         run: test "$LAYOUT_RESULT" = success && test "$SUITES_RESULT" = success
+
+  candidate:
+    name: Package release candidate
+    needs: windows
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Archive the tested commit and checksum
+        id: package
+        shell: pwsh
+        run: |
+          Import-Module ./src/ToolVersion.psm1
+          $version = ConvertTo-ToolVersion (git log -1 '--format=%h %cI %s' HEAD)
+          if (-not $version.Commit) { throw 'Cannot determine package version.' }
+          $label = if ($version.Release) { $version.Release } else { 'dev' }
+          $name = "Windows-Imaging-Tool-$label-$($version.Commit)"
+          $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
+          # Use a commit so git expands src/version.txt via export-subst. Only include factory defaults.
+          $files = @(
+            'ImagingConsole.cmd', 'README.md', 'winpe/startnet.cmd',
+            'src/Install-Agent.cmd', 'src/version.txt',
+            'src/Assets/logo.ico', 'src/Assets/logo.png', 'config/answer-files/Default.xml',
+            'config/deploy-settings.json', 'config/driver-catalog.json', 'config/task-templates.json'
+          )
+          $files += @(git ls-tree -r --name-only HEAD -- src docs | Where-Object { $_ -match '^src/.*\.(ps1|psm1|xaml)$|^docs/.*\.md$' })
+          if ($LASTEXITCODE -or $files -notcontains 'src/Console/ImagingConsole.ps1') { throw 'Incomplete distribution file list.' }
+          git archive --format=zip "--output=$zip" HEAD -- @files
+          if ($LASTEXITCODE) { throw 'Could not create the release candidate.' }
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+          "$hash  $name.zip" | Set-Content -LiteralPath "$zip.sha256" -Encoding ascii
+          "name=$name" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            ${{ runner.temp }}/${{ steps.package.outputs.name }}.zip
+            ${{ runner.temp }}/${{ steps.package.outputs.name }}.zip.sha256
+          if-no-files-found: error

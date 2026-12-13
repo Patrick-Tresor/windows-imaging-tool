@@ -1,10 +1,31 @@
 # Hardware test checklist
 
-Everything below passes the Windows CI tests, but CI has no real WinPE, USB stick, network or laptop.
-Work through it in this order: each step needs the ones before it. When one fails, use **Copy logs** in WinPE
-and send the log.
+Windows CI cannot verify a physical deployment. Test only on lab PCs whose target disks
+are approved for erasure. Use **Copy logs** in WinPE if a step fails.
 
-Test PC used so far: Dell Latitude 5521 (Intel VMD on). Add a second maker (HP or Lenovo) when you can.
+## Release validation
+
+Use the same candidate ZIP for all three runs. Verify its SHA-256, then record the commit,
+test date, exact model, storage controller mode, firmware, boot method and image build.
+The Latitude 5521 with Intel VMD was used previously. Each new candidate needs fresh results.
+
+| Test PC | WinPE storage and network | Confirm and deploy | First boot, drivers and apps | Log and verdict |
+|---|---|---|---|---|
+| Dell Latitude 5521, VMD enabled | Pending | Pending | Pending | Pending |
+| HP, record model | Pending | Pending | Pending | Pending |
+| Lenovo, record model | Pending | Pending | Pending | Pending |
+
+1. Run the USB checks below. Verify that the boot drive is excluded. On a machine with
+   two lab disks, change targets and check the size and identity on Confirm. Cancel before
+   erasing. Verify a too-small disk and an invalid image index both stop before DiskPart.
+2. Deploy the intended image to the approved disk. Check storage and network in Windows,
+   Device Manager, required applications and the final deployment log after reboot.
+3. On the admin PC, service a copy of a multi-edition ESD. Verify edition names and indexes,
+   progress through compression, and rollback. Repeat with an inapplicable package and
+   verify the image hash and last successful update date stay unchanged.
+4. In VMware, verify that a powered-off VM with two branches selects its configured disk
+   even if another branch has a later timestamp. Without a readable VMX, verify ambiguous
+   selection stops before conversion.
 
 ## 1. USB stick (offline)
 

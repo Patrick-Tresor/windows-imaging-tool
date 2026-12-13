@@ -50,6 +50,14 @@ The version users see is `v1.NN`, where NN counts the pull requests merged into
 `main` since v1.00 (PR #143). It is derived from the merge commit's subject, so
 do not bump any version by hand; merging the pull request is the bump.
 
+After Windows checks pass on a push to `main`, download the release candidate from the
+**Tests** run's **Artifacts** section. Its name includes the version (or `dev` for a
+direct commit) and short commit ID. Extract the artifact and compare
+`Get-FileHash .\Windows-Imaging-Tool-*.zip -Algorithm SHA256` with the accompanying
+`.sha256` file before unpacking the tool. The package includes the default configuration.
+Keep the workflow's file list current when adding distribution files. Run the
+[hardware checks](docs/HARDWARE-TESTS.md) before rollout. CI does not publish a GitHub release.
+
 ## Pull requests
 
 - One focused change per pull request; CI must pass (script parse, XAML load,
