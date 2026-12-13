@@ -147,6 +147,7 @@ try {
     Assert-Equal ($deployText.Contains("Invoke-Native -FilePath 'cmd.exe' -ArgumentList @('/c', `$t.Command)")) $false 'POSTIMAGE commands run through Invoke-TaskPack too'
     Assert-Equal (Get-LogonTaskCommand -Index 0) 'conhost.exe --headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\ProgramData\ImagingTool\Tasks\Run-LogonTask.ps1" -Index 0' 'a logon task runs through Run-LogonTask.ps1'
     $runner = Get-Content -Raw (Join-Path $repo 'src/Run-LogonTask.ps1')
+    Assert-Equal ($runner -match '\(Get-Date\)\.AddHours\(2\)' -and $runner -match '-lt \$waitUntil') $true 'a FIRSTLOGON task waits for first boot at most 2 hours'
     Assert-Equal ($runner -match '\$all = Get-Content' -and $runner.Contains('Get-TaskLogName $def.name -Suffix $env:USERNAME')) $true 'the logon runner reads the plan safely in 5.1 and logs per user'
     $runnerErrors = $null
     [void][Management.Automation.Language.Parser]::ParseInput($runner, [ref]$null, [ref]$runnerErrors)
