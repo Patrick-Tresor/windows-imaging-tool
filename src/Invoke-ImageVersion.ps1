@@ -39,7 +39,10 @@ Start-BuildProgress -Path $ProgressFile -Title "Rolling $name back" -LogPath $lo
 
 $status = 'FAILED'
 $rolledBack = $false
+$imageLock = $null
 try {
+    # One console at a time changes an image (Lock-Image): a running update or capture of it stops the rollback.
+    $imageLock = Lock-Image -ImagePath $ImagePath -Operation 'Rollback' -OnNote { param($m) Write-DeployLog $m -Level WARN }
     Start-BuildStep 'run'
     $target = Get-ImageVersions -ImagePath $ImagePath | Where-Object Version -eq $Version
     if (-not $target) { throw "Version $Version of $(Split-Path $ImagePath -Leaf) was not found in $imagesDir\Previous." }
@@ -69,6 +72,7 @@ catch {
     if ($rolledBack) { Write-DeployLog "The image was restored to version $Version before the error." -Level WARN }
 }
 finally {
+    Unlock-Image $imageLock
     if ($status -ne 'CANCELLED') {
         Copy-Item $logPath (Join-Path $logDir ("VERSION-{0}_{1:yyyyMMdd-HHmm}_{2}.log" -f $name, (Get-Date), $status)) -ErrorAction SilentlyContinue
     }

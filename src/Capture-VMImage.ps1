@@ -321,7 +321,11 @@ if ($Compression -eq 'recovery') { $captureSteps += , @('compress', 'Compressing
 $captureSteps += , @('save', 'Saving to the Images folder')
 Start-BuildProgress -Path $ProgressFile -Title "Capturing $Name" -LogPath $logPath -Steps $captureSteps
 
+$imageLock = $null
 try {
+    # One console at a time changes an image: the name is locked for the whole capture, so nobody updates, rolls
+    # back or captures over it meanwhile (ImageVersions.psm1, Lock-Image).
+    $imageLock = Lock-Image -ImagePath ([IO.Path]::Combine($imagesDir, "$Name.wim")) -Operation 'Capture' -OnNote { param($m) Write-DeployLog $m -Level WARN }
     # An image of the same name is kept as a version once the capture has succeeded (Publish-CapturedImage).
     $existing = @(Get-ExistingImageFiles -ImagesDir $imagesDir -Name $Name)
 
@@ -450,6 +454,7 @@ catch {
     if ($swap.Swapping) { Write-DeployLog "Image publication failed. Check $imagesDir and $imagesDir\Previous for the current and archived images. Any remaining staged files are in $staging." -Level WARN }
 }
 finally {
+    Unlock-Image $imageLock
     # Release the disk before the temporary copy's deletion, which needs it free.
     if ($mount) { Dismount-VMDisks $mount }
     if ($tempDisk) { Remove-ConvertedDisk $tempDisk }

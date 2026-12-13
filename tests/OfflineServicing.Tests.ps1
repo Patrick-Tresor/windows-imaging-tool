@@ -204,6 +204,26 @@ try {
     Test-AlreadyInstalled 'manual'
     Test-AlreadyInstalled 'otherEdition'
     Test-AlreadyInstalled 'reinstall'
+
+    # Another console holds the image's lock (2026-12-13 list, item 6): this update stops before touching anything.
+    $state = @{ Case = 'locked'; Code = 0; Packages = @(); Finds = 0; Saves = 0 }
+    $folder = Join-Path $base 'locked'
+    $ImagePath = Join-Path $folder 'Images/Example.wim'
+    $WorkDir = Join-Path $folder 'work'
+    $ProgressFile = Join-Path $folder 'progress.json'
+    $LogPath = Join-Path $folder 'update.log'
+    [void][IO.Directory]::CreateDirectory((Split-Path $ImagePath -Parent))
+    [IO.File]::WriteAllText($ImagePath, 'original')
+    $lockFile = Join-Path $folder 'Images/Example.lock'
+    ConvertTo-Json -InputObject ([pscustomobject]@{ computer = 'OTHER-PC'; user = 'CORP\pat'; operation = 'Rollback'; started = (Get-Date).ToUniversalTime().ToString('o'); pid = 1; processStart = 0; token = 'theirs' }) |
+        Set-Content -LiteralPath $lockFile -Encoding ascii
+    $LatestUpdate = $true; $NoPrompt = $true; $PackagePath = @(); $Index = @(); $Cleanup = $false; $ResetBase = $false; $Reinstall = $false
+    & $worker
+    $view = Get-BuildStepView (Read-BuildProgress $ProgressFile)
+    Assert-Equal $view.Failed $true 'locked - an image another console is changing is not updated'
+    Assert-Equal ((Get-Content -Raw -LiteralPath $LogPath) -match 'Example is being changed: Rollback on OTHER-PC') $true 'locked - the log names who holds it'
+    Assert-Equal "$($state.Finds)|$([IO.File]::ReadAllText($ImagePath))" '0|original' 'locked - nothing looked up, the image untouched'
+    Assert-Equal ([IO.File]::Exists($lockFile)) $true 'locked - the other console''s lock is left in place'
 } finally {
     Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
 }

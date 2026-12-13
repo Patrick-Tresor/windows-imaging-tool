@@ -423,7 +423,121 @@ function Publish-CapturedImage {
     $newLeaf
 }
 
-Export-ModuleMember -Function Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Get-VerifiedImageEditions, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
+#region Image lock
+
+# One console at a time may change an image (2026-12-13 list, item 6): Update image, a capture saved under its name,
+# a rollback and deleting versions each hold Images\<name>.lock while they run. Two consoles on the same share would
+# otherwise update, replace or roll back the same image at once. The lock names the PC, the user, what runs and
+# since when. A lock is stale, and taken over, when its job is gone: on the same PC its process no longer runs; from
+# another PC (whose processes can't be seen) it is older than -StaleHours (24: no job here takes that long).
+
+function Get-ImageLockPath {
+    # Images\<name>.lock, for <name>.wim and <name>.esd alike (a capture can change the extension).
+    param([Parameter(Mandatory)][string]$ImagePath)
+    [IO.Path]::Combine([IO.Path]::GetDirectoryName($ImagePath), [IO.Path]::GetFileNameWithoutExtension($ImagePath) + '.lock')
+}
+
+function Get-ImageLock {
+    <#
+    .SYNOPSIS
+        The lock on an image, or $null: Path, Computer, User, Operation, Started, Pid, Token, Stale (and StaleWhy), Text
+        (one line for the operator). -ProcessAlive is for tests: { param($Pid, $StartTicks) } -> $true when that
+        process still runs on this PC.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$ImagePath,
+        [datetime]$Now = (Get-Date),
+        [int]$StaleHours = 24,
+        [scriptblock]$ProcessAlive = {
+            param($ProcessId, $StartTicks)
+            $p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+            if (-not $p) { return $false }
+            $started = try { $p.StartTime.ToUniversalTime().Ticks } catch { $null }
+            # No start time readable (another user's process): trust the PID.
+            -not $started -or -not $StartTicks -or [Math]::Abs($started - [int64]$StartTicks) -lt [TimeSpan]::TicksPerSecond
+        }
+    )
+    $path = Get-ImageLockPath -ImagePath $ImagePath
+    if (-not [IO.File]::Exists($path)) { return $null }
+    $data = try { [IO.File]::ReadAllText($path) | ConvertFrom-Json } catch { $null }
+    $written = try { [IO.File]::GetLastWriteTime($path) } catch { $Now }
+    if (-not $data) {
+        # Being written right now, or damaged: damaged once it is a few minutes old.
+        $stale = ($Now - $written).TotalMinutes -ge 2
+        return [pscustomobject]@{ Path = $path; Computer = ''; User = ''; Operation = ''; Started = $written; Pid = 0; Token = ''
+            Stale = $stale; StaleWhy = 'the lock file is unreadable'; Text = "$([IO.Path]::GetFileName($path)) can't be read" }
+    }
+    $started = try { [datetime]::Parse("$($data.started)", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime() } catch { $written }
+    $here = "$($data.computer)" -ieq "$env:COMPUTERNAME"
+    $stale = $false; $why = ''
+    if ($here) {
+        if (-not (& $ProcessAlive ([int]$data.pid) $data.processStart)) { $stale = $true; $why = "its process ($($data.pid)) no longer runs on this PC" }
+    } elseif (($Now - $started).TotalHours -ge $StaleHours) {
+        $stale = $true; $why = "it is more than $StaleHours hours old"
+    }
+    [pscustomobject]@{
+        Path = $path; Computer = "$($data.computer)"; User = "$($data.user)"; Operation = "$($data.operation)"; Started = $started
+        Pid = [int]$data.pid; Token = "$($data.token)"; Stale = $stale; StaleWhy = $why
+        Text = '{0} on {1} ({2}) since {3:yyyy-MM-dd HH:mm}' -f $(if ($data.operation) { $data.operation } else { 'A job' }), $data.computer, $data.user, $started
+    }
+}
+
+function Lock-Image {
+    <#
+    .SYNOPSIS
+        Takes the image's lock for -Operation, or throws a short line naming who holds it. A stale lock is taken over
+        (-OnNote says so). Returns the lock to pass to Unlock-Image in a finally block.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$ImagePath,
+        [Parameter(Mandatory)][string]$Operation,
+        [int]$StaleHours = 24,
+        [datetime]$Now = (Get-Date),
+        [scriptblock]$ProcessAlive,
+        [scriptblock]$OnNote = { param($m) }
+    )
+    $path = Get-ImageLockPath -ImagePath $ImagePath
+    $name = [IO.Path]::GetFileNameWithoutExtension($ImagePath)
+    $me = Get-Process -Id $PID
+    $record = [ordered]@{
+        computer = "$env:COMPUTERNAME"; user = "$(if ($env:USERDOMAIN) { "$env:USERDOMAIN\" })$env:USERNAME"; operation = $Operation
+        started = $Now.ToUniversalTime().ToString('o'); pid = $PID
+        processStart = $(try { $me.StartTime.ToUniversalTime().Ticks } catch { 0 }); token = [guid]::NewGuid().ToString('N')
+    }
+    $bytes = (New-Object Text.UTF8Encoding $false).GetBytes((ConvertTo-Json -InputObject ([pscustomobject]$record)))
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+    for ($try = 0; $try -lt 2; $try++) {
+        try {
+            # CreateNew is atomic, on a share too: of two consoles only one creates the file.
+            $fs = [IO.File]::Open($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+            try { $fs.Write($bytes, 0, $bytes.Length) } finally { $fs.Dispose() }
+            return [pscustomobject]@{ Path = $path; Token = $record.token; Operation = $Operation }
+        } catch [IO.IOException] {
+            $lockArgs = @{ ImagePath = $ImagePath; Now = $Now; StaleHours = $StaleHours }
+            if ($ProcessAlive) { $lockArgs.ProcessAlive = $ProcessAlive }
+            $held = Get-ImageLock @lockArgs
+            if (-not $held) { continue }   # released in between: try again
+            if (-not $held.Stale -or $try -gt 0) {
+                throw "$name is being changed: $($held.Text). Wait for it to finish, then try again."
+            }
+            & $OnNote "Took over a stale lock on $name ($($held.Text)): $($held.StaleWhy)."
+            try { [IO.File]::Delete($path) } catch { throw "$name has a stale lock ($($held.Text)) that can't be removed: delete $path." }
+        }
+    }
+    throw "Could not lock $name. Try again."
+}
+
+function Unlock-Image {
+    # Releases a lock Lock-Image returned. Only this job's own lock (same token) is deleted.
+    param($Lock)
+    if (-not $Lock -or -not $Lock.Path -or -not [IO.File]::Exists($Lock.Path)) { return }
+    $data = try { [IO.File]::ReadAllText($Lock.Path) | ConvertFrom-Json } catch { $null }
+    if ($data -and "$($data.token)" -eq $Lock.Token) { try { [IO.File]::Delete($Lock.Path) } catch { } }
+}
+
+#endregion
+
+Export-ModuleMember -Function Get-ImageLockPath, Get-ImageLock, Lock-Image, Unlock-Image, Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Get-VerifiedImageEditions, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
     Save-ImageVersion, Restore-ImageVersion, Remove-ImageVersion, Get-ImageVersionsToPrune,
     Get-ImageVersionUsage, Invoke-ImageVersionRetention,
     Test-ImageHardLinks

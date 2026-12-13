@@ -96,6 +96,16 @@ so a bad capture or update never leaves you without a working image:
 Rollbacks run in their own window (`src\Invoke-ImageVersion.ps1`)
 and write a `VERSION-<name>` log. Each version takes as much space as the image.
 
+### One console at a time
+
+Two consoles can share one content root. So that they never change the same image at once, Update image, a
+capture saved under an image's name, a rollback and deleting versions each hold a lock file,
+`Images\<name>.lock`, while they run. It names the PC, the user, what runs and since when. A second job on that
+image stops at once with that line (the console's status bar says it too, before starting anything), and other
+images can still be changed. A lock whose job is gone is taken over with a warning in the log: on the same PC as
+soon as its process has ended, from another PC after 24 hours. To clear one sooner, check that nothing runs on
+that PC and delete the `.lock` file.
+
 ### Updating an image
 
 Select **Update image...**. By default the tool looks up the latest non-preview x64

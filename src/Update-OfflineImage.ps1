@@ -121,8 +121,11 @@ $results = @()
 # The content root's Updates folder (the dialog's list), or the work folder's cache for an image outside a content root.
 $updatesDir = if ((Split-Path $imagesDir -Leaf) -eq 'Images') { Join-Path $contentRoot 'Updates' } else { Join-Path $WorkDir 'Updates' }
 $cache = $null
+$imageLock = $null
 
 try {
+    # One console at a time changes an image: another console's update, capture or rollback of it stops this one.
+    $imageLock = Lock-Image -ImagePath $image.FullName -Operation 'Update image' -OnNote { param($m) Write-DeployLog $m -Level WARN }
     $latest = $null
     $fromCatalog = $false
     $original = @(Get-VerifiedImageEditions -ImagePath $image.FullName)
@@ -443,6 +446,7 @@ catch {
     if ($published) { Write-DeployLog "The image was replaced before the error. The previous version is in $backup." -Level WARN }
 }
 finally {
+    Unlock-Image $imageLock
     if ($publishPath) { Remove-Item -LiteralPath $publishPath -Force -ErrorAction SilentlyContinue }
     if ($jobDir -and -not $mounted) { Remove-Item -LiteralPath $jobDir -Recurse -Force -ErrorAction SilentlyContinue }
     if ($mounted) { Write-DeployLog "DISM still has an image mounted at $mountDir. The job directory was kept for recovery." -Level WARN }
