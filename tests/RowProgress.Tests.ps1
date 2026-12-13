@@ -161,6 +161,26 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
     $imagesGrid = New-Object Windows.Controls.DataGrid
     Add-RowJobMenu -DataGrid $imagesGrid -Grid 'images' -Items @(@{ Header = 'Versions...'; Click = { } })
     Assert-Equal $imagesGrid.ContextMenu.Items.Count 4 'Images tab menu as the console makes it: Versions, a line, Open the log, Clear the message'
+    # The card's bar shown and animated, measured and indeterminate: its moving parts must start (a storyboard that
+    # could not find its part stopped the console the first time a card showed progress).
+    $styles = [Windows.Markup.XamlReader]::Parse((Get-Content -Raw (Join-Path $repo 'src/Console/Styles.xaml')))
+    $barWin = New-Object Windows.Window -Property @{ Width = 340; Height = 80; WindowStartupLocation = 'Manual'; Left = -6000; Top = -6000; ShowInTaskbar = $false; ShowActivated = $false }
+    $barWin.Resources.MergedDictionaries.Add($styles)
+    $panel = New-Object Windows.Controls.StackPanel
+    $measured = New-Object Windows.Controls.ProgressBar -Property @{ Value = 47 }
+    $busyBar = New-Object Windows.Controls.ProgressBar -Property @{ IsIndeterminate = $true }
+    foreach ($b in $measured, $busyBar) { $b.Style = $barWin.FindResource('CardProgressBar'); [void]$panel.Children.Add($b) }
+    $barWin.Content = $panel
+    $barError = $null
+    try {
+        $barWin.Show(); $barWin.UpdateLayout()
+        $barWin.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
+        Start-Sleep -Milliseconds 300
+        $barWin.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    } catch { $barError = $_.Exception.Message } finally { $barWin.Close() }
+    Assert-Equal $barError $null 'image card bar: shows and animates without an error'
+    $ind = $measured.Template.FindName('PART_Indicator', $measured)
+    Assert-Equal ([Math]::Round($ind.ActualWidth / $measured.ActualWidth, 2)) 0.47 'image card bar: the filled part follows the percent'
 }
 
 Complete-Tests 'All row progress tests passed'
