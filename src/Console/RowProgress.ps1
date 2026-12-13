@@ -290,7 +290,11 @@ function Update-ComputerRowJobs {
             }
         }
     }
-    if ($changed) { try { $g.Items.Refresh() } catch { } }
+    if ($changed) {
+        try { $g.Items.Refresh() } catch { }
+        # The Reimage column shows while a reimage writes in it (it hides when every row is empty).
+        if (Get-Command Update-EmptyColumns -ErrorAction SilentlyContinue) { Update-EmptyColumns $g }
+    }
 }
 
 function Get-RowJobsOn {
@@ -431,7 +435,11 @@ function Add-ColumnChooser {
                     $t = $item.Tag
                     $t.Column.Visibility = if ($item.IsChecked) { 'Visible' } else { 'Collapsed' }
                     $cfg = Get-ConsoleConfig
-                    $off = @($t.Grid.Columns | Where-Object { $_.Visibility -ne 'Visible' } | ForEach-Object { "$($_.Header)" })
+                    # Columns hidden only because they are empty (Update-EmptyColumns) are not the user's choice.
+                    $auto = $null
+                    if ($script:EmptyHidden -and $script:EmptyHidden.ContainsKey($t.Grid.Name)) { $auto = $script:EmptyHidden[$t.Grid.Name] }
+                    if ($item.IsChecked -and $auto -and $auto.Contains($t.Column)) { [void]$auto.Remove($t.Column) }
+                    $off = @($t.Grid.Columns | Where-Object { $_.Visibility -ne 'Visible' -and -not ($auto -and $auto.Contains($_)) } | ForEach-Object { "$($_.Header)" })
                     Set-HiddenColumns -Key $script:ColumnChooserKeys[$t.Grid.Name] -Config $cfg -Headers $off
                     Save-ConsoleConfig $cfg
                     try { Update-DataGridFit $t.Grid } catch { }

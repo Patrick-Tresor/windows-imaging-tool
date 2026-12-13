@@ -19,12 +19,12 @@ PowerShell.
    `ImagingConsole.cmd`. On **Deploy Settings** > **Content root**, click **Change...** and pick the folder; a new
    folder gets its content folders at once. After an update, download the zip again.
 2. **Capture the image.** Prepare the reference VM as [docs/REFERENCE-PC.md](docs/REFERENCE-PC.md) says, then
-   on the **Images** tab click **Capture new image...** and follow the wizard
+   on the **Images** tab click **Capture an image...** and follow the wizard
    ([Images tab](docs/console/images.md)).
-3. **Add drivers.** On the **Driver Library** tab, **Add a pack...** for each model you have
+3. **Add drivers.** On the **Driver Library** tab, **Add a driver pack...** for each model you have
    ([Driver Library tab](docs/console/driver-library.md)). Models deployed later without a pack get theirs by
    themselves.
-4. **Make an answer file.** On the **Answer Files** tab click **New...**: pick the image, the computer name,
+4. **Make an answer file.** On the **Answer Files** tab click **New answer file...**: pick the image, the computer name,
    the domain, the applications and tasks ([Answer Files tab](docs/console/answer-files.md),
    [Apps and Tasks tab](docs/console/apps-and-tasks.md)).
 5. **Build the stick.** On the **Media** tab pick the USB disk and the answer files, type the WinPE password

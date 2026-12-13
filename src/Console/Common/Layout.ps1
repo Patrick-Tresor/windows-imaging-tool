@@ -44,8 +44,10 @@ function Add-RowDetails {
         shows the others), so its rows stay on one line. The panel hides while no row is selected; its close
         button clears the selection.
     #>
-    param([Parameter(Mandatory)]$DataGrid, [Parameter(Mandatory)]$Panel, [scriptblock]$Extra, [int]$Buttons = 2, [string[]]$Keep = @())
-    $script:RowDetails[$DataGrid.Name] = @{ Panel = $Panel; Extra = $Extra; Buttons = $Buttons; Keep = $Keep; Hidden = $null }
+    param([Parameter(Mandatory)]$DataGrid, [Parameter(Mandatory)]$Panel, [scriptblock]$Extra, [int]$Buttons = 2, [string[]]$Keep = @(),
+        [scriptblock]$Title)
+    # -Title: a script block given the row that returns the panel's heading (default: the first column).
+    $script:RowDetails[$DataGrid.Name] = @{ Panel = $Panel; Extra = $Extra; Buttons = $Buttons; Keep = $Keep; Hidden = $null; Title = $Title }
     $DataGrid.Add_SelectionChanged({
         param($sender, $e)
         if ($e.OriginalSource -ne $sender) { return }   # a combo box in a cell
@@ -111,6 +113,8 @@ function Set-RowDetailsColumns($Grid, [bool]$Open) {
     } elseif (-not $Open -and $t.Hidden) {
         foreach ($c in $t.Hidden) { $c.Visibility = 'Visible' }
         $t.Hidden = $null
+        # A column given back that has nothing in it hides again.
+        try { Update-EmptyColumns $Grid } catch { }
     } else { return }
     try { Update-DataGridFit $Grid } catch { }
 }
@@ -138,7 +142,8 @@ function Show-RowDetails($Grid) {
     $close.Tag = $Grid
     $close.Add_Click({ param($sender) $sender.Tag.UnselectAll() })
     [void]$top.Children.Add($close)
-    $name = if ($cols) { Get-RowDetailValue $row $cols[0] } else { "$row" }
+    $name = if ($t.Title) { "$(try { & $t.Title $row } catch { '' })" } else { '' }
+    if (-not $name) { $name = if ($cols) { Get-RowDetailValue $row $cols[0] } else { "$row" } }
     [void]$top.Children.Add((New-DetailsText $name 'TextBrush' 16 'SemiBold'))
     [void]$head.Children.Add($top)
     $buttons = @(Get-RowMenuButtons $Grid $row)
@@ -147,16 +152,19 @@ function Show-RowDetails($Grid) {
         $i = 0
         foreach ($b in $buttons) {
             if ($i -ge $t.Buttons) { break }
-            $btn = New-Object Windows.Controls.Button -Property @{ Content = $b.Text; MinWidth = 0; Padding = [Windows.Thickness]::new(12, 5, 12, 5); Margin = [Windows.Thickness]::new(0, 0, 8, 6) }
+            $btn = New-Object Windows.Controls.Button -Property @{ Content = $b.Text; MinWidth = 0; Padding = [Windows.Thickness]::new(10, 5, 10, 5); Margin = [Windows.Thickness]::new(0, 0, 8, 6) }
             if ($i -eq 0) { $btn.Style = $window.FindResource('Primary') }
             $btn.Tag = @{ Entry = $b.Tag; Grid = $Grid }
             $btn.Add_Click({ param($sender) $x = $sender.Tag; Invoke-Safely { & $x.Entry.Click $x.Entry.DataGrid $x.Entry.Data }; Invoke-Safely { Show-RowDetails $x.Grid } })
             [void]$wrap.Children.Add($btn)
             $i++
         }
-        # Everything else in the right-click menu, under one button.
+        # Everything else in the right-click menu, under one small button (the same ... as the image cards), so the
+        # actions stay on one line.
         if ($Grid.ContextMenu) {
-            $more = New-Object Windows.Controls.Button -Property @{ Content = 'More...'; MinWidth = 0; Padding = [Windows.Thickness]::new(12, 5, 12, 5); Margin = [Windows.Thickness]::new(0, 0, 8, 6) }
+            $more = New-Object Windows.Controls.Button -Property @{ Content = [string][char]0x22EF; FontSize = 16; MinWidth = 36; Padding = [Windows.Thickness]::new(8, 0, 8, 2)
+                Margin = [Windows.Thickness]::new(0, 0, 8, 6); ToolTip = 'More actions' }
+            [Windows.Automation.AutomationProperties]::SetName($more, 'More actions')
             $more.Tag = $Grid
             $more.Add_Click({
                 param($sender)
@@ -219,13 +227,20 @@ function Show-RowDetails($Grid) {
 
 # The lists with a details panel. Their right-click menus were made by their tabs, loaded before this file.
 # Images show as cards with their own buttons (Tabs\Images.ps1), no details panel.
-Add-RowDetails -DataGrid $ui.GridDrivers -Panel $ui.PnlDriverDetails -Keep 'Maker', 'Model', 'Status'
+Add-RowDetails -DataGrid $ui.GridDrivers -Panel $ui.PnlDriverDetails -Keep 'Maker', 'Model', 'Status' -Title { param($r) "$($r.Maker) $($r.Model)".Trim() }
 Add-RowDetails -DataGrid $ui.GridLibrary -Panel $ui.PnlLibraryDetails -Keep 'Kind', 'Status'
 Add-RowDetails -DataGrid $ui.GridAnswers -Panel $ui.PnlAnswerDetails -Keep 'Image', 'Status' -Extra {
     param($row)
     if ($row.PSObject.Properties['Issues'] -and @($row.Issues).Count) { @{ Title = 'Problems'; Lines = @($row.Issues) } }
 }
 Add-RowDetails -DataGrid $ui.GridComputers -Panel $ui.PnlComputerDetails -Keep 'IP address', 'Last seen', 'Agent'
+
+# Columns that only take room while every row leaves them empty: the driver Status (download progress, missing
+# folder) and the Computers Reimage column.
+$script:EmptyColumnRules['GridDrivers'] = @('Status')
+$script:EmptyColumnRules['GridComputers'] = @('Reimage')
+Update-EmptyColumns $ui.GridDrivers
+Update-EmptyColumns $ui.GridComputers
 
 
 #region Pages: the page that opens fades in and rises a few pixels

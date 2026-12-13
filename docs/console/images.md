@@ -18,7 +18,7 @@ in **Update image...** and leaves that date unchanged.
 apps and updates, no OEM drivers. Step by step, including audit mode and keeping the Microsoft Store
 in the image: [docs/REFERENCE-PC.md](../REFERENCE-PC.md).
 
-**Capture** with the console's capture wizard (Images > Capture new image...):
+**Capture** with the console's capture wizard (Images > Capture an image...):
 1. Choose the reference VM's disk file on this PC (see below).
 2. Run the prepare command the wizard shows on the reference machine
    (`Tools\Prepare-Reference.ps1 -RemoveUserApps`), then click Next (no tick box: the next page

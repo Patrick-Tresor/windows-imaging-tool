@@ -3,7 +3,7 @@
 [Back to the README](../../README.md)
 
 Create, edit and check deployment profiles.
-**New...** and double-click (or right-click, **Edit...**) open the answer file editor, where every
+**New answer file...** and double-click (or right-click, **Edit...**) open the answer file editor, where every
 setting is a form field: General, Image and disk, Applications (pick and order
 them, or add a new installer), Windows settings, Computer name (with a live example),
 Domain or workgroup, Tasks, BitLocker and Advanced (the product key, language packs and built-in

@@ -3,12 +3,12 @@
 [Back to the README](../../README.md)
 
 Every PC being deployed, live: computer name, model, IP,
-when it was last heard from, a progress bar with the current step, the result,
-start time and duration. The selected PC's details (one line per application,
+when it was last heard from, one **Status** column (the current step and a progress bar while it runs,
+then the result in its colour: Ready in green, Not ready or Failed in red), start time and duration. The selected PC's details (one line per application,
 task and check) show underneath, with **What happened** next to the result. Right-click a PC for **Deploy history**
 (every deployment of that PC, the same window as on the Computers tab), **Open in Computers**, and **Remove from the Dashboard** (or the Delete key). An entry
-that does not apply to that PC is greyed out. At the end, the **Result**
-column says whether the PC is ready (see [Deployment dashboard](#deployment-dashboard)). Refreshes every 10 seconds while it is open.
+that does not apply to that PC is greyed out. At the end, the **Status**
+column says whether the PC is ready (see [Deployment states](#deployment-states)). Refreshes every 10 seconds while it is open.
 The status tiles show the counts for each view. Select a tile and use **Filter deployments** to search within it.
 Esc in the search box clears it (as on every tab). **Status folder** opens the status location in File Explorer. **History**
 lists the final log of each deployment cleared from the Dashboard; capture and
@@ -17,7 +17,7 @@ image update logs open from an image's right-click **What happened** on the Imag
 Excel (computer, serial, model, state, result, answer file, image, driver pack, date, duration,
 addresses, tool version, log), for an inventory or an audit.
 
-### Deployment dashboard
+### Deployment states
 
 Each PC writes `Status\<serial>.json` (and a live copy of its log) at every step:
 checking the answer file, partitioning, applying the image (with DISM's
@@ -36,7 +36,7 @@ files. The console reads the folder and shows (the window refreshes every 10 sec
 At the end of first boot each PC gets one **Result**: Ready, Ready with warnings,
 Not ready or Failed, with one line each for the image, drivers (pack, drivers
 added, device errors), applications, tasks, computer name, domain join,
-BitLocker, total time and tool version. The Dashboard's Result column and the
+BitLocker, total time and tool version. The Dashboard's Status column and the
 PC's details show it, and the PC keeps it in `C:\Windows\Temp\DeployResult.txt`
 (and `FirstBoot.log`). An application that failed at first boot is installed again silently by the
 PC's agent an hour later, then hourly (up to 3 tries); a PC without the agent (deployed with no network

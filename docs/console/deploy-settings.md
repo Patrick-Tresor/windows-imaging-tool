@@ -2,7 +2,7 @@
 
 [Back to the README](../../README.md)
 
-Three sections; click a section's title to fold it. **Save** stays at the bottom of the tab. Save refuses
+Three sections; click a section's title to fold it. **Save** is at the top right of the tab, always visible. Save refuses
 the example values (`\\deploy-server`, `DOMAIN\...`), a share not written `\\server\share` and an account not
 written `DOMAIN\user` or `user@domain`. After a change WinPE reads (share, account, password, wired sign-in),
 the Media tab's **Check selected stick** button turns blue as **Update selected stick** for a stick built before it.

@@ -790,10 +790,10 @@
     <Setter Property="Padding" Value="10,8"/>
     <Setter Property="HorizontalContentAlignment" Value="Left"/>
     <Setter Property="SnapsToDevicePixels" Value="True"/>
-    <!-- Headers wrap onto two lines when the window is narrow instead of being cut off. -->
+    <!-- Headers stay on one line (GridFit keeps every column at least as wide as its header). -->
     <Setter Property="ContentTemplate">
       <Setter.Value>
-        <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate>
+        <DataTemplate><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis"/></DataTemplate>
       </Setter.Value>
     </Setter>
     <Setter Property="Template">
@@ -891,7 +891,7 @@
   </Style>
   <!-- A page's main action, at the right end of its title row (beside the filter box when it has one). -->
   <Style x:Key="HeaderAction" TargetType="Button" BasedOn="{StaticResource Primary}">
-    <Setter Property="Margin" Value="12,0,0,4"/>
+    <Setter Property="Margin" Value="12,0,0,0"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
   </Style>
 
@@ -908,10 +908,23 @@
     <Setter Property="LineHeight" Value="19"/>
     <Setter Property="Margin" Value="0,0,0,16"/>
   </Style>
-  <!-- A page's one-line intro; pointing at it shows the details (ToolTip), so the page stays short. -->
-  <Style x:Key="HelpHint" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+  <!-- The small (i) beside a page's title: pointing at it explains the page (ToolTip), so no how-to line sits under the
+       title (2026-12-13 cleanup). -->
+  <Style x:Key="TitleInfo" TargetType="TextBlock">
+    <Setter Property="Text" Value="&#xE946;"/>
+    <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+    <Setter Property="FontSize" Value="15"/>
+    <Setter Property="Foreground" Value="{StaticResource FaintBrush}"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Margin" Value="10,2,0,0"/>
+    <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Cursor" Value="Help"/>
+    <Setter Property="Focusable" Value="False"/>
     <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
+    <Setter Property="ToolTipService.InitialShowDelay" Value="200"/>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource AccentBrush}"/></Trigger>
+    </Style.Triggers>
   </Style>
   <!-- Long tooltips wrap instead of running across the screen. -->
   <Style TargetType="ToolTip">
@@ -1209,6 +1222,6 @@
     <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
     <Setter Property="BorderBrush" Value="{StaticResource LineBrush}"/>
     <Setter Property="BorderThickness" Value="0,0,0,1"/>
-    <Setter Property="Padding" Value="32,16,32,6"/>
+    <Setter Property="Padding" Value="32,14,32,14"/>
   </Style>
 </ResourceDictionary>

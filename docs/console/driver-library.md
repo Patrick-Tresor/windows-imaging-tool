@@ -2,7 +2,7 @@
 
 [Back to the README](../../README.md)
 
-**Add a pack...** opens one window with two choices. **From Dell, HP or Lenovo** searches the
+**Add a driver pack...** opens one window with two choices. **From Dell, HP or Lenovo** searches the
 vendors' driver pack catalogs for a model, SKU or machine type (type it, **Search** or Enter); pick the
 pack and **Download**: it downloads, checks, extracts and registers it, with the progress in its row.
 **One I already have** imports a pack you have (folder, .cab or .zip). Type in the cells to change how PCs are matched (SKU, machine type, model,

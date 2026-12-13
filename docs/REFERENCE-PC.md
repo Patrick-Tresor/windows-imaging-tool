@@ -113,7 +113,7 @@ Fix the VM, capture again and redeploy. Try a new image on one PC of each model 
 
 ## 8. Capture
 
-On the admin PC, in the console: **Images > Capture new image...**
+On the admin PC, in the console: **Images > Capture an image...**
 
 1. **The VM's disk file on this PC**: pick the VM's .vmdk and verify the [resolved snapshot](console/images.md) before capture.
 2. Run the prepare command it shows in the VM, then click Next.

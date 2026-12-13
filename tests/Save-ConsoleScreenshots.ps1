@@ -67,9 +67,7 @@ $c['LstDashChecks'].ItemsSource = @(
 $c['CmbUsb'].ItemsSource = @([pscustomobject]@{ Label = 'Disk 2: Kingston DataTraveler 3.0 (57.7 GB)' }); $c['CmbUsb'].SelectedIndex = 0
 $c['LstMediaAnswers'].ItemsSource = @([pscustomobject]@{ Label = 'Windows 11 Finance (Win11-24H2-Base.wim)' }, [pscustomobject]@{ Label = 'Windows 11 Lab (Win11-24H2-Base.wim)' })
 $c['LstMediaPacks'].ItemsSource = @([pscustomobject]@{ Label = 'Dell Latitude 5521' }, [pscustomobject]@{ Label = 'Lenovo ThinkPad T14 Gen 6' })
-$c['TxtAdk'].Text = 'Windows ADK and the WinPE add-on are installed.'
-$c['BrdAdk'].Background = $win.FindResource('SuccessSoftBrush'); $c['BrdAdk'].BorderBrush = $win.FindResource('SuccessLineBrush')
-$c['BtnAdkDownload'].Visibility = 'Collapsed'
+# The ADK is installed: its bar stays hidden (it shows only when something is missing).
 $c['TxtUsbMode'].Text = 'Disk 2: Kingston DataTraveler 3.0 (57.7 GB) will be erased before building.'
 $c['TxtUsbMode'].Foreground = $win.FindResource('WarningBrush')
 $c['BtnBuild'].Content = 'Erase and build...'
@@ -95,7 +93,12 @@ Set-Variable -Name RowDetails -Scope Script -Value $global:RowDetails
     @{ Header = 'Update pack'; Click = { } }
     @{ Separator = $true }
     @{ Header = 'Remove row'; Click = { } }))
-Add-RowDetails -DataGrid $c['GridDrivers'] -Panel $c['PnlDriverDetails'] -Keep 'Maker', 'Model', 'Status'
+Add-RowDetails -DataGrid $c['GridDrivers'] -Panel $c['PnlDriverDetails'] -Keep 'Maker', 'Model', 'Status' -Title { param($r) "$($r.Maker) $($r.Model)".Trim() }
+# Columns empty in every row hide (driver Status, Computers Reimage), as in the console.
+Import-ConsoleFunctions 'Common/Helpers.ps1' 'Get-ColumnValuePath', 'Update-EmptyColumns'
+Set-Variable -Name EmptyColumnRules -Scope Script -Value @{ GridDrivers = @('Status'); GridComputers = @('Reimage') }
+Set-Variable -Name EmptyHidden -Scope Script -Value @{}
+Update-EmptyColumns $c['GridDrivers']; Update-EmptyColumns $c['GridComputers']
 # The first image being updated (its card's progress panel), the second with a failed update.
 . (Join-Path $console 'RowProgress.ps1')
 $p1 = [ImagingTool.CardProgress]::new()
@@ -118,7 +121,7 @@ $c['LstHomeChecks'].ItemsSource = @(
     [pscustomobject]@{ Item = 'USB stick'; Detail = 'The USB stick in E: was built with version 1.69 on 2026-11-28; this console is 1.71.'; Tone = 'Warning'; Action = 'Update'; Go = 'stick-update' })
 $c['TxtHomeSummary'].Text = 'Saturday, December 12 - 2 things to look at before the next deployment.'
 $c['TxtHomeNextTitle'].Text = 'Next step: update the USB stick'
-$c['TxtHomeNextDetail'].Text = 'The USB stick in E: was built with version 1.69 on 2026-11-28. Updating copies only what changed.'
+$c['TxtHomeNextDetail'].Text = 'Updating copies only what changed.'
 $c['BtnHomeNext'].Content = 'Update the stick'
 $c['BtnHomeNext2'].Content = 'Media'; $c['BtnHomeNext2'].Visibility = 'Visible'
 $c['LstHomeCounts'].ItemsSource = @(foreach ($p in @(('Images', 2), ('Driver packs', 3), ('Apps', 12), ('Tasks', 7), ('Answer files', 2))) { [pscustomobject]@{ Label = $p[0]; Count = "$($p[1])"; Tone = '' } })

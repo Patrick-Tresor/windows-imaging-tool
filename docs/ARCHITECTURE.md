@@ -256,7 +256,7 @@ by the deploy and the console.
 ## Driver packs
 
 The driver pack builder (`src/Console/DriverPacks.psm1`, the console's
-**Add a pack...** window, and `src/Get-DriverPacks.ps1`) uses each
+**Add a driver pack...** window, and `src/Get-DriverPacks.ps1`) uses each
 vendor's public catalog of enterprise driver packs:
 
 | Maker | Catalog | Pack | Matched by |
@@ -265,7 +265,7 @@ vendor's public catalog of enterprise driver packs:
 | HP | `hpia.hpcloud.hp.com/downloads/driverpackcatalog/HPClientDriverPackCatalog.cab` | SoftPaq .exe (`/s /e /f <dir>`) | platform ID = baseboard product |
 | Lenovo | `download.lenovo.com/cdrt/td/catalogv2.xml` | SCCM pack .exe (`/VERYSILENT /DIR=<dir> /EXTRACT=YES`) | machine type |
 
-**Add a pack...** on the Driver Library tab searches the three catalogs (`Find-VendorDriverPackOnline`); the
+**Add a driver pack...** on the Driver Library tab searches the three catalogs (`Find-VendorDriverPackOnline`); the
 download runs hidden through `Get-DriverPacks.ps1 -JobFile`, with its progress in the model's library row.
 
 Catalogs are cached for a day in `%LOCALAPPDATA%\ImagingConsole\VendorCatalogs`.

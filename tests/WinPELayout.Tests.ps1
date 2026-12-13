@@ -77,8 +77,8 @@ $w = @{
     Form = $form; IsDomain = $true
     Title = (& $lbl 'Name this computer'); HwLabel = (& $lbl 'Dell Inc. Latitude 5521   Serial GWHZLG3   SKU 0A67')
     Error = (& $lbl 'This PC has no internal disk that Windows can be installed on.')
-    Back = New-Object Windows.Forms.Button -Property @{ Text = '< Back' }
-    Next = New-Object Windows.Forms.Button -Property @{ Text = 'Next >' }
+    Back = New-Object Windows.Forms.Button -Property @{ Text = 'Back' }
+    Next = New-Object Windows.Forms.Button -Property @{ Text = 'Next' }
     Cancel = New-Object Windows.Forms.Button -Property @{ Text = 'Cancel' }
     Tools = New-Object Windows.Forms.Button -Property @{ Text = 'Troubleshooting' }
     ListLabel = (& $lbl 'Answer file'); List = New-Object Windows.Forms.ListBox; About = (& $lbl '')

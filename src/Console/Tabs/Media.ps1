@@ -187,6 +187,8 @@ function Update-AdkStatus {
     $ui.BrdAdk.SetResourceReference([Windows.Controls.Border]::BackgroundProperty, "${tone}SoftBrush")
     $ui.BrdAdk.SetResourceReference([Windows.Controls.Border]::BorderBrushProperty, "${tone}LineBrush")
     $ui.BtnAdkDownload.Visibility = if ($s.Ready) { 'Collapsed' } else { 'Visible' }
+    # The bar shows only when something is missing or worth a look; a ready ADK needs no green "all fine" line.
+    $ui.BrdAdk.Visibility = if ($ok) { 'Collapsed' } else { 'Visible' }
     $script:usbBuildReady = [bool]$s.Ready
     Update-UsbMode
     $s
