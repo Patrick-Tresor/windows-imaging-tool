@@ -195,4 +195,18 @@ foreach ($box in 'TxtFilterDrivers', 'TxtFilterLibrary', 'TxtFilterComputers', '
 }
 Assert-Equal ([object]::ReferenceEquals($byName['TxtUsbMode'].ParentNode, $byName['BtnBuild'].ParentNode)) $true 'the USB outcome is shown next to the build action'
 Assert-Equal ($code -match "Header = 'Open in Computers'") $true 'the Dashboard action describes navigation'
+# Timed refreshes read in the background (2026-12-11 performance review): the refresh timer never reads the share or
+# the disks itself, and the repeating calls reuse one open runspace each.
+$dash = Get-Content -Raw -LiteralPath (Join-Path $console 'Tabs/Dashboard.ps1')
+$timerBody = $dash.Substring($dash.IndexOf('$script:consoleRefreshTimer.Add_Tick'))
+$timerBody = $timerBody.Substring(0, $timerBody.IndexOf('$script:consoleRefreshTimer.Start()'))
+foreach ($call in 'Update-Dashboard', 'Update-UsbDisks', 'Get-DeploymentStatus') {
+    Assert-Equal ($timerBody -match "(?m)^\s*[^#\r\n]*\b$call\b") $false "the refresh timer does not call $call on the screen's thread"
+}
+Assert-Equal "$($timerBody -match 'Start-DashboardRefresh')|$($timerBody -match 'Start-UsbDiskRefresh')" 'True|True' 'the timer starts the background refreshes'
+foreach ($f in 'Tabs/Dashboard.ps1', 'Tabs/Media.ps1', 'Common/AgentUpdates.ps1') {
+    $text = Get-Content -Raw -LiteralPath (Join-Path $console $f)
+    Assert-Equal ($text -match 'Start-ConsoleCall -Runspace \(Get-ConsoleRunspace') $true "$f reuses an open runspace for its timed refresh"
+}
+Assert-Equal ((Get-Content -Raw -LiteralPath (Join-Path $repo 'src/DeployStatus.psm1')) -match "DriveType -in 'Removable', 'Fixed'") $true 'stick lookup never touches network drives'
 Complete-Tests 'All console page tests passed.'
