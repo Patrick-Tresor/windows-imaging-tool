@@ -112,7 +112,9 @@ Assert-Equal ((Get-Error { Get-UsbTargetDisk -DiskNumber 2 }) -like '*external U
 Reset-Fake @{ Size = 0 }
 Assert-Equal ((Get-Error { Get-UsbTargetDisk -DiskNumber 2 }) -like '*no media*') $true 'a card reader with no card is refused'
 
-$out = & { Reset-Fake @{ Size = 1000GB; Removable = $false; Physical = 'HDD' }; try { Get-UsbTargetDisk -DiskNumber 2 } catch { } } 6>&1 | Out-String
+$out = & { Reset-Fake @{ Size = 1000GB; Removable = $false; Physical = 'HDD' }; try { Get-UsbTargetDisk -DiskNumber 2 } catch { } } 6>&1 | ForEach-Object { "$_" }
+# Joined, not Out-String: Out-String wraps a long line at the console width on Windows.
+$out = $out -join ' '
 Assert-Equal ($out -match 'disk 2.*SanDisk Ultra.*USB,\s*1[\s,.]*000[.,]0 GB.*External hard disk media.*HDD.*hard drive') $true 'the details of a refused disk go to the log'
 
 # What the Media tab lists (Get-UsbDiskChoices keeps the disks with no problem).
