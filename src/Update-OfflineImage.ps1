@@ -127,6 +127,21 @@ try {
     }
 
     $jobDir = New-ImagingWorkDirectory -Root $WorkDir -Kind service
+    # The checkpoint update (KB5043080 for 24H2 and later) is not added on its own: DISM gets the newest cumulative
+    # update and reads the checkpoint from the same folder (adding it alone fails with 0x80070228).
+    $plan = Get-CheckpointPlan -Paths @($packages | ForEach-Object FullName)
+    if ($plan.Checkpoints) {
+        if (-not $plan.Together) {
+            # Picked from different folders: both go into one folder of the work folder.
+            $together = Join-Path $jobDir 'Packages'
+            New-Item -ItemType Directory -Path $together -Force | Out-Null
+            foreach ($f in @($plan.Checkpoints) + @($plan.Newest)) { Copy-Item -LiteralPath $f -Destination $together -Force }
+            $moved = Join-Path $together ([IO.Path]::GetFileName($plan.Newest))
+            $plan.Apply = @($plan.Apply | ForEach-Object { if ($_ -eq $plan.Newest) { $moved } else { $_ } })
+        }
+        Write-DeployLog ("Checkpoint update {0}: not added on its own, DISM reads it beside {1}" -f (($plan.Checkpoints | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ', '), [IO.Path]::GetFileName($plan.Newest))
+        $packages = @($plan.Apply | ForEach-Object { Get-Item -LiteralPath $_ })
+    }
     $mountDir = Join-Path $jobDir 'Mount'
     $scratchDir = Join-Path $jobDir 'Scratch'
     $sourceWim = Join-Path $jobDir 'source.wim'
