@@ -239,5 +239,34 @@ function Get-SavedCumulativeUpdate {
     [pscustomobject]@{ Kb = "$($r.kb)"; Title = "$($r.title)"; Saved = "$($r.saved)"; Files = $files }
 }
 
+function Remove-AppliedUpdateFiles {
+    <#
+    .SYNOPSIS
+        After an update worked, deletes the update files it added from the Updates folder (Patrick, 2026-12-13: the
+        4 GB .msu stayed there, and the dialog adds every file in that folder again next time). Files outside -Folder
+        are left alone. A latest-<build>.json whose files are now gone is deleted too. Returns the names deleted; a
+        file that can't be deleted (open elsewhere) is skipped and listed in Failed.
+    #>
+    param([Parameter(Mandatory)][string]$Folder, [string[]]$Paths = @())
+    $root = [IO.Path]::GetFullPath($Folder).TrimEnd('\', '/')
+    $deleted = @(); $failed = @()
+    foreach ($p in @($Paths | Where-Object { $_ } | Select-Object -Unique)) {
+        $full = [IO.Path]::GetFullPath($p)
+        if ([IO.Path]::GetDirectoryName($full).TrimEnd('\', '/') -ne $root -or -not [IO.File]::Exists($full)) { continue }
+        try { [IO.File]::Delete($full); $deleted += [IO.Path]::GetFileName($full) }
+        catch { $failed += [IO.Path]::GetFileName($full) }
+    }
+    if ([IO.Directory]::Exists($root)) {
+        foreach ($json in [IO.Directory]::GetFiles($root, 'latest-*.json')) {
+            $r = try { [IO.File]::ReadAllText($json) | ConvertFrom-Json } catch { $null }
+            $names = @(if ($r) { @($r.files) | Where-Object { $_ } })
+            if (@($names | Where-Object { [IO.File]::Exists([IO.Path]::Combine($root, "$_")) }).Count -eq 0) {
+                try { [IO.File]::Delete($json); $deleted += [IO.Path]::GetFileName($json) } catch { $failed += [IO.Path]::GetFileName($json) }
+            }
+        }
+    }
+    [pscustomobject]@{ Deleted = $deleted; Failed = $failed }
+}
+
 Export-ModuleMember -Function Get-WindowsReleaseName, Get-CheckpointPlan, ConvertFrom-CatalogSearch, Select-LatestCumulativeUpdate, ConvertFrom-CatalogDownloadDialog,
-    Get-UpdateFileOrder, Find-LatestCumulativeUpdate, Save-LatestCumulativeUpdate, Get-SavedCumulativeUpdate
+    Get-UpdateFileOrder, Find-LatestCumulativeUpdate, Save-LatestCumulativeUpdate, Get-SavedCumulativeUpdate, Remove-AppliedUpdateFiles
