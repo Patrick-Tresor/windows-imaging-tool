@@ -78,6 +78,12 @@ jobs:
         shell: powershell
         run: .\tests\Test-SourceReferences.ps1
 
+      # Test-ImageFile on images DISM itself writes (.wim with /CheckIntegrity, appended edition, .esd, no table),
+      # so the check before the erase can't refuse good images. Needs dism.exe and admin, which the runner has.
+      - name: Image check on real DISM images
+        shell: powershell
+        run: .\tests\Test-RealImageFile.ps1
+
   suites:
     name: Tests (${{ matrix.runtime }})
     runs-on: windows-latest
