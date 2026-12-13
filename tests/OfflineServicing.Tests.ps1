@@ -18,7 +18,8 @@ $work = $body | Where-Object { $_ -is [Management.Automation.Language.TryStateme
 if (-not $first -or -not $work) { throw 'Cannot locate servicing worker' }
 $worker = [scriptblock]::Create($ast.Extent.Text.Substring($first.Extent.StartOffset, $work.Extent.EndOffset - $first.Extent.StartOffset))
 function Get-PSDrive { param($Name) [pscustomobject]@{ Free = 200GB; Root = $Name } }
-function Save-LatestCumulativeUpdate { param($Build, $Folder, $OnFile) throw 'offline' }
+function Find-LatestCumulativeUpdate { param($Build) if ($state.Find) { $state.Finds++; return $state.Find } throw 'offline' }
+function Save-LatestCumulativeUpdate { param($Build, $Folder, $Find, $OnFile) $state.Saves++; throw 'offline' }
 function Get-WindowsImage {
     param($ImagePath, $Index)
     [pscustomobject]@{ ImageIndex = 1; ImageName = 'Pro'; Version = '10.0.26200.1234'; Architecture = 9 }
@@ -55,7 +56,7 @@ function Invoke-NativeWithProgress {
 }
 
 function Test-ServicingRun([string]$Case, [int]$Code) {
-    $state = @{ Case = $Case; Code = $Code; Packages = @() }
+    $state = @{ Case = $Case; Code = $Code; Packages = @(); Finds = 0; Saves = 0 }
     $folder = Join-Path $base $Case
     $ImagePath = Join-Path $folder 'Images/Example.wim'
     $WorkDir = Join-Path $folder 'work'
@@ -125,6 +126,55 @@ function Test-ServicingRun([string]$Case, [int]$Code) {
         Assert-Equal $entries.Count 1 "$Case - attempt recorded"
     }
 }
+function Test-AlreadyInstalled([string]$Case) {
+    # Patrick, 2026-12-13: an image an earlier job updated with KB5143899 downloaded it again.
+    $state = @{ Case = $Case; Code = 0; Packages = @(); Finds = 0; Saves = 0 }
+    if ($Case -in 'catalog', 'otherEdition') { $state.Find = [pscustomobject]@{ Kb = 'KB5143899'; Title = '2026-12 Cumulative Update'; Urls = @('https://x/windows11.0-kb5143899-x64_b.msu') } }
+    $folder = Join-Path $base "has-$Case"
+    $ImagePath = Join-Path $folder 'Images/Example.wim'
+    $WorkDir = Join-Path $folder 'work'
+    $ProgressFile = Join-Path $folder 'progress.json'
+    $LogPath = Join-Path $folder 'update.log'
+    $updates = Join-Path $folder 'Updates'
+    $store = Join-Path $updates 'Catalog/10.0.26200'
+    [void][IO.Directory]::CreateDirectory($store)
+    [void][IO.Directory]::CreateDirectory((Split-Path $ImagePath -Parent))
+    [IO.File]::WriteAllText($ImagePath, 'original')
+    $cp = 'windows11.0-kb5043080-x64_a.msu'
+    $cu = 'windows11.0-kb5143899-x64_b.msu'
+    if ($Case -eq 'cached') {
+        foreach ($p in $cp, $cu) { [IO.File]::WriteAllText((Join-Path $store $p), 'data') }
+        @{ kb = 'KB5143899'; files = @($cp, $cu); saved = '2026-12-12' } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $store 'latest-10.0.26200.json') -Encoding UTF8
+    }
+    $index = if ($Case -eq 'otherEdition') { 2 } else { 1 }
+    Add-ImageServicingRecord -ImagePath $ImagePath -Results @([pscustomobject]@{ index = $index; package = $cu; result = 'Installed' }) -Date ([datetime]'2026-12-13 13:05')
+    $LatestUpdate = $Case -ne 'manual'
+    $NoPrompt = $true
+    $PackagePath = @()
+    if ($Case -eq 'manual') {
+        $PackagePath = @(Join-Path $updates $cu)
+        [IO.File]::WriteAllText($PackagePath[0], 'data')
+    }
+    $Index = @()
+    $Cleanup = $false
+    $ResetBase = $false
+    & $worker
+    $view = Get-BuildStepView (Read-BuildProgress $ProgressFile)
+    if ($Case -eq 'otherEdition') {
+        # Installed in another edition only: still downloaded for this one.
+        Assert-Equal $state.Saves 1 'otherEdition - an update installed in another edition is still downloaded'
+        return
+    }
+    Assert-Equal $view.Failed $false "$Case - already up to date is not a failure"
+    Assert-Equal $state.Saves 0 "$Case - nothing downloaded"
+    Assert-Equal $state.Packages.Count 0 "$Case - nothing passed to DISM"
+    Assert-Equal ([IO.File]::ReadAllText($ImagePath)) 'original' "$Case - image left as it is"
+    Assert-Equal @(Get-ImageVersions -ImagePath $ImagePath).Count 0 "$Case - no new version"
+    Assert-Equal @(Get-ImageServicingHistory -ImagePath $ImagePath).Count 1 "$Case - no history entry added"
+    Assert-Equal @($view.Rows | Where-Object State -ne 'skipped').Count 0 "$Case - every step skipped"
+    Assert-Equal ((Get-Content -Raw -LiteralPath $LogPath) -match 'already up to date') $true "$Case - log says the image is up to date"
+}
+
 $base = Join-Path ([IO.Path]::GetTempPath()) ('offline-' + [guid]::NewGuid())
 try {
     Test-ServicingRun 'cached' 0
@@ -134,6 +184,10 @@ try {
     Test-ServicingRun 'duplicate' 0
     Test-ServicingRun 'lateFailure' 0
     Test-ServicingRun 'replaced' 0
+    Test-AlreadyInstalled 'catalog'
+    Test-AlreadyInstalled 'cached'
+    Test-AlreadyInstalled 'manual'
+    Test-AlreadyInstalled 'otherEdition'
 } finally {
     Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
 }
