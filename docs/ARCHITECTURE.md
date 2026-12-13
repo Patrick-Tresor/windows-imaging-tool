@@ -73,7 +73,7 @@ in `finally`; a lock whose process is gone (same PC) or older than 24 hours (ano
 
 Before WinPE erases a disk, `Deploy-Image.Plan.ps1` checks the image file (`Test-ImageFile`: WIM header, every
 resource inside the file, SHA-1 of three integrity-table chunks) and the disk (`Test-SameDisk`: ID and serial, or
-model, bus and size; disks that look the same need the operator's pick). Erase this PC runs the same disk check
+model, bus and size; disks that look the same need the operator's pick; a reimage job waits for it in the wizard). Erase this PC runs the same disk check
 (`Assert-EraseTargets`).
 
 ## Why the golden image is hardware-independent

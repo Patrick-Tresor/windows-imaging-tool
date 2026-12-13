@@ -175,7 +175,7 @@ Assert-Equal ($captureText -match "'/Verify'") $false 'capture does not read the
 
 # Nothing in the tool changes Microsoft Defender's settings. The build and the capture used to add temporary
 # exclusions inside CaptureCheck.psm1; on 2026-11-13 Defender blocked that module as malicious and the console could
-# not start. The Media tab only lists the build folders to add by hand (Add-ScanExclusions.ps1 removed 2026-12-11).
+# not start (Add-ScanExclusions.ps1 removed 2026-12-11).
 $src = Join-Path $repo 'src'
 $touching = @(Get-ChildItem -LiteralPath $src -Recurse -File -Include *.ps1, *.psm1 |
     Where-Object { (Get-Content -Raw -LiteralPath $_.FullName) -match '(?i)\b(Add|Set|Remove)-MpPreference\b|-Exclusion(Path|Process|Extension)\b' } | ForEach-Object Name)

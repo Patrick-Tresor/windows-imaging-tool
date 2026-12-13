@@ -31,8 +31,7 @@ pack on the stick as one `.wim` counts as there, but only for the folders a buil
 parts of the content root that could not be read are listed and the stick is never called up to date), then offers to update it.
 When the selected stick was built with an older version of the tool or before the last change to a setting WinPE
 reads (share, account, password, wired sign-in), the button becomes **Update selected stick** and its tooltip
-explains why. The update keeps the stick's existing selection of answer files and driver packs. The Defender troubleshooting tip lists build folders.
-An administrator can use the list to review exclusions under the organization's endpoint protection policy.
+explains why. The update keeps the stick's existing selection of answer files and driver packs.
 
 ## Building from the command line
 

@@ -137,7 +137,7 @@ try {
 
     # -NoPrompt and Unattended answer files start without the wizard. A key pressed during
     # the countdown opens the wizard instead, so the operator can change anything.
-    $deployPlan = $null; $confirmed = $false; $wizardNotice = $null
+    $deployPlan = $null; $confirmed = $false; $wizardNotice = $null; $waitStep = 'Waiting for the operator'
     # A Windows deployed here that never started means the PC came back to WinPE after the restart, usually because
     # the USB stick is still first in the boot order. Ask instead of counting down, or it would be wiped again.
     # Only a safety check: if it fails, log it and carry on, so it can never stop a deploy.
@@ -162,11 +162,13 @@ try {
         if ($NoPrompt) { $confirmed = $true }
         elseif (($answer.Mode -eq 'Unattended' -and -not $unstarted -and -not $needsPasswords) -or $job) {
             $deployPlan = & $preparePlan $answer
-            if (@($deployPlan.SameLookingDisks).Count -and -not $job) {
+            if (@($deployPlan.SameLookingDisks).Count) {
                 # Disks that can't be told apart: no countdown, the operator picks the disk in the wizard (item 4,
-                # 2026-12-13). A reimage job has nobody to ask: Assert-DeployTarget stops it before the erase.
+                # 2026-12-13). A reimage job too: it waits in the wizard, and the Dashboard and Computers tab say
+                # someone has to pick the disk at this PC, instead of the job failing (list after #289, item 3).
                 Write-DeployLog 'Disks that look the same: opening the wizard instead of the countdown, so the operator picks the disk' -Level WARN
                 if (-not $wizardNotice) { $wizardNotice = Format-SameLookingDisks -Disks @($deployPlan.SameLookingDisks) }
+                if ($job) { $waitStep = Get-SameLookingDisksWaitStep -Disks @($deployPlan.SameLookingDisks) }
                 $deployPlan = $null
             }
         }
@@ -184,7 +186,7 @@ try {
     }
 
     if (-not $confirmed) {
-        Set-DeployStatus -Step 'Waiting for the operator' -Percent 5
+        Set-DeployStatus -Step $waitStep -Percent 5
         $choice = Show-DeployWizard -Hardware $hw -AnswerFiles $names -Default $AnswerFile -ComputerName $ComputerName `
             -ReadAnswer $readAnswer -PreparePlan $preparePlan -MissingSecrets $missingSecrets -SaveSecrets $saveSecrets -Disks @(Get-TargetDisks -Exclude @(Get-ContentDiskNumber $root)) -Notice $wizardNotice
         if (-not $choice) { Write-DeployLog 'Cancelled by operator' -Level WARN; $status = 'CANCELLED'; return }
