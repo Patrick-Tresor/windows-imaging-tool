@@ -94,6 +94,20 @@ finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyCon
 # The script and the window use it.
 $script = Get-Content -Raw (Join-Path $repo 'src/Update-OfflineImage.ps1')
 Assert-Equal ($script -match 'Save-LatestCumulativeUpdate') $true 'Update-OfflineImage -LatestUpdate downloads the update'
+# Checkpoint updates: only the newest Windows cumulative update goes to DISM, which reads the checkpoint beside it
+# (adding KB5043080 on its own failed with 0x80070228 on Patrick's 25H2 image, 2026-12-13).
+$upd = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'Updates'); $other = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'Other')
+$cp = [IO.Path]::Combine($upd, 'windows11.0-kb5043080-x64_953449672073f8fb99badb4cc6d5d7849b9c83e8.msu')
+$lcu = [IO.Path]::Combine($upd, 'windows11.0-kb5143899-x64_d866c29a70d6675bcaee067dc5e21d20e05c889e.msu')
+$net = [IO.Path]::Combine($upd, 'windows11.0-kb5049622-x64-ndp481_abc.msu')
+$plan = Get-CheckpointPlan -Paths @($cp, $lcu, $net)
+Assert-Equal "$((@($plan.Apply) | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ',')|$([IO.Path]::GetFileName(@($plan.Checkpoints)[0]))|$($plan.Together)" "$([IO.Path]::GetFileName($lcu)),$([IO.Path]::GetFileName($net))|$([IO.Path]::GetFileName($cp))|True" 'checkpoint: DISM gets the newest cumulative update and .NET, not KB5043080 on its own'
+$plan = Get-CheckpointPlan -Paths @([IO.Path]::Combine($other, [IO.Path]::GetFileName($cp)), $lcu)
+Assert-Equal "$(@($plan.Apply).Count)|$($plan.Together)" '1|False' 'checkpoint in another folder: the caller puts them together'
+$plan = Get-CheckpointPlan -Paths @($lcu, $net)
+Assert-Equal "$(@($plan.Apply).Count)|$(@($plan.Checkpoints).Count)" '2|0' 'one cumulative update: every file is added as before'
+Assert-Equal ($script -match 'Get-CheckpointPlan -Paths') $true 'Update-OfflineImage leaves the checkpoint to DISM'
+
 $window = Get-Content -Raw (Join-Path $repo 'src/Console/UpdateImage.ps1')
 [xml]$layout = Get-Content -Raw (Join-Path $repo 'src/Console/UpdateImage.xaml')
 $latest = $layout.SelectSingleNode('//*[@*[local-name()="Name"]="ChkLatestUpdate"]')

@@ -79,6 +79,34 @@ function ConvertFrom-CatalogDownloadDialog {
         Where-Object { $_ -match '\.(msu|cab)$' } | Select-Object -Unique)
 }
 
+function Get-CheckpointPlan {
+    <#
+    .SYNOPSIS
+        Which update files DISM is given, for -Paths (full paths). Windows 11 24H2 and later cumulative updates come
+        with a checkpoint update (KB5043080): DISM must be given only the newest Windows cumulative update, and finds
+        the checkpoint in the same folder by itself. Adding the checkpoint on its own fails with 0x80070228 "An error
+        occurred applying the Unattend.xml file from the .msu package" (Patrick's 25H2 image, 2026-12-13).
+    .OUTPUTS
+        Apply: the files to add, in order. Checkpoints: the older Windows cumulative .msu files left out (DISM reads
+        them beside the newest). Newest: that newest file, or $null. Together: $true when every checkpoint is already
+        in the newest one's folder (else the caller puts them in one folder).
+    #>
+    param([AllowEmptyCollection()][string[]]$Paths)
+    $isWindowsCu = { param($p) $n = [IO.Path]::GetFileName($p); $n -match '(?i)^windows1[01]\.0-kb\d+-(x64|arm64)[_.-]' -and $n -match '(?i)\.msu$' -and $n -notmatch '(?i)ndp|ssu' }
+    $kbOf = { param($p) if ([IO.Path]::GetFileName($p) -match '(?i)kb(\d+)') { [int64]$Matches[1] } else { [int64]0 } }
+    $cus = @($Paths | Where-Object { $_ -and (& $isWindowsCu $_) } | Sort-Object { & $kbOf $_ })
+    if ($cus.Count -lt 2) { return [pscustomobject]@{ Apply = @($Paths | Where-Object { $_ }); Checkpoints = @(); Newest = $(if ($cus) { $cus[0] } else { $null }); Together = $true } }
+    $newest = $cus[-1]
+    $older = @($cus | Where-Object { $_ -ne $newest })
+    $folder = [IO.Path]::GetDirectoryName($newest)
+    [pscustomobject]@{
+        Apply       = @($Paths | Where-Object { $_ -and $_ -notin $older })
+        Checkpoints = $older
+        Newest      = $newest
+        Together    = -not @($older | Where-Object { [IO.Path]::GetDirectoryName($_) -ne $folder }).Count
+    }
+}
+
 function Get-UpdateFileOrder {
     # Files in the order DISM applies them: lowest KB first, so a checkpoint update goes before the latest one.
     param([AllowEmptyCollection()][string[]]$Names)
@@ -211,5 +239,5 @@ function Get-SavedCumulativeUpdate {
     [pscustomobject]@{ Kb = "$($r.kb)"; Title = "$($r.title)"; Saved = "$($r.saved)"; Files = $files }
 }
 
-Export-ModuleMember -Function Get-WindowsReleaseName, ConvertFrom-CatalogSearch, Select-LatestCumulativeUpdate, ConvertFrom-CatalogDownloadDialog,
+Export-ModuleMember -Function Get-WindowsReleaseName, Get-CheckpointPlan, ConvertFrom-CatalogSearch, Select-LatestCumulativeUpdate, ConvertFrom-CatalogDownloadDialog,
     Get-UpdateFileOrder, Find-LatestCumulativeUpdate, Save-LatestCumulativeUpdate, Get-SavedCumulativeUpdate
