@@ -9,11 +9,13 @@ Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Format.psm1')
 
 function Get-DiskSourceFiles {
-    # The files that make up a disk: for a VMDK every .vmdk in its folder (the snapshot chain and its -s001 extents
-    # all change when the VM runs), for other formats the file itself.
+    # The files that make up a disk: for a VMDK its snapshot chain and their -s001 extents (they change when the VM
+    # runs; another VM running from the same folder does not count), for other formats the file itself.
     param([Parameter(Mandatory)][string]$Path)
     $ext = [IO.Path]::GetExtension($Path)
     if ($ext -ieq '.vmdk') {
+        $chain = @(try { Get-VmdkChainFiles -Path $Path } catch { })
+        if ($chain.Count) { return @($chain | Sort-Object) }
         $folder = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Path))
         return @([IO.Directory]::GetFiles($folder, '*.vmdk') | Sort-Object)
     }
@@ -95,10 +97,10 @@ function Get-CaptureDiskChecklist {
         New-CheckRow 'local' 'On a drive in this PC' $true $(if ($driveText) { $driveText } else { 'Local drive' })
     }))
 
-    [void]$rows.Add($(if (Test-VMwareFolderInUse -Folder $folder) {
-        New-CheckRow 'off' 'VM shut down' $false 'VMware still has the VM open (lock folders next to the disk). Let sysprep shut it down, or close it in VMware Workstation.'
+    [void]$rows.Add($(if ($inUse = @(Get-VMDiskFilesInUse -DiskPath $full)) {
+        New-CheckRow 'off' 'VM shut down' $false "This VM is still running ($([IO.Path]::GetFileName($inUse[0])) is open). Let sysprep shut it down, or shut it down in VMware. Other VMs may keep running."
     } else {
-        New-CheckRow 'off' 'VM shut down' $true 'No VMware lock folders next to the disk.'
+        New-CheckRow 'off' 'VM shut down' $true 'This VM''s disk is not open in VMware.'
     }))
 
     $read = $full

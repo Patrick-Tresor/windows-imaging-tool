@@ -132,8 +132,8 @@ function Resolve-CaptureDisk {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Disk file not found: $Path" }
     $original = (Resolve-Path -LiteralPath $Path).ProviderPath
     $folder = Split-Path -Parent $original
-    if (Test-VMwareFolderInUse -Folder $folder) {
-        throw "VMware has the VM in $folder open (there are .lck folders next to it). Shut the VM down or close it in VMware Workstation, then try again."
+    if ($inUse = @(Get-VMDiskFilesInUse -DiskPath $original)) {
+        throw "VMware still has this VM running ($(Split-Path -Leaf $inUse[0]) is open). Shut this VM down, then try again. Other VMs may keep running."
     }
     $current = Resolve-VmdkCurrentDisk -Path $original
     if ($current -ne $original) {

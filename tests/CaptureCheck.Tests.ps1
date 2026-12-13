@@ -67,10 +67,23 @@ try {
     Assert-Equal ((Get-Row $ok 'reader').Detail -like 'qemu-img*') $true 'the reader line names qemu-img'
 
     New-Item -ItemType Directory -Path (Join-Path $vm 'Ref.vmdk.lck') | Out-Null
-    $running = Get-CaptureDiskChecklist -DiskPath $base -QemuImg 'C:\qemu\qemu-img.exe' -TempDir $dir
-    Assert-Equal (Get-Row $running 'off').Ok $false 'VMware lock folders: the VM is not shut down'
-    Assert-Equal $running.Passed $false 'a running VM does not pass'
-    Remove-Item -LiteralPath (Join-Path $vm 'Ref.vmdk.lck') -Recurse -Force
+    $stale = Get-CaptureDiskChecklist -DiskPath $base -QemuImg 'C:\qemu\qemu-img.exe' -TempDir $dir
+    Assert-Equal (Get-Row $stale 'off').Ok $true 'a lock folder VMware left behind does not stop the capture'
+    $held = [IO.File]::Open($delta, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
+    try {
+        $running = Get-CaptureDiskChecklist -DiskPath $base -QemuImg 'C:\qemu\qemu-img.exe' -TempDir $dir
+        Assert-Equal (Get-Row $running 'off').Ok $false 'the current disk held open: the VM is not shut down'
+        Assert-Equal ((Get-Row $running 'off').Detail -like '*Ref-000001.vmdk*') $true 'the open disk is named'
+        Assert-Equal $running.Passed $false 'a running VM does not pass'
+    } finally { $held.Dispose() }
+    $other = Join-Path $vm 'Other.vmdk'
+    Set-Content -LiteralPath $other -Value "# Disk DescriptorFile`nversion=1`nparentCID=ffffffff" -Encoding Ascii
+    $otherHeld = [IO.File]::Open($other, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
+    try {
+        $sideBySide = Get-CaptureDiskChecklist -DiskPath $base -QemuImg 'C:\qemu\qemu-img.exe' -TempDir $dir
+        Assert-Equal (Get-Row $sideBySide 'off').Ok $true 'another VM running from the same folder does not stop the capture'
+    } finally { $otherHeld.Dispose() }
+    Remove-Item -LiteralPath $other, (Join-Path $vm 'Ref.vmdk.lck') -Recurse -Force
 
     # The check's copy is reused only while the disk files are unchanged.
     $copy = Join-Path $dir 'capture-check-1.vhd'
