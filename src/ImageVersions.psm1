@@ -403,6 +403,12 @@ function Publish-CapturedImage {
         }
         Remove-Item -LiteralPath $Staging -Recurse -Force -ErrorAction SilentlyContinue
     }
+    # The old image's update history and inventory went into its version folder with it. A new capture starts with
+    # none: left here, the next Update image would think the new capture already has the old image's updates.
+    foreach ($f in Get-ImageSidecarFiles -ImagePath $destination) {
+        Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
+        Write-DeployLog "Cleared $($f.Name): it described the image this capture replaced."
+    }
     if ($Existing) {
         if ($Existing | Where-Object { (Split-Path $_ -Leaf) -ne $newLeaf }) {
             Write-DeployLog "The new version is $newLeaf but the old one was $(($Existing | ForEach-Object { Split-Path $_ -Leaf }) -join ', '). Point answer files at Images\$newLeaf." -Level WARN

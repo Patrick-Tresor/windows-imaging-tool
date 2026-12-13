@@ -241,6 +241,25 @@ try {
     Assert-Equal ((Get-ImageInstalledKBs -ImagePath $wimPath -Index 1) -join ',') 'KB5044284' 'installed in the selected edition'
     Assert-Equal ((Get-ImageInstalledKBs -ImagePath $wimPath -Index 1, 2) -join ',') '' 'a KB counts only when every selected edition has it'
     Assert-Equal ((Get-ImageInstalledKBs -ImagePath (Join-Path $root 'Images/None.wim')) -join ',') '' 'no history, no KBs'
+    # History belongs to one image file: a .wim replaced by hand (or a new capture) does not inherit it.
+    $keyed = Join-Path $root 'Images/Keyed.wim'
+    Set-Content -LiteralPath $keyed -Value 'first'
+    Add-ImageServicingRecord -ImagePath $keyed -Results @($res[0]) -Date ([datetime]'2026-12-13 13:05')
+    Assert-Equal ((Get-ImageInstalledKBs -ImagePath $keyed) -join ',') 'KB5044284' 'history counts for the file it was written for'
+    Set-Content -LiteralPath $keyed -Value 'a different, replaced image'
+    Assert-Equal "$(@(Get-ImageServicingHistory -ImagePath $keyed).Count)|$((Get-ImageInstalledKBs -ImagePath $keyed) -join ',')" '0|' 'history written for another file is ignored'
+    $kept = @(Get-ImageServicingHistory -ImagePath $wimPath)
+    Set-Content -LiteralPath $keyed -Value 'serviced'
+    Add-ImageServicingRecord -ImagePath $keyed -Results @($res[0]) -Date ([datetime]'2026-12-14') -History $kept
+    Assert-Equal @(Get-ImageServicingHistory -ImagePath $keyed).Count 3 'an update job keeps the history it read before it replaced the file'
+    $legacyKeyless = Join-Path $root 'Images/Old.wim'
+    Set-Content -LiteralPath $legacyKeyless -Value 'x'
+    (Get-Item -LiteralPath $legacyKeyless).LastWriteTime = [datetime]'2026-11-01 08:00'
+    Set-Content -LiteralPath (Join-Path $root 'Images/Old.updates.json') -Value ('{"history":[{"date":"2026-11-01 09:00","packages":[{"index":1,"package":"' + $pk[1].Name + '","result":"Installed"}]}]}')
+    Assert-Equal ((Get-ImageInstalledKBs -ImagePath $legacyKeyless) -join ',') 'KB5044284' 'an older history file without a key still counts for its image'
+    (Get-Item -LiteralPath $legacyKeyless).LastWriteTime = [datetime]'2026-12-10 08:00'
+    Assert-Equal ((Get-ImageInstalledKBs -ImagePath $legacyKeyless) -join ',') '' 'an older history file is ignored when the image was written well after it (a later capture)'
+    Remove-Item -LiteralPath $keyed, $legacyKeyless, (Join-Path $root 'Images/Old.updates.json'), (Join-Path $root 'Images/Keyed.updates.json')
     $imgRow = Get-ImageList -ContentRoot $root -Now ([datetime]'2026-12-01') | Where-Object Name -eq 'Win11.wim'
     Assert-Equal $imgRow.Updated '2026-11-12 09:30 (KB5044284)' 'image list shows the last update and its installed KBs'
     Assert-Equal "$($imgRow.UpdatedWarn)|$($imgRow.UpdatedDetail -like 'Last updated 2026-11-12, 19 days ago. File saved 20*')" 'False|True' 'an image updated 19 days ago is not old; the tooltip has the file date'
@@ -279,6 +298,8 @@ try {
     Assert-Equal ($cmdAst.CommandElements[4].Elements.Count) 2 'update command passes the packages as one array'
     $ua = Get-ImageUpdateArguments -ScriptPath 'x.ps1' -ImagePath 'y.wim' -Packages @() -LatestUpdate
     Assert-Equal ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($ua[-1]))) "& 'x.ps1' -ImagePath 'y.wim' -LatestUpdate -NoPrompt" 'latest update alone: no package list'
+    $ua = Get-ImageUpdateArguments -ScriptPath 'x.ps1' -ImagePath 'y.wim' -Packages @() -LatestUpdate -Reinstall
+    Assert-Equal ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($ua[-1]))) "& 'x.ps1' -ImagePath 'y.wim' -LatestUpdate -Reinstall -NoPrompt" 'Reinstall anyway is passed on'
     Assert-Throws { Get-ImageUpdateArguments -ScriptPath 'x.ps1' -ImagePath 'y.wim' -Packages @() } '*latest cumulative update*' 'nothing to apply is rejected'
     $threw = $false
     try { Get-ImageUpdateArguments -ScriptPath 'x.ps1' -ImagePath 'y.wim' -Packages @('a.msu') -ResetBase | Out-Null } catch { $threw = $true }

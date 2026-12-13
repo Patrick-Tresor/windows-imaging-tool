@@ -87,6 +87,7 @@ function Test-ServicingRun([string]$Case, [int]$Code) {
     $Index = @()
     $Cleanup = $true
     $ResetBase = $false
+    $Reinstall = $false
     & $worker
     $data = Read-BuildProgress $ProgressFile
     $view = Get-BuildStepView $data
@@ -129,7 +130,7 @@ function Test-ServicingRun([string]$Case, [int]$Code) {
 function Test-AlreadyInstalled([string]$Case) {
     # Patrick, 2026-12-13: an image an earlier job updated with KB5143899 downloaded it again.
     $state = @{ Case = $Case; Code = 0; Packages = @(); Finds = 0; Saves = 0 }
-    if ($Case -in 'catalog', 'otherEdition') { $state.Find = [pscustomobject]@{ Kb = 'KB5143899'; Title = '2026-12 Cumulative Update'; Urls = @('https://x/windows11.0-kb5143899-x64_b.msu') } }
+    if ($Case -in 'catalog', 'otherEdition', 'reinstall') { $state.Find = [pscustomobject]@{ Kb = 'KB5143899'; Title = '2026-12 Cumulative Update'; Urls = @('https://x/windows11.0-kb5143899-x64_b.msu') } }
     $folder = Join-Path $base "has-$Case"
     $ImagePath = Join-Path $folder 'Images/Example.wim'
     $WorkDir = Join-Path $folder 'work'
@@ -158,8 +159,13 @@ function Test-AlreadyInstalled([string]$Case) {
     $Index = @()
     $Cleanup = $false
     $ResetBase = $false
+    $Reinstall = $Case -eq 'reinstall'
     & $worker
     $view = Get-BuildStepView (Read-BuildProgress $ProgressFile)
+    if ($Case -eq 'reinstall') {
+        Assert-Equal $state.Saves 1 'reinstall - Reinstall anyway downloads an update the history lists'
+        return
+    }
     if ($Case -eq 'otherEdition') {
         # Installed in another edition only: still downloaded for this one.
         Assert-Equal $state.Saves 1 'otherEdition - an update installed in another edition is still downloaded'
@@ -188,6 +194,7 @@ try {
     Test-AlreadyInstalled 'cached'
     Test-AlreadyInstalled 'manual'
     Test-AlreadyInstalled 'otherEdition'
+    Test-AlreadyInstalled 'reinstall'
 } finally {
     Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
 }

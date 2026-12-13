@@ -24,8 +24,12 @@
                    Text="Adds Windows updates to the image without a new capture."/>
         <TextBlock Style="{StaticResource Body}" Text="The latest Windows cumulative update and the packages below are applied to the image."/>
         <Expander Header="Advanced update sources">
-          <CheckBox x:Name="ChkLatestUpdate" Content="Look for the latest cumulative update in Microsoft Update Catalog" IsChecked="True"
-                    ToolTip="When lookup fails, use the last downloaded update or the packages below."/>
+          <StackPanel>
+            <CheckBox x:Name="ChkLatestUpdate" Content="Look for the latest cumulative update in Microsoft Update Catalog" IsChecked="True"
+                      ToolTip="When lookup fails, use the last downloaded update or the packages below."/>
+            <CheckBox x:Name="ChkReinstall" Content="Add updates again even if this image already has them" IsChecked="False" Margin="0,6,0,0"
+                      ToolTip="Normally an update an earlier job installed in this image is skipped. Tick this only if the image's update history is wrong."/>
+          </StackPanel>
         </Expander>
       </StackPanel>
 
