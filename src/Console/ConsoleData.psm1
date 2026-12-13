@@ -669,32 +669,6 @@ function Save-DeploySettings {
     Save-JsonFile -Path (Join-ContentPath $ContentRoot 'config\deploy-settings.json') -InputObject $Settings -Depth 5
 }
 
-#region Faster builds: folders to exclude from Microsoft Defender
-
-function Get-ScanExclusionFolders {
-    <#
-    .SYNOPSIS
-        The folders the media build and the VM capture write many files to, which Microsoft Defender scans one by one
-        and so slows down: the WinPE work folder, the WinPE build cache and the content root's Images folder. The
-        console lists these paths for troubleshooting without changing security settings.
-        Folders only, never a drive root or a program, so nothing else on the PC goes unscanned.
-    #>
-    param([string]$ContentRoot, [string]$WorkDir = 'C:\WinPE_Build')
-    $local = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { [IO.Path]::Combine($HOME, '.cache') }
-    $out = @($WorkDir, [IO.Path]::Combine($local, 'ImagingConsole', 'WinPEBuilds'))
-    # The folder a VM capture opens the VM's Windows partition at (Get-CaptureMountFolder in Capture-VMImage.ps1):
-    # DISM's scan reads every file there, and Defender checking each one was most of the capture time.
-    $programData = if ($env:ProgramData) { $env:ProgramData } else { [IO.Path]::GetTempPath() }
-    $out += [IO.Path]::Combine($programData, 'ImagingConsole', 'CaptureMount')
-    if ("$ContentRoot".Trim() -and "$ContentRoot".Trim() -notmatch '^\\\\') {
-        # A network share is scanned by its server, not by this PC.
-        $out += [IO.Path]::Combine("$ContentRoot".Trim(), 'Images')
-    }
-    @($out | Where-Object { $_ } | Select-Object -Unique)
-}
-
-#endregion
-
 
 function Get-DeploymentLogs {
     # Log names are <serial>_<yyyyMMdd-HHmm>_<OK|FAILED>.log (Deploy-Image.ps1), CAPTURE-VM-<name>_... (Capture-VMImage.ps1)
@@ -822,7 +796,6 @@ foreach ($part in 'ImageUpkeep.ps1', 'DeploySettingsPage.ps1') { . ([IO.Path]::C
 Export-ModuleMember -Function Format-ImageRelease, Test-VirtualMachineModel, Get-ImageFreshness, Filter-ConsoleRows, Get-ListFilterSource, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot,
     Get-ImageList, Get-DriverCatalog, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
     Get-DeploySettings, Save-DeploySettings, Get-WinPEPasswordPath, Save-WinPEPassword, Read-WinPEPassword,
-    Get-ScanExclusionFolders,
     Get-UncRoot, Test-ExampleShare, ConvertTo-NotifySettings, Get-DeploySettingsView, Get-SharePasswordState, Get-SharePassword, Get-DeploySettingsProblems, Save-DeploySettingsPage, Get-ShareErrorText, Test-ShareConnection,
     Get-DeploymentLogs, Get-DeploymentHistoryRows, Get-ImageLogPath,
     Update-ContentTools, Test-ImageName,

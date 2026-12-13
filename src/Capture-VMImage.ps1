@@ -54,9 +54,8 @@ if ($logParent -and -not (Test-Path -LiteralPath $logParent)) { New-Item -ItemTy
 Set-DeployLogPath -Path $logPath -New
 
 function Get-CaptureMountFolder {
-    # The one folder the VM's Windows partition is opened at, instead of a drive letter. The console adds this exact
-    # folder to Microsoft Defender's folder exclusions (Get-ScanExclusionFolders), so Defender doesn't check each of
-    # the hundreds of thousands of files DISM reads while it scans. Keep the two paths the same.
+    # The one folder the VM's Windows partition is opened at, instead of a drive letter. Adding this folder to
+    # Microsoft Defender's exclusions stops Defender checking each of the files DISM reads while it scans.
     $base = if ($env:ProgramData) { $env:ProgramData } else { [IO.Path]::GetTempPath() }
     [IO.Path]::Combine($base, 'ImagingConsole', 'CaptureMount')
 }

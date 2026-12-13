@@ -384,13 +384,6 @@ Assert-Equal ([IO.File]::ReadAllText($pwPath) -match 'Str0ng') $false 'WinPE pas
 Assert-Equal (Read-WinPEPassword -Path $pwPath) '' 'WinPE password: an unreadable file is ignored'
 Remove-Item ([IO.Path]::GetDirectoryName($pwPath)) -Recurse -Force
 
-$folders = @(Get-ScanExclusionFolders -ContentRoot 'D:\Deploy' -WorkDir 'C:\WinPE_Build')
-Assert-Equal $folders[0] 'C:\WinPE_Build' 'scan tip: the WinPE work folder first'
-Assert-Equal ($folders[1] -like '*ImagingConsole*WinPEBuilds') $true 'scan tip: the WinPE build cache'
-Assert-Equal ($folders[2] -like '*ImagingConsole*CaptureMount') $true 'scan tip: the VM capture''s mount folder'
-Assert-Equal ($folders[3] -like 'D:\Deploy*Images') $true 'scan tip: the content root''s Images folder'
-Assert-Equal @(Get-ScanExclusionFolders -ContentRoot '\\server\Deploy').Count 3 'scan tip: a network share is not listed (its server scans it)'
-Assert-Equal (@($folders | Where-Object { $_ -match '^[A-Za-z]:\\?$' -or $_ -match '\.exe$' }).Count) 0 'scan tip: never a drive root or a program'
 # Deploy Settings: message when a deploy ends.
 $ns = ConvertTo-NotifySettings -TeamsUrl ' https://t.example/hook '
 Assert-Equal "$(@($ns.Problems).Count)|$($ns.Settings.teamsWebhook)" '0|https://t.example/hook' 'notify page: the Teams webhook'
