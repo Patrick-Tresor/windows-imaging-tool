@@ -68,7 +68,7 @@ function Get-ProgressView {
                 $title = "Starting in $countdown s"
                 $detail = 'The deployment starts on its own. Click Change settings to pick the answer file, name or disk yourself.'
             }
-            elseif ($step -eq 'Waiting for the operator') { $title = 'Waiting for your choices' }
+            elseif ($step -like 'Waiting for the operator*') { $title = 'Waiting for your choices' }
             elseif ($step -eq 'Starting' -or $percent -lt 5) { $title = 'Getting ready' }
             else { $title = 'Installing Windows' }
             if ($warnings) { $message = 'Warning: ' + ($warnings -join '; ') }
@@ -134,13 +134,13 @@ function Get-ProgressView {
         Facts        = $facts
         Finished     = $finished
         # Sidebar step: Install Windows while it runs, Finish once it ended (well or not).
-        SidebarStep  = if ($finished) { [Array]::IndexOf(@(Get-DeploySteps), 'Finish') } elseif ($step -eq 'Waiting for the operator' -or $countdown -gt 0) { 0 } else { [Array]::IndexOf(@(Get-DeploySteps), 'Install Windows') }
+        SidebarStep  = if ($finished) { [Array]::IndexOf(@(Get-DeploySteps), 'Finish') } elseif ($step -like 'Waiting for the operator*' -or $countdown -gt 0) { 0 } else { [Array]::IndexOf(@(Get-DeploySteps), 'Install Windows') }
         ShowChange   = $state -eq 'Running' -and $countdown -gt 0
         ShowPower    = $finished -and $whenDone -notin 'restart', 'shutdown'
-        Busy         = -not $finished -and $countdown -le 0 -and $step -ne 'Waiting for the operator'
+        Busy         = -not $finished -and $countdown -le 0 -and $step -notlike 'Waiting for the operator*'
         # While the wizard (or the console prompt) waits for the operator, this window hides: it has the same
         # title and sidebar, so two 'Deploy Windows' windows looked like the deployment had started twice.
-        Hidden       = $state -eq 'Running' -and $countdown -le 0 -and $step -eq 'Waiting for the operator'
+        Hidden       = $state -eq 'Running' -and $countdown -le 0 -and $step -like 'Waiting for the operator*'
     }
 }
 

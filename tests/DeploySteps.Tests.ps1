@@ -359,4 +359,9 @@ finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# A reimage job on a PC with look-alike disks waits in the wizard with a plain status step, instead of failing
+# (list after #289, item 3).
+$mainScript = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.ps1')
+Assert-Equal ($mainScript -match 'if \(\$job\) \{ \$waitStep = Get-SameLookingDisksWaitStep') $true 'job + look-alike disks: the wizard opens with the waiting step'
+Assert-Equal ($mainScript -match 'Set-DeployStatus -Step \$waitStep') $true 'and that step goes to the Dashboard'
 Complete-Tests 'All deploy step tests passed.'
