@@ -147,11 +147,32 @@ try {
     Assert-Equal ($deployText.Contains("Invoke-Native -FilePath 'cmd.exe' -ArgumentList @('/c', `$t.Command)")) $false 'POSTIMAGE commands run through Invoke-TaskPack too'
     Assert-Equal (Get-LogonTaskCommand -Index 0) 'conhost.exe --headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\ProgramData\ImagingTool\Tasks\Run-LogonTask.ps1" -Index 0' 'a logon task runs through Run-LogonTask.ps1'
     $runner = Get-Content -Raw (Join-Path $repo 'src/Run-LogonTask.ps1')
-    Assert-Equal ($runner -match '\(Get-Date\)\.AddHours\(2\)' -and $runner -match '-lt \$waitUntil') $true 'a FIRSTLOGON task waits for first boot at most 2 hours'
+    Assert-Equal ($runner -match '\[int\]\$WaitSeconds = 7200' -and $runner -match '\.AddSeconds\(\$WaitSeconds\)' -and $runner -match '-lt \$waitUntil') $true 'a FIRSTLOGON task waits for first boot at most 2 hours'
+    Assert-Equal ($runner -match '-AfterFirstBoot -WaitSeconds \$WaitSeconds') $true 'the waiting copy keeps the same limit'
     Assert-Equal ($runner -match '\$all = Get-Content' -and $runner.Contains('Get-TaskLogName $def.name -Suffix $env:USERNAME')) $true 'the logon runner reads the plan safely in 5.1 and logs per user'
     $runnerErrors = $null
     [void][Management.Automation.Language.Parser]::ParseInput($runner, [ref]$null, [ref]$runnerErrors)
     Assert-Equal @($runnerErrors).Count 0 'the logon runner parses'
+
+    # First boot still not finished when the wait ends: the FIRSTLOGON task is not run, and that is a failure
+    # (2026-12-13 list, item 12). The real runner, with a wait of 0 seconds.
+    $logonRun = Join-Path ([IO.Path]::GetTempPath()) ('LogonTask-' + [guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $logonRun 'Windows/Temp'))
+    try {
+        foreach ($f in 'Run-LogonTask.ps1', 'TaskPack.psm1', 'LibraryPack.psm1') { Copy-Item (Join-Path $repo "src/$f") $logonRun }
+        $marker = Join-Path $logonRun 'task-ran.txt'
+        ConvertTo-Json -Depth 6 -InputObject @([pscustomobject]@{ name = 'Wallpaper'; task = @{ command = "echo ran > `"$marker`"" }; arguments = '' }) |
+            Set-Content -LiteralPath (Join-Path $logonRun 'logon-tasks.json') -Encoding ascii
+        New-Item -ItemType File -Path (Join-Path $logonRun 'firstboot.pending') | Out-Null
+        $shell = (Get-Process -Id $PID).Path
+        $savedWindir = $env:WINDIR; $env:WINDIR = Join-Path $logonRun 'Windows'
+        try { & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $logonRun 'Run-LogonTask.ps1') -Index 0 -AfterFirstBoot -WaitSeconds 0 | Out-Null; $logonCode = $LASTEXITCODE }
+        finally { $env:WINDIR = $savedWindir }
+        $taskLog = @(Get-ChildItem -LiteralPath (Join-Path $logonRun 'Windows/Temp') -Filter 'Task-Wallpaper*.log' | ForEach-Object { Get-Content -Raw $_.FullName }) -join ''
+        Assert-Equal $logonCode 1 'first boot not finished after the wait: the FIRSTLOGON task fails (exit 1)'
+        Assert-Equal (Test-Path -LiteralPath $marker) $false 'and it is not run'
+        Assert-Equal ($taskLog -match 'Failed: not run, first boot had not finished after 0 hour') $true 'its log says Failed and why'
+    } finally { Remove-Item -LiteralPath $logonRun -Recurse -Force -ErrorAction SilentlyContinue }
 
     # The deploy summary names the tasks.
     Import-Module (Join-Path $repo 'src/DeployWizard.psm1') -Force
