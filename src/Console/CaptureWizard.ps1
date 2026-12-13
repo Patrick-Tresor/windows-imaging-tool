@@ -205,8 +205,8 @@ function Show-CaptureWizard {
                 elseif ([IO.Path]::GetExtension($c.DiskFile) -notin '.vhd', '.vhdx' -and -not (Find-QemuImg)) { 'Reading this disk file needs qemu-img.exe: install QEMU for Windows and add its folder to PATH.' }
             }
             1 {
-                # No "done" tick: VMware still holding the VM is caught here, a VM sysprep didn't finish on the Check page.
-                if ((Test-VMwareFolderInUse -Folder (Split-Path -Parent $c.DiskFile))) { $(if ($c.SysprepAtDeploy) { 'VMware still has this VM open. Shut it down, then click Next.' } else { 'VMware still has this VM open. Wait until sysprep has shut it down, then click Next.' }) }
+                # No "done" tick: VMware still running this VM (only this one: others may run) is caught here, a VM sysprep didn't finish on the Check page.
+                if ($c.DiskFile -and (Test-VMDiskInUse -DiskPath $c.DiskFile)) { $(if ($c.SysprepAtDeploy) { 'VMware still has this VM open. Shut it down, then click Next.' } else { 'VMware still has this VM open. Wait until sysprep has shut it down, then click Next.' }) }
             }
             2 {
                 if (-not $state.CheckPassed) { 'The disk check has not passed yet. Fix the lines with a cross, then click Check again.' }

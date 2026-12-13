@@ -20,8 +20,9 @@ using System.ComponentModel;
 namespace ImagingTool {
     public class BuildStepRow : INotifyPropertyChanged {
         public event PropertyChangedEventHandler PropertyChanged;
-        string name, state, time, status, detail; double percent; bool indeterminate;
+        string id, name, state, time, status, detail; double percent; bool indeterminate;
         void Changed(string p) { var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs(p)); }
+        public string Id { get { return id; } set { if (id != value) { id = value; Changed("Id"); } } }
         public string Name { get { return name; } set { if (name != value) { name = value; Changed("Name"); } } }
         public string State { get { return state; } set { if (state != value) { state = value; Changed("State"); } } }
         public string Time { get { return time; } set { if (time != value) { time = value; Changed("Time"); } } }
@@ -56,7 +57,7 @@ function Update-BuildStepRows {
     for ($i = 0; $i -lt $Rows.Count; $i++) {
         if ($i -ge $Target.Count) { $Target.Add((New-Object ImagingTool.BuildStepRow)) }
         $row = $Target[$i]; $r = $Rows[$i]
-        $row.Name = $r.Name; $row.State = $r.State; $row.Time = $r.Time; $row.Detail = $r.Detail
+        $row.Id = "$($r.Id)"; $row.Name = $r.Name; $row.State = $r.State; $row.Time = $r.Time; $row.Detail = $r.Detail
         $row.Percent = [double]$r.Percent; $row.Indeterminate = [bool]$r.Indeterminate
         $row.Status = if ($r.State -in 'done', 'reused') { "$tick $($r.Status)" } else { $r.Status }
     }

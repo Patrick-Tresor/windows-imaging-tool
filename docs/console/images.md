@@ -113,7 +113,7 @@ folder to leave it out: the .NET cumulative update, or one downloaded by hand) i
 servicing stack update (`ssu` in its name) first, then Windows, then .NET,
 oldest KB first.
 
-It runs `Update-OfflineImage.ps1` in the background on this PC, with its step, bar and time left in the image's Status column on the Images tab. For each edition
+It runs `Update-OfflineImage.ps1` in the background on this PC, shown on the image's card on the Images tab: the step (Step 3 of 5), a bar for the whole update that keeps moving while DISM works, what it is on (the edition and the KB being added) and the time left. A failure stays on the card until **More... > Clear the message**. For each edition
 it mounts the image, adds the packages, cleans up the replaced
 components, and commits. It then exports the result to a fresh file (which drops
 the space the old components took), moves the old version to

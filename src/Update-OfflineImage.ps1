@@ -163,14 +163,23 @@ try {
 
     Start-BuildStep 'update'
     $done = 0
+    # Each edition: mount, one DISM run per package, the cleanup, the save. The bar moves after each, and the detail
+    # says which (Patrick, 2026-12-12: show that it is doing something).
+    $phases = 2 + $packages.Count + $(if ($Cleanup) { 1 } else { 0 })
+    $edition = { param($t) if ($targets.Count -gt 1) { "Edition $($done + 1) of $($targets.Count): $($t.ImageName)" } else { "$($t.ImageName)" } }
+    $phase = { param($t, [int]$k, [string]$what) Set-BuildStepProgress 'update' -Percent (100 * ($done + $k / $phases) / $targets.Count) -Detail "$(& $edition $t) - $what" }
     foreach ($t in $targets) {
-        Set-BuildStepProgress 'update' -Percent (100 * $done / $targets.Count) -Detail "Edition $($t.ImageIndex): $($t.ImageName)"
+        & $phase $t 0 'mounting'
         $before = (Get-WindowsImage -ImagePath $sourceWim -Index $t.ImageIndex).Version
         Write-DeployLog "Mounting index $($t.ImageIndex) ($($t.ImageName), build $before)"
         Invoke-Native -FilePath 'dism.exe' -ArgumentList @('/Mount-Image', "/ImageFile:$sourceWim", "/Index:$($t.ImageIndex)", "/MountDir:$mountDir")
         $mounted = $true
 
+        $k = 1
         foreach ($pkg in $packages) {
+            $kb = if ($pkg.Name -match '(?i)kb(\d{6,8})') { "KB$($Matches[1])" } else { $pkg.BaseName }
+            & $phase $t $k $(if ($packages.Count -gt 1) { "adding $kb ($k of $($packages.Count))" } else { "adding $kb" })
+            $k++
             $code = Invoke-Native dism.exe -NoThrow -ArgumentList @("/Image:$mountDir", '/Add-Package', "/PackagePath:$($pkg.FullName)", "/ScratchDir:$scratchDir")
             $result = if ($code -eq 0 -or $code -eq $rebootRequired) { 'Installed' }
                       elseif ($code -in $notApplicable) { 'Not applicable' }
@@ -181,11 +190,14 @@ try {
         }
 
         if ($Cleanup) {
+            & $phase $t $k 'cleaning up replaced components'
+            $k++
             $cleanupArgs = @("/Image:$mountDir", '/Cleanup-Image', '/StartComponentCleanup', "/ScratchDir:$scratchDir")
             if ($ResetBase) { $cleanupArgs += '/ResetBase' }
             Invoke-Native -FilePath 'dism.exe' -ArgumentList $cleanupArgs
         }
 
+        & $phase $t $k 'saving the edition'
         Invoke-Native -FilePath 'dism.exe' -ArgumentList @('/Unmount-Image', "/MountDir:$mountDir", '/Commit')
         $mounted = $false
         $after = (Get-WindowsImage -ImagePath $sourceWim -Index $t.ImageIndex).Version
@@ -196,7 +208,10 @@ try {
 
     # Exporting every edition to a fresh file drops the replaced components still stored in the old one.
     Start-BuildStep 'export'
+    $n = 0
     foreach ($e in $editions) {
+        Set-BuildStepProgress 'export' -Percent (100 * $n / $editions.Count) -Detail $(if ($editions.Count -gt 1) { "Edition $($n + 1) of $($editions.Count): $($e.ImageName)" } else { "$($e.ImageName)" })
+        $n++
         Invoke-Native -FilePath 'dism.exe' -ArgumentList @('/Export-Image', "/SourceImageFile:$sourceWim", "/SourceIndex:$($e.ImageIndex)",
             "/DestinationImageFile:$outWim", '/Compress:max', '/CheckIntegrity')
     }

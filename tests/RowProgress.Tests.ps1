@@ -112,6 +112,39 @@ Assert-Equal "$(Get-HiddenColumns -Key 'x' -Config ([pscustomobject]@{}) -Defaul
 $rowSrc = Get-Content -Raw (Join-Path $repo 'src/Console/RowProgress.ps1')
 Assert-Equal ($rowSrc -match '& \$t\.FallbackLog \$row') $true 'the menu asks for the row''s own log when no job is on it'
 
+# The image card's progress panel: the whole job's percent (steps weighted), Step N of M, what it is on, time left.
+Import-Module (Join-Path $repo 'src/BuildSteps.psm1') -Force
+$t0 = [DateTime]::new(2026, 12, 12, 20, 0, 0, [DateTimeKind]::Utc)
+$sv = { param($id, $name, $state, $pct, $detail, [bool]$busy) [pscustomobject]@{ Id = $id; Name = $name; State = $state; Percent = $pct; Detail = $detail; Indeterminate = $busy } }
+$updJob = @{ Rows = @((& $sv 'download' 'Downloading the latest cumulative update' 'done' 100 '' $false), (& $sv 'copy' 'Copying the image to the work folder' 'done' 100 '' $false),
+        (& $sv 'update' 'Adding the updates' 'running' 50 'Windows 11 Pro - adding KB5143899' $false), (& $sv 'export' 'Exporting the updated image' 'pending' 0 '' $false),
+        (& $sv 'save' 'Saving it in Images' 'pending' 0 '' $false)); Started = $t0; RowTarget = @{ Weights = $script:ImageUpdateStepWeights } }
+$cp = Get-CardProgressValues -State ([pscustomobject]@{ Job = $updJob; Status = [pscustomobject]@{ Text = 'x'; Failed = $false } }) -Now $t0.AddMinutes(10)
+Assert-Equal "$($cp.Active)|$($cp.PercentText)|$($cp.StepText)|$($cp.Title)|$($cp.Detail)" 'True|47%|Step 3 of 5|Adding the updates|Windows 11 Pro - adding KB5143899' 'card: weighted percent of the whole update, its step and what DISM is on'
+Assert-Equal $cp.TimeText 'about 12 min left' 'card: time left for the whole job'
+$cp = Get-CardProgressValues -State ([pscustomobject]@{ Job = $updJob; Status = [pscustomobject]@{ Text = 'x'; Failed = $false } }) -Weights @{} -Now $t0.AddMinutes(10)
+Assert-Equal $cp.PercentText '50%' 'card: without weights every step counts the same'
+$cp = Get-CardProgressValues -State ([pscustomobject]@{ Job = @{ Rows = @(); Started = $t0 }; Status = [pscustomobject]@{ Text = 'Starting'; Failed = $false } }) -Now $t0.AddSeconds(5)
+Assert-Equal "$($cp.Active)|$($cp.Indeterminate)|$($cp.Title)|$($cp.PercentText)|$($cp.TimeText)" 'True|True|Starting||00:05 so far' 'card: before the first step, a moving bar and the time so far'
+$cp = Get-CardProgressValues -State ([pscustomobject]@{ Job = $updJob; Status = [pscustomobject]@{ Text = 'Update failed: DISM error 0x800f081f'; Failed = $true } })
+Assert-Equal "$($cp.Active)|$($cp.Failed)|$($cp.Message)" 'False|True|Update failed: DISM error 0x800f081f' 'card: a failure shows its message, no bar'
+$cp = Get-CardProgressValues -State $null
+Assert-Equal "$($cp.Active)|$($cp.Failed)" 'False|False' 'card: nothing runs, nothing shown'
+$cardRow = [pscustomobject]@{ Name = 'Win11.wim' }
+Set-CardProgress -Row $cardRow -Values (Get-CardProgressValues -State ([pscustomobject]@{ Job = $updJob; Status = [pscustomobject]@{ Text = 'x'; Failed = $false } }) -Now $t0)
+$first = $cardRow.Progress
+$seen = New-Object Collections.ArrayList
+$first.add_PropertyChanged({ param($s, $e) [void]$seen.Add($e.PropertyName) }.GetNewClosure())
+Set-CardProgress -Row $cardRow -Values (Get-CardProgressValues -State $null)
+Assert-Equal "$([object]::ReferenceEquals($first, $cardRow.Progress))|$($cardRow.Progress.Active)|$($seen -contains 'Active')" 'True|False|True' 'card: the same Progress object changes in place and tells the card'
+Assert-Equal ($rowSrc -match 'Set-CardProgress -Row \$r') $true 'images: every row gets its card progress'
+$xamlCard = Get-Content -Raw (Join-Path $repo 'src/Console/MainWindow.xaml')
+Assert-Equal ($xamlCard -match 'Binding Progress\.Percent' -and $xamlCard -match 'CardProgressBar' -and $xamlCard -match 'Binding Progress\.Active') $true 'image cards: the progress panel follows Progress'
+$updSrc = Get-Content -Raw (Join-Path $repo 'src/Console/UpdateImage.ps1')
+Assert-Equal ($updSrc -match '-StepWeights \$script:ImageUpdateStepWeights') $true 'Update image: weighted steps for the card'
+$offline = Get-Content -Raw (Join-Path $repo 'src/Update-OfflineImage.ps1')
+Assert-Equal ($offline -match "'cleaning up replaced components'" -and $offline -match "'saving the edition'" -and $offline -match "Set-BuildStepProgress 'export'") $true 'Update-OfflineImage: the bar moves inside each edition and during the export'
+
 # A real WPF menu: entries, a separator and a submenu go in (an empty menu's Items unrolled to $null in #206 and the
 # console stopped at start).
 if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
@@ -128,6 +161,26 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
     $imagesGrid = New-Object Windows.Controls.DataGrid
     Add-RowJobMenu -DataGrid $imagesGrid -Grid 'images' -Items @(@{ Header = 'Versions...'; Click = { } })
     Assert-Equal $imagesGrid.ContextMenu.Items.Count 4 'Images tab menu as the console makes it: Versions, a line, Open the log, Clear the message'
+    # The card's bar shown and animated, measured and indeterminate: its moving parts must start (a storyboard that
+    # could not find its part stopped the console the first time a card showed progress).
+    $styles = [Windows.Markup.XamlReader]::Parse((Get-Content -Raw (Join-Path $repo 'src/Console/Styles.xaml')))
+    $barWin = New-Object Windows.Window -Property @{ Width = 340; Height = 80; WindowStartupLocation = 'Manual'; Left = -6000; Top = -6000; ShowInTaskbar = $false; ShowActivated = $false }
+    $barWin.Resources.MergedDictionaries.Add($styles)
+    $panel = New-Object Windows.Controls.StackPanel
+    $measured = New-Object Windows.Controls.ProgressBar -Property @{ Value = 47 }
+    $busyBar = New-Object Windows.Controls.ProgressBar -Property @{ IsIndeterminate = $true }
+    foreach ($b in $measured, $busyBar) { $b.Style = $barWin.FindResource('CardProgressBar'); [void]$panel.Children.Add($b) }
+    $barWin.Content = $panel
+    $barError = $null
+    try {
+        $barWin.Show(); $barWin.UpdateLayout()
+        $barWin.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
+        Start-Sleep -Milliseconds 300
+        $barWin.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    } catch { $barError = $_.Exception.Message } finally { $barWin.Close() }
+    Assert-Equal $barError $null 'image card bar: shows and animates without an error'
+    $ind = $measured.Template.FindName('PART_Indicator', $measured)
+    Assert-Equal ([Math]::Round($ind.ActualWidth / $measured.ActualWidth, 2)) 0.47 'image card bar: the filled part follows the percent'
 }
 
 Complete-Tests 'All row progress tests passed'
