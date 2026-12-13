@@ -9,8 +9,14 @@ review the summary. Confirm shows the disk to erase in red. Review RAM, applied 
 minimum space and any warnings. Changing the disk recalculates the checks. If the image size
 is unknown, the summary says that capacity was not checked.
 
+When you pick the answer file, and again right before erasing, the tool checks the image file itself in a few
+seconds: it must open as a WIM or ESD, hold the edition, have every part its header names inside the file (a copy
+cut short fails here), and, when it has an integrity table (captures and updates made here always do), the
+checksums of its first, middle and last chunks must match. A damaged or incomplete image stops with nothing erased:
+copy it to the stick or share again.
+
 Tick the erase confirmation and click **Deploy**. Immediately before erasing, the tool
-checks the image index, available size information and the confirmed disk's identity and
+checks the image file and index, available size information and the confirmed disk's identity and
 eligibility again (a disk that reports no ID and no serial number, such as some RAID/VMD volumes, is
 checked by its model, bus and size, with a warning in the log). When two or more internal disks report no ID and
 no serial number and have the same model, bus and size, the tool can't tell them apart and never guesses: the wizard

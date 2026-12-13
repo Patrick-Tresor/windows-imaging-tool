@@ -31,6 +31,7 @@ function Read-DeployAnswer([string]$Root, [string]$Name, [string]$JobOU) {
 }
 
 $script:DiskNotes = @{}
+$script:ImageChecks = @{}  # Test-ImageFile results by path, index, size and time (Assert-ImageFile)
 $script:ImageSizes = @{}   # applied image sizes, read once (Get-ImageAppliedSize)
 $script:RamBytes = $null
 $script:PeDriversLoaded = $false
@@ -51,6 +52,22 @@ function Get-ContentDiskNumber([string]$Root, [switch]$Verify) {
             throw "Cannot identify the source disk for drive $letter. Nothing was erased."
         }
     }
+}
+
+function Assert-ImageFile([string]$Path, [int]$Index) {
+    # The image opens as a WIM/ESD, holds the edition and is not cut short or damaged (Test-ImageFile: header,
+    # resources, sampled chunk checksums), before anything is erased (2026-12-13 list, item 9). Checked once per
+    # file version: the wizard's Next and the final check before diskpart reuse the result unless the file changed.
+    $file = [IO.FileInfo]::new($Path)
+    $key = "$Path|$Index|$(if ($file.Exists) { "$($file.Length)|$($file.LastWriteTimeUtc.Ticks)" })"
+    if (-not $script:ImageChecks.ContainsKey($key)) {
+        $check = Test-ImageFile -Path $Path -Index $Index
+        $script:ImageChecks[$key] = $check
+        if ($check.Ok) { Write-DeployLog "Image check, $([IO.Path]::GetFileName($Path)) index ${Index}: $($check.Checked)" }
+        else { Write-DeployLog "Image check, $Path index ${Index}: $($check.Problem)" -Level ERROR }
+    }
+    $check = $script:ImageChecks[$key]
+    if (-not $check.Ok) { throw "The image can't be used: $($check.Problem). Nothing was erased. Copy the image again." }
 }
 
 function Assert-JoinAccount($Answer) {
@@ -85,6 +102,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
         Write-DeployLog "Image version $($Answer.ImageVersion): $imagePath"
     }
     if (-not (Test-Path -LiteralPath $imagePath -PathType Leaf)) { throw "Image not found: $imagePath" }
+    Assert-ImageFile -Path $imagePath -Index $Answer.ImageIndex
 
     # The disk Windows goes on: the first internal disk, never the USB stick or the disk holding the content.
     # The wizard preselects it; the operator can still pick another (kept here on the next pass).
@@ -190,6 +208,7 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
     }
     $path = $DeployPlan.ImagePath
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Image no longer available: $path. Nothing was erased." }
+    Assert-ImageFile -Path $path -Index $Answer.ImageIndex
     $imageBytes = Get-ImageAppliedSize -ImagePath $path -Index $Answer.ImageIndex -VerifyIndex
     if ($DeployPlan.ImageBytes -gt 0 -and $imageBytes -le 0) {
         throw 'The selected image size can no longer be verified. Nothing was erased.'

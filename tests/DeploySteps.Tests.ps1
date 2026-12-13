@@ -21,6 +21,9 @@ function Write-DeployLog([string]$Message, [string]$Level = 'INFO') { $script:lo
 function Set-DeployStatus { param([string]$Step, $Percent, [string]$Warning, [string]$State, [string]$Message, [string]$Phase, [hashtable]$Fields, [switch]$LocalOnly)
     $script:statusCalls.Add(@{ Step = $Step; Percent = $Percent; Warning = $Warning; State = $State; Message = $Message; Fields = $Fields; LocalOnly = [bool]$LocalOnly }) }
 function Reset-Records { $script:log.Clear(); $script:statusCalls.Clear() }
+# The image files here are placeholders: Test-ImageFile has its own tests (ImageFileCheck.Tests.ps1).
+$script:imageCheck = [pscustomobject]@{ Ok = $true; Problem = ''; Checked = 'stand-in' }
+function Test-ImageFile { param([string]$Path, [int]$Index) $script:imageCheck }
 function Get-LoggedAt([string]$Level) { @($script:log | Where-Object { $_.StartsWith("[$Level]") }) }
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('DeploySteps-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -258,6 +261,14 @@ try {
     $script:appliedNow = 0
     Assert-Throws { Install-DeployImage @install } '*size can no longer be verified*' 'apply: stop if size metadata disappears'
     $script:appliedNow = 20GB
+    # A damaged or incomplete image file stops before diskpart (2026-12-13 list, item 9).
+    $script:imageCheck = [pscustomobject]@{ Ok = $false; Problem = 'the image file is damaged: chunk 2 of 4 does not match its checksum'; Checked = '' }
+    $script:ImageChecks = @{}
+    Reset-Records
+    Assert-Throws { Install-DeployImage @install } "The image can't be used: the image file is damaged*Nothing was erased*" 'apply: a damaged image stops before the erase'
+    Assert-Equal @(Get-LoggedAt 'ERROR' | Where-Object { $_ -like '*Image check*damaged*' }).Count 1 'apply: the image check is logged'
+    $script:imageCheck = [pscustomobject]@{ Ok = $true; Problem = ''; Checked = 'stand-in' }
+    $script:ImageChecks = @{}
     Assert-Equal $script:native.Count 0 'apply: no diskpart or DISM for any rejected target'
     Assert-Throws { Install-DeployImage @install } '*exited with code 2*' 'apply: a DISM error stops the deploy'
     function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress) $script:native.Add("$FilePath $($ArgumentList -join ' ')") }
