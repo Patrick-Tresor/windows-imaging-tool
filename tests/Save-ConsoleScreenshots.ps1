@@ -97,6 +97,8 @@ $c['GridImages'].ItemsSource[0] | Add-Member -NotePropertyName Progress -NotePro
 $p2 = [ImagingTool.CardProgress]::new()
 $p2.Failed = $true; $p2.Message = 'Update failed: Adding KB5143899 to index 1 failed with DISM code 0x800F081F.'
 $c['GridImages'].ItemsSource[1] | Add-Member -NotePropertyName Progress -NotePropertyValue $p2
+$c['GridImages'].ItemsSource[0] | Add-Member -NotePropertyName Release -NotePropertyValue 'Windows 11 24H2, build 26100.7462'
+$c['GridImages'].ItemsSource[1] | Add-Member -NotePropertyName Release -NotePropertyValue 'Windows 10 22H2, build 19045.6575'
 $c['GridImages'].ItemsSource[0] | Add-Member -NotePropertyName UpdatedDetail -NotePropertyValue 'Last updated 2026-11-20, 22 days ago. File saved 2026-11-20 14:02.'
 $c['LstHomeChecks'].ItemsSource = @(
     [pscustomobject]@{ Item = 'Golden image'; Detail = 'Win11-24H2-Base.wim, up to date.'; Tone = 'Success'; Action = 'Images'; Go = 'images' }
