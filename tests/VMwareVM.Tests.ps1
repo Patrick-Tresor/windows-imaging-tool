@@ -78,9 +78,36 @@ try {
     Assert-Equal (& $current 'Staff-000003.vmdk') 'Staff-000003.vmdk' 'a leaf of another chain stays itself'
     Assert-Equal (Resolve-VmdkCurrentDisk -Path 'D:\VMs\a.vhdx') 'D:\VMs\a.vhdx' 'other formats are not resolved'
 
-    Assert-Equal (Test-VMwareFolderInUse -Folder $chain) $false 'a folder without lock folders is not in use'
+    # The files of the disk a capture reads: the newest delta, its parents and every extent; not other VMs' disks.
+    $extent = Join-Path $chain 'Staff-000002-s001.vmdk'
+    [IO.File]::WriteAllBytes($extent, [byte[]](1..64))
+    $names = @(Get-VmdkChainFiles -Path (Join-Path $chain 'Staff.vmdk') | ForEach-Object { Split-Path -Leaf $_ }) -join ','
+    Assert-Equal $names 'Staff-000002.vmdk,Staff-000002-s001.vmdk,Staff-000001.vmdk,Staff.vmdk,Staff-s001.vmdk' 'the chain is the newest delta back to the base, with extents'
+    Assert-Equal (@(Get-VmdkExtentPaths -Path (Join-Path $chain 'Staff-000001.vmdk')).Count) 1 'a single-file disk is its own extent'
+
+    # In use only while a running VM holds this VM's current disk open, whatever lock folders VMware left.
+    $staff = Join-Path $chain 'Staff.vmdk'
+    Assert-Equal (Test-VMDiskInUse -DiskPath $staff) $false 'a disk nobody has open is not in use'
     New-Item -ItemType Directory -Path (Join-Path $chain 'Staff.vmx.lck') | Out-Null
-    Assert-Equal (Test-VMwareFolderInUse -Folder $chain) $true 'a VMware lock folder means the VM is open'
+    New-Item -ItemType Directory -Path (Join-Path $chain 'Staff-000002.vmdk.lck') | Out-Null
+    Assert-Equal (Test-VMDiskInUse -DiskPath $staff) $false 'lock folders left by a crash or forced close do not block the capture'
+    $held = [IO.File]::Open($extent, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
+    try {
+        Assert-Equal (Test-VMDiskInUse -DiskPath $staff) $true 'the current disk held open for writing means this VM runs'
+        Assert-Equal (Split-Path -Leaf @(Get-VMDiskFilesInUse -DiskPath $staff)[0]) 'Staff-000002-s001.vmdk' 'the open file is named'
+        Assert-Equal ((Get-VmdkDescriptor -Path (Join-Path $chain 'Staff-000002.vmdk')) -match 'CID=33333333') $true 'a running disk''s descriptor can still be read'
+    } finally { $held.Dispose() }
+    $parentHeld = [IO.File]::Open((Join-Path $chain 'Staff-s001.vmdk'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    try {
+        Assert-Equal (Test-VMDiskInUse -DiskPath $staff) $false 'a linked clone reading the base disk does not block the capture'
+    } finally { $parentHeld.Dispose() }
+    $otherVm = Join-Path $chain 'Other.vmdk'
+    [IO.File]::WriteAllBytes($otherVm, [byte[]](@(0x4B, 0x44, 0x4D, 0x56) + @(0) * 64))
+    $otherHeld = [IO.File]::Open($otherVm, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
+    try {
+        Assert-Equal (Test-VMDiskInUse -DiskPath $staff) $false 'another VM running from the same folder does not block the capture'
+    } finally { $otherHeld.Dispose() }
+    Remove-Item -LiteralPath $otherVm, (Join-Path $chain 'Staff.vmx.lck'), (Join-Path $chain 'Staff-000002.vmdk.lck') -Recurse -Force
 
     # Workstation's library and recent VMs.
     $appData = Join-Path $root 'AppData'

@@ -56,7 +56,8 @@ function Get-VmdkDescriptor {
     # "single file" disk keeps its descriptor inside the binary file near the start; a split disk has a small
     # text file. Either way it sits in the first 64 KB.
     param([Parameter(Mandatory)][string]$Path)
-    $stream = [IO.File]::OpenRead($Path)
+    # Shared read/write: another VM may be running from this folder, and its disks are open for writing.
+    $stream = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
     try {
         $buffer = New-Object byte[] 65536
         $read = $stream.Read($buffer, 0, $buffer.Length)
@@ -113,11 +114,82 @@ function Resolve-VmdkCurrentDisk {
     $Path
 }
 
-function Test-VMwareFolderInUse {
-    # True when VMware has the VM in this folder open: it keeps <file>.lck folders next to the .vmx and disks while
-    # the VM runs. Reading a disk then would give a half-written copy.
-    param([Parameter(Mandatory)][string]$Folder)
-    [bool]@(Get-ChildItem -LiteralPath $Folder -Filter *.lck -Directory -ErrorAction SilentlyContinue).Count
+function Get-VmdkExtentPaths {
+    # The files that hold a disk's data: the extents its descriptor lists (-s001.vmdk, -flat.vmdk), or the file
+    # itself for a single-file disk.
+    param([Parameter(Mandatory)][string]$Path)
+    $folder = Split-Path -Parent ([IO.Path]::GetFullPath($Path))
+    $descriptor = Get-VmdkDescriptor -Path $Path
+    $extents = @(if ($descriptor) {
+        foreach ($m in [regex]::Matches($descriptor, '(?m)^\s*(RW|RDONLY)\s+\d+\s+\w+\s+"([^"]+)"')) {
+            $file = $m.Groups[2].Value
+            if ([IO.Path]::IsPathRooted($file)) { $file } else { [IO.Path]::Combine($folder, $file) }
+        }
+    })
+    @(@($Path) + $extents | Select-Object -Unique)
+}
+
+function Get-VmdkChainFiles {
+    # Every file of the disk a capture reads from a picked .vmdk: its newest snapshot, each parent back to the base
+    # disk, and their extents. Other VMs in the same folder are left out.
+    param([Parameter(Mandatory)][string]$Path)
+    $folder = Split-Path -Parent ([IO.Path]::GetFullPath($Path))
+    $files = [Collections.Generic.List[string]]::new()
+    $disk = Resolve-VmdkCurrentDisk -Path ([IO.Path]::GetFullPath($Path))
+    for ($i = 0; $disk -and [IO.File]::Exists($disk) -and $i -lt 64; $i++) {
+        foreach ($f in Get-VmdkExtentPaths -Path $disk) { if (-not $files.Contains($f)) { $files.Add($f) } }
+        $parent = $null
+        if ((Get-VmdkDescriptor -Path $disk) -match '(?m)^parentFileNameHint\s*=\s*"([^"]+)"') {
+            # A linked clone names a parent in another folder; a copied VM names its old folder, so look next to it.
+            $hint = $Matches[1]
+            $parent = if ([IO.Path]::IsPathRooted($hint) -and [IO.File]::Exists($hint)) { $hint } else { [IO.Path]::Combine($folder, [IO.Path]::GetFileName($hint)) }
+        }
+        $disk = $parent
+    }
+    @($files)
+}
+
+function Get-VMDiskFilesInUse {
+    # The files of the disk the capture reads (for a .vmdk: its newest snapshot and that one's extents) that a
+    # running VM holds open. Only this VM counts: other VMs may run, even in the same folder. VMware's .lck
+    # folders are not used: VMware leaves them behind after a crash or a forced close, and a linked clone or
+    # another VM in the folder has its own. A VM that runs has its current disk open for writing; the parent
+    # disks of a snapshot chain are only read, so another VM sharing them (a linked clone) does not count.
+    param([Parameter(Mandatory)][string]$DiskPath)
+    if (-not [IO.File]::Exists($DiskPath)) { return @() }
+    $full = [IO.Path]::GetFullPath($DiskPath)
+    $files = @($full)
+    if ([IO.Path]::GetExtension($full) -ieq '.vmdk') {
+        try { $files = Get-VmdkExtentPaths -Path (Resolve-VmdkCurrentDisk -Path $full) } catch { }
+    }
+    @(foreach ($f in $files) {
+        if ([IO.File]::Exists($f) -and (Test-FileHeldOpen -Path $f)) { $f }
+    })
+}
+
+function Test-VMDiskInUse {
+    # True when a running VM still has the disk the capture reads open: reading it then gives a half-written copy.
+    param([Parameter(Mandatory)][string]$DiskPath)
+    @(Get-VMDiskFilesInUse -DiskPath $DiskPath).Count -gt 0
+}
+
+function Test-FileHeldOpen {
+    # True when another process has the file open, so it cannot be opened here with no sharing.
+    param([Parameter(Mandatory)][string]$Path)
+    try {
+        $s = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+        $s.Dispose()
+        $false
+    } catch [IO.FileNotFoundException] {
+        $false
+    } catch [IO.DirectoryNotFoundException] {
+        $false
+    } catch [UnauthorizedAccessException] {
+        # No right to read it is not a lock; the capture reports its own error.
+        $false
+    } catch {
+        $true
+    }
 }
 
 function Get-VMwareInventory {
@@ -140,4 +212,4 @@ function Get-VMwareInventory {
 }
 
 Export-ModuleMember -Function Find-QemuImg, Test-VmxEncrypted, Read-VmxSettings, Get-VmxDiskPaths, Get-VmdkDescriptor, Get-VmdkDescriptorPaths,
-    Get-VmdkLeafPaths, Resolve-VmdkCurrentDisk, Test-VMwareFolderInUse, Get-VMwareInventory
+    Get-VmdkLeafPaths, Resolve-VmdkCurrentDisk, Get-VmdkExtentPaths, Get-VmdkChainFiles, Get-VMDiskFilesInUse, Test-VMDiskInUse, Get-VMwareInventory
