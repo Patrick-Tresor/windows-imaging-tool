@@ -8,6 +8,7 @@ Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'AppPack.psm1') -For
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'TaskPack.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'SecretVault.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'JsonFile.psm1') -Force
+Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'UpdateCatalog.psm1') -Force
 
 function Get-ConsoleConfigPath {
     $base = if ($env:APPDATA) { $env:APPDATA } else { Join-Path $HOME '.config' }
@@ -85,6 +86,16 @@ function Get-ImageFreshness {
     }
 }
 
+function Format-ImageRelease {
+    # What an image card says about its Windows (Patrick, 2026-12-13: does my image say 25H2 or 26H2?), from the
+    # first edition's version: '10.0.26200.8037' -> 'Windows 11 25H2, build 26200.8037'. '' when unknown.
+    param([string]$Version)
+    if ($Version -notmatch '^\d+\.\d+\.(\d+)(?:\.(\d+))?') { return '' }
+    $build = if ($Matches[2]) { "$($Matches[1]).$($Matches[2])" } else { $Matches[1] }
+    $name = Get-WindowsReleaseName -Build $Version
+    if ($name) { "$($name -replace ' Version ', ' '), build $build" } else { "Windows build $build" }
+}
+
 function Get-ImageList {
     param([Parameter(Mandatory)][string]$ContentRoot, [datetime]$Now = (Get-Date))
     $dir = Join-Path $ContentRoot 'Images'
@@ -93,10 +104,13 @@ function Get-ImageList {
     foreach ($f in $files) {
         $parts = @(Get-ImageFileItem -ImagePath $f.FullName)
         $indexes = ''
+        $release = ''
         if (Get-Command Get-WindowsImage -ErrorAction SilentlyContinue) {
             try {
-                $indexes = (Get-WindowsImage -ImagePath $f.FullName -ErrorAction Stop |
-                    ForEach-Object { "$($_.ImageIndex): $($_.ImageName)" }) -join '; '
+                $editions = @(Get-WindowsImage -ImagePath $f.FullName -ErrorAction Stop)
+                $indexes = ($editions | ForEach-Object { "$($_.ImageIndex): $($_.ImageName)" }) -join '; '
+                # The first edition's build: every edition of a captured image has the same.
+                if ($editions) { $release = Format-ImageRelease -Version "$((Get-WindowsImage -ImagePath $f.FullName -Index $editions[0].ImageIndex -ErrorAction Stop).Version)" }
             } catch { $indexes = '(could not read image)' }
         }
         $last = @(Get-ImageServicingHistory -ImagePath $f.FullName) | Select-Object -Last 1
@@ -105,6 +119,7 @@ function Get-ImageList {
             Name     = $f.Name
             SizeGB   = [Math]::Round((($parts | Measure-Object Length -Sum).Sum) / 1GB, 2)
             Indexes  = $indexes
+            Release  = $release
             Versions = @(Get-ImageVersions -ImagePath $f.FullName).Count
             # Last updated is the row's one date (the Modified column folded into it, Patrick 2026-12-07): the last update
             # with its KBs, or the capture date when the image was never updated; the file's own date is in the tooltip.
@@ -762,7 +777,7 @@ function Get-ListFilterSource {
 # The rest of the module, one file per subject (they define functions only).
 foreach ($part in 'ImageUpkeep.ps1', 'DeploySettingsPage.ps1') { . ([IO.Path]::Combine($PSScriptRoot, 'ConsoleData', $part)) }
 
-Export-ModuleMember -Function Test-VirtualMachineModel, Get-ImageFreshness, Filter-ConsoleRows, Get-ListFilterSource, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot,
+Export-ModuleMember -Function Format-ImageRelease, Test-VirtualMachineModel, Get-ImageFreshness, Filter-ConsoleRows, Get-ListFilterSource, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot,
     Get-ImageList, Get-DriverCatalog, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
     Get-DeploySettings, Save-DeploySettings, Get-WinPEPasswordPath, Save-WinPEPassword, Read-WinPEPassword,
     Get-ScanExclusionFolders,

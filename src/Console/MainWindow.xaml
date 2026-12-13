@@ -289,7 +289,10 @@
                           <TextBlock DockPanel.Dock="Right" FontWeight="SemiBold" Text="{Binding SizeGB, StringFormat={}{0} GB}"/>
                           <TextBlock x:Name="Updated" Text="{Binding Updated}" ToolTip="{Binding UpdatedDetail}" Foreground="{DynamicResource SuccessBrush}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                         </DockPanel>
-                        <TextBlock Text="Used by" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,10,0,1"/>
+                        <!-- Its Windows release and build (Get-ImageList Release): 'Windows 11 25H2, build 26200.8037'. -->
+                        <TextBlock x:Name="ReleaseLabel" Text="Windows" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,10,0,1"/>
+                        <TextBlock x:Name="Release" Text="{Binding Release}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Release}"/>
+                        <TextBlock Text="Used by" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,8,0,1"/>
                         <TextBlock x:Name="UsedBy" Text="{Binding UsedBy}" TextWrapping="Wrap"/>
                         <TextBlock Text="Earlier versions" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,8,0,1"/>
                         <TextBlock Text="{Binding Versions}"/>
@@ -334,6 +337,8 @@
                     </StackPanel>
                     <DataTemplate.Triggers>
                       <DataTrigger Binding="{Binding UpdatedWarn}" Value="True"><Setter TargetName="Updated" Property="Foreground" Value="{DynamicResource WarningBrush}"/></DataTrigger>
+                      <DataTrigger Binding="{Binding Release}" Value=""><Setter TargetName="ReleaseLabel" Property="Visibility" Value="Collapsed"/><Setter TargetName="Release" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                      <DataTrigger Binding="{Binding Release}" Value="{x:Null}"><Setter TargetName="ReleaseLabel" Property="Visibility" Value="Collapsed"/><Setter TargetName="Release" Property="Visibility" Value="Collapsed"/></DataTrigger>
                       <DataTrigger Binding="{Binding UsedBy}" Value=""><Setter TargetName="UsedBy" Property="Text" Value="Not used by an answer file"/><Setter TargetName="UsedBy" Property="Foreground" Value="{DynamicResource MutedBrush}"/></DataTrigger>
                       <DataTrigger Binding="{Binding Progress.Active}" Value="True"><Setter TargetName="Work" Property="Visibility" Value="Visible"/><Setter TargetName="BtnUpdate" Property="IsEnabled" Value="False"/></DataTrigger>
                       <DataTrigger Binding="{Binding Progress.StepText}" Value=""><Setter TargetName="WorkStep" Property="Visibility" Value="Collapsed"/></DataTrigger>

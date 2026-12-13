@@ -47,6 +47,30 @@ Import-Module (Join-Path $PSScriptRoot 'Console\ConsoleData.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImageVersions.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'BuildSteps.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'UpdateCatalog.psm1') -Force
+
+function Copy-ImageFileLive {
+    # Copies the image to the work folder in 8 MB pieces and moves step -StepId's bar about once a second: '3.1 of
+    # 7.8 GB' (a plain Copy-Item showed nothing for minutes).
+    param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Destination, [Parameter(Mandatory)][string]$StepId)
+    $in = [IO.File]::OpenRead($Source)
+    try {
+        $out = [IO.File]::Create($Destination)
+        try {
+            $total = [double]$in.Length
+            $buffer = New-Object byte[] (8MB)
+            $copied = 0.0
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            while (($read = $in.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                $out.Write($buffer, 0, $read)
+                $copied += $read
+                if ($clock.ElapsedMilliseconds -ge 1000 -and $total -gt 0) {
+                    Set-BuildStepProgress $StepId -Percent (100 * $copied / $total) -Detail ('{0:N1} of {1:N1} GB' -f ($copied / 1GB), ($total / 1GB))
+                    $clock.Restart()
+                }
+            }
+        } finally { $out.Dispose() }
+    } finally { $in.Dispose() }
+}
 if (-not $LatestUpdate -and -not $PackagePath) { throw 'Give -PackagePath, -LatestUpdate or both.' }
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
@@ -159,12 +183,18 @@ try {
     Write-DeployLog "Copying $($image.Name) to $jobDir"
     Start-BuildStep 'copy' -Detail $jobDir
     if ($isEsd) {
-        foreach ($i in (Get-WindowsImage -ImagePath $image.FullName).ImageIndex) {
-            Invoke-Native -FilePath 'dism.exe' -ArgumentList @('/Export-Image', "/SourceImageFile:$($image.FullName)", "/SourceIndex:$i",
-                "/DestinationImageFile:$sourceWim", '/Compress:max', '/CheckIntegrity')
+        $esdIndexes = @((Get-WindowsImage -ImagePath $image.FullName).ImageIndex)
+        $n = 0
+        foreach ($i in $esdIndexes) {
+            Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList @('/Export-Image', "/SourceImageFile:$($image.FullName)", "/SourceIndex:$i",
+                "/DestinationImageFile:$sourceWim", '/Compress:max', '/CheckIntegrity') -OnProgress {
+                param($pct)
+                if ($null -ne $pct) { Set-BuildStepProgress 'copy' -Percent (100 * ($n + $pct / 100) / $esdIndexes.Count) -Detail "Unpacking the .esd: $pct%" }
+            }
+            $n++
         }
     } else {
-        Copy-Item -LiteralPath $image.FullName -Destination $sourceWim
+        Copy-ImageFileLive -Source $image.FullName -Destination $sourceWim -StepId 'copy'
     }
     Set-ItemProperty -LiteralPath $sourceWim -Name IsReadOnly -Value $false
     Complete-BuildStep 'copy'
@@ -182,20 +212,30 @@ try {
     # says which (Patrick, 2026-12-12: show that it is doing something).
     $phases = 2 + $packages.Count + $(if ($Cleanup) { 1 } else { 0 })
     $edition = { param($t) if ($targets.Count -gt 1) { "Edition $($done + 1) of $($targets.Count): $($t.ImageName)" } else { "$($t.ImageName)" } }
-    $phase = { param($t, [int]$k, [string]$what) Set-BuildStepProgress 'update' -Percent (100 * ($done + $k / $phases) / $targets.Count) -Detail "$(& $edition $t) - $what" }
+    $phase = { param($t, [double]$k, [string]$what) Set-BuildStepProgress 'update' -Percent (100 * ($done + $k / $phases) / $targets.Count) -Detail "$(& $edition $t) - $what" }
+    # Each DISM run: its own percentage moves the bar and shows in the detail while it works (Patrick, 2026-12-13:
+    # "make it live"), read every 2 s from what DISM prints.
+    $live = {
+        param($t, [int]$k, [string]$what, [string[]]$dismArgs, [switch]$NoThrow)
+        & $phase $t $k $what
+        Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList $dismArgs -NoThrow:$NoThrow -OnProgress {
+            param($pct)
+            if ($null -ne $pct) { & $phase $t ($k + [Math]::Min(100, $pct) / 100) "$what $pct%" }
+        }
+    }
     foreach ($t in $targets) {
-        & $phase $t 0 'mounting'
         $before = (Get-WindowsImage -ImagePath $sourceWim -Index $t.ImageIndex).Version
         Write-DeployLog "Mounting index $($t.ImageIndex) ($($t.ImageName), build $before)"
-        Invoke-Native -FilePath 'dism.exe' -ArgumentList @('/Mount-Image', "/ImageFile:$sourceWim", "/Index:$($t.ImageIndex)", "/MountDir:$mountDir")
+        & $live $t 0 'mounting' @('/Mount-Image', "/ImageFile:$sourceWim", "/Index:$($t.ImageIndex)", "/MountDir:$mountDir")
         $mounted = $true
 
         $k = 1
         foreach ($pkg in $packages) {
             $kb = if ($pkg.Name -match '(?i)kb(\d{6,8})') { "KB$($Matches[1])" } else { $pkg.BaseName }
-            & $phase $t $k $(if ($packages.Count -gt 1) { "adding $kb ($k of $($packages.Count))" } else { "adding $kb" })
+            $code = & $live $t $k $(if ($packages.Count -gt 1) { "adding $kb ($k of $($packages.Count))" } else { "adding $kb" }) `
+                @("/Image:$mountDir", '/Add-Package', "/PackagePath:$($pkg.FullName)", "/ScratchDir:$scratchDir") -NoThrow
+            $code = @($code)[-1]
             $k++
-            $code = Invoke-Native dism.exe -NoThrow -ArgumentList @("/Image:$mountDir", '/Add-Package', "/PackagePath:$($pkg.FullName)", "/ScratchDir:$scratchDir")
             $result = if ($code -eq 0 -or $code -eq $rebootRequired) { 'Installed' }
                       elseif ($code -in $notApplicable) { 'Not applicable' }
                       else { throw ("Adding {0} to index {1} failed with DISM code 0x{2:X8}. See {3}." -f $pkg.Name, $t.ImageIndex, $code, $logPath) }
@@ -205,15 +245,13 @@ try {
         }
 
         if ($Cleanup) {
-            & $phase $t $k 'cleaning up replaced components'
-            $k++
             $cleanupArgs = @("/Image:$mountDir", '/Cleanup-Image', '/StartComponentCleanup', "/ScratchDir:$scratchDir")
             if ($ResetBase) { $cleanupArgs += '/ResetBase' }
-            Invoke-Native -FilePath 'dism.exe' -ArgumentList $cleanupArgs
+            & $live $t $k 'cleaning up replaced components' $cleanupArgs
+            $k++
         }
 
-        & $phase $t $k 'saving the edition'
-        Invoke-Native -FilePath 'dism.exe' -ArgumentList @('/Unmount-Image', "/MountDir:$mountDir", '/Commit')
+        & $live $t $k 'saving the edition' @('/Unmount-Image', "/MountDir:$mountDir", '/Commit')
         $mounted = $false
         $after = (Get-WindowsImage -ImagePath $sourceWim -Index $t.ImageIndex).Version
         Write-DeployLog "Index $($t.ImageIndex): build $before -> $after"
@@ -225,10 +263,14 @@ try {
     Start-BuildStep 'export'
     $n = 0
     foreach ($e in $editions) {
-        Set-BuildStepProgress 'export' -Percent (100 * $n / $editions.Count) -Detail $(if ($editions.Count -gt 1) { "Edition $($n + 1) of $($editions.Count): $($e.ImageName)" } else { "$($e.ImageName)" })
+        $what = if ($editions.Count -gt 1) { "Edition $($n + 1) of $($editions.Count): $($e.ImageName)" } else { "$($e.ImageName)" }
+        Set-BuildStepProgress 'export' -Percent (100 * $n / $editions.Count) -Detail $what
+        Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList @('/Export-Image', "/SourceImageFile:$sourceWim", "/SourceIndex:$($e.ImageIndex)",
+            "/DestinationImageFile:$outWim", '/Compress:max', '/CheckIntegrity') -OnProgress {
+            param($pct)
+            if ($null -ne $pct) { Set-BuildStepProgress 'export' -Percent (100 * ($n + [Math]::Min(100, $pct) / 100) / $editions.Count) -Detail "$what $pct%" }
+        }
         $n++
-        Invoke-Native -FilePath 'dism.exe' -ArgumentList @('/Export-Image', "/SourceImageFile:$sourceWim", "/SourceIndex:$($e.ImageIndex)",
-            "/DestinationImageFile:$outWim", '/Compress:max', '/CheckIntegrity')
     }
     if (@(Get-WindowsImage -ImagePath $outWim).Count -ne $editions.Count) { throw 'The exported image is missing editions; the original was left unchanged.' }
     $builds = @(Get-WindowsImage -ImagePath $outWim | ForEach-Object { (Get-WindowsImage -ImagePath $outWim -Index $_.ImageIndex).Version } | Select-Object -Unique)

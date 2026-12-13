@@ -69,6 +69,12 @@ try {
     Set-Content (Join-Path $root 'Images/Big.swm') 'x'
     $images = @(Get-ImageList -ContentRoot $root)
     Assert-Equal ($images.Name -join ',') 'Small.esd,Win11.wim' 'image list: .wim and .esd only'
+    # The card's Windows line: release name and build from the image's version.
+    Assert-Equal (Format-ImageRelease -Version '10.0.26200.8037') 'Windows 11 25H2, build 26200.8037' 'image release: 26200 is 25H2'
+    Assert-Equal (Format-ImageRelease -Version '10.0.26300.10253') 'Windows 11 26H2, build 26300.10253' 'image release: 26300 is 26H2'
+    Assert-Equal (Format-ImageRelease -Version '10.0.99999.1') 'Windows build 99999.1' 'image release: an unknown build still shows its number'
+    Assert-Equal (Format-ImageRelease -Version '') '' 'image release: nothing read, nothing shown'
+    Assert-Equal ($images[0].PSObject.Properties.Name -contains 'Release') $true 'image list: every row has its Release'
 
     # Logs: name parsing.
     Set-Content (Join-Path $root 'Logs/ABC123_20261022-1530_OK.log') 'done'
