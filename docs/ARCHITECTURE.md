@@ -64,7 +64,8 @@ A rollback moves the current image to a new version and hard-links the chosen on
 to it keep a valid path. Retention keeps the newest 2 versions of each image and never deletes a version an answer
 file names. `Update-OfflineImage.ps1` adds .msu/.cab updates to every index of a local copy (DISM mounts must be
 on local NTFS), exports to a new WIM, and only then archives and replaces the original; the history goes to
-`Images\<name>.updates.json`.
+`Images\<name>.updates.json`, keyed by the image file's size and date so it only counts for that file. A new capture
+(`Publish-CapturedImage`) clears it next to the new image; the old history stays in the replaced image's version.
 
 ## Why the golden image is hardware-independent
 
@@ -225,7 +226,9 @@ reachable at the start is picked up later instead of staying Stalled.
 
 The console's Dashboard tab reads the folder every 10 seconds with
 `Get-DeploymentStatus`, which marks a Running record with no update for 45
-minutes as Stalled.
+minutes as Stalled. Timed refreshes (Dashboard, the notices on other tabs, the Media tab's USB list, agent
+check-ins) run in background runspaces kept open for them (`Start-ConsoleCall -Runspace`, `BackgroundWork.ps1`), so a
+slow share does not freeze the window; opening a tab or pressing a button still reads at once.
 
 The console's answer file editor (`src/Console/AnswerEditor.ps1` + `.xaml`)
 loads an answer object, shows each section as a form, and saves through

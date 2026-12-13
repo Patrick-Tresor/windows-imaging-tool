@@ -41,9 +41,10 @@ function Start-ConsoleAgentRefresh {
     $folder = Get-DashboardFolder
     if (-not $folder -or $script:pendingAgentRefresh -or (Get-Date) -lt $script:agentRetryAt) { return }
     $files = if ($script:agentFiles.Folder -eq $folder) { $script:agentFiles.Cache.Clone() } else { @{} }
-    $script:pendingAgentRefresh = Start-ConsoleCall -Arguments @((Join-Path $srcDir 'ImagingAgent.psm1'), $folder, $files) -Context $folder -Work {
+    # Every 3 s on the Computers tab and the Dashboard: in a runspace kept open, so the module is imported once.
+    $script:pendingAgentRefresh = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'agents') -Arguments @((Join-Path $srcDir 'ImagingAgent.psm1'), $folder, $files) -Context $folder -Work {
         param($module, $folder, $files)
-        Import-Module $module -DisableNameChecking -ErrorAction Stop
+        if (-not (Get-Module ImagingAgent)) { Import-Module $module -DisableNameChecking -ErrorAction Stop }
         [pscustomobject]@{ Files = $files; Rows = @(Get-AgentCheckIns -StatusFolder $folder -Cache $files) }
     } -Done {
         param($result, $folder)

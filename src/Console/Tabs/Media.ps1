@@ -74,8 +74,36 @@ function Get-SelectedDeployStickRoot($Disk) {
 
 function Update-UsbDisks {
     if ($script:selfTest) { return }
+    Show-UsbDisks @(Get-UsbDiskChoices)
+}
+
+$script:pendingUsbRefresh = $null
+function Start-UsbDiskRefresh {
+    # The Media tab's timed look at the sticks (every 5 s), in the background: Get-Disk and its volumes take a moment,
+    # longer while a stick is busy, and froze the console each time. Opening the tab still looks at once.
+    if ($script:selfTest -or $script:pendingUsbRefresh) { return }
+    $script:pendingUsbRefresh = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'usb') -Arguments @($srcDir, ${function:Get-UsbDiskChoices}.ToString()) -Work {
+        param($srcDir, $choices)
+        if (-not (Get-Module UsbDisk)) { Import-Module ([IO.Path]::Combine($srcDir, 'UsbDisk.psm1')) -DisableNameChecking -ErrorAction Stop }
+        if (-not (Get-Module MediaContent)) { Import-Module ([IO.Path]::Combine($srcDir, 'MediaContent.psm1')) -DisableNameChecking -ErrorAction Stop }
+        # The same Get-UsbDiskChoices the tab uses when it opens.
+        , @(& ([scriptblock]::Create($choices)))
+    } -Done {
+        param($result)
+        $script:pendingUsbRefresh = $null
+        if ($result.Error) {
+            $script:nextConsoleRefresh.Usb = (Get-Date).AddSeconds(15)
+            Set-Status "USB device refresh failed. Retrying: $($result.Error)"
+            return
+        }
+        if ($ui.Tabs.SelectedItem -ne $ui.TabMedia) { return }
+        Show-UsbDisks @($result.Output | ForEach-Object { $_ })
+    }
+}
+
+function Show-UsbDisks([object[]]$disks) {
     $was = $ui.CmbUsb.SelectedItem
-    $disks = @(Get-UsbDiskChoices)
+    $disks = @($disks | Where-Object { $_ })
     $signature = ($disks | Sort-Object UniqueId | ForEach-Object { "$($_.UniqueId)|$($_.Number)|$($_.Ours)|$($_.DeployRoot)|$($_.Label)" }) -join ';'
     if ($signature -ne $script:usbSignature) {
         $script:usbSignature = $signature

@@ -797,7 +797,9 @@ function Get-DeployNotices {
 function Get-DeployStickRoots {
     # DEPLOY partitions of sticks this tool built that are plugged into this PC. DriveInfo, not Get-Volume: the
     # dashboard calls this every 10 seconds.
-    @([IO.DriveInfo]::GetDrives() | Where-Object {
+    # Only local disks: IsReady on a mapped network drive whose server is gone can hang the console for a minute.
+    # A stick's DEPLOY partition is Removable, a USB SSD's is Fixed.
+    @([IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -in 'Removable', 'Fixed' } | Where-Object {
         # Images: a stick with its content; network-stick.json: a WinPE-only stick that loads it from the share.
         try { $_.IsReady -and $_.VolumeLabel -eq 'DEPLOY' -and ([IO.Directory]::Exists([IO.Path]::Combine($_.RootDirectory.FullName, 'Images')) -or
             [IO.File]::Exists([IO.Path]::Combine($_.RootDirectory.FullName, 'network-stick.json'))) } catch { $false }

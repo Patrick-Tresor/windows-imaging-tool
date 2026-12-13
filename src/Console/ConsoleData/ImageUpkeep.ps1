@@ -242,7 +242,7 @@ function Add-ImageServicingRecord {
         # file is new, so reading it again here would find history for another file and drop it.
         [AllowEmptyCollection()][object[]]$History
     )
-    $history = if ($PSBoundParameters.ContainsKey('History')) { @($History | Where-Object { $_ }) } else { @(Get-ImageServicingHistory -ImagePath $ImagePath) }
+    $history = @(if ($PSBoundParameters.ContainsKey('History')) { $History | Where-Object { $_ } } else { Get-ImageServicingHistory -ImagePath $ImagePath })
     if (-not $history -and $Captured -eq [datetime]::MinValue -and -not ($Results | Where-Object result -eq 'Installed')) {
         $Captured = (Get-Item -LiteralPath $ImagePath -ErrorAction Stop).LastWriteTime
     }

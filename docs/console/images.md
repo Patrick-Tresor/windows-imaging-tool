@@ -109,6 +109,12 @@ Place manual `.msu` and `.cab` files directly in `Updates`. Move unwanted files 
 starting. With the lookup on, a Windows cumulative update left in `Updates` (for example by an earlier
 update that failed) is left out with a warning in the log, because the catalog's update replaces it; delete it
 from the folder. A file with the same name as a downloaded one but different content still stops the job. For manual-only servicing, clear the lookup checkbox under **Advanced update sources**.
+An update an earlier job installed in every selected edition is not downloaded or added again; when nothing
+is left, the image is left as it is. The tool knows this from the image's update history
+(`Images\<name>.updates.json`), which belongs to that one image file: a new capture starts with no history (the old
+one goes into the replaced image's version folder), and history for a file replaced by hand is ignored. If the
+history is ever wrong, tick **Add updates again even if this image already has them** under **Advanced update sources**.
+
 Use the original filenames and one Windows cumulative update for the image's architecture.
 A standalone servicing stack update goes first, then Windows, then .NET.
 

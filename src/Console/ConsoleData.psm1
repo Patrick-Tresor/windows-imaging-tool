@@ -174,6 +174,20 @@ function Test-VirtualMachineModel {
     "$Maker $Model" -match '(?i)Virtual Machine|VMware|VirtualBox|\bKVM\b|QEMU'
 }
 
+function Get-FolderFileCount {
+    # Files under a folder that match -Pattern, at any depth. .NET enumeration: on a share it is several times faster
+    # than Get-ChildItem -Recurse, which made the Driver Library slow to open (2026-12-11 performance review).
+    param([Parameter(Mandatory)][string]$Folder, [string]$Pattern = '*')
+    try {
+        $n = 0
+        foreach ($f in [IO.Directory]::EnumerateFiles($Folder, $Pattern, [IO.SearchOption]::AllDirectories)) { $n++ }
+        $n
+    } catch {
+        # A folder it may not read: count what can be read, as before.
+        @(Get-ChildItem -LiteralPath $Folder -Filter $Pattern -Recurse -File -ErrorAction SilentlyContinue).Count
+    }
+}
+
 function Get-DriverCatalogRows {
     # Flattens catalog entries into uniform rows for a grid, with a status column showing whether the folder is populated.
     # A virtual machine row with no folder (the Microsoft Corporation Virtual Machine row older content roots were
@@ -185,8 +199,9 @@ function Get-DriverCatalogRows {
         $status = 'Inbox drivers only'
         if ($e.path) {
             $full = Join-ContentPath $ContentRoot "Drivers\$($e.path)"
-            $infs = @(Get-ChildItem -Path $full -Filter *.inf -Recurse -File -ErrorAction SilentlyContinue).Count
-            $status = if (-not (Test-Path $full)) { 'Missing folder' } elseif ($infs -eq 0) { 'No .inf files' } else { "$infs drivers" }
+            $there = [IO.Directory]::Exists($full)
+            $infs = if ($there) { Get-FolderFileCount -Folder $full -Pattern '*.inf' } else { 0 }
+            $status = if (-not $there) { 'Missing folder' } elseif ($infs -eq 0) { 'No .inf files' } else { "$infs drivers" }
         }
         [pscustomobject]@{
             Maker        = $e.maker

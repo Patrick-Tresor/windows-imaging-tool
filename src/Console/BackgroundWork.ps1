@@ -23,10 +23,28 @@ $script:consoleCallTimer.Add_Tick({
     if (-not $script:consoleCalls.Count) { $script:consoleCallTimer.Stop() }
 })
 
+# Runspaces kept open for the refreshes that repeat every few seconds (agents, Dashboard, USB sticks), so their
+# modules are imported once, not at every refresh. One call at a time per runspace: each refresh skips while its
+# previous call still runs.
+$script:consoleRunspaces = @{}
+function Get-ConsoleRunspace([Parameter(Mandatory)][string]$Name) {
+    $rs = $script:consoleRunspaces[$Name]
+    if (-not $rs -or $rs.RunspaceStateInfo.State -ne 'Opened') {
+        if ($rs) { try { $rs.Dispose() } catch { } }
+        $rs = [runspacefactory]::CreateRunspace()
+        $rs.Open()
+        $script:consoleRunspaces[$Name] = $rs
+    }
+    $rs
+}
+
 function Start-ConsoleCall {
     param([Parameter(Mandatory)][scriptblock]$Work, [object[]]$Arguments = @(),
-        [Parameter(Mandatory)][scriptblock]$Done, $Context)
+        [Parameter(Mandatory)][scriptblock]$Done, $Context,
+        # A runspace from Get-ConsoleRunspace: kept after the call (PowerShell.Dispose leaves a runspace it did not create).
+        [Management.Automation.Runspaces.Runspace]$Runspace)
     $ps = [powershell]::Create()
+    if ($Runspace) { $ps.Runspace = $Runspace }
     try {
         [void]$ps.AddScript($Work.ToString())
         foreach ($argument in $Arguments) { [void]$ps.AddArgument($argument) }
@@ -53,4 +71,6 @@ function Close-ConsoleCalls {
         if ($call.Handle.IsCompleted) { $call.PowerShell.Dispose() }
     }
     $script:consoleCalls.Clear()
+    foreach ($rs in @($script:consoleRunspaces.Values)) { try { $rs.Dispose() } catch { } }
+    $script:consoleRunspaces.Clear()
 }
