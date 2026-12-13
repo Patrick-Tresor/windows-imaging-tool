@@ -11,7 +11,8 @@ is unknown, the summary says that capacity was not checked.
 
 Tick the erase confirmation and click **Deploy**. Immediately before erasing, the tool
 checks the image index, available size information and the confirmed disk's identity and
-eligibility again. A missing or replaced target, an unverifiable index or insufficient space
+eligibility again (a disk that reports no ID and no serial number, such as some RAID/VMD volumes, is
+checked by its model, bus and size, with a warning in the log). A missing or replaced target, an unverifiable index or insufficient space
 stops deployment. The tool then wipes the confirmed disk, applies the image, injects the
 drivers, and reboots. BitLocker, if set, starts at first boot.
 While it works, a progress window shows the current step, a progress bar,

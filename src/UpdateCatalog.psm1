@@ -143,6 +143,37 @@ function Get-CheckpointPlan {
     }
 }
 
+function Select-ManualUpdatePackages {
+    <#
+    .SYNOPSIS
+        With Latest update on, which of the packages picked by hand (every file in the Updates folder) go with the
+        catalog's bundle. A Windows cumulative update (windows1x.0-kb...-x64*.msu, checkpoint KB5043080 included) or a
+        same-size copy of a file the catalog downloaded is left out: the catalog's newest update replaces it, and DISM refuses a
+        second one (Get-CheckpointPlan). Such a file is usually left over from an earlier update that failed
+        (2026-12-13 review). Servicing stack, .NET and other packages are kept.
+    .OUTPUTS
+        Keep: the paths to add. Skipped: the file names left out.
+    #>
+    param([AllowEmptyCollection()][string[]]$Paths = @(), [AllowEmptyCollection()][string[]]$CatalogFiles = @())
+    # A file with a catalog file's name but other content is ambiguous: kept, so the job refuses it (#285).
+    $sizeOf = { param($f) if ([IO.File]::Exists($f)) { [IO.FileInfo]::new($f).Length } else { [int64]-1 } }
+    $catalog = @{}
+    foreach ($c in @($CatalogFiles | Where-Object { $_ })) { $catalog[[IO.Path]::GetFileName($c).ToLowerInvariant()] = & $sizeOf $c }
+    $keep = @(); $skipped = @()
+    foreach ($p in @($Paths | Where-Object { $_ -and $_ -notin $CatalogFiles })) {
+        $name = [IO.Path]::GetFileName($p)
+        $key = $name.ToLowerInvariant()
+        if ($catalog.ContainsKey($key)) {
+            if ((& $sizeOf $p) -eq $catalog[$key]) { $skipped += $name } else { $keep += $p }
+            continue
+        }
+        $isCu = $name -match '(?i)^windows(10|11)\.0-kb\d+-(x64|amd64|arm64|x86)(?=[_.-]).*\.msu$' -and
+            $name -notmatch '(?i)(?:^|[-_.])(ndp\d*|dotnet|net|ssu)(?=[_.-])'
+        if ($isCu) { $skipped += $name } else { $keep += $p }
+    }
+    [pscustomobject]@{ Keep = $keep; Skipped = $skipped }
+}
+
 function Get-UpdateFileOrder {
     # Stable download order only. The catalog target determines which file DISM receives.
     param([AllowEmptyCollection()][string[]]$Names)
@@ -313,5 +344,5 @@ function Remove-AppliedUpdateFiles {
     [pscustomobject]@{ Deleted = $deleted; Failed = $failed }
 }
 
-Export-ModuleMember -Function Get-WindowsReleaseName, Get-CheckpointPlan, ConvertFrom-CatalogSearch, Select-LatestCumulativeUpdate, ConvertFrom-CatalogDownloadDialog,
+Export-ModuleMember -Function Get-WindowsReleaseName, Get-CheckpointPlan, Select-ManualUpdatePackages, ConvertFrom-CatalogSearch, Select-LatestCumulativeUpdate, ConvertFrom-CatalogDownloadDialog,
     Get-UpdateFileOrder, Find-LatestCumulativeUpdate, Save-LatestCumulativeUpdate, Get-SavedCumulativeUpdate, Remove-AppliedUpdateFiles

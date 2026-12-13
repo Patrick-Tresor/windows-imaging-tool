@@ -217,6 +217,14 @@ try {
     function Get-ImageAppliedSize { $script:appliedNow }
     $script:targetNow.UniqueId = 'disk-b'
     Assert-Throws { Install-DeployImage @install } '*identity*Nothing was erased*' 'apply: a disk swapped at the same number is rejected'
+    # No ID and no serial (some RAID/VMD volumes): the model name, bus and size decide.
+    $blank = [pscustomobject]@{ Number = 0; BusType = 'RAID'; Size = 64GB; UniqueId = ''; SerialNumber = ''; FriendlyName = 'Intel Raid 0 Volume'; Model = '' }
+    $blankInstall = @{ Answer = $install.Answer; DeployPlan = [pscustomobject]@{ TargetDisk = $blank; ImagePath = $applyPlan.ImagePath; ImageBytes = 20GB; RamBytes = 8GB }; Root = $tmp }
+    $script:targetNow = $blank.PSObject.Copy(); $script:targetNow.FriendlyName = 'Other Volume'
+    Assert-Throws { Install-DeployImage @blankInstall } '*identity*Nothing was erased*' 'apply: no ID or serial and another model is rejected'
+    $script:targetNow = $blank.PSObject.Copy(); $script:targetNow.FriendlyName = ''
+    $blankInstall.DeployPlan.TargetDisk = $script:targetNow.PSObject.Copy()
+    Assert-Throws { Install-DeployImage @blankInstall } '*identity*Nothing was erased*' 'apply: no ID, serial or model is rejected'
     $script:targetNow = $target.PSObject.Copy()
     $script:targetNow.BusType = 'USB'
     Assert-Throws { Install-DeployImage @install } '*internal target*' 'apply: the selected disk is now removable'
@@ -238,6 +246,11 @@ try {
     Install-DeployImage @install
     Assert-Equal @($script:native | Where-Object { $_ -like 'diskpart.exe*' }).Count 1 'apply: the confirmed disk is partitioned once'
     Assert-Equal @($script:native | Where-Object { $_ -like 'dism.exe /Apply-Image*' }).Count 1 'apply: the image is applied once'
+    $script:targetNow = $blank.PSObject.Copy()
+    $blankInstall.DeployPlan.TargetDisk = $blank
+    Reset-Records; $script:native.Clear()
+    Install-DeployImage @blankInstall
+    Assert-Equal "$(@($script:native | Where-Object { $_ -like 'diskpart.exe*' }).Count)|$(@(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*no ID or serial*Intel Raid 0 Volume*' }).Count)" '1|1' 'apply: no ID or serial but the same model, bus and size: deployed, with a warning'
 
     Reset-Records
     function Get-LanguagePackPlan { [pscustomobject]@{ Missing = @('fr-CA'); Packs = @() } }

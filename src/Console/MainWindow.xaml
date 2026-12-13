@@ -91,7 +91,7 @@
     </Border>
     <TabControl x:Name="Tabs" Margin="0" Padding="0" Style="{StaticResource PageTabs}">
       <TabControl.Resources>
-        <!-- The side bar picks the page, so the tab headers stay hidden (Ctrl+Tab still switches pages). -->
+        <!-- The top menu picks the page, so the tab headers stay hidden (Ctrl+Tab still switches pages). -->
         <Style TargetType="TabItem">
           <Setter Property="Visibility" Value="Collapsed"/>
         </Style>

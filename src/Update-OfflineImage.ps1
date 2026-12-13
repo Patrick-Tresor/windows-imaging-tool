@@ -170,7 +170,10 @@ try {
             Write-DeployLog "$(if ($fromCatalog) { 'Latest' } else { "Catalog unreachable: using the last downloaded ($($latest.Saved))" }) cumulative update for build ${build}: $(if ($latest.Title) { $latest.Title } else { $latest.Kb })"
             # Standalone servicing stack updates must precede the catalog bundle.
             # Only drop an exact repeat. Equal filenames in different folders are checked below.
-            $manual = @($PackagePath | Where-Object { $_ -notin $latest.Files })
+            # A Windows cumulative update left in Updates (an earlier failed update) is replaced by the catalog's.
+            $pick = Select-ManualUpdatePackages -Paths @($PackagePath) -CatalogFiles @($latest.Files)
+            if ($pick.Skipped) { Write-DeployLog "Left out, the catalog's $($latest.Kb) replaces them (delete them from ${updatesDir}): $($pick.Skipped -join ', ')" -Level WARN }
+            $manual = @($pick.Keep)
             $stack = @($manual | Where-Object { [IO.Path]::GetFileName($_) -match '(^|[-_.])ssu([-_.]|$)' })
             $PackagePath = $stack + @($latest.Files) + @($manual | Where-Object { $_ -notin $stack })
             if ($fromCatalog) { Complete-BuildStep 'download' -Detail $latest.Kb }
