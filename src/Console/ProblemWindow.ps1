@@ -35,6 +35,7 @@ function Get-ProblemVerdictView {
         'Failed'   { [pscustomobject]@{ Tone = 'Error';   Text = 'Failed' } }
         'Warnings' { [pscustomobject]@{ Tone = 'Warning'; Text = 'Finished with warnings' } }
         'Ok'       { [pscustomobject]@{ Tone = 'Success'; Text = 'No problems' } }
+        'Running'  { [pscustomobject]@{ Tone = '';        Text = 'Still running' } }
         default    { [pscustomobject]@{ Tone = '';        Text = 'No log yet' } }
     }
 }
@@ -49,8 +50,8 @@ function Show-LogReport {
         the caller has it.
     #>
     param($Owner, [string]$Path, [string]$Title = 'What happened', [string]$Noun = 'job',
-        [switch]$Failed, [string]$FailedStep, [string]$ErrorMessage)
-    $report = Get-LogProblems -Path $Path -Noun $Noun -Failed:$Failed -FailedStep $FailedStep -ErrorMessage $ErrorMessage
+        [switch]$Failed, [string]$FailedStep, [string]$ErrorMessage, [switch]$Running)
+    $report = Get-LogProblems -Path $Path -Noun $Noun -Failed:$Failed -FailedStep $FailedStep -ErrorMessage $ErrorMessage -Running:$Running
     Show-ProblemWindow -Owner $Owner -Report $report -Title $Title
 }
 
@@ -83,7 +84,7 @@ function New-ProblemWindow {
     # No problem line: the end of the log says what it was doing (a run that stopped), or that it went fine.
     if (-not @($Report.Problems).Count -and @($Report.LastLines).Count) {
         $c.PnlLastLines.Visibility = 'Visible'
-        $c.TxtLastLinesHeading.Text = if ($Report.Verdict -eq 'Ok') { 'How it ended' } else { 'The last thing it did' }
+        $c.TxtLastLinesHeading.Text = switch ($Report.Verdict) { 'Ok' { 'How it ended' } 'Running' { 'What it is doing now' } default { 'The last thing it did' } }
         $c.TxtLastLines.Text = @($Report.LastLines) -join [Environment]::NewLine
     }
     $c.BtnOpenLog.IsEnabled = [bool]($Report.Path -and (Test-Path -LiteralPath $Report.Path))

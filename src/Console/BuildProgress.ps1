@@ -209,7 +209,8 @@ function Show-JobProblems {
     $owner = if ($Ctx.Window -and $Ctx.Window.IsVisible) { $Ctx.Window } else { $script:window }
     $noun = switch ("$($Ctx.Noun)") { '' { 'job' } 'build' { 'build' } default { "$($Ctx.Noun)" } }
     Show-LogReport -Owner $owner -Path $Ctx.LogPath -Title "$($Ctx.View.Title)" -Noun $noun `
-        -Failed:("$($Ctx.View.SummaryState)" -eq 'error') -FailedStep $(if ($failedRow) { "$($failedRow.Name)" } else { '' }) -ErrorMessage $err
+        -Failed:("$($Ctx.View.SummaryState)" -eq 'error') -FailedStep $(if ($failedRow) { "$($failedRow.Name)" } else { '' }) -ErrorMessage $err `
+        -Running:([bool]($Ctx.Timer -and $Ctx.Timer.IsEnabled))
 }
 
 function Remove-ProgressJob {

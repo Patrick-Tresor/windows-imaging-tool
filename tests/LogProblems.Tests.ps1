@@ -163,4 +163,20 @@ if (-not $onWindows) {
     } finally { $wf.Dispose() }
 }
 
+# A job still running: never "went fine" (Patrick, 2026-12-13: an update at 96% said it went fine), and DISM's bar
+# redraws are not "what it did".
+$runLines = @('2026-12-13 06:55:44 [INFO] > dism.exe /Image:C:\M /Add-Package /PackagePath:E:\Updates\windows11.0-kb5143899-x64_d866.msu',
+    '  [===========================96.0%======================    ]', '  [===========================96.3%======================    ]')
+$run = Get-LogProblems -Lines $runLines -Noun 'update' -Running
+Assert-Equal "$($run.Verdict)|$($run.Headline)" 'Running|The update is still running: no problems so far.' 'running job: still running, not went fine'
+Assert-Equal (@($run.LastLines).Count) 1 'running job: progress bar redraws are left out of the last lines'
+$bar = Get-LogProblems -Lines $runLines -Noun 'update'
+Assert-Equal $bar.Verdict 'Ok' 'a finished job with no problem still went fine'
+$upd = Get-Content -Raw (Join-Path $repo 'src/Update-OfflineImage.ps1')
+$plainDism = @(($upd -split "`n") | Where-Object { $_ -match "Invoke-Native\s+(-FilePath\s+)?'?dism" -and $_ -notmatch '/Discard' })
+Assert-Equal "$($plainDism.Count)|$($upd -match '& \$live')" '0|True' 'Update-OfflineImage: every DISM run but the discard shows its percent live'
+Assert-Equal ($upd -match 'Copy-ImageFileLive -Source') $true 'Update-OfflineImage: the copy to the work folder shows its progress'
+$bp = Get-Content -Raw (Join-Path $repo 'src/Console/BuildProgress.ps1')
+Assert-Equal ($bp -match '-Running:\(\[bool\]\(\$Ctx\.Timer') $true 'What happened on a running job says it is still running'
+
 Complete-Tests

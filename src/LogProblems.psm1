@@ -200,7 +200,7 @@ function Get-LogProblems {
     .DESCRIPTION
         -Path or -Lines gives the log. -Failed / -FailedStep / -ErrorMessage come from the job itself (the Progress
         window knows it failed and where, even when the log says little). Returns:
-          Verdict   Failed | Warnings | Ok | NoLog
+          Verdict   Failed | Running | Warnings | Ok | NoLog
           Headline  one plain sentence
           Problems  items: Severity, Title, Message, Cause, Fix, Time, Count, Lines (the log lines around it)
           LastLines the end of the log (shown when nothing in it looks like a problem)
@@ -209,7 +209,9 @@ function Get-LogProblems {
         in the order they happened; at most -MaxProblems items.
     #>
     param([string]$Path, [string[]]$Lines, [switch]$Failed, [string]$FailedStep, [string]$ErrorMessage,
-        [string]$Noun = 'job', [int]$MaxProblems = 12, [int]$ContextLines = 6)
+        [string]$Noun = 'job', [int]$MaxProblems = 12, [int]$ContextLines = 6,
+        # The job still runs: no "went fine" before it ended (Patrick, 2026-12-13: an update at 96% said it went fine).
+        [switch]$Running)
     if (-not $PSBoundParameters.ContainsKey('Lines')) { $Lines = Read-LogLines -Path $Path }
     $all = @($Lines | ForEach-Object { "$_" })
     while ($all.Count -and -not $all[-1].Trim()) { $all = @($all | Select-Object -First ($all.Count - 1)) }
@@ -265,10 +267,12 @@ function Get-LogProblems {
         $errors = @($last) + @($errors | Select-Object -First ($errors.Count - 1))
     }
     $problems = @(@($errors) + @($warnings) | Select-Object -First $MaxProblems)
-    $tail = @($all | Where-Object { $_.Trim() } | Select-Object -Last 15)
+    # Not DISM's progress bar redraws ("[=====  96.3%  ]"): the lines that say what it did.
+    $tail = @($all | Where-Object { $_.Trim() -and $_ -notmatch '^\s*\[[=\s]*\d{1,3}(?:[.,]\d+)?\s?%[=\s]*\]\s*$' } | Select-Object -Last 15)
 
     $verdict = if (-not $all.Count -and -not $failedRun) { 'NoLog' }
                elseif ($failedRun -or $errors.Count) { 'Failed' }
+               elseif ($Running) { 'Running' }
                elseif ($warnings.Count) { 'Warnings' }
                else { 'Ok' }
     $headline = switch ($verdict) {
@@ -278,6 +282,7 @@ function Get-LogProblems {
             if ($errors.Count) { "The $Noun failed$where. $($errors[0].Title)." }
             else { "The $Noun stopped before the end$where. The log does not say why; its last lines are below." }
         }
+        'Running'  { "The $Noun is still running$(if ($warnings.Count) { " ($($warnings.Count) warning$(if ($warnings.Count -ne 1) { 's' }) so far)" } else { ': no problems so far' })." }
         'Warnings' { "The $Noun finished with $($warnings.Count) warning$(if ($warnings.Count -ne 1) { 's' })." }
         default    { "No problems found: the $Noun went fine." }
     }
