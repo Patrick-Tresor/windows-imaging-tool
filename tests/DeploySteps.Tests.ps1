@@ -118,6 +118,24 @@ try {
         Assert-Equal ($recovered.TargetDisks.Number -join ',') '1,2' 'plan: after loading the driver the wizard gets all targets, excluding the image disk'
         Assert-Equal $recovered.TargetDisk.Number 2 'plan: the newly visible NVMe disk is the default'
     }
+    # Two internal disks that look the same (no ID or serial): the plan names them, so the wizard makes the operator pick.
+    & {
+        function Get-Disk {
+            [pscustomobject]@{ Number = 0; FriendlyName = 'Intel Raid 0 Volume'; Model = ''; BusType = 'RAID'; Size = 512GB; UniqueId = ''; SerialNumber = '' }
+            [pscustomobject]@{ Number = 1; FriendlyName = 'Intel Raid 0 Volume'; Model = ''; BusType = 'RAID'; Size = 512GB; UniqueId = ''; SerialNumber = '' }
+        }
+        function Get-CimInstance { [pscustomobject]@{ TotalPhysicalMemory = 8GB } }
+        function Get-ImageAppliedSize { 20GB }
+        function Resolve-DriverPack { [pscustomobject]@{ FullPath = $null } }
+        function Get-AppPackNames { }
+        function Get-PcSerial { 'ABC1234' }
+        function Get-WmiNamingValue { }
+        function Resolve-ComputerName { 'LAB-01' }
+        Reset-Records
+        $twins = Get-DeployPlan -Root $root -Answer $workgroup.PSObject.Copy() -Hardware $hw -ChoosingDisk
+        Assert-Equal (@($twins.SameLookingDisks).Number -join ',') '0,1' 'plan: disks that look the same are named in the plan'
+        Assert-Equal @(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*Disks 0 and 1 look the same*' }).Count 1 'plan: and logged'
+    }
     $script:PeDriversLoaded = $false
     $script:ImageSizes = @{}
     $script:DiskNotes = @{}
@@ -213,7 +231,8 @@ try {
     Set-Content -LiteralPath $applyPlan.ImagePath -Value 'mock image'
     $script:targetNow = $target.PSObject.Copy()
     $script:appliedNow = 20GB
-    function Get-Disk { param($Number) $script:targetNow }
+    $script:disksNow = $null
+    function Get-Disk { param($Number) if ($script:disksNow) { $script:disksNow } else { $script:targetNow } }
     function Get-ImageAppliedSize { $script:appliedNow }
     $script:targetNow.UniqueId = 'disk-b'
     Assert-Throws { Install-DeployImage @install } '*identity*Nothing was erased*' 'apply: a disk swapped at the same number is rejected'
@@ -251,6 +270,18 @@ try {
     Reset-Records; $script:native.Clear()
     Install-DeployImage @blankInstall
     Assert-Equal "$(@($script:native | Where-Object { $_ -like 'diskpart.exe*' }).Count)|$(@(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*no ID or serial*Intel Raid 0 Volume*' }).Count)" '1|1' 'apply: no ID or serial but the same model, bus and size: deployed, with a warning'
+    # Two disks with no ID or serial and the same model, bus and size (2026-12-13 list, item 4): never guessed.
+    $twin = $blank.PSObject.Copy(); $twin.Number = 1
+    $script:disksNow = @($blank.PSObject.Copy(), $twin)
+    Reset-Records; $script:native.Clear()
+    Assert-Throws { Install-DeployImage @blankInstall } 'Disks 0 and 1 look the same. Nothing was erased: pick the disk in the wizard.' 'apply: look-alike disks not picked by the operator stop before the erase'
+    Assert-Equal $script:native.Count 0 'apply: no diskpart for look-alike disks'
+    $picked = $install.Answer.PSObject.Copy(); $picked | Add-Member -NotePropertyName DiskPicked -NotePropertyValue $true -Force
+    $pickedInstall = @{ Answer = $picked; DeployPlan = $blankInstall.DeployPlan; Root = $tmp }
+    Reset-Records; $script:native.Clear()
+    Install-DeployImage @pickedInstall
+    Assert-Equal "$(@($script:native | Where-Object { $_ -like 'diskpart.exe*' }).Count)|$(@(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*picked by the operator among disks that look the same (1)*' }).Count)" '1|1' 'apply: a look-alike disk the operator picked is deployed, with a warning'
+    $script:disksNow = $null
 
     Reset-Records
     function Get-LanguagePackPlan { [pscustomobject]@{ Missing = @('fr-CA'); Packs = @() } }

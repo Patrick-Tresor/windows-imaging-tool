@@ -114,6 +114,14 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
     }
     $Answer.DiskNumber = $target.Disk.Number
     $script:DiskNotes[$Answer.Name] = $target.Reason
+    # Two or more internal disks with no ID or serial and the same model, bus and size can't be told apart: never
+    # guess, the operator picks in the wizard (2026-12-13 list, item 4). Assert-DeployTarget refuses an unpicked one.
+    $lookalikes = @(Get-DiskLookalikes -Disk $target.Disk -Disks @($target.Choices))
+    $sameLooking = @(if ($lookalikes) { @($target.Disk) + $lookalikes | Sort-Object Number })
+    if ($sameLooking -and $script:DiskNotes["$($Answer.Name)|same"] -ne "$($sameLooking.Number)") {
+        $script:DiskNotes["$($Answer.Name)|same"] = "$($sameLooking.Number)"
+        Write-DeployLog (Format-SameLookingDisks -Disks $sameLooking) -Level WARN
+    }
 
     # Hardware check before anything is erased: the disk must hold the image; little memory or room only warns.
     # No TPM or other Windows 11 check (Patrick, 2026-11-22).
@@ -156,6 +164,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
     [pscustomobject]@{
         TargetDisk    = $target.Disk
         TargetDisks   = $target.Choices
+        SameLookingDisks = $sameLooking
         ImageBytes    = $script:ImageSizes[$sizeKey]
         RamBytes      = $script:RamBytes
         ImagePath     = $imagePath
@@ -186,26 +195,27 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
         throw 'The selected image size can no longer be verified. Nothing was erased.'
     }
     $exclude = @(Get-ContentDiskNumber $Root -Verify; Get-ContentDiskNumber $path -Verify)
-    $current = @(Select-TargetDisks -Disks @(Get-Disk -Number $number -ErrorAction Stop) -Exclude $exclude)
+    $all = @(Get-Disk -ErrorAction Stop)
+    $current = @(Select-TargetDisks -Disks @($all | Where-Object { $_ -and $_.Number -eq $number }) -Exclude $exclude)
     if ($current.Count -ne 1 -or $current[0].Number -ne $number -or $current[0].IsOffline -or $current[0].IsReadOnly) {
         throw "Disk $number is missing or no longer a writable internal target. Nothing was erased."
     }
     $disk = $current[0]
-    $id = "$($expected.UniqueId)".Trim()
-    $serial = "$($expected.SerialNumber)".Trim()
-    if (-not $id -and -not $serial) {
-        # Some RAID/VMD volumes report neither an ID nor a serial number: the model name, with the bus and size
-        # checked below, is then what tells it from another disk (2026-12-13 review).
-        $model = "$($expected.FriendlyName)|$($expected.Model)".Trim('|', ' ')
-        if (-not $model -or $model -ne "$($disk.FriendlyName)|$($disk.Model)".Trim('|', ' ')) {
-            throw "Disk $number changed or its identity could not be verified. Nothing was erased."
-        }
-        Write-DeployLog "Disk $number reports no ID or serial number: checked by its model ($model), bus and size instead" -Level WARN
-    }
-    if (($id -and $id -ne "$($disk.UniqueId)".Trim()) -or
-        ($serial -and $serial -ne "$($disk.SerialNumber)".Trim()) -or
-        $disk.BusType -ne $expected.BusType -or $disk.Size -ne $expected.Size) {
+    # Some RAID/VMD volumes report neither an ID nor a serial number: the model name, bus and size then tell it from
+    # another disk (Test-SameDisk, 2026-12-13 review).
+    if (Test-SameDisk -Expected $expected -Current $disk) {
         throw "Disk $number changed or its identity could not be verified. Nothing was erased."
+    }
+    if (-not (Test-DiskHasId $expected)) {
+        # Another internal disk that looks the same: only a disk the operator picked in the wizard is erased.
+        $lookalikes = @(Get-DiskLookalikes -Disk $expected -Disks @(Select-TargetDisks -Disks $all))
+        $picked = $Answer.PSObject.Properties['DiskPicked'] -and $Answer.DiskPicked
+        if ($lookalikes -and -not $picked) {
+            Write-DeployLog (Format-SameLookingDisks -Disks (@($disk) + $lookalikes)) -Level ERROR
+            throw "Disks $(@(@($disk) + $lookalikes | Sort-Object Number | ForEach-Object Number) -join ' and ') look the same. Nothing was erased: pick the disk in the wizard."
+        }
+        $how = if ($lookalikes) { "picked by the operator among disks that look the same ($(@($lookalikes.Number) -join ', '))" } else { 'checked by its model, bus and size instead' }
+        Write-DeployLog "Disk $number reports no ID or serial number ($(Get-DiskModelKey $expected)): $how" -Level WARN
     }
     $check = Get-DeployHardwareCheck -DiskBytes $disk.Size -ImageBytes $imageBytes -RamBytes $DeployPlan.RamBytes
     if ($check.Stop) { throw $check.Stop }

@@ -50,6 +50,29 @@ Assert-Equal $wiz.DiskBox.SelectedIndex 1 'the requested target is selected even
 Assert-Equal $wiz.DiskBox.Items[$wiz.DiskBox.SelectedIndex] (Format-DiskChoice $sata) 'the picker and disk objects have the same order'
 Assert-Equal $wiz.EraseDisks.Text ($wiz.DiskBox.Items -join [Environment]::NewLine) 'the maintenance confirmation names the same disks'
 
+# Disks with no ID or serial and the same model, bus and size can't be told apart (2026-12-13 list, item 4).
+$raidA = [pscustomobject]@{ Number = 1; FriendlyName = 'Intel Raid 0 Volume'; Model = ''; BusType = 'RAID'; Size = 512GB; UniqueId = ''; SerialNumber = '' }
+$raidB = [pscustomobject]@{ Number = 2; FriendlyName = 'Intel Raid 0 Volume'; Model = ''; BusType = 'RAID'; Size = 512GB; UniqueId = ''; SerialNumber = '' }
+$raidC = [pscustomobject]@{ Number = 3; FriendlyName = 'Intel Raid 0 Volume'; Model = ''; BusType = 'RAID'; Size = 256GB; UniqueId = ''; SerialNumber = '' }
+Assert-Equal (@(Get-DiskLookalikes -Disk $raidA -Disks $raidA, $raidB, $raidC, $stick).Number -join ',') '2' 'look-alikes: same model, bus and size, no ID or serial'
+$raidSerial = $raidA.PSObject.Copy(); $raidSerial.SerialNumber = 'S123'
+Assert-Equal @(Get-DiskLookalikes -Disk $raidSerial -Disks $raidSerial, $raidB).Count 0 'look-alikes: none for a disk with a serial number'
+Assert-Equal (Test-SameDisk -Expected $raidA -Current $raidA.PSObject.Copy()) $null 'same disk: same model, bus and size with no ID'
+$moved = $raidA.PSObject.Copy(); $moved.Size = 256GB
+Assert-Equal (Test-SameDisk -Expected $raidA -Current $moved) 'identity' 'same disk: another size is another disk'
+$ssdNew = $ssd.PSObject.Copy(); $ssdNew | Add-Member -NotePropertyName UniqueId -NotePropertyValue 'other' -Force
+$ssdOld = $ssd.PSObject.Copy(); $ssdOld | Add-Member -NotePropertyName UniqueId -NotePropertyValue 'first' -Force
+Assert-Equal (Test-SameDisk -Expected $ssdOld -Current $ssdNew) 'identity' 'same disk: another UniqueId is another disk'
+Assert-Equal (Test-SameDisk -Expected $ssdOld -Current $null) 'missing' 'same disk: a disk that is gone'
+Assert-Equal ((Format-SameLookingDisks -Disks $raidB, $raidA) -like 'Disks 1 and 2 look the same (Intel Raid 0 Volume, 512 GB, RAID)*pick*') $true 'the notice names the disks, model, size and bus'
+$twins = [pscustomobject]@{ Disk = $raidA; Choices = @($raidA, $raidB) }
+& (Get-Module DeployWizard) { param($w, $target) Set-WizardDiskChoices -Wiz $w -Disks $target.Choices -Requested $target.Disk.Number -NoDefault } $wiz $twins
+Assert-Equal "$($wiz.DiskBox.Items.Count)|$($wiz.DiskBox.SelectedIndex)|$($wiz.DiskBox.Visible)" '2|-1|True' 'look-alike disks: none preselected, the operator must pick'
+Assert-Equal ($wiz.DiskLabel.Text -like '*look the same*pick*') $true 'look-alike disks: the label asks to pick'
+$wizSource = Get-Content -Raw (Join-Path $repo 'src/DeployWizard.psm1')
+Assert-Equal ($wizSource -match 'Add-Member -NotePropertyName DiskPicked -NotePropertyValue \$true') $true 'the wizard marks the disk as picked by the operator'
+Assert-Equal ($wizSource -match '-NoDefault:\$sameLooking') $true 'the wizard preselects no disk when the plan has look-alike disks'
+
 # Applications: answer file's in its order and ticked, then the rest of the library sorted and unticked.
 $choices = @(Get-AppChoices -Selected 'Office', 'Zoom' -Available 'Zoom', 'Adobe-Reader', 'Office', '7-Zip')
 Assert-Equal (($choices | ForEach-Object { "$($_.Name)=$($_.Checked)" }) -join ',') 'Office=True,Zoom=True,7-Zip=False,Adobe-Reader=False' 'app choices keep order and tick the answer file''s'

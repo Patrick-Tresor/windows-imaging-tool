@@ -330,6 +330,62 @@ function Get-TargetDisks {
     Select-TargetDisks -Disks @(Get-Disk) -Exclude $Exclude
 }
 
+function Get-DiskModelKey {
+    # The disk's model name (FriendlyName and Model), what tells a disk with no ID or serial number from another.
+    param([Parameter(Mandatory)]$Disk)
+    "$($Disk.FriendlyName)|$($Disk.Model)".Trim('|', ' ')
+}
+
+function Test-DiskHasId {
+    # Whether the disk reports a UniqueId or a serial number (some RAID/VMD volumes report neither).
+    param([Parameter(Mandatory)]$Disk)
+    [bool]("$($Disk.UniqueId)".Trim() -or "$($Disk.SerialNumber)".Trim())
+}
+
+function Get-DiskLookalikes {
+    <#
+    .SYNOPSIS
+        The other internal disks that can't be told from -Disk when it reports no ID and no serial number: same
+        model name, bus and size (2026-12-13 list, item 4). Empty when -Disk has an ID or a serial number. Two such
+        disks can swap numbers between a restart and the next, so the tool never guesses: the operator picks.
+    #>
+    param([Parameter(Mandatory)]$Disk, [object[]]$Disks = @())
+    if (Test-DiskHasId $Disk) { return @() }
+    $model = Get-DiskModelKey $Disk
+    @($Disks | Where-Object {
+        $_ -and $_.Number -ne $Disk.Number -and "$($_.BusType)" -notin $script:RemovableBus -and
+        (Get-DiskModelKey $_) -eq $model -and "$($_.BusType)" -eq "$($Disk.BusType)" -and $_.Size -eq $Disk.Size
+    } | Sort-Object Number)
+}
+
+function Test-SameDisk {
+    <#
+    .SYNOPSIS
+        $null when -Current is still the disk -Expected describes (the one the operator confirmed), else a short reason.
+        By UniqueId and serial number; a disk that reports neither is checked by its model name. The bus and size must
+        match in every case. Used before diskpart for a deploy and before Erase this PC.
+    #>
+    param($Expected, $Current)
+    if (-not $Expected -or -not $Current) { return 'missing' }
+    $id = "$($Expected.UniqueId)".Trim()
+    $serial = "$($Expected.SerialNumber)".Trim()
+    if (-not $id -and -not $serial) {
+        $model = Get-DiskModelKey $Expected
+        if (-not $model -or $model -ne (Get-DiskModelKey $Current)) { return 'identity' }
+    }
+    if (($id -and $id -ne "$($Current.UniqueId)".Trim()) -or ($serial -and $serial -ne "$($Current.SerialNumber)".Trim())) { return 'identity' }
+    if ("$($Current.BusType)" -ne "$($Expected.BusType)" -or $Current.Size -ne $Expected.Size) { return 'identity' }
+    $null
+}
+
+function Format-SameLookingDisks {
+    # One line for the wizard and the log: which disks look the same and why the operator must pick.
+    param([Parameter(Mandatory)][object[]]$Disks)
+    $numbers = @($Disks | Sort-Object Number | ForEach-Object Number)
+    $first = $Disks[0]
+    'Disks {0} look the same ({1}, {2:N0} GB, {3}) and report no serial number: pick the disk to erase.' -f (($numbers -join ' and ')), (Get-DiskModelKey $first), ($first.Size / 1GB), $first.BusType
+}
+
 function Resolve-TargetDisk {
     <#
     .SYNOPSIS
@@ -370,12 +426,15 @@ function Resolve-TargetDisk {
 function Set-WizardDiskChoices {
     # The initial inventory can be empty until the answer file loads a storage driver.
     # Keep the labels, dropdown and maintenance list in sync with the actual disk objects.
-    param($Wiz, [object[]]$Disks, [int]$Requested = -1)
+    # -NoDefault: no disk is preselected, so the operator must pick one (disks that look the same, Get-DiskLookalikes).
+    param($Wiz, [object[]]$Disks, [int]$Requested = -1, [switch]$NoDefault)
     $Wiz.Disks = $Disks
     $Wiz.DiskBox.Items.Clear()
     $names = @(foreach ($disk in $Disks) { Format-DiskChoice $disk })
     foreach ($name in $names) { [void]$Wiz.DiskBox.Items.Add($name) }
-    if ($names.Count) {
+    if ($names.Count -and $NoDefault) {
+        $Wiz.DiskBox.SelectedIndex = -1
+    } elseif ($names.Count) {
         $Wiz.DiskBox.SelectedIndex = 0
         for ($i = 0; $i -lt $Disks.Count; $i++) {
             if ($Disks[$i].Number -eq $Requested) { $Wiz.DiskBox.SelectedIndex = $i; break }
@@ -383,7 +442,9 @@ function Set-WizardDiskChoices {
     }
     $Wiz.OneDisk = $names.Count -eq 1
     $Wiz.DiskText.Text = if ($Wiz.OneDisk) { $names[0] } else { '' }
-    $Wiz.DiskLabel.Text = if ($Wiz.OneDisk) { 'Windows is installed on this disk, which is erased' } else { 'Disk to erase and install Windows on' }
+    $Wiz.DiskLabel.Text = if ($Wiz.OneDisk) { 'Windows is installed on this disk, which is erased' }
+                          elseif ($NoDefault) { 'These disks look the same: pick the one to erase and install Windows on' }
+                          else { 'Disk to erase and install Windows on' }
     $Wiz.DiskBox.Visible = -not $Wiz.OneDisk
     $Wiz.DiskText.Visible = $Wiz.OneDisk
     $Wiz.EraseDisks.Text = $names -join [Environment]::NewLine
@@ -620,7 +681,9 @@ function Show-DeployWizard {
         $w.OuLabel.Visible = $isDomain; $w.OuBox.Visible = $isDomain; $w.IsDomain = $isDomain
         $w.OuBox.Text = "$($a.OrganizationalUnit)"
         if ($w.Plan.PSObject.Properties['TargetDisks']) { $w.Disks = $w.Plan.TargetDisks }
-        Set-WizardDiskChoices -Wiz $w -Disks $w.Disks -Requested $a.DiskNumber
+        # Disks that can't be told apart: none preselected, the operator picks (2026-12-13 list, item 4).
+        $sameLooking = $w.Plan.PSObject.Properties['SameLookingDisks'] -and @($w.Plan.SameLookingDisks).Count
+        Set-WizardDiskChoices -Wiz $w -Disks $w.Disks -Requested $a.DiskNumber -NoDefault:$sameLooking
         if (-not $w.Disks) { throw 'This PC has no internal disk that Windows can be installed on.' }
         $w.Apps.Items.Clear()
         foreach ($c in Get-AppChoices -Selected $a.Applications -Available $w.Plan.AvailableApps) {
@@ -636,6 +699,8 @@ function Show-DeployWizard {
         $w.Disk = $w.Disks[$w.DiskBox.SelectedIndex]
         $a = $w.Answer.PSObject.Copy()
         $a.DiskNumber = $w.Disk.Number
+        # Picked here by the operator: Assert-DeployTarget then accepts a disk that looks like another one.
+        $a | Add-Member -NotePropertyName DiskPicked -NotePropertyValue $true -Force
         $a.OrganizationalUnit = $w.OuBox.Text.Trim()
         if ($w.CustomizeApps.Checked) { $a.Applications = @($w.Apps.CheckedItems | ForEach-Object { "$_" }) }
         $lines = @(Get-DeploySummary -Answer $a -Plan $w.Plan -ComputerName $w.NameBox.Text.Trim() -Disk $w.Disk -Applications $a.Applications)
@@ -1012,5 +1077,5 @@ function Copy-DeployLogs {
     [pscustomobject]@{ Path = $folder; Count = $count }
 }
 
-Export-ModuleMember -Function Get-DeploySteps, Get-DeployWizardStepIndexes, New-DeploySidebar, Set-SummaryRows, Update-SummaryLayout, Set-FullScreen, Set-FittingFont, Get-TextHeight, Set-FittedHeight, Set-FittedButton, Set-StackLayout, Set-ButtonRow, Update-DeployWizardLayout, Get-WizardErrorText, Set-DeploySidebarStep, Format-DiskChoice, Select-TargetDisks, Get-TargetDisks, Resolve-TargetDisk, Get-AppChoices, Get-DeploySummary,
+Export-ModuleMember -Function Get-DeploySteps, Get-DeployWizardStepIndexes, New-DeploySidebar, Set-SummaryRows, Update-SummaryLayout, Set-FullScreen, Set-FittingFont, Get-TextHeight, Set-FittedHeight, Set-FittedButton, Set-StackLayout, Set-ButtonRow, Update-DeployWizardLayout, Get-WizardErrorText, Set-DeploySidebarStep, Format-DiskChoice, Select-TargetDisks, Get-TargetDisks, Get-DiskModelKey, Test-DiskHasId, Get-DiskLookalikes, Test-SameDisk, Format-SameLookingDisks, Resolve-TargetDisk, Get-AppChoices, Get-DeploySummary,
     Show-DeployWizard, Show-PasswordPrompt, Get-ThemeColor, Get-LogoImage, New-WinPEWallpaper, Set-ThemeButton, Set-ModernLook, Set-SecretRows, Get-LogCopyTarget, Copy-DeployLogs

@@ -162,6 +162,15 @@ try {
         if ($NoPrompt) { $confirmed = $true }
         elseif (($answer.Mode -eq 'Unattended' -and -not $unstarted -and -not $needsPasswords) -or $job) {
             $deployPlan = & $preparePlan $answer
+            if (@($deployPlan.SameLookingDisks).Count -and -not $job) {
+                # Disks that can't be told apart: no countdown, the operator picks the disk in the wizard (item 4,
+                # 2026-12-13). A reimage job has nobody to ask: Assert-DeployTarget stops it before the erase.
+                Write-DeployLog 'Disks that look the same: opening the wizard instead of the countdown, so the operator picks the disk' -Level WARN
+                if (-not $wizardNotice) { $wizardNotice = Format-SameLookingDisks -Disks @($deployPlan.SameLookingDisks) }
+                $deployPlan = $null
+            }
+        }
+        if ($deployPlan -and -not $confirmed) {
             $name = if ($ComputerName) { $ComputerName } else { $deployPlan.DefaultName }
             Write-Host ''
             Get-DeploySummary -Answer $answer -Plan $deployPlan -ComputerName $name -Disk $deployPlan.TargetDisk -Applications $answer.Applications |

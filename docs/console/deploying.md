@@ -12,7 +12,10 @@ is unknown, the summary says that capacity was not checked.
 Tick the erase confirmation and click **Deploy**. Immediately before erasing, the tool
 checks the image index, available size information and the confirmed disk's identity and
 eligibility again (a disk that reports no ID and no serial number, such as some RAID/VMD volumes, is
-checked by its model, bus and size, with a warning in the log). A missing or replaced target, an unverifiable index or insufficient space
+checked by its model, bus and size, with a warning in the log). When two or more internal disks report no ID and
+no serial number and have the same model, bus and size, the tool can't tell them apart and never guesses: the wizard
+preselects none of them and asks you to pick (an `Unattended` answer file opens the wizard instead of counting down,
+and a reimage from the console stops before erasing). A missing or replaced target, an unverifiable index or insufficient space
 stops deployment. The tool then wipes the confirmed disk, applies the image, injects the
 drivers, and reboots. BitLocker, if set, starts at first boot.
 While it works, a progress window shows the current step, a progress bar,
