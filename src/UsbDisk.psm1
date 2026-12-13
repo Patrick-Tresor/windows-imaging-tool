@@ -1,27 +1,60 @@
 # Prepares the USB stick New-DeploymentMedia.ps1 -Target Usb writes to. PowerShell 5.1 compatible.
 
-# A disk of this size or more is never a stick: a big external drive or an internal disk, so it is never listed or erased.
-$script:MaxUsbStickBytes = 150GB
+# A USB stick is told from an external hard drive or SSD by what the device itself reports, not by its size:
+# a flash stick reports removable media (Win32_DiskDrive MediaType 'Removable Media'); a USB hard drive or SSD
+# reports 'External hard disk media' (fixed). A fixed USB disk is only used when it is empty (no partitions, as
+# after Clean in Disk Management) or already a stick this tool built (WINPE + DEPLOY), so a drive with files on it
+# is never listed or erased. Some fast sticks report fixed too: they are used once emptied.
+
+function Get-UsbDiskFacts {
+    # What Get-UsbDiskProblem needs beyond Get-Disk: removable or fixed, spinning or not, and the partitions on it.
+    # Anything that can't be read counts as fixed, the safe answer.
+    param([Parameter(Mandatory)]$Disk)
+    $number = [int]$Disk.Number
+    $mediaType = try { "$((Get-CimInstance -ClassName Win32_DiskDrive -Filter "Index=$number" -ErrorAction Stop | Select-Object -First 1).MediaType)" } catch { '' }
+    $physical = try { "$((Get-PhysicalDisk -ErrorAction Stop | Where-Object { "$($_.DeviceId)" -eq "$number" } | Select-Object -First 1).MediaType)" } catch { '' }
+    # The small reserved partition Windows puts on an empty GPT disk holds no files. Partitions that can't be read
+    # count as one, so an unreadable drive is never taken for an empty one.
+    $count = try { @(Get-Partition -DiskNumber $number -ErrorAction Stop | Where-Object { "$($_.Type)" -ne 'Reserved' }).Count } catch { -1 }
+    $parts = @(if ($count -gt 0) { Get-Partition -DiskNumber $number -ErrorAction SilentlyContinue })
+    if ($count -eq 0 -and [int]$Disk.NumberOfPartitions -gt 1) { $count = -1 }
+    $labels = @($parts | ForEach-Object { try { "$(($_ | Get-Volume -ErrorAction Stop).FileSystemLabel)" } catch { '' } } | Where-Object { $_ })
+    [pscustomobject]@{
+        Removable = $mediaType -match 'Removable'
+        MediaType = $mediaType
+        Physical = $physical
+        Partitions = $count
+        Labels = $labels
+    }
+}
 
 function Get-UsbDiskProblem {
     <#
     .SYNOPSIS
         Why a disk (Get-Disk output) can't be used as the stick, in a few words, or '' when it can: it must be on USB,
-        under 150 GB, have media and a device ID, and not hold the running Windows. The Media tab lists only disks with no
-        problem; Get-UsbTargetDisk refuses the others, also from the command line.
+        have media and a device ID, not hold the running Windows, and be a USB stick (removable media), or else an
+        empty USB disk or one this tool built. An external hard drive or SSD with files on it is refused, whatever its
+        size. The Media tab lists only disks with no problem; Get-UsbTargetDisk refuses the others, also from the
+        command line. -Facts (Get-UsbDiskFacts) is read from the disk when not given.
     #>
-    param([Parameter(Mandatory)]$Disk)
+    param([Parameter(Mandatory)]$Disk, $Facts)
     $bus = "$($Disk.BusType)"
     $size = [double]$Disk.Size
     if ($bus -ne 'USB') { return "is $(if ($bus) { $bus } else { 'not on USB' }), not a USB stick" }
     if ($size -le 0) { return 'has no media in it' }
-    if ($size -ge $script:MaxUsbStickBytes) { return ('is {0:N0} GB, too big for a USB stick (150 GB or more)' -f ($size / 1GB)) }
     if ($Disk.IsBoot -or $Disk.IsSystem) { return 'holds the running Windows or its boot partition' }
     if (-not "$($Disk.UniqueId)".Trim()) { return 'has no device ID to verify before writing' }
+    if (-not $Facts) { $Facts = Get-UsbDiskFacts -Disk $Disk }
+    $ours = (@($Facts.Labels) -contains 'WINPE') -and (@($Facts.Labels) -contains 'DEPLOY')
+    if ($ours -or $Facts.Partitions -eq 0) { return '' }
+    if ($Facts.Physical -eq 'HDD') { return 'is a USB hard drive with partitions on it, not a USB stick' }
+    if (-not $Facts.Removable) {
+        return 'is an external USB drive with partitions on it, not a USB stick (if it really is a stick, delete its partitions in Disk Management first)'
+    }
     ''
 }
 
-# Returns the disk if it is safe to erase (Get-UsbDiskProblem): a USB stick under 150 GB, not the disk Windows runs from.
+# Returns the disk if it is safe to erase (Get-UsbDiskProblem): a USB stick, not an external drive with files or the disk Windows runs from.
 # The refusal is one short line; the disk's details go to the build log.
 function Get-UsbTargetDisk {
     param([Parameter(Mandatory)][int]$DiskNumber, [string]$ExpectedUniqueId)
@@ -29,9 +62,10 @@ function Get-UsbTargetDisk {
     if ($ExpectedUniqueId -and "$($disk.UniqueId)".Trim() -ne $ExpectedUniqueId) {
         throw "The USB device at disk $DiskNumber changed. Select the intended stick and start again."
     }
-    $problem = Get-UsbDiskProblem -Disk $disk
+    $facts = if ("$($disk.BusType)" -eq 'USB' -and [double]$disk.Size -gt 0) { Get-UsbDiskFacts -Disk $disk }
+    $problem = Get-UsbDiskProblem -Disk $disk -Facts $facts
     if ($problem) {
-        Write-Host ('USB disk check: disk {0}, "{1}", bus {2}, {3:N1} GB, boot {4}, system {5}: {6}.' -f $DiskNumber, "$($disk.FriendlyName)".Trim(), $disk.BusType, ([double]$disk.Size / 1GB), [bool]$disk.IsBoot, [bool]$disk.IsSystem, $problem)
+        Write-Host ('USB disk check: disk {0}, "{1}", bus {2}, {3:N1} GB, boot {4}, system {5}, media "{6}", physical "{7}", partitions {8}: {9}.' -f $DiskNumber, "$($disk.FriendlyName)".Trim(), $disk.BusType, ([double]$disk.Size / 1GB), [bool]$disk.IsBoot, [bool]$disk.IsSystem, $facts.MediaType, $facts.Physical, $facts.Partitions, $problem)
         throw "Disk $DiskNumber $problem. Not erased."
     }
     $disk
@@ -77,4 +111,4 @@ function Get-UsbStickVolumes {
     [pscustomobject]@{ Boot = $found.WINPE; Data = $found.DEPLOY }
 }
 
-Export-ModuleMember -Function Get-UsbDiskProblem, Get-UsbTargetDisk, Reset-UsbDisk, Get-UsbStickVolumes
+Export-ModuleMember -Function Get-UsbDiskFacts, Get-UsbDiskProblem, Get-UsbTargetDisk, Reset-UsbDisk, Get-UsbStickVolumes

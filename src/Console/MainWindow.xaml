@@ -84,8 +84,8 @@
       </DockPanel>
     </Border>
 
-    <!-- Status bar: one quiet line under the page. -->
-    <Border DockPanel.Dock="Bottom" Padding="20,4,20,5" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
+    <!-- Status line under the page: hidden (Patrick 2026-12-13). Set-Status still keeps the last message in TxtStatus. -->
+    <Border x:Name="BrdStatus" Visibility="Collapsed" DockPanel.Dock="Bottom" Padding="20,4,20,5" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
       <TextBlock x:Name="TxtStatus" Text="Ready" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis"
                  ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
     </Border>
@@ -536,7 +536,7 @@
           <DockPanel>
             <Button x:Name="BtnBuild" DockPanel.Dock="Right" IsEnabled="False" Content="Build USB"
                     Margin="14,0,0,0" Style="{StaticResource Primary}" VerticalAlignment="Center"/>
-            <TextBlock x:Name="TxtUsbMode" Text="Connect a USB stick under 150 GB." TextWrapping="Wrap"
+            <TextBlock x:Name="TxtUsbMode" Text="" TextWrapping="Wrap"
                        VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"/>
           </DockPanel>
         </Border>

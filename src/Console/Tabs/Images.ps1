@@ -20,15 +20,15 @@ $ui.BtnCapture.Add_Click({ Invoke-Safely {
     }
 } })
 function Get-SelectedImage([switch]$AllowLocked) {
-    # The image picked in the list, or $null with the reason in the status bar (still capturing, none selected).
+    # The image picked in the list, or $null (none selected; a running job or lock is told in a message box).
     # -AllowLocked: Versions opens while another console changes the image (to look); a rollback or delete it starts
     # there takes the lock itself and is refused if it is still held.
     $image = $ui.GridImages.SelectedItem
     if (-not $image) { Set-Status 'Select an image first.'; return }
-    if (-not (Test-ImageActionReady $image)) { Set-Status "Wait for the job on $($image.Name) to finish before starting another."; return }
+    if (-not (Test-ImageActionReady $image)) { Show-Error "Wait for the job on $($image.Name) to finish before starting another."; return }
     # Another console (or a job of this one) is changing it now: Images\<name>.lock (ImageVersions.psm1, Lock-Image).
     $lock = try { Get-ImageLock -ImagePath (Join-Path $script:root "Images\$($image.Name)") } catch { $null }
-    if ($lock -and -not $lock.Stale -and -not $AllowLocked) { Set-Status "$($image.Name) is being changed: $($lock.Text). Wait for it to finish, or right-click it > Remove lock if that job no longer runs."; return }
+    if ($lock -and -not $lock.Stale -and -not $AllowLocked) { Show-Error "$($image.Name) is being changed: $($lock.Text). Wait for it to finish, or right-click it > Remove lock if that job no longer runs."; return }
     $image
 }
 function Show-ImageVersions {

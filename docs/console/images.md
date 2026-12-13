@@ -101,7 +101,7 @@ and write a `VERSION-<name>` log. Each version takes as much space as the image.
 Two consoles can share one content root. So that they never change the same image at once, Update image, a
 capture saved under an image's name, a rollback and deleting versions each hold a lock file,
 `Images\<name>.lock`, while they run. It names the PC, the user, what runs and since when. A second job on that
-image stops at once with that line (the console's status bar says it too, before starting anything), and other
+image stops at once with that line (the console shows it in a message too, before starting anything), and other
 images can still be changed. A lock whose job is gone is taken over with a warning in the log: on the same PC as
 soon as its process has ended, from another PC after 24 hours. While a lock is held, the image's card says
 **Locked:** with that line. Versions still opens, to look; a rollback or delete started there waits for the lock
