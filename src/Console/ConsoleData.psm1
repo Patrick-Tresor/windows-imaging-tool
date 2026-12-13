@@ -816,7 +816,7 @@ Export-ModuleMember -Function Format-ImageRelease, Test-VirtualMachineModel, Get
     Get-TaskUsage, Get-TaskList, Get-LibraryRows, Save-Task, Remove-LibraryItem,
     Get-ImageVersionRows, Remove-ImageVersions, Get-ImageVersionArguments, Get-ImageCompareArguments,
     Get-ImageEditions,
-    Get-UpdateKB, Get-UpdatePackageRows, Get-ImageServicingHistory, Add-ImageServicingRecord, Get-ImageUpdateArguments,
+    Get-UpdateKB, Get-UpdatePackageRows, Get-ImageServicingHistory, Get-ImageInstalledKBs, Add-ImageServicingRecord, Get-ImageUpdateArguments,
     Get-ApplicationUsage, Save-Application,
     Get-AnswerFileDeleteCheck, Remove-AnswerFile,
     Get-VMCaptureArguments, Get-CaptureSaveFolderProblem

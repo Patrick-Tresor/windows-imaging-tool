@@ -237,6 +237,10 @@ try {
     Add-ImageServicingRecord -ImagePath $wimPath -Results @($res[0]) -Builds '10.0.26100.2314' -Date ([datetime]'2026-11-12 09:30')
     $hist = @(Get-ImageServicingHistory -ImagePath $wimPath)
     Assert-Equal "$($hist.Count)|$($hist[0].cleanup)|$($hist[1].builds)" '2|True|10.0.26100.2314' 'update history is appended'
+    Assert-Equal ((Get-ImageInstalledKBs -ImagePath $wimPath) -join ',') 'KB5044284' 'installed KBs come from the history; not applicable ones are not counted'
+    Assert-Equal ((Get-ImageInstalledKBs -ImagePath $wimPath -Index 1) -join ',') 'KB5044284' 'installed in the selected edition'
+    Assert-Equal ((Get-ImageInstalledKBs -ImagePath $wimPath -Index 1, 2) -join ',') '' 'a KB counts only when every selected edition has it'
+    Assert-Equal ((Get-ImageInstalledKBs -ImagePath (Join-Path $root 'Images/None.wim')) -join ',') '' 'no history, no KBs'
     $imgRow = Get-ImageList -ContentRoot $root -Now ([datetime]'2026-12-01') | Where-Object Name -eq 'Win11.wim'
     Assert-Equal $imgRow.Updated '2026-11-12 09:30 (KB5044284)' 'image list shows the last update and its installed KBs'
     Assert-Equal "$($imgRow.UpdatedWarn)|$($imgRow.UpdatedDetail -like 'Last updated 2026-11-12, 19 days ago. File saved 20*')" 'False|True' 'an image updated 19 days ago is not old; the tooltip has the file date'

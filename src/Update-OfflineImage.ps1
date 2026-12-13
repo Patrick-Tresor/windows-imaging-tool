@@ -141,16 +141,25 @@ try {
             throw 'Select editions with the same build and architecture for one update job.'
         }
     }
+    # A KB an earlier update job installed in every selected edition is not downloaded or added again
+    # (Patrick, 2026-12-13: the 4 GB KB5143899 was downloaded again for an image that already had it).
+    $have = @(Get-ImageInstalledKBs -ImagePath $image.FullName -Index @($indices.ImageIndex))
     if ($LatestUpdate) {
         # Before anything is copied: when the catalog fails, the image is not touched.
         Start-BuildStep 'download'
         # Top-level MSUs are manual choices. Automatic downloads never become manual selections on a later job.
         $cache = Join-Path (Join-Path $updatesDir 'Catalog') (([version]$build).ToString(3))
+        $alreadyHas = $null
         try {
-            $latest = Save-LatestCumulativeUpdate -Build $build -Folder $cache -OnFile {
-                param($FileName, $Number, $Count)
-                Write-DeployLog "Downloading $FileName ($Number of $Count)"
-                Set-BuildStepProgress 'download' -Percent (100 * ($Number - 1) / $Count) -Detail $FileName
+            $found = Find-LatestCumulativeUpdate -Build $build
+            if ($found.Kb -and $found.Kb -in $have) {
+                $alreadyHas = $found
+            } else {
+                $latest = Save-LatestCumulativeUpdate -Build $build -Folder $cache -Find { param($Build) $found }.GetNewClosure() -OnFile {
+                    param($FileName, $Number, $Count)
+                    Write-DeployLog "Downloading $FileName ($Number of $Count)"
+                    Set-BuildStepProgress 'download' -Percent (100 * ($Number - 1) / $Count) -Detail $FileName
+                }
             }
             $fromCatalog = $true
         } catch {
@@ -158,15 +167,22 @@ try {
             $catalogError = $_.Exception.Message
             $latest = Get-SavedCumulativeUpdate -Build $build -Folder $cache
             if (-not $latest) { $latest = Get-SavedCumulativeUpdate -Build $build -Folder $updatesDir }
-            $fallback = if ($latest) { "Using cached $($latest.Kb) from $($latest.Saved)." } elseif ($PackagePath) { 'Using manual packages only.' }
+            if ($latest -and $latest.Kb -in $have) { $alreadyHas = $latest; $latest = $null }
+            $fallback = if ($alreadyHas) { "The image already has $($alreadyHas.Kb), the last one downloaded." }
+                        elseif ($latest) { "Using cached $($latest.Kb) from $($latest.Saved)." } elseif ($PackagePath) { 'Using manual packages only.' }
             Write-DeployLog "Microsoft Update Catalog: $catalogError $fallback" -Level WARN
             $fromCatalog = $false
-            if (-not $latest) {
+            if (-not $latest -and -not $alreadyHas) {
                 $why = "$catalogError Put its .msu from the Microsoft Update Catalog in $updatesDir and pick it in Update image."
                 if (-not $PackagePath) { throw $why }
             }
         }
-        if ($latest) {
+        if ($alreadyHas) {
+            $has = "Already has $($alreadyHas.Kb)"
+            Write-DeployLog "$($image.Name) already has $($alreadyHas.Kb)$(if ($alreadyHas.Title) { " ($($alreadyHas.Title))" }), installed by an earlier update: not downloaded or added again."
+            Complete-BuildStep 'download' -State skipped -Detail $has
+        }
+        elseif ($latest) {
             Write-DeployLog "$(if ($fromCatalog) { 'Latest' } else { "Catalog unreachable: using the last downloaded ($($latest.Saved))" }) cumulative update for build ${build}: $(if ($latest.Title) { $latest.Title } else { $latest.Kb })"
             # Standalone servicing stack updates must precede the catalog bundle.
             # Only drop an exact repeat. Equal filenames in different folders are checked below.
@@ -181,6 +197,21 @@ try {
         } else {
             Complete-BuildStep 'download' -State skipped -Detail $fallback
         }
+    }
+
+    # A package picked by hand (or left in Updates) whose KB the image already has is left out as well.
+    $repeat = @($PackagePath | Where-Object { $_ -and $_ -notin @($latest.Files) -and (Get-UpdateKB ([IO.Path]::GetFileName($_))) -in $have })
+    if ($repeat) {
+        Write-DeployLog "Left out, the image already has them: $(($repeat | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ', ')"
+        $PackagePath = @($PackagePath | Where-Object { $_ -notin $repeat })
+    }
+    if (-not @($PackagePath | Where-Object { $_ }).Count) {
+        # Nothing left to add: the image is left as it is, with no new version and no history entry.
+        foreach ($step in 'copy', 'update', 'export', 'save') { Complete-BuildStep $step -State skipped -Detail 'Image already up to date' }
+        Write-DeployLog "$($image.Name) is already up to date. The image was not changed."
+        Stop-BuildProgress
+        $status = 'OK'
+        return
     }
 
     $packages = foreach ($p in $PackagePath) {

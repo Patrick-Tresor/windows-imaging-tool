@@ -133,6 +133,25 @@ function Get-ImageServicingHistory {
     @((Get-Content -Raw -LiteralPath $path | ConvertFrom-Json).history)
 }
 
+function Get-ImageInstalledKBs {
+    <#
+    .SYNOPSIS
+        The KBs an earlier update job installed in every one of the given editions of this image (from its
+        <image>.updates.json), so the next job does not download and add them again (Patrick, 2026-12-13: it
+        downloaded KB5143899 again for an image that already had it). Empty when the image has no history.
+    #>
+    param([Parameter(Mandatory)][string]$ImagePath, [int[]]$Index = @())
+    $installed = @(Get-ImageServicingHistory -ImagePath $ImagePath | ForEach-Object { @($_.packages) } |
+        Where-Object { $_ -and $_.result -eq 'Installed' })
+    $kbs = @($installed | ForEach-Object { Get-UpdateKB "$($_.package)" } | Where-Object { $_ } | Select-Object -Unique)
+    if (-not $Index) { return $kbs }
+    @($kbs | Where-Object {
+        $kb = $_
+        $in = @($installed | Where-Object { (Get-UpdateKB "$($_.package)") -eq $kb } | ForEach-Object { [int]$_.index })
+        -not @($Index | Where-Object { $_ -notin $in }).Count
+    })
+}
+
 function Get-ImageUpdateSummary {
     # A completed servicing job may have installed nothing. Only installed packages
     # establish an update date. Keep a later unsuccessful attempt separate.
