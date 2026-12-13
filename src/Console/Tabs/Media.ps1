@@ -263,10 +263,6 @@ $ui.BtnStickCheck.Add_Click({ Invoke-Safely { Invoke-StickCheckOrUpdate } })
 $ui.CmbUsb.Add_SelectionChanged({ Invoke-Safely { Update-UsbMode; Update-StickButton } })
 $ui.PwdWinPE.Add_PasswordChanged({ Update-WinPEPasswordAgain })
 $ui.BtnAdkDownload.Add_Click({ Invoke-Safely { Start-Process (Get-AdkDownloadUrl) } })
-$ui.BtnBuildPaths.Add_Click({ Invoke-Safely {
-    $folders = @(Get-ScanExclusionFolders -ContentRoot $(if (Test-ContentRoot $script:root) { $script:root } else { '' }))
-    Show-DetailsWindow -Owner $window -Title 'Build folders' -Heading 'Local build and capture folders' -Lines $folders -Note 'Use these paths to troubleshoot builds with your security administrator.'
-} })
 
 function Start-UsbMediaBuild {
     param($Disk, [string]$ExistingStickRoot)
