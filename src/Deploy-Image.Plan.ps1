@@ -31,6 +31,7 @@ function Read-DeployAnswer([string]$Root, [string]$Name, [string]$JobOU) {
 }
 
 $script:DiskNotes = @{}
+$script:ImageChecks = @{}  # Test-ImageFile results by path, index, size and time (Assert-ImageFile)
 $script:ImageSizes = @{}   # applied image sizes, read once (Get-ImageAppliedSize)
 $script:RamBytes = $null
 $script:PeDriversLoaded = $false
@@ -51,6 +52,22 @@ function Get-ContentDiskNumber([string]$Root, [switch]$Verify) {
             throw "Cannot identify the source disk for drive $letter. Nothing was erased."
         }
     }
+}
+
+function Assert-ImageFile([string]$Path, [int]$Index) {
+    # The image opens as a WIM/ESD, holds the edition and is not cut short or damaged (Test-ImageFile: header,
+    # resources, sampled chunk checksums), before anything is erased (2026-12-13 list, item 9). Checked once per
+    # file version: the wizard's Next and the final check before diskpart reuse the result unless the file changed.
+    $file = [IO.FileInfo]::new($Path)
+    $key = "$Path|$Index|$(if ($file.Exists) { "$($file.Length)|$($file.LastWriteTimeUtc.Ticks)" })"
+    if (-not $script:ImageChecks.ContainsKey($key)) {
+        $check = Test-ImageFile -Path $Path -Index $Index
+        $script:ImageChecks[$key] = $check
+        if ($check.Ok) { Write-DeployLog "Image check, $([IO.Path]::GetFileName($Path)) index ${Index}: $($check.Checked)" }
+        else { Write-DeployLog "Image check, $Path index ${Index}: $($check.Problem)" -Level ERROR }
+    }
+    $check = $script:ImageChecks[$key]
+    if (-not $check.Ok) { throw "The image can't be used: $($check.Problem). Nothing was erased. Copy the image again." }
 }
 
 function Assert-JoinAccount($Answer) {
@@ -85,6 +102,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
         Write-DeployLog "Image version $($Answer.ImageVersion): $imagePath"
     }
     if (-not (Test-Path -LiteralPath $imagePath -PathType Leaf)) { throw "Image not found: $imagePath" }
+    Assert-ImageFile -Path $imagePath -Index $Answer.ImageIndex
 
     # The disk Windows goes on: the first internal disk, never the USB stick or the disk holding the content.
     # The wizard preselects it; the operator can still pick another (kept here on the next pass).
@@ -114,6 +132,14 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
     }
     $Answer.DiskNumber = $target.Disk.Number
     $script:DiskNotes[$Answer.Name] = $target.Reason
+    # Two or more internal disks with no ID or serial and the same model, bus and size can't be told apart: never
+    # guess, the operator picks in the wizard (2026-12-13 list, item 4). Assert-DeployTarget refuses an unpicked one.
+    $lookalikes = @(Get-DiskLookalikes -Disk $target.Disk -Disks @($target.Choices))
+    $sameLooking = @(if ($lookalikes) { @($target.Disk) + $lookalikes | Sort-Object Number })
+    if ($sameLooking -and $script:DiskNotes["$($Answer.Name)|same"] -ne "$($sameLooking.Number)") {
+        $script:DiskNotes["$($Answer.Name)|same"] = "$($sameLooking.Number)"
+        Write-DeployLog (Format-SameLookingDisks -Disks $sameLooking) -Level WARN
+    }
 
     # Hardware check before anything is erased: the disk must hold the image; little memory or room only warns.
     # No TPM or other Windows 11 check (Patrick, 2026-11-22).
@@ -156,6 +182,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
     [pscustomobject]@{
         TargetDisk    = $target.Disk
         TargetDisks   = $target.Choices
+        SameLookingDisks = $sameLooking
         ImageBytes    = $script:ImageSizes[$sizeKey]
         RamBytes      = $script:RamBytes
         ImagePath     = $imagePath
@@ -181,37 +208,61 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
     }
     $path = $DeployPlan.ImagePath
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Image no longer available: $path. Nothing was erased." }
+    Assert-ImageFile -Path $path -Index $Answer.ImageIndex
     $imageBytes = Get-ImageAppliedSize -ImagePath $path -Index $Answer.ImageIndex -VerifyIndex
     if ($DeployPlan.ImageBytes -gt 0 -and $imageBytes -le 0) {
         throw 'The selected image size can no longer be verified. Nothing was erased.'
     }
     $exclude = @(Get-ContentDiskNumber $Root -Verify; Get-ContentDiskNumber $path -Verify)
-    $current = @(Select-TargetDisks -Disks @(Get-Disk -Number $number -ErrorAction Stop) -Exclude $exclude)
+    $all = @(Get-Disk -ErrorAction Stop)
+    $current = @(Select-TargetDisks -Disks @($all | Where-Object { $_ -and $_.Number -eq $number }) -Exclude $exclude)
     if ($current.Count -ne 1 -or $current[0].Number -ne $number -or $current[0].IsOffline -or $current[0].IsReadOnly) {
         throw "Disk $number is missing or no longer a writable internal target. Nothing was erased."
     }
     $disk = $current[0]
-    $id = "$($expected.UniqueId)".Trim()
-    $serial = "$($expected.SerialNumber)".Trim()
-    if (-not $id -and -not $serial) {
-        # Some RAID/VMD volumes report neither an ID nor a serial number: the model name, with the bus and size
-        # checked below, is then what tells it from another disk (2026-12-13 review).
-        $model = "$($expected.FriendlyName)|$($expected.Model)".Trim('|', ' ')
-        if (-not $model -or $model -ne "$($disk.FriendlyName)|$($disk.Model)".Trim('|', ' ')) {
-            throw "Disk $number changed or its identity could not be verified. Nothing was erased."
-        }
-        Write-DeployLog "Disk $number reports no ID or serial number: checked by its model ($model), bus and size instead" -Level WARN
-    }
-    if (($id -and $id -ne "$($disk.UniqueId)".Trim()) -or
-        ($serial -and $serial -ne "$($disk.SerialNumber)".Trim()) -or
-        $disk.BusType -ne $expected.BusType -or $disk.Size -ne $expected.Size) {
+    # Some RAID/VMD volumes report neither an ID nor a serial number: the model name, bus and size then tell it from
+    # another disk (Test-SameDisk, 2026-12-13 review).
+    if (Test-SameDisk -Expected $expected -Current $disk) {
         throw "Disk $number changed or its identity could not be verified. Nothing was erased."
+    }
+    if (-not (Test-DiskHasId $expected)) {
+        # Another internal disk that looks the same: only a disk the operator picked in the wizard is erased.
+        $lookalikes = @(Get-DiskLookalikes -Disk $expected -Disks @(Select-TargetDisks -Disks $all))
+        $picked = $Answer.PSObject.Properties['DiskPicked'] -and $Answer.DiskPicked
+        if ($lookalikes -and -not $picked) {
+            Write-DeployLog (Format-SameLookingDisks -Disks (@($disk) + $lookalikes)) -Level ERROR
+            throw "Disks $(@(@($disk) + $lookalikes | Sort-Object Number | ForEach-Object Number) -join ' and ') look the same. Nothing was erased: pick the disk in the wizard."
+        }
+        $how = if ($lookalikes) { "picked by the operator among disks that look the same ($(@($lookalikes.Number) -join ', '))" } else { 'checked by its model, bus and size instead' }
+        Write-DeployLog "Disk $number reports no ID or serial number ($(Get-DiskModelKey $expected)): $how" -Level WARN
     }
     $check = Get-DeployHardwareCheck -DiskBytes $disk.Size -ImageBytes $imageBytes -RamBytes $DeployPlan.RamBytes
     if ($check.Stop) { throw $check.Stop }
     if ($DeployPlan.ImageBytes -gt 0 -and $imageBytes -ne $DeployPlan.ImageBytes) {
         throw 'The selected image changed after confirmation. Nothing was erased.'
     }
+}
+
+function Assert-EraseTargets([object[]]$Disks, [string]$Root) {
+    # Erase this PC: the same final check as a deploy (Assert-DeployTarget), right before diskpart clean all, on every
+    # disk the operator confirmed (2026-12-13 list, item 5). Each one must still be there at its number, internal, not
+    # the disk holding the stick or share content, and the same disk (Test-SameDisk: ID and serial, or model, with bus
+    # and size). Anything else stops the erase with nothing erased.
+    $confirmed = @($Disks | Where-Object { $_ })
+    if (-not $confirmed) { throw 'No disk to erase. Nothing was erased.' }
+    $exclude = @(Get-ContentDiskNumber $Root -Verify)
+    $targets = @(Select-TargetDisks -Disks @(Get-Disk -ErrorAction Stop) -Exclude $exclude)
+    foreach ($d in $confirmed) {
+        $now = @($targets | Where-Object { $_.Number -eq $d.Number })
+        if ($now.Count -ne 1) { throw "Disk $($d.Number) is missing or no longer an internal disk that can be erased. Nothing was erased." }
+        if (Test-SameDisk -Expected $d -Current $now[0]) { throw "Disk $($d.Number) changed or its identity could not be verified. Nothing was erased." }
+        if (-not (Test-DiskHasId $d)) { Write-DeployLog "Disk $($d.Number) reports no ID or serial number ($(Get-DiskModelKey $d)): checked by its model, bus and size instead" -Level WARN }
+    }
+    # A disk that showed up after the confirmation is not erased: the operator did not see it.
+    foreach ($extra in @($targets | Where-Object { $_.Number -notin @($confirmed | ForEach-Object Number) })) {
+        Write-DeployLog "Disk $($extra.Number) ($(Format-DiskChoice $extra)) was not on the confirmed list: not erased" -Level WARN
+    }
+    Write-DeployLog "Erase this PC: disk(s) $(@($confirmed | ForEach-Object Number) -join ', ') checked again before the erase"
 }
 
 function Get-DeployContent($Root, $Answer, $DeployPlan, $Hardware, [string]$ComputerName) {

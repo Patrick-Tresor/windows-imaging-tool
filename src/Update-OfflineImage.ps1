@@ -121,9 +121,13 @@ $results = @()
 # The content root's Updates folder (the dialog's list), or the work folder's cache for an image outside a content root.
 $updatesDir = if ((Split-Path $imagesDir -Leaf) -eq 'Images') { Join-Path $contentRoot 'Updates' } else { Join-Path $WorkDir 'Updates' }
 $cache = $null
+$imageLock = $null
 
 try {
+    # One console at a time changes an image: another console's update, capture or rollback of it stops this one.
+    $imageLock = Lock-Image -ImagePath $image.FullName -Operation 'Update image' -OnNote { param($m) Write-DeployLog $m -Level WARN }
     $latest = $null
+    $fromCatalog = $false
     $original = @(Get-VerifiedImageEditions -ImagePath $image.FullName)
     foreach ($requested in $Index) {
         if ($requested -notin $original.ImageIndex) { throw "Index $requested is not in $($image.Name)." }
@@ -172,8 +176,10 @@ try {
             $latest = Get-SavedCumulativeUpdate -Build $build -Folder $cache
             if (-not $latest) { $latest = Get-SavedCumulativeUpdate -Build $build -Folder $updatesDir }
             if ($latest -and $latest.Kb -in $have) { $alreadyHas = $latest; $latest = $null }
-            $fallback = if ($alreadyHas) { "The image already has $($alreadyHas.Kb), the last one downloaded." }
-                        elseif ($latest) { "Using cached $($latest.Kb) from $($latest.Saved)." } elseif ($PackagePath) { 'Using manual packages only.' }
+            # Never "up to date" from cached info alone: a newer update may be out that the catalog could not show
+            # (2026-12-13 list, item 7).
+            $fallback = if ($alreadyHas) { "Catalog unreachable, used cached info: the image has $($alreadyHas.Kb), the last one downloaded ($($alreadyHas.Saved)). A newer update may exist." }
+                        elseif ($latest) { "Catalog unreachable, used cached info: $($latest.Kb) from $($latest.Saved)." } elseif ($PackagePath) { 'Catalog unreachable: using manual packages only.' }
             Write-DeployLog "Microsoft Update Catalog: $catalogError $fallback" -Level WARN
             $fromCatalog = $false
             if (-not $latest -and -not $alreadyHas) {
@@ -182,7 +188,7 @@ try {
             }
         }
         if ($alreadyHas) {
-            $has = "Already has $($alreadyHas.Kb)"
+            $has = if ($fromCatalog) { "Already has $($alreadyHas.Kb)" } else { 'Catalog unreachable, used cached info' }
             Write-DeployLog "$($image.Name) already has $($alreadyHas.Kb)$(if ($alreadyHas.Title) { " ($($alreadyHas.Title))" }), installed by an earlier update: not downloaded or added again."
             Complete-BuildStep 'download' -State skipped -Detail $has
         }
@@ -210,9 +216,13 @@ try {
         $PackagePath = @($PackagePath | Where-Object { $_ -notin $repeat })
     }
     if (-not @($PackagePath | Where-Object { $_ }).Count) {
-        # Nothing left to add: the image is left as it is, with no new version and no history entry.
-        foreach ($step in 'copy', 'update', 'export', 'save') { Complete-BuildStep $step -State skipped -Detail 'Image already up to date' }
-        Write-DeployLog "$($image.Name) is already up to date. The image was not changed."
+        # Nothing left to add: the image is left as it is, with no new version and no history entry. Only the catalog
+        # itself can say the image is up to date; with cached info the log and the card say so (2026-12-13 list, item 7).
+        $checked = -not $LatestUpdate -or $fromCatalog
+        $why = if ($checked) { 'Image already up to date' } else { 'Catalog unreachable, used cached info' }
+        foreach ($step in 'copy', 'update', 'export', 'save') { Complete-BuildStep $step -State skipped -Detail $why }
+        if ($checked) { Write-DeployLog "$($image.Name) is already up to date. The image was not changed." }
+        else { Write-DeployLog "Catalog unreachable, used cached info: $($image.Name) has every update downloaded so far, but a newer one may exist. The image was not changed. Try Update image again when the Microsoft Update Catalog can be reached." -Level WARN }
         Stop-BuildProgress
         $status = 'OK'
         return
@@ -436,6 +446,7 @@ catch {
     if ($published) { Write-DeployLog "The image was replaced before the error. The previous version is in $backup." -Level WARN }
 }
 finally {
+    Unlock-Image $imageLock
     if ($publishPath) { Remove-Item -LiteralPath $publishPath -Force -ErrorAction SilentlyContinue }
     if ($jobDir -and -not $mounted) { Remove-Item -LiteralPath $jobDir -Recurse -Force -ErrorAction SilentlyContinue }
     if ($mounted) { Write-DeployLog "DISM still has an image mounted at $mountDir. The job directory was kept for recovery." -Level WARN }

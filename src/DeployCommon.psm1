@@ -683,6 +683,82 @@ function Get-ImageAppliedSize {
     }
 }
 
+function Test-ImageFile {
+    <#
+    .SYNOPSIS
+        Checks a .wim or .esd before a disk is erased for it (2026-12-13 list, item 9), in a few seconds whatever its size:
+        the WIM header (MSWIM, one part, enough editions for -Index), every resource it names (lookup table, XML,
+        boot metadata, integrity table) inside the file, so a copy cut short is caught, and, when the image has an
+        integrity table (captures and exports here use /CheckIntegrity), the SHA-1 of its first, middle and last chunk
+        (-Samples). A full check would read the whole image, which takes minutes from a stick or share.
+    .OUTPUTS
+        Ok, Problem (one short line), Checked (what was checked, for the log).
+    #>
+    param([Parameter(Mandatory)][string]$Path, [int]$Index = 1, [int]$Samples = 3)
+    $fail = { param($Why) [pscustomobject]@{ Ok = $false; Problem = $Why; Checked = '' } }
+    if (-not [IO.File]::Exists($Path)) { return & $fail 'the image file is missing' }
+    $stream = $null
+    try {
+        $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+        $length = $stream.Length
+        if ($length -lt 208) { return & $fail 'the image file is too short to be a WIM (incomplete copy?)' }
+        $reader = New-Object IO.BinaryReader($stream)
+        $header = $reader.ReadBytes(208)
+        if ([Text.Encoding]::ASCII.GetString($header, 0, 5) -ne 'MSWIM' -or $header[5] -ne 0) { return & $fail 'the image file is not a WIM or ESD (bad header)' }
+        if ([BitConverter]::ToUInt32($header, 8) -ne 208) { return & $fail 'the image header has an unknown size' }
+        $totalParts = [BitConverter]::ToUInt16($header, 42)
+        if ($totalParts -ne 1) { return & $fail "the image is split into $totalParts parts" }
+        $count = [BitConverter]::ToUInt32($header, 44)
+        if ($Index -lt 1 -or $Index -gt $count) { return & $fail "the image has $count edition(s), not index $Index" }
+        # Resource headers: 7-byte size, 1 flag byte, 8-byte offset, 8-byte original size.
+        $resource = {
+            param($At)
+            $sizeBytes = New-Object byte[] 8
+            [Array]::Copy($header, $At, $sizeBytes, 0, 7)   # the 8th byte is the flags
+            [pscustomobject]@{ Size = [BitConverter]::ToInt64($sizeBytes, 0); Offset = [BitConverter]::ToInt64($header, $At + 8) }
+        }
+        $named = [ordered]@{ 'lookup table' = (& $resource 48); 'XML data' = (& $resource 72); 'boot metadata' = (& $resource 96); 'integrity table' = (& $resource 124) }
+        foreach ($k in $named.Keys) {
+            $r = $named[$k]
+            if ($r.Size -le 0) { continue }
+            if ($r.Offset -lt 208 -or $r.Offset + $r.Size -gt $length) { return & $fail "the image file is incomplete: its $k is past the end of the file (copy cut short?)" }
+        }
+        if ($named['lookup table'].Size -le 0 -or $named['XML data'].Size -le 0) { return & $fail 'the image file has no lookup table or XML data (incomplete capture?)' }
+        $checked = "header, $count edition(s), $('{0:N1}' -f ($length / 1GB)) GB"
+        $table = $named['integrity table']
+        if ($table.Size -lt 12) { return [pscustomobject]@{ Ok = $true; Problem = ''; Checked = "$checked; no integrity table, chunk hashes not checked" } }
+        [void]$stream.Seek($table.Offset, [IO.SeekOrigin]::Begin)
+        $tableBytes = $reader.ReadBytes([int][Math]::Min($table.Size, 64MB))
+        $entries = [BitConverter]::ToUInt32($tableBytes, 4)
+        $chunk = [BitConverter]::ToUInt32($tableBytes, 8)
+        # The integrity table covers the file from the end of the header to the end of the lookup table.
+        $covered = $named['lookup table'].Offset + $named['lookup table'].Size - 208
+        if ($chunk -le 0 -or $entries -le 0 -or 12 + 20 * [int64]$entries -gt $tableBytes.Length -or [Math]::Ceiling($covered / $chunk) -ne $entries) {
+            return & $fail 'the image integrity table does not match the file (damaged or incomplete image)'
+        }
+        $picks = @(0, [int][Math]::Floor(($entries - 1) / 2), ($entries - 1)) | Select-Object -Unique | Select-Object -First ([Math]::Max(1, $Samples))
+        $sha = [Security.Cryptography.SHA1]::Create()
+        try {
+            foreach ($i in $picks) {
+                $start = 208 + [int64]$i * $chunk
+                $size = [int][Math]::Min([int64]$chunk, $covered - [int64]$i * $chunk)
+                [void]$stream.Seek($start, [IO.SeekOrigin]::Begin)
+                $data = $reader.ReadBytes($size)
+                if ($data.Length -ne $size) { return & $fail 'the image file is incomplete (copy cut short?)' }
+                $actual = $sha.ComputeHash($data)
+                $expected = New-Object byte[] 20
+                [Array]::Copy($tableBytes, 12 + 20 * $i, $expected, 0, 20)
+                if ([BitConverter]::ToString($actual) -ne [BitConverter]::ToString($expected)) {
+                    return & $fail "the image file is damaged: chunk $($i + 1) of $entries does not match its checksum"
+                }
+            }
+        } finally { $sha.Dispose() }
+        [pscustomobject]@{ Ok = $true; Problem = ''; Checked = "$checked; checksums of $($picks.Count) of $entries chunks match" }
+    } catch {
+        & $fail "the image file can't be read: $($_.Exception.Message)"
+    } finally { if ($stream) { $stream.Dispose() } }
+}
+
 function New-DiskpartScript {
     # Wipes the disk and creates Microsoft's recommended UEFI layout: GPT with EFI (S:), MSR, Windows (W:), Recovery.
     param([Parameter(Mandatory)][int]$DiskNumber)
@@ -1215,4 +1291,4 @@ function New-EraseReport {
 Export-ModuleMember -Function New-ImagingWorkDirectory, Get-WinPEDriverPlan, New-WinPEDriverStaging, Get-WinPEDriverResults, Get-WinPEBuildKey, Get-WinPEBuildCacheDir, Find-WinPEBuildCache, Save-WinPEBuildCache, Get-WinPEPackCopyPlan, Format-ConsoleText, Set-DeployConsole, Test-WinPE, Set-DeployConsoleWindow, Get-NativeProgress, Get-NativeLogLines, Read-SharedText, Get-AddDriverArgs, Get-WinPEDriverInfs, Import-WinPEDrivers, Format-WinPEDriverReport, Write-WinPEDriverReport, Get-DevicesWithoutDriver, Set-DeployLogPath, Write-DeployLog, Invoke-Native, Invoke-NativeWithProgress, Get-HardwareIdentity, Test-UefiBoot, New-DiskpartScript, Find-DriverCatalogMatch, Find-WinPEFallbackPack, Resolve-DriverPack,
     Find-ContentRoot, Mount-NetworkShare, Get-DeployNetworkState, Format-DeployNetwork, Wait-DeployNetwork, Get-NoNetworkMessage, Get-ShareCandidates, Connect-DeployShare, Get-ShareHosts, Get-ShareDomainHost, Get-NetUseErrorCode, Get-JoinCheckResult, Test-JoinAccount, Get-ShareCredential, Get-DiskConversionCommand, Get-OfflineImageState,
     Select-WindowsBootEntry, Get-WindowsBootNextArgs, Set-WindowsBootNext, New-DeployedMarker, Find-UnstartedDeployment,
-    Get-EraseScript, Invoke-DiskErase, New-EraseReport, Get-DeployHardwareCheck, Get-ImageAppliedSize
+    Get-EraseScript, Invoke-DiskErase, New-EraseReport, Get-DeployHardwareCheck, Get-ImageAppliedSize, Test-ImageFile

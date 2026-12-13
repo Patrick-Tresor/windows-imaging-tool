@@ -21,6 +21,9 @@ function Write-DeployLog([string]$Message, [string]$Level = 'INFO') { $script:lo
 function Set-DeployStatus { param([string]$Step, $Percent, [string]$Warning, [string]$State, [string]$Message, [string]$Phase, [hashtable]$Fields, [switch]$LocalOnly)
     $script:statusCalls.Add(@{ Step = $Step; Percent = $Percent; Warning = $Warning; State = $State; Message = $Message; Fields = $Fields; LocalOnly = [bool]$LocalOnly }) }
 function Reset-Records { $script:log.Clear(); $script:statusCalls.Clear() }
+# The image files here are placeholders: Test-ImageFile has its own tests (ImageFileCheck.Tests.ps1).
+$script:imageCheck = [pscustomobject]@{ Ok = $true; Problem = ''; Checked = 'stand-in' }
+function Test-ImageFile { param([string]$Path, [int]$Index) $script:imageCheck }
 function Get-LoggedAt([string]$Level) { @($script:log | Where-Object { $_.StartsWith("[$Level]") }) }
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('DeploySteps-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -118,6 +121,24 @@ try {
         Assert-Equal ($recovered.TargetDisks.Number -join ',') '1,2' 'plan: after loading the driver the wizard gets all targets, excluding the image disk'
         Assert-Equal $recovered.TargetDisk.Number 2 'plan: the newly visible NVMe disk is the default'
     }
+    # Two internal disks that look the same (no ID or serial): the plan names them, so the wizard makes the operator pick.
+    & {
+        function Get-Disk {
+            [pscustomobject]@{ Number = 0; FriendlyName = 'Intel Raid 0 Volume'; Model = ''; BusType = 'RAID'; Size = 512GB; UniqueId = ''; SerialNumber = '' }
+            [pscustomobject]@{ Number = 1; FriendlyName = 'Intel Raid 0 Volume'; Model = ''; BusType = 'RAID'; Size = 512GB; UniqueId = ''; SerialNumber = '' }
+        }
+        function Get-CimInstance { [pscustomobject]@{ TotalPhysicalMemory = 8GB } }
+        function Get-ImageAppliedSize { 20GB }
+        function Resolve-DriverPack { [pscustomobject]@{ FullPath = $null } }
+        function Get-AppPackNames { }
+        function Get-PcSerial { 'ABC1234' }
+        function Get-WmiNamingValue { }
+        function Resolve-ComputerName { 'LAB-01' }
+        Reset-Records
+        $twins = Get-DeployPlan -Root $root -Answer $workgroup.PSObject.Copy() -Hardware $hw -ChoosingDisk
+        Assert-Equal (@($twins.SameLookingDisks).Number -join ',') '0,1' 'plan: disks that look the same are named in the plan'
+        Assert-Equal @(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*Disks 0 and 1 look the same*' }).Count 1 'plan: and logged'
+    }
     $script:PeDriversLoaded = $false
     $script:ImageSizes = @{}
     $script:DiskNotes = @{}
@@ -213,7 +234,8 @@ try {
     Set-Content -LiteralPath $applyPlan.ImagePath -Value 'mock image'
     $script:targetNow = $target.PSObject.Copy()
     $script:appliedNow = 20GB
-    function Get-Disk { param($Number) $script:targetNow }
+    $script:disksNow = $null
+    function Get-Disk { param($Number) if ($script:disksNow) { $script:disksNow } else { $script:targetNow } }
     function Get-ImageAppliedSize { $script:appliedNow }
     $script:targetNow.UniqueId = 'disk-b'
     Assert-Throws { Install-DeployImage @install } '*identity*Nothing was erased*' 'apply: a disk swapped at the same number is rejected'
@@ -239,6 +261,14 @@ try {
     $script:appliedNow = 0
     Assert-Throws { Install-DeployImage @install } '*size can no longer be verified*' 'apply: stop if size metadata disappears'
     $script:appliedNow = 20GB
+    # A damaged or incomplete image file stops before diskpart (2026-12-13 list, item 9).
+    $script:imageCheck = [pscustomobject]@{ Ok = $false; Problem = 'the image file is damaged: chunk 2 of 4 does not match its checksum'; Checked = '' }
+    $script:ImageChecks = @{}
+    Reset-Records
+    Assert-Throws { Install-DeployImage @install } "The image can't be used: the image file is damaged*Nothing was erased*" 'apply: a damaged image stops before the erase'
+    Assert-Equal @(Get-LoggedAt 'ERROR' | Where-Object { $_ -like '*Image check*damaged*' }).Count 1 'apply: the image check is logged'
+    $script:imageCheck = [pscustomobject]@{ Ok = $true; Problem = ''; Checked = 'stand-in' }
+    $script:ImageChecks = @{}
     Assert-Equal $script:native.Count 0 'apply: no diskpart or DISM for any rejected target'
     Assert-Throws { Install-DeployImage @install } '*exited with code 2*' 'apply: a DISM error stops the deploy'
     function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress) $script:native.Add("$FilePath $($ArgumentList -join ' ')") }
@@ -251,6 +281,49 @@ try {
     Reset-Records; $script:native.Clear()
     Install-DeployImage @blankInstall
     Assert-Equal "$(@($script:native | Where-Object { $_ -like 'diskpart.exe*' }).Count)|$(@(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*no ID or serial*Intel Raid 0 Volume*' }).Count)" '1|1' 'apply: no ID or serial but the same model, bus and size: deployed, with a warning'
+    # Two disks with no ID or serial and the same model, bus and size (2026-12-13 list, item 4): never guessed.
+    $twin = $blank.PSObject.Copy(); $twin.Number = 1
+    $script:disksNow = @($blank.PSObject.Copy(), $twin)
+    Reset-Records; $script:native.Clear()
+    Assert-Throws { Install-DeployImage @blankInstall } 'Disks 0 and 1 look the same. Nothing was erased: pick the disk in the wizard.' 'apply: look-alike disks not picked by the operator stop before the erase'
+    Assert-Equal $script:native.Count 0 'apply: no diskpart for look-alike disks'
+    $picked = $install.Answer.PSObject.Copy(); $picked | Add-Member -NotePropertyName DiskPicked -NotePropertyValue $true -Force
+    $pickedInstall = @{ Answer = $picked; DeployPlan = $blankInstall.DeployPlan; Root = $tmp }
+    Reset-Records; $script:native.Clear()
+    Install-DeployImage @pickedInstall
+    Assert-Equal "$(@($script:native | Where-Object { $_ -like 'diskpart.exe*' }).Count)|$(@(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*picked by the operator among disks that look the same (1)*' }).Count)" '1|1' 'apply: a look-alike disk the operator picked is deployed, with a warning'
+    $script:disksNow = $null
+
+    # Erase this PC: the same final disk check before diskpart clean all (2026-12-13 list, item 5).
+    $erased = [Collections.Generic.List[string]]::new()
+    function Invoke-DiskErase { param([object[]]$Disks, [scriptblock]$OnProgress) foreach ($d in $Disks) { $erased.Add("$($d.Number)") }
+        @($Disks | ForEach-Object { [pscustomobject]@{ Number = $_.Number; Model = ''; Serial = ''; SizeGB = 1; Bus = 'NVMe'; Started = (Get-Date); Finished = (Get-Date); Result = 'Erased' } }) }
+    $eraseA = [pscustomobject]@{ Number = 0; FriendlyName = 'SSD A'; BusType = 'NVMe'; Size = 256GB; UniqueId = 'id-a'; SerialNumber = 'SA' }
+    $eraseB = [pscustomobject]@{ Number = 1; FriendlyName = 'SSD B'; BusType = 'SATA'; Size = 512GB; UniqueId = 'id-b'; SerialNumber = 'SB' }
+    $eraseHw = [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5521'; Serial = 'GWHZLG3' }
+    $eraseRun = { Invoke-PcErase -Disks @($eraseA, $eraseB) -Hardware $eraseHw -Root $tmp -ToolVersionText 'test' }
+    $swapped = $eraseB.PSObject.Copy(); $swapped.SerialNumber = 'OTHER'
+    $script:disksNow = @($eraseA.PSObject.Copy(), $swapped)
+    Reset-Records; $erased.Clear()
+    Assert-Throws $eraseRun 'Disk 1 changed or its identity could not be verified. Nothing was erased.' 'erase: a disk swapped at the same number stops the erase'
+    Assert-Equal $erased.Count 0 'erase: no disk erased when one check fails'
+    $script:disksNow = @($eraseA.PSObject.Copy())
+    Assert-Throws $eraseRun 'Disk 1 is missing or no longer an internal disk that can be erased. Nothing was erased.' 'erase: a disk that is gone stops the erase'
+    $usb = $eraseB.PSObject.Copy(); $usb.BusType = 'USB'
+    $script:disksNow = @($eraseA.PSObject.Copy(), $usb)
+    Assert-Throws $eraseRun '*no longer an internal disk*' 'erase: a disk that is now removable stops the erase'
+    $script:disksNow = @($eraseA.PSObject.Copy(), $eraseB.PSObject.Copy())
+    function Get-ContentDiskNumber { 1 }
+    Assert-Throws $eraseRun '*Disk 1 is missing or no longer an internal disk*' 'erase: the disk holding the content is never erased'
+    function Get-ContentDiskNumber { }
+    Assert-Equal $erased.Count 0 'erase: nothing erased by any refused erase'
+    $newDisk = [pscustomobject]@{ Number = 2; FriendlyName = 'New'; BusType = 'SATA'; Size = 128GB; UniqueId = 'id-c'; SerialNumber = 'SC' }
+    $script:disksNow = @($eraseA.PSObject.Copy(), $eraseB.PSObject.Copy(), $newDisk)
+    Reset-Records
+    & $eraseRun
+    Assert-Equal ($erased -join ',') '0,1' 'erase: the confirmed disks are erased after the check'
+    Assert-Equal @(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*Disk 2*not on the confirmed list*' }).Count 1 'erase: a disk that appeared after the confirmation is not erased, with a warning'
+    $script:disksNow = $null
 
     Reset-Records
     function Get-LanguagePackPlan { [pscustomobject]@{ Missing = @('fr-CA'); Packs = @() } }

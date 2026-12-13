@@ -49,7 +49,10 @@ function Remove-ImageVersions {
         throw ("Answer files still use {0}: {1}. Change them first." -f ($pinned -join ', '), (($pinned | ForEach-Object { $usage[$_] }) -join ', '))
     }
     $path = Join-ContentPath $ContentRoot "Images\$ImageName"
-    foreach ($v in $Version | Where-Object { $_ }) { Remove-ImageVersion -ImagePath $path -Version $v }
+    # Not while another console updates, captures or rolls back this image (Lock-Image).
+    $lock = Lock-Image -ImagePath $path -Operation 'Delete versions'
+    try { foreach ($v in $Version | Where-Object { $_ }) { Remove-ImageVersion -ImagePath $path -Version $v } }
+    finally { Unlock-Image $lock }
 }
 
 function Get-ImageEditions {

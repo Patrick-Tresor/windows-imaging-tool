@@ -206,4 +206,65 @@ finally {
     Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# Image lock (2026-12-13 list, item 6): one console at a time updates, captures over, rolls back or deletes versions.
+Import-Module (Join-Path $repo 'src/ImageVersions.psm1') -Force
+$lockDir = Join-Path ([IO.Path]::GetTempPath()) ("imaging-lock-" + [guid]::NewGuid())
+[void][IO.Directory]::CreateDirectory($lockDir)
+try {
+    $img = Join-Path $lockDir 'Win11.wim'
+    Assert-Equal (Get-ImageLockPath -ImagePath $img) (Join-Path $lockDir 'Win11.lock') 'the lock is Images\<name>.lock'
+    Assert-Equal (Get-ImageLockPath -ImagePath (Join-Path $lockDir 'Win11.esd')) (Join-Path $lockDir 'Win11.lock') 'the same lock for the .esd of that name'
+    Assert-Equal $null (Get-ImageLock -ImagePath $img) 'no lock file: not locked'
+
+    $first = Lock-Image -ImagePath $img -Operation 'Update image'
+    $held = Get-ImageLock -ImagePath $img
+    Assert-Equal "$($held.Operation)|$($held.Pid)|$($held.Stale)" "Update image|$PID|False" 'the lock names the job and its process, and is live while that process runs'
+    Assert-Throws { Lock-Image -ImagePath $img -Operation 'Rollback' } 'Win11 is being changed: Update image on *since*Wait for it to finish, then try again.' 'a second job on the same image is refused and told who holds it'
+    Assert-Throws { Lock-Image -ImagePath (Join-Path $lockDir 'Win11.esd') -Operation 'Capture' } '*being changed*' 'a capture over the same name is refused too'
+    $other = Lock-Image -ImagePath (Join-Path $lockDir 'Win10.wim') -Operation 'Update image'
+    Assert-Equal ([IO.File]::Exists((Join-Path $lockDir 'Win10.lock'))) $true 'another image can be changed at the same time'
+    Unlock-Image $other
+    Unlock-Image $first
+    Assert-Equal ([IO.File]::Exists((Join-Path $lockDir 'Win11.lock'))) $false 'Unlock-Image releases it'
+
+    # Another PC's lock: live for 24 hours (its process can't be seen from here), then stale and taken over.
+    $lockFile = Join-Path $lockDir 'Win11.lock'
+    $write = { param($Computer, $Started, $ProcessId)
+        ConvertTo-Json -InputObject ([pscustomobject]@{ computer = $Computer; user = 'CORP\pat'; operation = 'Update image'; started = $Started.ToUniversalTime().ToString('o'); pid = $ProcessId; processStart = 0; token = 'theirs' }) |
+            Set-Content -LiteralPath $lockFile -Encoding ascii }
+    & $write 'OTHER-PC' (Get-Date).AddHours(-3) 4242
+    Assert-Equal (Get-ImageLock -ImagePath $img).Stale $false 'another PC''s lock of 3 hours is live'
+    Assert-Throws { Lock-Image -ImagePath $img -Operation 'Rollback' } '*Update image on OTHER-PC (CORP\pat) since*' 'and refused, naming the PC and the user'
+    & $write 'OTHER-PC' (Get-Date).AddHours(-25) 4242
+    $notes = [Collections.Generic.List[string]]::new()
+    $taken = Lock-Image -ImagePath $img -Operation 'Rollback' -OnNote { param($m) $notes.Add($m) }
+    Assert-Equal "$((Get-ImageLock -ImagePath $img).Operation)|$($notes.Count)" 'Rollback|1' 'a lock from another PC older than 24 hours is stale: taken over, with a note'
+    Assert-Equal ($notes[0] -like '*stale lock*more than 24 hours old*') $true 'the note says why it was stale'
+    Unlock-Image $taken
+
+    # Same PC: stale as soon as its process is gone.
+    & $write "$env:COMPUTERNAME" (Get-Date).AddMinutes(-5) 999999
+    $dead = Get-ImageLock -ImagePath $img -ProcessAlive { param($ProcessId, $StartTicks) $false }
+    Assert-Equal "$($dead.Stale)|$($dead.StaleWhy -like '*no longer runs*')" 'True|True' 'a lock from this PC whose process ended is stale'
+    $taken = Lock-Image -ImagePath $img -Operation 'Update image' -ProcessAlive { param($ProcessId, $StartTicks) $false }
+    Assert-Equal (Get-ImageLock -ImagePath $img).Operation 'Update image' 'and taken over'
+    # Unlock-Image never deletes a lock that is not its own.
+    & $write 'OTHER-PC' (Get-Date) 1
+    Unlock-Image $taken
+    Assert-Equal ([IO.File]::Exists($lockFile)) $true 'a job does not release a lock another job took over'
+    Remove-Item -LiteralPath $lockFile -Force
+
+    # A damaged lock file is stale once it is a few minutes old.
+    Set-Content -LiteralPath $lockFile -Value 'not json'
+    (Get-Item -LiteralPath $lockFile).LastWriteTime = (Get-Date).AddMinutes(-10)
+    Assert-Equal (Get-ImageLock -ImagePath $img).Stale $true 'an unreadable old lock file is stale'
+    Remove-Item -LiteralPath $lockFile -Force
+} finally { Remove-Item $lockDir -Recurse -Force -ErrorAction SilentlyContinue }
+
+# Every job that changes an image holds the lock, and releases it in finally.
+foreach ($f in 'Update-OfflineImage.ps1', 'Capture-VMImage.ps1', 'Invoke-ImageVersion.ps1', 'Console/ConsoleData/ImageUpkeep.ps1') {
+    $code = Get-Content -Raw (Join-Path $repo "src/$f")
+    Assert-Equal ($code -match 'Lock-Image -ImagePath' -and $code -match 'Unlock-Image \$(imageLock|lock)') $true "$f locks the image and releases it"
+}
+
 Complete-Tests 'All image version tests passed'
