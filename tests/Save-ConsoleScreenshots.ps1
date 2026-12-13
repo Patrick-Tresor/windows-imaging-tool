@@ -9,6 +9,14 @@ $console = Join-Path (Split-Path $PSScriptRoot -Parent) 'src/Console'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 Import-Module (Join-Path $console 'XamlWindow.psm1') -Force
 [void][IO.Directory]::CreateDirectory($OutDir)
+# Any error while a page draws fails the run (CI step "Console screenshots"): before, the step was allowed to fail,
+# so a page that crashed on load (#278's progress bar) still passed CI.
+$global:shotErrors = [Collections.Generic.List[string]]::new()
+[Windows.Threading.Dispatcher]::CurrentDispatcher.add_UnhandledException({
+    param($s, $e)
+    $global:shotErrors.Add("$($e.Exception.GetType().Name): $($e.Exception.Message)")
+    $e.Handled = $true
+})
 
 $ui = New-ConsoleWindow 'MainWindow.xaml'
 $win = $ui.Window; $c = $ui.Controls
@@ -199,7 +207,7 @@ foreach ($shot in @(@{ File = '97-New-item.png'; Online = $false }, @{ File = '9
         $fs = [IO.File]::Create($file)
         try { $png.Save($fs) } finally { $fs.Dispose() }
         Write-Host "Saved $file"
-    } catch { Write-Host "New window picture skipped: $($_.Exception.Message)" } finally { $nw.Close() }
+    } catch { $global:shotErrors.Add("$($shot.File): $($_.Exception.Message)") } finally { $nw.Close() }
 }
 
 # The WinPE deploy wizard (WinForms), first page, as it opens full screen: drawn once it is idle, then closed.
@@ -231,4 +239,7 @@ try {
     [void](Show-DeployWizard -Hardware $hw -AnswerFiles @('Windows 11 Finance', 'Windows 11 Lab') -Default 'Windows 11 Finance' -Disks @($disk) `
         -ReadAnswer { param($Name) throw 'preview' } -PreparePlan { param($Answer) })
     $timer.Dispose()
-} catch { Write-Host "WinPE wizard picture skipped: $($_.Exception.Message)" }
+} catch { $global:shotErrors.Add("98-WinPE-wizard.png: $($_.Exception.Message)") }
+
+foreach ($m in $global:shotErrors) { Write-Host "ERROR $m" }
+if ($global:shotErrors.Count) { Write-Host "$($global:shotErrors.Count) page error(s) while taking the pictures"; exit 1 }
