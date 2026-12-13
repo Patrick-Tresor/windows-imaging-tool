@@ -59,9 +59,9 @@
   <DockPanel>
     <!-- Top menu (round 4, Patrick picked "three panes" + "top menu", 2026-12-12): the tool, its pages in the order of the
          work with a short rule between the groups (Prepare, Deploy, Settings: the TabItem's help text), and Show progress. -->
-    <Border x:Name="BrdTopMenu" DockPanel.Dock="Top" Background="{DynamicResource SidebarBrush}" Padding="16,0,16,0">
+    <Border DockPanel.Dock="Top" Background="{DynamicResource SidebarBrush}" Padding="16,0,16,0">
       <DockPanel MinHeight="52">
-        <StackPanel x:Name="PnlBrand" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
           <Image x:Name="ImgLogo" Width="30" Height="30" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" ToolTip="{Binding Text, ElementName=TxtToolVersion}"/>
           <StackPanel x:Name="PnlBrandText" Margin="10,0,0,0" VerticalAlignment="Center">
             <TextBlock Text="Imaging Console" Foreground="White" FontSize="14" FontWeight="SemiBold"/>
@@ -73,7 +73,7 @@
         <Button x:Name="BtnShowProgress" DockPanel.Dock="Right" Content="Show progress" Style="{StaticResource Primary}" Margin="12,0,0,0" MinHeight="30" Padding="12,3"
                 VerticalAlignment="Center" Visibility="Collapsed" ToolTip="Opens the progress windows again, also the ones you closed while the work goes on."/>
         <!-- The tabs supply the order, labels, and identity for the menu. -->
-        <ListBox x:Name="LstNav" Style="{StaticResource TopNav}" ItemsSource="{Binding Items, ElementName=Tabs}"
+        <ListBox Style="{StaticResource TopNav}" ItemsSource="{Binding Items, ElementName=Tabs}"
                  SelectedItem="{Binding SelectedItem, ElementName=Tabs, Mode=TwoWay}">
           <ListBox.ItemTemplate>
             <DataTemplate>
@@ -193,7 +193,7 @@
 
               <StackPanel Grid.Column="2">
                 <!-- The one next step, with its buttons. -->
-                <Border x:Name="BrdHomeNext" Background="{DynamicResource AccentBrush}" CornerRadius="8" Padding="20,16" Margin="0,0,0,16">
+                <Border Background="{DynamicResource AccentBrush}" CornerRadius="8" Padding="20,16" Margin="0,0,0,16">
                   <StackPanel>
                     <DockPanel>
                       <TextBlock x:Name="TxtHomeNextIcon" Text="&#xE88E;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="{DynamicResource OnAccentBrush}"
@@ -780,7 +780,7 @@
                   </DockPanel>
                   <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="6" Background="{DynamicResource SurfaceBrush}">
                     <Grid>
-                      <ScrollViewer x:Name="ScrDashChecks" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="10,6">
+                      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="10,6">
                         <ItemsControl x:Name="LstDashChecks">
                           <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -855,7 +855,7 @@
                   <Label Content="Folder"/>
                   <Border Grid.Column="1" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="8,0" MinHeight="32">
                     <DockPanel VerticalAlignment="Center">
-                      <Ellipse x:Name="DotRoot" DockPanel.Dock="Left" Width="7" Height="7" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                      <Ellipse DockPanel.Dock="Left" Width="7" Height="7" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                       <TextBox x:Name="TxtRoot" IsReadOnly="True" Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0" Cursor="Arrow"
                                TextWrapping="NoWrap" VerticalAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                     </DockPanel>
