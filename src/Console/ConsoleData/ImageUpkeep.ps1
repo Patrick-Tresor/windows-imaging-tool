@@ -133,19 +133,76 @@ function Get-ImageServicingHistory {
     @((Get-Content -Raw -LiteralPath $path | ConvertFrom-Json).history)
 }
 
+function Get-ImageUpdateSummary {
+    # A completed servicing job may have installed nothing. Only installed packages
+    # establish an update date. Keep a later unsuccessful attempt separate.
+    param($File, [object[]]$Versions, [datetime]$Now)
+    $history = @(Get-ImageServicingHistory -ImagePath $File.FullName)
+    $last = $history | Where-Object { $_.packages | Where-Object result -eq 'Installed' } | Select-Object -Last 1
+    $attempt = ''
+    if ($history -and $history[-1] -ne $last) { $attempt = "$($history[-1].date) - no packages installed" }
+    $captured = $File.LastWriteTime
+    $kbs = @()
+    if ($last) {
+        $kbs = @($last.packages | Where-Object result -eq 'Installed' | ForEach-Object { Get-UpdateKB $_.package } |
+            Where-Object { $_ } | Select-Object -Unique)
+        $label = "$($last.date)"
+    } else {
+        if ($history) {
+            # Older jobs rewrote the WIM even when every package was inapplicable.
+            # Recover the original timestamp only from the first attempt's archive.
+            $captured = [datetime]::MinValue
+            $first = $history[0]
+            if ($first.captured) {
+                [void][datetime]::TryParse("$($first.captured)", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$captured)
+            } else {
+                $prior = @($Versions | Where-Object { $_.Reason -like '*offline update*' -and $_.Archived.ToString('yyyy-MM-dd HH:mm') -eq $first.date })
+                if ($prior.Count -eq 1) {
+                    $old = Get-Item -LiteralPath $prior[0].ImagePath -ErrorAction SilentlyContinue
+                    if ($old) { $captured = $old.LastWriteTime }
+                }
+            }
+        }
+        $label = if ($captured -eq [datetime]::MinValue) { 'Capture date unknown' } else { "Captured $($captured.ToString('yyyy-MM-dd'))" }
+    }
+    $fresh = Get-ImageFreshness -LastUpdated "$($last.date)" -Captured $captured -Now $Now
+    $detail = @(
+        if ($fresh.Detail) { $fresh.Detail }
+        "File saved $($File.LastWriteTime.ToString('yyyy-MM-dd HH:mm'))."
+        if ($last -and $kbs) { "Installed $($kbs -join ', ')." }
+        if ($attempt) { "Last attempt $attempt." }
+    )
+    $withKBs = if ($kbs) { "$label ($($kbs -join ', '))" } else { $label }
+    [pscustomobject]@{
+        UpdatedDateText = (@($label, $fresh.Text) | Where-Object { $_ }) -join ', '
+        InstalledKBs = $kbs -join ', '
+        Updated = (@($withKBs, $fresh.Text) | Where-Object { $_ }) -join ', '
+        Detail = $detail -join ' '
+        Warn = $fresh.Warn -or (-not $last -and $captured -eq [datetime]::MinValue)
+        LastAttempt = $attempt
+    }
+}
+
 function Add-ImageServicingRecord {
-    # Called by Update-OfflineImage.ps1 after a successful update, so the Images tab shows what each image contains.
+    # Keep each attempt, including cases where all packages were inapplicable.
     param(
         [Parameter(Mandatory)][string]$ImagePath,
         [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Results,
         [string[]]$Builds = @(),
         [switch]$Cleanup,
         [switch]$ResetBase,
-        [datetime]$Date = (Get-Date)
+        [datetime]$Date = (Get-Date),
+        [datetime]$Captured = [datetime]::MinValue
     )
     $history = @(Get-ImageServicingHistory -ImagePath $ImagePath)
+    if (-not $history -and $Captured -eq [datetime]::MinValue -and -not ($Results | Where-Object result -eq 'Installed')) {
+        $Captured = (Get-Item -LiteralPath $ImagePath -ErrorAction Stop).LastWriteTime
+    }
+    $captureDate = if ($history) { $history[0].captured }
+                   elseif ($Captured -ne [datetime]::MinValue) { $Captured.ToString('yyyy-MM-dd HH:mm') }
     $history += [pscustomobject]@{
         date      = $Date.ToString('yyyy-MM-dd HH:mm')
+        captured  = $captureDate
         builds    = @($Builds)
         cleanup   = [bool]$Cleanup
         resetBase = [bool]$ResetBase

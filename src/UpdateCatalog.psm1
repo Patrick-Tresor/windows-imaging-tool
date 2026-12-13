@@ -80,35 +80,71 @@ function ConvertFrom-CatalogDownloadDialog {
 }
 
 function Get-CheckpointPlan {
-    <#
-    .SYNOPSIS
-        Which update files DISM is given, for -Paths (full paths). Windows 11 24H2 and later cumulative updates come
-        with a checkpoint update (KB5043080): DISM must be given only the newest Windows cumulative update, and finds
-        the checkpoint in the same folder by itself. Adding the checkpoint on its own fails with 0x80070228 "An error
-        occurred applying the Unattend.xml file from the .msu package" (Patrick's 25H2 image, 2026-12-13).
-    .OUTPUTS
-        Apply: the files to add, in order. Checkpoints: the older Windows cumulative .msu files left out (DISM reads
-        them beside the newest). Newest: that newest file, or $null. Together: $true when every checkpoint is already
-        in the newest one's folder (else the caller puts them in one folder).
-    #>
-    param([AllowEmptyCollection()][string[]]$Paths)
-    $isWindowsCu = { param($p) $n = [IO.Path]::GetFileName($p); $n -match '(?i)^windows1[01]\.0-kb\d+-(x64|arm64)[_.-]' -and $n -match '(?i)\.msu$' -and $n -notmatch '(?i)ndp|ssu' }
-    $kbOf = { param($p) if ([IO.Path]::GetFileName($p) -match '(?i)kb(\d+)') { [int64]$Matches[1] } else { [int64]0 } }
-    $cus = @($Paths | Where-Object { $_ -and (& $isWindowsCu $_) } | Sort-Object { & $kbOf $_ })
-    if ($cus.Count -lt 2) { return [pscustomobject]@{ Apply = @($Paths | Where-Object { $_ }); Checkpoints = @(); Newest = $(if ($cus) { $cus[0] } else { $null }); Together = $true } }
-    $newest = $cus[-1]
-    $older = @($cus | Where-Object { $_ -ne $newest })
-    $folder = [IO.Path]::GetDirectoryName($newest)
+    # KB numbers do not establish supersedence. Only the catalog bundle identifies
+    # dependencies, except for the known Windows 11 KB5043080 manual pairing.
+    param([AllowEmptyCollection()][string[]]$Paths, [string]$CatalogKb, [string[]]$CatalogFiles,
+        [string]$Build, [string]$Architecture)
+    $all = @($Paths | Where-Object { $_ } | Select-Object -Unique)
+    $arch = switch ("$Architecture") { '9' {'x64'} 'amd64' {'x64'} '12' {'arm64'} '0' {'x86'} default {$Architecture} }
+    $release = if ($Build) { Get-WindowsReleaseName -Build $Build }
+    $family = if ($release -match '^Windows (\d+) ') { $Matches[1] }
+    $windows = @(foreach ($p in $all) {
+        $name = [IO.Path]::GetFileName($p)
+        # Check known architectures even on .NET and servicing stack packages.
+        if ($name -match '(?:^|[-_.])(x64|amd64|arm64|x86)(?=[_.-])') {
+            $packageArch = $Matches[1] -replace '^amd64$', 'x64'
+            if ($arch -and $packageArch -ne $arch) { throw "Package $name does not match the $arch architecture." }
+            $arch = $packageArch
+        }
+        if ($name -match '^windows(10|11)\.0-') {
+            if ($family -and $family -ne $Matches[1]) { throw "Package $name does not match Windows $family." }
+            $family = $Matches[1]
+        }
+        if ($name -match '(?:^|[-_.])(ndp\d*|dotnet|net|ssu)(?=[_.-])' -and $name -notmatch 'kb5043080(?!\d)') { continue }
+        if ($name -match '^windows(10|11)\.0-(kb\d+)-(x64|amd64|arm64|x86)(?=[_.-]).*\.msu$') {
+            [pscustomobject]@{ Path = $p; Kb = $Matches[2] }
+        } elseif ($name -match 'kb5043080(?!\d)') {
+            throw 'Cannot identify the KB5043080 package. Use the original catalog filenames.'
+        }
+    })
+    $target = $null
+    $deps = @()
+    if ($CatalogKb -and -not $windows) { throw "Could not identify $CatalogKb in the catalog download." }
+    if ($windows) {
+        $duplicates = @($windows | Group-Object Kb | Where-Object Count -gt 1)
+        if ($duplicates) { throw "Multiple copies of $($duplicates.Name -join ', '). Select one file per Windows update." }
+        $known = @($windows | Where-Object Kb -eq 'KB5043080')
+        if ($known -and ($family -ne '11' -or ($Build -and $Build -notmatch '^(10\.0\.)?26(100|200|300)(\.|$)'))) {
+            throw 'KB5043080 requires a compatible Windows 11 24H2, 25H2 or 26H2 image.'
+        }
+        if ($CatalogKb) {
+            $targets = @($windows | Where-Object { $_.Kb -eq $CatalogKb -and $_.Path -in $CatalogFiles })
+        } else {
+            $targets = @($windows | Where-Object Kb -ne 'KB5043080')
+        }
+        if ($targets.Count -ne 1 -or $targets[0].Kb -eq 'KB5043080') {
+            throw 'Select one target cumulative update. KB5043080 cannot be installed alone. Use Latest update for a catalog bundle.'
+        }
+        $target = $targets[0].Path
+        foreach ($item in $windows) {
+            if ($item.Path -eq $target) { continue }
+            if ($CatalogKb -and $item.Path -notin $CatalogFiles) {
+                throw "Cannot verify $($item.Kb) as a dependency of $CatalogKb. Move unrelated updates out of the Updates folder."
+            }
+            $deps += $item.Path
+        }
+    }
+    $folder = if ($target) { [IO.Path]::GetDirectoryName($target) }
     [pscustomobject]@{
-        Apply       = @($Paths | Where-Object { $_ -and $_ -notin $older })
-        Checkpoints = $older
-        Newest      = $newest
-        Together    = -not @($older | Where-Object { [IO.Path]::GetDirectoryName($_) -ne $folder }).Count
+        Apply = @($all | Where-Object { $_ -notin $deps })
+        Checkpoints = $deps
+        Newest = $target
+        Together = -not @($deps | Where-Object { [IO.Path]::GetDirectoryName($_) -ne $folder }).Count
     }
 }
 
 function Get-UpdateFileOrder {
-    # Files in the order DISM applies them: lowest KB first, so a checkpoint update goes before the latest one.
+    # Stable download order only. The catalog target determines which file DISM receives.
     param([AllowEmptyCollection()][string[]]$Names)
     @($Names | Sort-Object { if ($_ -match 'kb(\d+)') { [int64]$Matches[1] } else { [int64]::MaxValue } }, { $_ })
 }
@@ -197,16 +233,20 @@ function Save-LatestCumulativeUpdate {
     )
     $update = & $Find $Build
     [void][IO.Directory]::CreateDirectory($Folder)
-    $names = Get-UpdateFileOrder -Names @($update.Urls | ForEach-Object { [IO.Path]::GetFileName(([Uri]$_).AbsolutePath) })
+    $names = @(Get-UpdateFileOrder -Names @($update.Urls | ForEach-Object { [IO.Path]::GetFileName(([Uri]$_).AbsolutePath) }))
+    if (-not $names -or -not $update.Kb) { throw 'The catalog did not return a complete update.' }
+    # Never replace a usable cache record with an unrelated or incomplete download.
+    $null = Get-CheckpointPlan -Paths $names -CatalogFiles $names -CatalogKb $update.Kb -Build $Build -Architecture x64
     $files = @()
     $i = 0
     foreach ($name in $names) {
         $i++
         $path = [IO.Path]::Combine($Folder, $name)
-        if (-not [IO.File]::Exists($path)) {
+        if (-not [IO.File]::Exists($path) -or [IO.FileInfo]::new($path).Length -eq 0) {
             & $OnFile $name $i $names.Count
             $url = @($update.Urls | Where-Object { [IO.Path]::GetFileName(([Uri]$_).AbsolutePath) -eq $name })[0]
             & $Download $url $path
+            if (-not [IO.File]::Exists($path) -or [IO.FileInfo]::new($path).Length -eq 0) { throw "Empty or missing download for $name." }
         }
         $files += $path
     }
@@ -217,7 +257,7 @@ function Save-LatestCumulativeUpdate {
 }
 
 function Get-SavedUpdatePath {
-    # Updates\latest-<major.minor.build>.json: one record per Windows release (the revision changes with each update).
+    # One record per Windows release in the cache directory. The revision changes with each update.
     param([Parameter(Mandatory)][string]$Build, [Parameter(Mandatory)][string]$Folder)
     $release = (@("$Build" -split '\.') | Select-Object -First 3) -join '.'
     [IO.Path]::Combine($Folder, "latest-$release.json")
@@ -234,8 +274,11 @@ function Get-SavedCumulativeUpdate {
     $path = Get-SavedUpdatePath -Build $Build -Folder $Folder
     if (-not [IO.File]::Exists($path)) { return $null }
     $r = try { [IO.File]::ReadAllText($path) | ConvertFrom-Json } catch { return $null }
+    if ($r.kb -notmatch '^KB\d+$' -or @($r.files | Where-Object { $_ -notmatch '^[^\\/:]+\.(msu|cab)$' }).Count) { return $null }
     $files = @(@($r.files) | Where-Object { $_ } | ForEach-Object { [IO.Path]::Combine($Folder, "$_") })
-    if (-not $files -or @($files | Where-Object { -not [IO.File]::Exists($_) })) { return $null }
+    if (-not $files -or @($files | Where-Object { -not [IO.File]::Exists($_) -or [IO.FileInfo]::new($_).Length -eq 0 })) { return $null }
+    try { $null = Get-CheckpointPlan -Paths $files -CatalogFiles $files -CatalogKb $r.kb -Build $Build -Architecture x64 }
+    catch { return $null }
     [pscustomobject]@{ Kb = "$($r.kb)"; Title = "$($r.title)"; Saved = "$($r.saved)"; Files = $files }
 }
 
@@ -252,14 +295,16 @@ function Remove-AppliedUpdateFiles {
     $deleted = @(); $failed = @()
     foreach ($p in @($Paths | Where-Object { $_ } | Select-Object -Unique)) {
         $full = [IO.Path]::GetFullPath($p)
+        if ([IO.Path]::GetExtension($full) -notin '.msu', '.cab') { continue }
         if ([IO.Path]::GetDirectoryName($full).TrimEnd('\', '/') -ne $root -or -not [IO.File]::Exists($full)) { continue }
         try { [IO.File]::Delete($full); $deleted += [IO.Path]::GetFileName($full) }
         catch { $failed += [IO.Path]::GetFileName($full) }
     }
-    if ([IO.Directory]::Exists($root)) {
+    if ($deleted -and [IO.Directory]::Exists($root)) {
         foreach ($json in [IO.Directory]::GetFiles($root, 'latest-*.json')) {
             $r = try { [IO.File]::ReadAllText($json) | ConvertFrom-Json } catch { $null }
             $names = @(if ($r) { @($r.files) | Where-Object { $_ } })
+            if (-not @($names | Where-Object { $_ -in $deleted }).Count) { continue }
             if (@($names | Where-Object { [IO.File]::Exists([IO.Path]::Combine($root, "$_")) }).Count -eq 0) {
                 try { [IO.File]::Delete($json); $deleted += [IO.Path]::GetFileName($json) } catch { $failed += [IO.Path]::GetFileName($json) }
             }

@@ -57,6 +57,10 @@ function Start-RowJob {
         [scriptblock]$OnFinished,
         $Owner = $script:window
     )
+    # A new attempt supersedes any failure left on the card by the previous job.
+    if ($Grid -eq 'images') {
+        foreach ($key in $Keys) { [void](Clear-RowJobMessage -Grid images -Row ([pscustomobject]@{ Name = $key })) }
+    }
     $ctx = Show-BuildProgress -Owner $Owner -ProgressFile $Job.ProgressFile -LogPath $Job.LogPath -Process $Job.Process -Title $Title `
         -Noun $Noun -RemoveWhenDoneSeconds 5 -NoWindow -OnFinished $OnFinished -OnUpdate { param($j) Update-RowJobs -Grid $j.RowTarget.Grid }
     $ctx.RowTarget = @{ Grid = $Grid; Keys = @($Keys); Column = $Column; FailedWord = $FailedWord; Weights = $StepWeights }
@@ -161,6 +165,17 @@ function Get-RowJobKeyMatch {
     param([string]$Key, [string[]]$Keys, [string]$Grid)
     if ($Grid -eq 'images') { $Key = [IO.Path]::GetFileNameWithoutExtension($Key); $Keys = @($Keys | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) }) }
     [bool](@($Keys | Where-Object { $_ -eq $Key }).Count)
+}
+
+function Test-ImageActionReady {
+    # Use the worker state even before the card refreshes or when the last visible step is already done.
+    param($Row)
+    if (-not $Row -or ($Row.PSObject.Properties['IsJobEntry'] -and $Row.IsJobEntry)) { return $false }
+    foreach ($job in $script:WindowlessJobs) {
+        if ($job.RowTarget.Grid -ne 'images' -or $job.View.Finished) { continue }
+        if (Get-RowJobKeyMatch -Key $Row.Name -Keys $job.RowTarget.Keys -Grid images) { return $false }
+    }
+    $true
 }
 
 function Get-RowJobState {

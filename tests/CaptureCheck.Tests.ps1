@@ -85,6 +85,19 @@ try {
     } finally { $otherHeld.Dispose() }
     Remove-Item -LiteralPath $other, (Join-Path $vm 'Ref.vmdk.lck') -Recurse -Force
 
+    $sibling = Join-Path $vm 'Ref-000002.vmdk'
+    Set-Content -LiteralPath $sibling -Value @('# Disk DescriptorFile', 'parentFileNameHint="Ref.vmdk"') -Encoding ASCII
+    $ambiguous = Get-CaptureDiskChecklist -DiskPath $base -QemuImg 'qemu-img.exe' -TempDir $dir
+    Assert-Equal $ambiguous.Passed $false 'checklist blocks ambiguous branches'
+    Assert-Equal $ambiguous.ReadPath $null 'an ambiguous branch has no resolved disk'
+    Assert-Equal ((Get-Row $ambiguous 'snapshots').Detail -like '*Multiple snapshot branches*') $true 'checklist explains ambiguous selection'
+    $config = Join-Path $vm 'Ref.vmx'
+    Set-Content -LiteralPath $config -Value 'scsi0:0.fileName = "Ref-000001.vmdk"' -Encoding ASCII
+    $chosen = Get-CaptureDiskChecklist -DiskPath $base -QemuImg 'qemu-img.exe' -TempDir $dir
+    Assert-Equal $chosen.Passed $true 'checklist accepts the configured branch'
+    Assert-Equal $chosen.ReadPath $delta 'checklist names the configured branch'
+    Remove-Item -LiteralPath $config, $sibling
+
     # The check's copy is reused only while the disk files are unchanged.
     $copy = Join-Path $dir 'capture-check-1.vhd'
     [IO.File]::WriteAllBytes($copy, [byte[]](1..16))

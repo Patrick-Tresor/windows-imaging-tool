@@ -342,9 +342,9 @@ function Resolve-TargetDisk {
     $rank = @{ NVMe = 0; SATA = 1; ATA = 1; RAID = 2; SAS = 3; SCSI = 4 }
     $first = $targets | Sort-Object @{ Expression = { $b = "$($_.BusType)"; if ($rank.ContainsKey($b)) { $rank[$b] } else { 9 } } }, Number |
         Select-Object -First 1
-    if ($Requested -lt 0 -and $first) { return [pscustomobject]@{ Disk = $first; Reason = 'the first internal disk' } }
+    if ($Requested -lt 0 -and $first) { return [pscustomobject]@{ Disk = $first; Choices = $targets; Reason = 'the first internal disk' } }
     $hit = $targets | Where-Object Number -eq $Requested | Select-Object -First 1
-    if ($hit) { return [pscustomobject]@{ Disk = $hit; Reason = "disk $Requested, as picked" } }
+    if ($hit) { return [pscustomobject]@{ Disk = $hit; Choices = $targets; Reason = "disk $Requested, as picked" } }
 
     $asked = $Disks | Where-Object { $_ -and $_.Number -eq $Requested } | Select-Object -First 1
     $why = if (-not $asked) { "there is no disk $Requested" }
@@ -352,11 +352,12 @@ function Resolve-TargetDisk {
            elseif ("$($asked.BusType)" -in $script:RemovableBus) { "disk $Requested is a $($asked.BusType) disk ($(Format-DiskChoice $asked))" }
            else { "disk $Requested is empty or unreadable" }
 
-    if ($first) { return [pscustomobject]@{ Disk = $first; Reason = "disk $Requested was picked, but $why; using the internal disk $($first.Number) instead" } }
+    if ($first) { return [pscustomobject]@{ Disk = $first; Choices = $targets; Reason = "disk $Requested was picked, but $why; using the internal disk $($first.Number) instead" } }
 
     $seen = @($Disks | Where-Object { $_ } | Sort-Object Number | ForEach-Object { Format-DiskChoice $_ })
     [pscustomobject]@{
-        Disk   = $null
+        Disk    = $null
+        Choices = $targets
         # Short enough for the wizard's two lines; Reason, for the log, says what WinPE sees and how to fix it.
         Short  = 'No internal disk found, so nothing was erased. WinPE is missing the storage driver.'
         Reason = ('This PC has no internal disk that WinPE can see, so Windows has nowhere to go. Nothing was erased. ' +
@@ -364,6 +365,28 @@ function Resolve-TargetDisk {
             'The SSD is usually hidden by Intel RST/VMD (Dell 11th gen and later ship with it on): set SATA/NVMe Operation to AHCI/NVMe in the BIOS, ' +
             'or check the "WinPE drivers in this boot image" line above: it must say Intel RST/VMD storage driver: yes.')
     }
+}
+
+function Set-WizardDiskChoices {
+    # The initial inventory can be empty until the answer file loads a storage driver.
+    # Keep the labels, dropdown and maintenance list in sync with the actual disk objects.
+    param($Wiz, [object[]]$Disks, [int]$Requested = -1)
+    $Wiz.Disks = $Disks
+    $Wiz.DiskBox.Items.Clear()
+    $names = @(foreach ($disk in $Disks) { Format-DiskChoice $disk })
+    foreach ($name in $names) { [void]$Wiz.DiskBox.Items.Add($name) }
+    if ($names.Count) {
+        $Wiz.DiskBox.SelectedIndex = 0
+        for ($i = 0; $i -lt $Disks.Count; $i++) {
+            if ($Disks[$i].Number -eq $Requested) { $Wiz.DiskBox.SelectedIndex = $i; break }
+        }
+    }
+    $Wiz.OneDisk = $names.Count -eq 1
+    $Wiz.DiskText.Text = if ($Wiz.OneDisk) { $names[0] } else { '' }
+    $Wiz.DiskLabel.Text = if ($Wiz.OneDisk) { 'Windows is installed on this disk, which is erased' } else { 'Disk to erase and install Windows on' }
+    $Wiz.DiskBox.Visible = -not $Wiz.OneDisk
+    $Wiz.DiskText.Visible = $Wiz.OneDisk
+    $Wiz.EraseDisks.Text = $names -join [Environment]::NewLine
 }
 
 function Get-AppChoices {
@@ -400,6 +423,13 @@ function Get-DeploySummary {
     "Joins:        $join"
     # Deploy-Image adds its own lines (BitLocker) to the plan.
     if ($Plan.PSObject.Properties['Details']) { @($Plan.Details) }
+    # Recalculate for the selected disk every time the operator returns to Confirm.
+    if ($Plan.PSObject.Properties['ImageBytes']) {
+        $check = Get-DeployHardwareCheck -DiskBytes $Disk.Size -ImageBytes $Plan.ImageBytes -RamBytes $Plan.RamBytes
+        if ($check.Stop) { throw $check.Stop }
+        "Hardware:     $($check.Summary)"
+        foreach ($warning in $check.Warnings) { "Warning:      $warning" }
+    }
     "ERASE disk:   $(Format-DiskChoice $Disk)"
 }
 
@@ -514,17 +544,10 @@ function Show-DeployWizard {
     $w.OuLabel = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 100)); Size = (New-Object Drawing.Size(672, 22)); Text = 'Organizational unit (empty for the default Computers container)' }
     $w.OuBox = New-Object Windows.Forms.TextBox -Property @{ Location = (New-Object Drawing.Point(0, 124)); Size = (New-Object Drawing.Size(672, 26)) }
     $w.DiskBox = New-Object Windows.Forms.ComboBox -Property @{ Location = (New-Object Drawing.Point(0, 194)); Size = (New-Object Drawing.Size(672, 26)); DropDownStyle = 'DropDownList' }
-    foreach ($d in $Disks) { [void]$w.DiskBox.Items.Add((Format-DiskChoice $d)) }
     $w.NameLabel = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 22)); Text = 'Computer name' }
-    $w.DiskLabel = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 170)); Size = (New-Object Drawing.Size(672, 22)); Text = 'Disk to erase and install Windows on' }
+    $w.DiskLabel = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 170)); Size = (New-Object Drawing.Size(672, 22)) }
     # One internal disk: shown as text, there is nothing to pick.
-    $w.OneDisk = @($Disks).Count -eq 1
     $w.DiskText = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 194)); Size = (New-Object Drawing.Size(672, 22)); Font = New-Object Drawing.Font('Segoe UI Semibold', 10) }
-    if ($w.OneDisk) {
-        $w.DiskText.Text = Format-DiskChoice @($Disks)[0]
-        $w.DiskLabel.Text = 'Windows is installed on this disk, which is erased'
-    }
-    $w.DiskBox.Visible = -not $w.OneDisk; $w.DiskText.Visible = $w.OneDisk
     $w.CustomizeApps = New-Object Windows.Forms.CheckBox -Property @{ Text = 'Customize applications for this PC'; Visible = $false }
     $pages[2].Controls.AddRange(@($w.NameLabel, $w.NameBox, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.OuBox, $w.DiskLabel, $w.DiskBox, $w.DiskText, $w.CustomizeApps))
 
@@ -542,8 +565,8 @@ function Show-DeployWizard {
     # Page 5: Erase this PC, instead of deploying. Every internal disk (not the USB stick) is overwritten.
     $w.EraseIntro = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 66))
         Text = 'For a PC that leaves the company (given away, sold or recycled): every sector of these disks is overwritten with zeros, so nothing on them can be recovered. No Windows is installed. An erase report is saved in Logs\Erase on the USB stick or share. An SSD takes minutes, a hard disk can take hours.' }
-    $w.EraseDisks = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 76)); Size = (New-Object Drawing.Size(672, 80)); Font = New-Object Drawing.Font('Segoe UI Semibold', 10)
-        Text = (@($Disks | ForEach-Object { Format-DiskChoice $_ }) -join "`n") }
+    $w.EraseDisks = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 76)); Size = (New-Object Drawing.Size(672, 80)); Font = New-Object Drawing.Font('Segoe UI Semibold', 10) }
+    Set-WizardDiskChoices -Wiz $w -Disks $Disks
     $w.EraseConfirm = New-Object Windows.Forms.CheckBox -Property @{ Location = (New-Object Drawing.Point(0, 170)); Size = (New-Object Drawing.Size(672, 26)); ForeColor = (Get-ThemeColor 'Bad')
         Text = 'Erase every disk listed above. Nothing on them can be recovered.' }
     $pages[5].Controls.AddRange(@($w.EraseIntro, $w.EraseDisks, $w.EraseConfirm))
@@ -584,7 +607,7 @@ function Show-DeployWizard {
     # After the answer file (and its passwords): map its shares, check the image, fill in the next pages.
     $w.Prepare = {
         $w = $script:wiz
-        $w.Plan = & $w.PreparePlan $w.Answer
+        $w.Plan = & $w.PreparePlan $w.Answer -ChoosingDisk
         $a = $w.Answer
         $w.NameBox.Text = if ($w.ComputerName) { $w.ComputerName } else { $w.Plan.DefaultName }
         $w.NameHint.Text = switch ($a.NamingMode) {
@@ -596,9 +619,9 @@ function Show-DeployWizard {
         $w.JoinLabel.Text = if ($isDomain) { "Joins the domain $($a.Domain)" } else { "Joins the workgroup $($a.Workgroup)" }
         $w.OuLabel.Visible = $isDomain; $w.OuBox.Visible = $isDomain; $w.IsDomain = $isDomain
         $w.OuBox.Text = "$($a.OrganizationalUnit)"
+        if ($w.Plan.PSObject.Properties['TargetDisks']) { $w.Disks = $w.Plan.TargetDisks }
+        Set-WizardDiskChoices -Wiz $w -Disks $w.Disks -Requested $a.DiskNumber
         if (-not $w.Disks) { throw 'This PC has no internal disk that Windows can be installed on.' }
-        $w.DiskBox.SelectedIndex = 0
-        for ($i = 0; $i -lt $w.Disks.Count; $i++) { if ($w.Disks[$i].Number -eq $a.DiskNumber) { $w.DiskBox.SelectedIndex = $i } }
         $w.Apps.Items.Clear()
         foreach ($c in Get-AppChoices -Selected $a.Applications -Available $w.Plan.AvailableApps) {
             [void]$w.Apps.Items.Add($c.Name, $c.Checked)
@@ -615,8 +638,10 @@ function Show-DeployWizard {
         $a.DiskNumber = $w.Disk.Number
         $a.OrganizationalUnit = $w.OuBox.Text.Trim()
         if ($w.CustomizeApps.Checked) { $a.Applications = @($w.Apps.CheckedItems | ForEach-Object { "$_" }) }
+        $lines = @(Get-DeploySummary -Answer $a -Plan $w.Plan -ComputerName $w.NameBox.Text.Trim() -Disk $w.Disk -Applications $a.Applications)
+        $w.Plan.TargetDisk = $w.Disk
         $w.Chosen = $a
-        Set-SummaryRows -Wiz $w -Lines ([string[]](Get-DeploySummary -Answer $a -Plan $w.Plan -ComputerName $w.NameBox.Text.Trim() -Disk $w.Disk -Applications $a.Applications))
+        Set-SummaryRows -Wiz $w -Lines $lines
         $w.Confirm.Checked = $false
         $w.Confirm.Text = "Erase disk $($w.Disk.Number) and everything on it, then deploy"
     }

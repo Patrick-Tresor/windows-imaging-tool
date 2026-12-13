@@ -81,8 +81,9 @@ function Connect-StatusFolder {
 }
 function Get-AgentStatusFolder { }   # no real share or agent registration in this fixture
 function Get-HardwareIdentity { [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5521'; MachineType = $null; Sku = '0A20'; Serial = $env:E2E_SERIAL; IsUefi = $true } }
+function Get-ImageAppliedSize { 20GB }   # the test image is a placeholder, as DISM is mocked
 function Get-Disk { param([int]$Number = -1)
-    $d = [pscustomobject]@{ Number = 0; FriendlyName = 'E2E NVMe SSD'; Size = 256GB; BusType = 'NVMe'; PartitionStyle = 'GPT'; Model = 'E2E NVMe SSD' }
+    $d = [pscustomobject]@{ Number = 0; UniqueId = 'E2E-id'; FriendlyName = 'E2E NVMe SSD'; Size = 256GB; BusType = 'NVMe'; PartitionStyle = 'GPT'; Model = 'E2E NVMe SSD' }
     if ($Number -ge 0 -and $Number -ne 0) { return }
     $d }
 function Add-E2ECall([string]$Text) { Add-Content -Path $env:E2E_CALLS -Value $Text }

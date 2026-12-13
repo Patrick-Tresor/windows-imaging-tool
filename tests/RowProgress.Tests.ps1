@@ -39,6 +39,9 @@ $script:ui = @{ GridImages = [pscustomobject]@{ ItemsSource = @($img); Items = $
 $capRows = New-Object Collections.ArrayList
 $cap = @{ RowTarget = @{ Grid = 'images'; Keys = @('Lab.wim'); FailedWord = 'Capture failed' }; Rows = $capRows; View = $running; Dismissed = @{} }
 [void]$script:WindowlessJobs.Add($cap)
+Assert-Equal (Test-ImageActionReady $null) $false 'image actions: no selection'
+Assert-Equal (Test-ImageActionReady $img) $true 'image actions: another image stays available'
+Assert-Equal (Test-ImageActionReady ([pscustomobject]@{ Name = 'Lab.esd' })) $false 'image actions: a matching job blocks every entry point even before progress arrives'
 Update-RowJobs -Grid 'images'
 $list = @($script:ui.GridImages.ItemsSource)
 Assert-Equal "$($list.Count)|$($list[0].Name)|$($list[0].Status)|$($list[0].IsJobEntry)" '2|Lab.wim|Starting|True' 'images: a capture shows on top at once'
@@ -47,6 +50,7 @@ Update-RowJobs -Grid 'images'
 $list = @($script:ui.GridImages.ItemsSource)
 Assert-Equal "$($list.Count)|$($list[0].Status)|$($list[0].Percent)" '2|Capturing the image 35%, about 20 min left|35' 'images: the capture row moves on, no second row'
 $capRows[0] = (& $step 'Capturing the image' 'done' 100 'Complete' '' $false)
+Assert-Equal (Test-ImageActionReady ([pscustomobject]@{ Name = 'Lab.wim' })) $false 'image actions: the last step can complete before the job finishes'
 $cap.View = [pscustomobject]@{ SummaryState = 'success'; Finished = $true; Summary = 'Done' }
 Update-RowJobs -Grid 'images'
 Assert-Equal "$(@($script:ui.GridImages.ItemsSource).Count)|$(@($script:ui.GridImages.ItemsSource)[0].Name)" '1|Win11.wim' 'images: the capture row goes when it worked (the reload shows the image)'
@@ -55,6 +59,8 @@ $updRows = New-Object Collections.ArrayList
 [void]$updRows.Add((& $step 'Adding the updates' 'failed' 0 'Failed' 'DISM error 0x800f081f' $false))
 $upd = @{ RowTarget = @{ Grid = 'images'; Keys = @('Win11.wim'); FailedWord = 'Update failed' }; Rows = $updRows; View = $failedJob; Dismissed = @{} }
 [void]$script:WindowlessJobs.Add($upd)
+Assert-Equal (Test-ImageActionReady $img) $true 'image actions: a completed failure permits retry'
+Assert-Equal (Test-ImageActionReady ([pscustomobject]@{ Name = 'Lab.wim'; IsJobEntry = $true })) $false 'image actions: a temporary capture row has no image to update'
 Update-RowJobs -Grid 'images'
 Assert-Equal "$($img.Status)|$($img.Failed)" 'Update failed: DISM error 0x800f081f|True' 'images: a failed update stays on the image'
 Assert-Equal (Clear-RowJobMessage -Grid 'images' -Row $img) 1 'images: Clear the message'
@@ -148,6 +154,11 @@ Set-CardProgress -Row $probeRow -Values $null
 Assert-Equal ([RowProgressProbe]::Kind($probeRow)) 'ImagingTool.CardProgress' 'card: the binding reads the CardProgress itself, so it hears every change'
 $xamlCard = Get-Content -Raw (Join-Path $repo 'src/Console/MainWindow.xaml')
 Assert-Equal ($xamlCard -match 'Binding Progress\.Percent' -and $xamlCard -match 'CardProgressBar' -and $xamlCard -match 'Binding Progress\.Active') $true 'image cards: the progress panel follows Progress'
+[xml]$windowXml = $xamlCard
+$actions = @($windowXml.SelectNodes('//*[local-name()="Button" and @Tag="details" and @Content="View details"]'))
+Assert-Equal ($actions.Count -eq 1 -and $console -match "(?s)'details' \{.*?Invoke-ProgressJobButton .*?-Action 'log'") $true 'failed card: direct access to the job report'
+Assert-Equal ($console -match 'Test-ImageActionReady \$image' -and $console -match 'Test-ImageActionReady \$row') $true 'image actions: menu and command guard the live job'
+Assert-Equal ($xamlCard -match 'Binding InstalledKBs' -and $xamlCard -match 'AutomationProperties.Name="More image actions"') $true 'image cards: installed KBs and named overflow action'
 $updSrc = Get-Content -Raw (Join-Path $repo 'src/Console/UpdateImage.ps1')
 Assert-Equal ($updSrc -match '-StepWeights \$script:ImageUpdateStepWeights') $true 'Update image: weighted steps for the card'
 $offline = Get-Content -Raw (Join-Path $repo 'src/Update-OfflineImage.ps1')

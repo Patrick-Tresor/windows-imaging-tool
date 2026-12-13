@@ -30,7 +30,7 @@ function Show-AnswerEditor {
     $state = @{ Saved = $false }
 
     # --- Choices -------------------------------------------------------------------------------------------
-    $images = @(Get-ImageList -ContentRoot $ContentRoot)
+    $images = @(Get-ImageList -ContentRoot $ContentRoot -SkipRelease)
     $e.CmbImage.ItemsSource = @($images | ForEach-Object { "Images\$($_.Name)" })
     $e.CmbTimeZone.ItemsSource = @([TimeZoneInfo]::GetSystemTimeZones() | ForEach-Object Id)
     $cultures = @([Globalization.CultureInfo]::GetCultures('SpecificCultures') | Sort-Object Name | ForEach-Object Name)
@@ -45,7 +45,7 @@ function Show-AnswerEditor {
     $showIndex = {
         # One edition (every capture of this tool): it is the one, so the Edition row is hidden. Several editions,
         # or an image the console can't read (a number is typed): the row shows.
-        $one = $e.CmbIndex.Items.Count -eq 1
+        $one = $e.CmbIndex.Items.Count -eq 1 -and "$($e.CmbIndex.Items[0])" -match '^[1-9]\d*:'
         if ($one) { $e.CmbIndex.Text = "$($e.CmbIndex.Items[0])" }
         foreach ($c in $e.LblIndex, $e.CmbIndex) { $c.Visibility = if ($one) { 'Collapsed' } else { 'Visible' } }
     }
@@ -54,13 +54,15 @@ function Show-AnswerEditor {
         # Falls back to typing a number.
         $img = $images | Where-Object { "Images\$($_.Name)" -eq $e.CmbImage.Text } | Select-Object -First 1
         $pinned = if ($e.CmbVersion.SelectedItem) { $e.CmbVersion.SelectedItem.Version } else { '' }
+        $previous = $e.CmbIndex.Text
         if ($img -and $pinned) {
             $editions = @()
             try { $editions = @(Get-ImageEditions -ImagePath (Get-ImageVersionPath -ImagePath (Join-Path (Join-Path $ContentRoot 'Images') $img.Name) -Version $pinned)) } catch { }
             $e.CmbIndex.ItemsSource = $editions
         } else {
-            $e.CmbIndex.ItemsSource = @(if ($img -and $img.Indexes) { $img.Indexes -split '; ' })
+            $e.CmbIndex.ItemsSource = @(if ($img) { $img.EditionChoices })
         }
+        if (-not $e.CmbIndex.Items.Count -and $previous -match '^\s*(\d+)') { $e.CmbIndex.Text = $Matches[1] }
         & $showIndex
     }
     $updateVersions = {

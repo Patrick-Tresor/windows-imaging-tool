@@ -81,6 +81,16 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
         $ui.Controls.Tabs.SelectedItem = $ui.Controls.TabImages
         $win.Dispatcher.Invoke([Action]{ }, [Windows.Threading.DispatcherPriority]::ContextIdle)
         Assert-Equal $navigation.SelectedItem $ui.Controls.TabImages 'page selection updates the top menu'
+        # The compact list and cards show the same selected image.
+        $ui.Controls.GridImages.ItemsSource = @([pscustomobject]@{ Name = 'Staff.wim' })
+        $ui.Controls.GridImages.SelectedIndex = 0
+        $ui.Controls.ChkCompactImages.IsChecked = $true
+        $win.Dispatcher.Invoke([Action]{ }, [Windows.Threading.DispatcherPriority]::ContextIdle)
+        Assert-Equal "$($ui.Controls.GridImages.IsVisible)|$($ui.Controls.LstImageCards.IsVisible)" 'True|False' 'compact list replaces cards'
+        $ui.Controls.ChkCompactImages.IsChecked = $false
+        $win.Dispatcher.Invoke([Action]{ }, [Windows.Threading.DispatcherPriority]::ContextIdle)
+        Assert-Equal "$($ui.Controls.GridImages.IsVisible)|$($ui.Controls.LstImageCards.IsVisible)|$($ui.Controls.LstImageCards.SelectedItem.Name)" 'False|True|Staff.wim' 'cards retain the selected image'
+        $ui.Controls.ChkCompactImages.IsChecked = $true
         foreach ($size in @(@{ W = 1100; H = 720; Name = 'restored' }, @{ W = 1920; H = 1040; Name = 'maximized' })) {
             $win.Width = $size.W; $win.Height = $size.H
             foreach ($tab in 'Computers', 'Dashboard', 'Images', 'Driver Library', 'Answer Files', 'Apps and Tasks') {

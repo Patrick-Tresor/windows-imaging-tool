@@ -82,26 +82,52 @@ function New-CaptureConfigFile {
     $Path
 }
 
+function Get-VerifiedImageEditions {
+    # A missing or unreadable index must stop publication, including after recovery compression.
+    param([Parameter(Mandatory)][string]$ImagePath, [object[]]$Expected)
+    $actual = @(Get-WindowsImage -ImagePath $ImagePath -ErrorAction Stop)
+    if (-not $actual.Count) { throw "No editions found in $ImagePath." }
+    if ($null -ne $Expected -and $actual.Count -ne $Expected.Count) {
+        throw "Expected $($Expected.Count) editions in $ImagePath but found $($actual.Count)."
+    }
+    for ($i = 0; $i -lt $actual.Count; $i++) {
+        $edition = $actual[$i]
+        if ($edition.ImageIndex -ne ($i + 1) -or [string]::IsNullOrWhiteSpace($edition.ImageName)) {
+            throw "Missing edition metadata for index $($i + 1) in $ImagePath."
+        }
+        if ($Expected -and ($edition.ImageIndex -ne $Expected[$i].ImageIndex -or $edition.ImageName -ne $Expected[$i].ImageName)) {
+            throw "The edition at index $($i + 1) in $ImagePath does not match the source image."
+        }
+    }
+    $actual
+}
+
 function Convert-ImageToEsd {
-    <#
-    .SYNOPSIS
-        Recompresses a captured .wim into Name.esd with DISM's recovery compression (about a quarter smaller than
-        Maximum, so less to copy to a stick; the capture takes longer and applying it a bit longer). Deletes the .wim.
-    .DESCRIPTION
-        Needs DeployCommon.psm1 (Invoke-Native / Invoke-NativeWithProgress) imported by the caller. Returns the .esd path.
-    #>
-    param([Parameter(Mandatory)][string]$WimPath, [scriptblock]$OnProgress)
+    # Only discard the working WIM once every edition is present in the compressed image.
+    # OnProgress receives overall percent, current index, number of editions and percent for this index.
+    param([Parameter(Mandatory)][string]$WimPath, [scriptblock]$OnProgress, [object[]]$Expected)
+    $editions = @(Get-VerifiedImageEditions -ImagePath $WimPath -Expected $Expected)
     $esd = [IO.Path]::ChangeExtension($WimPath, '.esd')
-    if ([IO.File]::Exists($esd)) { [IO.File]::Delete($esd) }
-    $count = 1
-    if (Get-Command Get-WindowsImage -ErrorAction SilentlyContinue) {
-        try { $count = @(Get-WindowsImage -ImagePath $WimPath -ErrorAction Stop).Count } catch { $count = 1 }
+    if ([IO.File]::Exists($esd)) { throw "The output file already exists: $esd" }
+    $report = $OnProgress
+    foreach ($edition in $editions) {
+        $index = $edition.ImageIndex
+        $exportArgs = @('/Export-Image', "/SourceImageFile:$WimPath", "/SourceIndex:$index", "/DestinationImageFile:$esd", '/Compress:recovery', '/CheckIntegrity')
+        if ($report) {
+            $update = {
+                param($pct)
+                if ($null -ne $pct) {
+                    $overall = (100.0 * ($index - 1) + $pct) / $editions.Count
+                    & $report $overall $index $editions.Count $pct | Out-Null
+                }
+            }
+            & $update 0
+            Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList $exportArgs -OnProgress $update
+        } else {
+            Invoke-Native -FilePath 'dism.exe' -ArgumentList $exportArgs
+        }
     }
-    for ($i = 1; $i -le [Math]::Max(1, $count); $i++) {
-        $exportArgs = @('/Export-Image', "/SourceImageFile:$WimPath", "/SourceIndex:$i", "/DestinationImageFile:$esd", '/Compress:recovery', '/CheckIntegrity')
-        if ($OnProgress) { Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList $exportArgs -OnProgress $OnProgress }
-        else { Invoke-Native -FilePath 'dism.exe' -ArgumentList $exportArgs }
-    }
+    $null = Get-VerifiedImageEditions -ImagePath $esd -Expected $editions
     [IO.File]::Delete($WimPath)
     $esd
 }
@@ -221,7 +247,7 @@ function Save-ImageVersion {
     $current = Get-ImageFileItem -ImagePath $ImagePath
     if (-not $current) { throw "Image not found: $ImagePath" }
     $ImagePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ImagePath)
-    if ($ReplacementPath) { $ReplacementPath = (Get-Item -LiteralPath $ReplacementPath -ErrorAction Stop).FullName }
+    if ($ReplacementPath) { $ReplacementPath = (Get-Item -LiteralPath $ReplacementPath -Force -ErrorAction Stop).FullName }
 
     $stamp = $Date.ToString($script:StampFormat, [Globalization.CultureInfo]::InvariantCulture)
     $version = $stamp
@@ -347,7 +373,7 @@ function Publish-CapturedImage {
         [Parameter(Mandatory)][hashtable]$State
     )
     $ImagesDir = (Get-Item -LiteralPath $ImagesDir -ErrorAction Stop).FullName
-    $Staging = (Get-Item -LiteralPath $Staging -ErrorAction Stop).FullName
+    $Staging = (Get-Item -LiteralPath $Staging -Force -ErrorAction Stop).FullName
     $newLeaf = $Name + (Get-ImageFileExtension -Compression $Compression)
     $destination = Join-Path $ImagesDir $newLeaf
     if ($Staging -ne $ImagesDir) {
@@ -391,7 +417,7 @@ function Publish-CapturedImage {
     $newLeaf
 }
 
-Export-ModuleMember -Function Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
+Export-ModuleMember -Function Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Get-VerifiedImageEditions, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
     Save-ImageVersion, Restore-ImageVersion, Remove-ImageVersion, Get-ImageVersionsToPrune,
     Get-ImageVersionUsage, Invoke-ImageVersionRetention,
     Test-ImageHardLinks

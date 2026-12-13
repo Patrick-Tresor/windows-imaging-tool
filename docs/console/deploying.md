@@ -5,9 +5,14 @@
 Boot the target PC from the USB stick (boot menu key: Dell F12, HP F9, Lenovo F12). The deploy wizard opens
 and shows the detected maker, model and serial. Pick the answer file, check
 or change the computer name, OU and target disk, tick the applications, then
-review the summary (one line per item, the disk to erase in red, no scrolling), tick the erase
-confirmation and click **Deploy**. The
-tool wipes the disk, applies the image, injects the
+review the summary. Confirm shows the disk to erase in red. Review RAM, applied image size,
+minimum space and any warnings. Changing the disk recalculates the checks. If the image size
+is unknown, the summary says that capacity was not checked.
+
+Tick the erase confirmation and click **Deploy**. Immediately before erasing, the tool
+checks the image index, available size information and the confirmed disk's identity and
+eligibility again. A missing or replaced target, an unverifiable index or insufficient space
+stops deployment. The tool then wipes the confirmed disk, applies the image, injects the
 drivers, and reboots. BitLocker, if set, starts at first boot.
 While it works, a progress window shows the current step, a progress bar,
 the elapsed time and the end of the log. At the end it shows the result, with

@@ -106,6 +106,25 @@ $plan = Get-CheckpointPlan -Paths @([IO.Path]::Combine($other, [IO.Path]::GetFil
 Assert-Equal "$(@($plan.Apply).Count)|$($plan.Together)" '1|False' 'checkpoint in another folder: the caller puts them together'
 $plan = Get-CheckpointPlan -Paths @($lcu, $net)
 Assert-Equal "$(@($plan.Apply).Count)|$(@($plan.Checkpoints).Count)" '2|0' 'one cumulative update: every file is added as before'
+$otherCu = $lcu.Replace('5143899','5999999')
+foreach ($case in @(
+    @{ Paths = @($cp) }
+    @{ Paths = @($cp, $net) }
+    @{ Paths = @($cp, $lcu.Replace('x64','arm64')) }
+    @{ Paths = @($cp, $lcu.Replace('windows11','windows10')) }
+    @{ Paths = @($cp, $lcu); Build = '10.0.22631.1' }
+    @{ Paths = @($lcu); Architecture = '12' }
+    @{ Paths = @($lcu, $otherCu) }
+    @{ Paths = @($cp, $cp.Replace('95344967','abcdef12'), $lcu) }
+    @{ Paths = @($lcu.Replace('x64','amd64'), $otherCu.Replace('x64','amd64')) }
+    @{ Paths = @($cp, $lcu); CatalogKb = 'KB5000000'; CatalogFiles = @($cp,$lcu) }
+)) {
+    $blocked = try { $null = Get-CheckpointPlan @case; $false } catch { $true }
+    Assert-Equal $blocked $true "reject incompatible or ambiguous packages $($case.Paths -join ', ')"
+}
+$bundle = @($otherCu, $lcu)
+$plan = Get-CheckpointPlan -Paths $bundle -CatalogKb KB5143899 -CatalogFiles $bundle -Build 10.0.26200.1 -Architecture 9
+Assert-Equal ($plan.Apply -join ',') $lcu 'catalog identifies target even with a higher numbered dependency'
 Assert-Equal ($script -match 'Get-CheckpointPlan -Paths') $true 'Update-OfflineImage leaves the checkpoint to DISM'
 
 # After a successful update, the files it added are deleted from Updates (Patrick, 2026-12-13), and only those.

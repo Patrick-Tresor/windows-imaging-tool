@@ -2,17 +2,15 @@
 
 [Back to the README](../../README.md)
 
-See captured images, their size and editions, and which answer
-files use them. **Capture new image...** opens the capture wizard (below).
-Right-click an image for **Update image...**, which adds Windows updates to it (see
-[Updating an image](#updating-an-image)), **Versions...** (or double-click the image), which lists its
-earlier versions (see [Image versions and rollback](#image-versions-and-rollback)) and compares one with the
-current image, and **What happened**
-for its capture or update log (or the log of what runs on it now). **Last updated** is the image's one date: its
-last update with the KBs it added, or **Captured** and the date when it was never updated (the file's own date is in
-its tooltip). It turns orange when the image's
-last update (or its capture, if it was never updated) is more than 45 days old: Update image... adds the
-latest cumulative update, so new PCs don't start a month or more behind.
+Each card shows an image's size, Windows release, editions and the answer files that use it.
+Select **Compact list** to see more images at once. Right-click in either view to
+[update an image](#updating-an-image), compare or restore [earlier versions](#image-versions-and-rollback),
+or open the job log with **What happened**. Double-click an idle image for **Versions...**.
+
+**Last updated** shows the last time at least one package was installed, along with the KBs
+installed then. Until that happens the card uses **Captured** when the date is known.
+The date turns orange after 45 days. An attempt that installed nothing appears separately
+in **Update image...** and leaves that date unchanged.
 
 ## Build the reference and capture it
 
@@ -59,9 +57,12 @@ capture while updates are installing), and sysprep shuts the VM down. Then the t
 `src\Capture-VMImage.ps1 -DiskPath <disk file>` on the admin PC. VHD and VHDX files are
 mounted directly. A VMDK is first converted to a temporary VHD of the whole disk with qemu-img,
 so the admin PC needs free space for it. Other disk formats (VDI, qcow2, raw) are refused.
-For a VMware disk with snapshots, the newest snapshot of the chain is read, whichever
-.vmdk you pick, and the capture refuses to start while VMware still has the VM open. No
-password or ISO is needed, and the VM, its disk and its snapshots are left alone.
+For a VMware disk with snapshots, select the disk descriptor. The tool looks for a single
+active disk named by a readable `.vmx` in the same directory on the selected branch. If
+none matches, the branch must have a single end point. For ambiguous branches, select
+the active snapshot's `.vmdk` explicitly. File dates do not determine which snapshot is active.
+Check the resolved path before capture. A locked disk or incomplete chain stops capture.
+The VM and its snapshots are left alone.
 Afterwards revert the VM to a snapshot taken before sysprep if you want to keep working
 on it. VMDK capture from VMware Workstation has worked.
 
@@ -97,38 +98,39 @@ and write a `VERSION-<name>` log. Each version takes as much space as the image.
 
 ### Updating an image
 
-Patch Tuesday does not need a new capture. Right-click the image on the Images tab and
-pick **Update image...**. It always looks for the latest cumulative update first: the
-update reads the image's Windows build, finds the newest x64 cumulative update for
-that version (not a preview) in the
-[Microsoft Update Catalog](https://www.catalog.update.microsoft.com) and downloads
-it into the content root's `Updates` folder (both files for a Windows 11 24H2
-checkpoint update; Windows 11 26H2 uses the cumulative update it shares with 25H2), then applies it. The catalog has no official interface, so this
-can stop working when Microsoft changes the site, and it needs internet: when the
-catalog can't be reached, the update downloaded last time for that Windows release is used
-(`Updates\latest-<build>.json` remembers it) and the image's row says "Catalog unreachable: using KB...".
-With none, the packages in the list are still added (the row says so too), and with no packages the update stops before touching the image and
-says to download the `.msu` by hand into `Updates`. Every `.msu`/`.cab` in `Updates` (the dialog lists them; move one out of the
-folder to leave it out: the .NET cumulative update, or one downloaded by hand) is applied after it, in a fixed order: a standalone
-servicing stack update (`ssu` in its name) first, then Windows, then .NET,
-oldest KB first. A Windows 11 checkpoint update (KB5043080 for 24H2 and later) is not added on its own: DISM gets only the newest cumulative update and reads the checkpoint from the same folder, as Microsoft documents (adding it alone fails with 0x80070228).
+Select **Update image...**. By default the tool looks up the latest non-preview x64
+cumulative update for the Windows build in the [Microsoft Update Catalog](https://www.catalog.update.microsoft.com).
+Automatic downloads go in `Updates\Catalog\<build>`. If lookup fails, the job warns and
+tries a complete saved bundle for that build, including an older `Updates\latest-<build>.json`
+record if available. With no usable cache it uses only the listed manual files. With no
+packages it stops before changing the image.
 
-When the update worked and the new image is saved, the update files it added are deleted from `Updates` (with their `latest-<build>.json`), so the folder is empty for next month and they are not added again. Files you keep elsewhere are not touched. A failed update keeps them for the next try.
+Place manual `.msu` and `.cab` files directly in `Updates`. Move unwanted files out before
+starting. For manual-only servicing, clear the lookup checkbox under **Advanced update sources**.
+Use the original filenames and one Windows cumulative update for the image's architecture.
+A standalone servicing stack update goes first, then Windows, then .NET.
 
-Each image's card shows its Windows release and build, read from the image (for example *Windows 11 25H2, build 26200.8037*; 26200 is 25H2, 26300 is 26H2); it changes after an update.
+For Windows 11 24H2, 25H2 and 26H2, include KB5043080 alongside the target update when
+required. The job stages the bundle in a private directory and passes only the target
+cumulative update to DISM, which can read the checkpoint there. The catalog identifies
+the target by KB and bundle membership. Duplicate copies, a lone checkpoint and ambiguous
+manual targets stop the job.
 
-It runs `Update-OfflineImage.ps1` in the background on this PC, shown on the image's card on the Images tab: the step (Step 3 of 5), a bar for the whole update that keeps moving while DISM works, what it is on (the edition and the KB being added, with DISM's own percent, read every 2 seconds) and the time left. The copy to the work folder shows how many GB are copied. A failure stays on the card until **More... > Clear the message**. For each edition
-it mounts the image, adds the packages, cleans up the replaced
-components, and commits. It then exports the result to a fresh file (which drops
-the space the old components took), moves the old version to
-`Images\Previous\<name>_<date>\` and puts the new one in its place, under the same
-name, so answer files pick it up without changes. An `.esd` image is exported to a
-.wim, updated and exported back. The Images tab shows when each image was last updated and
-with which KBs, and right-clicking it, **What happened** shows its `SERVICE-<name>` log.
+Follow copy, per-edition servicing, export and save progress on the Images tab. For an
+`.esd`, the job first exports all editions to a temporary WIM and shows compression
+progress when converting back. It checks the edition indexes and names before publishing.
+Use **View details** on a failure or open **What happened** for the log. Right-click and
+choose **Clear the message** to dismiss it.
+
+The saved image keeps its name so answer files continue to work. The previous version
+goes to `Images\Previous`. Only after the replacement is saved does the job remove installed
+packages and their associated checkpoints from the update folder or its build cache.
+Unrelated files, packages that did not apply and files outside those folders stay in place.
+When nothing applies the job records the attempt, leaves the image untouched and creates
+no backup. A failure before publication preserves the original and the package files.
 
 It needs about three times the image size free on the system drive (or pass
-`-WorkDir`). A package that does not apply to the image is logged and skipped; any
-other failure discards the changes and leaves the image as it was. The console
+`-WorkDir`). Packages that do not apply are logged and skipped. The console
 never resets the base, so the updates can still be uninstalled on deployed PCs
 (`-ResetBase` from the command line does). Without the console:
 
