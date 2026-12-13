@@ -9,6 +9,36 @@
 # The job runs and is read as before (Start-ConsoleJob, Show-BuildProgress -NoWindow); a job that worked lets go
 # 5 s after it ends and the page reloads; a failed one keeps its message on the row until Clear the message (right-
 # click), and Open the log (right-click) has the details.
+# The image cards show it as a progress panel (Patrick, 2026-12-12: "a well-made progress bar"): the step, Step N of
+# M, the whole job's percent, what DISM is on and the time left, in an ImagingTool.CardProgress on each row (Progress)
+# that changes in place, so the bar's motion never restarts.
+
+if (-not ('ImagingTool.CardProgress' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System.ComponentModel;
+namespace ImagingTool {
+    public class CardProgress : INotifyPropertyChanged {
+        public event PropertyChangedEventHandler PropertyChanged;
+        bool active, failed, indeterminate; double percent; string percentText, title, stepText, detail, timeText, message;
+        void Changed(string p) { var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs(p)); }
+        public bool Active { get { return active; } set { if (active != value) { active = value; Changed("Active"); } } }
+        public bool Failed { get { return failed; } set { if (failed != value) { failed = value; Changed("Failed"); } } }
+        public bool Indeterminate { get { return indeterminate; } set { if (indeterminate != value) { indeterminate = value; Changed("Indeterminate"); } } }
+        public double Percent { get { return percent; } set { if (percent != value) { percent = value; Changed("Percent"); } } }
+        public string PercentText { get { return percentText; } set { if (percentText != value) { percentText = value; Changed("PercentText"); } } }
+        public string Title { get { return title; } set { if (title != value) { title = value; Changed("Title"); } } }
+        public string StepText { get { return stepText; } set { if (stepText != value) { stepText = value; Changed("StepText"); } } }
+        public string Detail { get { return detail; } set { if (detail != value) { detail = value; Changed("Detail"); } } }
+        public string TimeText { get { return timeText; } set { if (timeText != value) { timeText = value; Changed("TimeText"); } } }
+        public string Message { get { return message; } set { if (message != value) { message = value; Changed("Message"); } } }
+    }
+}
+'@
+}
+
+# How long each step of an image update takes, roughly, for the card's one percent for the whole job (adding the
+# updates is most of it). Steps not named count 1.
+$script:ImageUpdateStepWeights = @{ download = 4; copy = 8; update = 70; export = 15; save = 3 }
 
 function Start-RowJob {
     # Follows a Start-ConsoleJob job in rows of -Grid ('images' or 'computers'). -Keys: the image name (file name or base
@@ -22,12 +52,14 @@ function Start-RowJob {
         [string]$Column,
         [string]$FailedWord = 'Failed',
         [string]$Noun = 'job',
+        # Step id -> its share of the whole job, for the image card's percent ($script:ImageUpdateStepWeights).
+        [hashtable]$StepWeights,
         [scriptblock]$OnFinished,
         $Owner = $script:window
     )
     $ctx = Show-BuildProgress -Owner $Owner -ProgressFile $Job.ProgressFile -LogPath $Job.LogPath -Process $Job.Process -Title $Title `
         -Noun $Noun -RemoveWhenDoneSeconds 5 -NoWindow -OnFinished $OnFinished -OnUpdate { param($j) Update-RowJobs -Grid $j.RowTarget.Grid }
-    $ctx.RowTarget = @{ Grid = $Grid; Keys = @($Keys); Column = $Column; FailedWord = $FailedWord }
+    $ctx.RowTarget = @{ Grid = $Grid; Keys = @($Keys); Column = $Column; FailedWord = $FailedWord; Weights = $StepWeights }
     $ctx.Dismissed = @{}
     Update-RowJobs -Grid $Grid
     $ctx
@@ -62,6 +94,63 @@ function Get-JobRowStatus {
         return [pscustomobject]@{ Text = $label; Percent = 0; Busy = $true; Indeterminate = $true; Failed = $false }
     }
     [pscustomobject]@{ Text = $(if ($steps) { 'Waiting' } else { 'Starting' }); Percent = 0; Busy = $true; Indeterminate = $true; Failed = $false }
+}
+
+function Get-CardProgressValues {
+    # What an image card's progress panel shows, from Get-RowJobState (-State: Job, Status) or $null (no work on it):
+    # Active, Failed, Indeterminate, Percent (whole job, steps weighted by -Weights or the job's), PercentText, Title
+    # (the running step), StepText ('Step 3 of 5'), Detail (what the step is on), TimeText ('about 12 min left', else
+    # the time so far) and Message (a failure). -Now (UTC) is for the tests.
+    param($State, [hashtable]$Weights, [DateTime]$Now = [DateTime]::UtcNow)
+    $v = [ordered]@{ Active = $false; Failed = $false; Indeterminate = $false; Percent = [double]0; PercentText = ''; Title = ''; StepText = ''; Detail = ''; TimeText = ''; Message = '' }
+    if (-not $State -or -not $State.Status) { return $v }
+    $st = $State.Status
+    if ($st.Failed) { $v.Failed = $true; $v.Message = "$($st.Text)"; return $v }
+    $job = $State.Job
+    if (-not $Weights -and $job -and $job.RowTarget -and $job.RowTarget.Weights) { $Weights = $job.RowTarget.Weights }
+    $steps = @(if ($job) { @($job.Rows) | Where-Object { $_ } })
+    $v.Active = $true
+    $total = 0.0; $done = 0.0; $runIndex = -1; $run = $null
+    for ($i = 0; $i -lt $steps.Count; $i++) {
+        $s = $steps[$i]
+        $w = 1.0
+        if ($Weights -and "$($s.Id)" -and $Weights.ContainsKey("$($s.Id)")) { $w = [double]$Weights["$($s.Id)"] }
+        $total += $w
+        switch ("$($s.State)") {
+            { $_ -in 'done', 'reused', 'skipped' } { $done += $w }
+            'running' {
+                if (-not $run) { $run = $s; $runIndex = $i }
+                if (-not $s.Indeterminate) { $done += $w * [Math]::Max(0, [Math]::Min(100, [double]$s.Percent)) / 100 }
+            }
+        }
+    }
+    if (-not $steps -or $total -le 0) {
+        $v.Indeterminate = $true; $v.Title = "$($st.Text)"
+    } else {
+        $pct = [Math]::Min(99, [Math]::Floor(100 * $done / $total))
+        $v.Percent = [double]$pct; $v.PercentText = "$pct%"
+        if ($run) {
+            $v.Title = "$($run.Name)"; $v.Detail = "$($run.Detail)"
+            $v.StepText = "Step $($runIndex + 1) of $($steps.Count)"
+        } else { $v.Title = "$($st.Text)" }
+    }
+    $started = if ($job -and $job.Started) { [DateTime]$job.Started } else { $null }
+    if ($started) {
+        $secs = ($Now - $started.ToUniversalTime()).TotalSeconds
+        $left = if (-not $v.Indeterminate -and (Get-Command Format-TimeLeft -ErrorAction SilentlyContinue)) { Format-TimeLeft -ElapsedSeconds $secs -Percent $v.Percent } else { '' }
+        $v.TimeText = if ($left) { $left } elseif (Get-Command Format-BuildElapsed -ErrorAction SilentlyContinue) { "$(Format-BuildElapsed $secs) so far" } else { '' }
+    }
+    $v
+}
+
+function Set-CardProgress {
+    # Puts Get-CardProgressValues on the row's Progress (an ImagingTool.CardProgress, added once), in place.
+    param([Parameter(Mandatory)]$Row, $Values)
+    $p = $Row.PSObject.Properties['Progress']
+    if (-not $p -or -not ($p.Value -is [ImagingTool.CardProgress])) { $Row | Add-Member -NotePropertyName Progress -NotePropertyValue (New-Object ImagingTool.CardProgress) -Force }
+    $card = $Row.Progress
+    if (-not $Values) { $Values = Get-CardProgressValues -State $null }
+    foreach ($k in @($Values.Keys)) { $card.$k = $Values[$k] }
 }
 
 function Get-RowJobKeyMatch {
@@ -144,8 +233,14 @@ function Update-ImageRowJobs {
         $g.ItemsSource = $rows
         $changed = $true
     }
-    foreach ($r in $rows) { if (Set-RowStatusValues -Row $r -State (Get-RowJobState -Grid 'images' -Key $r.Name)) { $changed = $true } }
-    if ($changed) { try { $g.Items.Refresh() } catch { } }
+    foreach ($r in $rows) {
+        $state = Get-RowJobState -Grid 'images' -Key $r.Name
+        if (Set-RowStatusValues -Row $r -State $state) { $changed = $true }
+        Set-CardProgress -Row $r -Values (Get-CardProgressValues -State $state)
+    }
+    # The cards follow their Progress by themselves; the list (whose rows the cards show) is redrawn only when shown,
+    # as a redraw remakes the cards and restarts their bars (twice a second while a job runs).
+    if ($changed -and "$($g.Visibility)" -eq 'Visible') { try { $g.Items.Refresh() } catch { } }
 }
 
 function Update-ComputerRowJobs {

@@ -55,7 +55,7 @@ function Show-UpdateImageDialog {
             # console. Each step shows in the image's Status on the Images tab (RowProgress.ps1; Patrick, 2026-11-27).
             $job = Start-ConsoleJob -Name 'image-update' -ArgumentList $getArgs
             $null = Start-RowJob -Job $job -Title "Updating $($Image.Name)" -Grid 'images' -Keys @($Image.Name) -FailedWord 'Update failed' `
-                -Noun 'update' -Owner $Owner -OnFinished { try { Update-Images } catch { } }
+                -Noun 'update' -StepWeights $script:ImageUpdateStepWeights -Owner $Owner -OnFinished { try { Update-Images } catch { } }
             $dlg.DialogResult = $true
             $dlg.Close()
         } catch { Show-WindowMessage $dlg 'Update Image' $_.Exception.Message }
