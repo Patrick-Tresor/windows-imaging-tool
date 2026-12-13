@@ -147,7 +147,9 @@ function Set-CardProgress {
     # Puts Get-CardProgressValues on the row's Progress (an ImagingTool.CardProgress, added once), in place.
     param([Parameter(Mandatory)]$Row, $Values)
     $p = $Row.PSObject.Properties['Progress']
-    if (-not $p -or -not ($p.Value -is [ImagingTool.CardProgress])) { $Row | Add-Member -NotePropertyName Progress -NotePropertyValue (New-Object ImagingTool.CardProgress) -Force }
+    # ::new(), not New-Object: New-Object's object is wrapped in a PSObject, which the card's binding reads once and
+    # never hears change (the card showed nothing while an update ran, 2026-12-13).
+    if (-not $p -or -not ($p.Value -is [ImagingTool.CardProgress])) { $Row | Add-Member -NotePropertyName Progress -NotePropertyValue ([ImagingTool.CardProgress]::new()) -Force }
     $card = $Row.Progress
     if (-not $Values) { $Values = Get-CardProgressValues -State $null }
     foreach ($k in @($Values.Keys)) { $card.$k = $Values[$k] }

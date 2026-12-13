@@ -90,11 +90,11 @@ Set-Variable -Name RowDetails -Scope Script -Value $global:RowDetails
 Add-RowDetails -DataGrid $c['GridDrivers'] -Panel $c['PnlDriverDetails'] -Keep 'Maker', 'Model', 'Status'
 # The first image being updated (its card's progress panel), the second with a failed update.
 . (Join-Path $console 'RowProgress.ps1')
-$p1 = New-Object ImagingTool.CardProgress
+$p1 = [ImagingTool.CardProgress]::new()
 $p1.Active = $true; $p1.Percent = 47; $p1.PercentText = '47%'; $p1.StepText = 'Step 3 of 5'; $p1.Title = 'Adding the updates'
 $p1.Detail = 'Windows 11 Enterprise - adding KB5143899'; $p1.TimeText = 'about 12 min left'
 $c['GridImages'].ItemsSource[0] | Add-Member -NotePropertyName Progress -NotePropertyValue $p1
-$p2 = New-Object ImagingTool.CardProgress
+$p2 = [ImagingTool.CardProgress]::new()
 $p2.Failed = $true; $p2.Message = 'Update failed: Adding KB5143899 to index 1 failed with DISM code 0x800F081F.'
 $c['GridImages'].ItemsSource[1] | Add-Member -NotePropertyName Progress -NotePropertyValue $p2
 $c['GridImages'].ItemsSource[0] | Add-Member -NotePropertyName UpdatedDetail -NotePropertyValue 'Last updated 2026-11-20, 22 days ago. File saved 2026-11-20 14:02.'
