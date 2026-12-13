@@ -33,6 +33,23 @@ Assert-Equal "$($null -eq $none.Disk)" 'True' 'no internal disk gives no target'
 Assert-Equal "$($none.Reason -like '*no internal disk*WinPE sees: 0: SanDisk Ultra (58 GB, USB).*Intel RST/VMD*')" 'True' 'no internal disk says what WinPE sees and points at RST/VMD'
 Assert-Equal ($none.Short.Length -le 110) $true 'no internal disk: the wizard line is short (details go to the log)'
 
+# A storage driver loaded while planning can change an empty disk page into a label or a picker.
+$wiz = @{ DiskBox = @{ Items = [Collections.ArrayList]::new() }; DiskText = @{}; DiskLabel = @{}; EraseDisks = @{} }
+$refresh = { param($w, $target) Set-WizardDiskChoices -Wiz $w -Disks $target.Choices -Requested $target.Disk.Number }
+& (Get-Module DeployWizard) $refresh $wiz $none
+Assert-Equal $wiz.DiskBox.Items.Count 0 'no stale disk when WinPE sees only the stick'
+$one = Resolve-TargetDisk -Disks $stick, $ssd, $sata -Exclude 2
+& (Get-Module DeployWizard) $refresh $wiz $one
+Assert-Equal "$($wiz.Disks.Count)|$($wiz.Disks[0].Number)|$($wiz.OneDisk)" '1|1|True' 'a driver reveals a sole target, still excluding the content disk'
+Assert-Equal "$($wiz.DiskBox.Visible)|$($wiz.DiskText.Visible)" 'False|True' 'one disk is shown as a label'
+Assert-Equal $wiz.DiskText.Text (Format-DiskChoice $ssd) 'the label names the newly detected disk'
+$multiple = Resolve-TargetDisk -Disks $stick, $sata, $ssd -Requested 2
+& (Get-Module DeployWizard) $refresh $wiz $multiple
+Assert-Equal "$($wiz.DiskBox.Items.Count)|$($wiz.DiskBox.Visible)|$($wiz.DiskText.Visible)" '2|True|False' 'replanning replaces the disk list and shows the picker'
+Assert-Equal $wiz.DiskBox.SelectedIndex 1 'the requested target is selected even when another disk is first'
+Assert-Equal $wiz.DiskBox.Items[$wiz.DiskBox.SelectedIndex] (Format-DiskChoice $sata) 'the picker and disk objects have the same order'
+Assert-Equal $wiz.EraseDisks.Text ($wiz.DiskBox.Items -join [Environment]::NewLine) 'the maintenance confirmation names the same disks'
+
 # Applications: answer file's in its order and ticked, then the rest of the library sorted and unticked.
 $choices = @(Get-AppChoices -Selected 'Office', 'Zoom' -Available 'Zoom', 'Adobe-Reader', 'Office', '7-Zip')
 Assert-Equal (($choices | ForEach-Object { "$($_.Name)=$($_.Checked)" }) -join ',') 'Office=True,Zoom=True,7-Zip=False,Adobe-Reader=False' 'app choices keep order and tick the answer file''s'
@@ -55,6 +72,20 @@ Assert-Equal $lines[5] 'Joins:        domain corp.example.com (OU=Labs,DC=corp,D
 $withDetails = [pscustomobject]@{ ImagePath = $plan.ImagePath; DriverPack = $null; Details = @('Firmware:     UEFI (GPT disk)') }
 $lines = @(Get-DeploySummary -Answer $answer -Plan $withDetails -ComputerName 'LAB-01' -Disk $disk)
 Assert-Equal "$($lines.Count)|$($lines[6])|$($lines[7])" '8|Firmware:     UEFI (GPT disk)|ERASE disk:   0: NVMe SSD (512 GB, NVMe)' 'plan details go just before the ERASE line'
+
+# Confirm must validate the current selection, including after Back and a change of disk.
+$ready = [pscustomobject]@{ ImagePath = $plan.ImagePath; DriverPack = $null; ImageBytes = 20GB; RamBytes = 8GB }
+$choice = [pscustomobject]@{ Number = 3; FriendlyName = 'SSD'; Size = 24GB; BusType = 'SATA' }
+Assert-Throws { Get-DeploySummary -Answer $answer -Plan $ready -ComputerName 'LAB-01' -Disk $choice } '*Nothing was erased*' 'summary rejects a selected disk too small for the image'
+$choice.Size = 32GB
+$lines = @(Get-DeploySummary -Answer $answer -Plan $ready -ComputerName 'LAB-01' -Disk $choice)
+Assert-Equal (@($lines -like 'Warning:*less than 20 GB*').Count) 1 'summary warns about limited space on the selected disk'
+$lines = @(Get-DeploySummary -Answer $answer -Plan $ready -ComputerName 'LAB-01' -Disk $disk)
+Assert-Equal (@($lines -like 'Warning:*').Count) 0 'summary drops the warning after selecting a larger disk'
+Assert-Equal (@($lines -like 'Hardware:*512 GB*20 GB*26 GB*RAM*').Count) 1 'summary shows disk, applied image, minimum and RAM'
+$ready.ImageBytes = 0; $ready.RamBytes = 0
+$lines = @(Get-DeploySummary -Answer $answer -Plan $ready -ComputerName 'LAB-01' -Disk $disk)
+Assert-Equal (@($lines -like 'Hardware:*capacity not checked*RAM unknown*').Count) 1 'unknown measurements stay visible'
 
 # WinPE drivers: only the x64 ones from a pack with x86 and x64 folders (Dell's WinPE pack), all of a flat folder.
 $pe = Join-Path ([IO.Path]::GetTempPath()) ("winpe-drivers-" + [guid]::NewGuid())

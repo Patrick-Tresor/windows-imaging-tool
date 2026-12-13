@@ -26,6 +26,24 @@ Assert-Equal @($four.Warnings).Count 0 'a 4 GB PC that reports a little less doe
 $unknown = Get-DeployHardwareCheck -DiskBytes 10GB -ImageBytes 0 -RamBytes 0
 Assert-Equal "$($unknown.Stop)|$(@($unknown.Warnings).Count)" '|0' 'an image size or memory that could not be read is not checked'
 
+# Even on WinPE builds with no size data, distinguish an unknown size from an invalid index.
+$common = Get-Module DeployCommon
+& $common {
+    function script:Get-WindowsImage {
+        param($ImagePath, $Index)
+        if ($Index -eq 7) { throw 'Invalid image index' }
+        [pscustomobject]@{ ImageIndex = $Index; ImageSize = 0 }
+    }
+}
+Assert-Equal (Get-ImageAppliedSize -ImagePath 'test.wim' -Index 1 -VerifyIndex) 0 'a valid edition can have an unknown size'
+Assert-Throws { Get-ImageAppliedSize -ImagePath 'test.wim' -Index 7 -VerifyIndex } '*Nothing was erased*Invalid image index*' 'DISM rejecting the image index blocks the final check'
+
+& $common {
+    function script:Get-Command { param($Name) return $null }
+}
+Assert-Equal (Get-ImageAppliedSize -ImagePath 'test.wim') 0 'without DISM the plan can still show unknown size'
+Assert-Throws { Get-ImageAppliedSize -ImagePath 'test.wim' -VerifyIndex } '*Nothing was erased*WinPE-DismCmdlets*' 'missing image verification blocks diskpart'
+
 $deploy = Get-DeployImageCode
 $before = $deploy.Substring(0, $deploy.IndexOf('Assert-JoinAccount -Answer $Answer'))
 Assert-Equal ($before -match 'Get-DeployHardwareCheck' -and $before -match 'throw \$hwCheck\.Stop') $true 'the deploy checks the hardware before the join check and the erase'

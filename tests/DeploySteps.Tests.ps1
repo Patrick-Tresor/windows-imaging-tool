@@ -86,7 +86,42 @@ try {
 
     Set-Content -Path (Join-Path $root 'Images\Lab.wim') -Value 'image'
     $workgroup.ImageFile = 'Images\Lab.wim'
+    & {
+        function Get-Partition { param($DriveLetter) throw 'unavailable' }
+        Assert-Throws { Get-ContentDiskNumber 'C:\Images' -Verify } '*source disk*Nothing was erased*' 'apply: a local source must be identifiable'
+        Assert-Equal @(Get-ContentDiskNumber '\\server\share' -Verify).Count 0 'apply: a network source has no local disk'
+        function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber = 0 } }
+        Assert-Equal (Get-ContentDiskNumber 'C:\Images' -Verify) 0 'apply: disk zero is a valid source exclusion'
+    }
     function Get-ContentDiskNumber { }
+    # Only the boot stick is visible when the wizard opens. A storage driver reveals two disks and the image source.
+    & {
+        $probe = @{ Loaded = $false }
+        function Import-WinPEDrivers { $probe.Loaded = $true; $true }
+        function Get-ContentDiskNumber([string]$Path) { if ($probe.Loaded -and $Path -like '*.wim') { 3 } }
+        function Get-Disk {
+            [pscustomobject]@{ Number = 0; FriendlyName = 'Stick'; BusType = 'USB'; Size = 64GB }
+            if ($probe.Loaded) {
+                [pscustomobject]@{ Number = 1; FriendlyName = 'Data'; BusType = 'SATA'; Size = 512GB }
+                [pscustomobject]@{ Number = 2; FriendlyName = 'SSD'; BusType = 'NVMe'; Size = 256GB }
+                [pscustomobject]@{ Number = 3; FriendlyName = 'Image'; BusType = 'SATA'; Size = 128GB }
+            }
+        }
+        function Get-CimInstance { [pscustomobject]@{ TotalPhysicalMemory = 8GB } }
+        function Get-ImageAppliedSize { 20GB }
+        function Resolve-DriverPack { [pscustomobject]@{ FullPath = $null } }
+        function Get-AppPackNames { }
+        function Get-PcSerial { 'ABC1234' }
+        function Get-WmiNamingValue { }
+        function Resolve-ComputerName { 'LAB-01' }
+        $recovered = Get-DeployPlan -Root $root -Answer $workgroup.PSObject.Copy() -Hardware $hw -ChoosingDisk
+        Assert-Equal ($recovered.TargetDisks.Number -join ',') '1,2' 'plan: after loading the driver the wizard gets all targets, excluding the image disk'
+        Assert-Equal $recovered.TargetDisk.Number 2 'plan: the newly visible NVMe disk is the default'
+    }
+    $script:PeDriversLoaded = $false
+    $script:ImageSizes = @{}
+    $script:DiskNotes = @{}
+    $script:RamBytes = $null
     function Get-Disk { }
     function Get-DevicesWithoutDriver { 'PCI\VEN_8086&DEV_467F (RAID controller)' }
     $script:peDriverLoads = 0
@@ -172,10 +207,36 @@ try {
     function New-DiskpartScript { 'select disk 0' }
     function Invoke-Native { param([string]$FilePath, [string[]]$ArgumentList, [switch]$NoThrow) $script:native.Add("$FilePath $($ArgumentList -join ' ')") }
     $savedTemp = $env:TEMP; $env:TEMP = $tmp
-    Assert-Throws { Install-DeployImage -Answer ([pscustomobject]@{ DiskNumber = 0; ImageIndex = 1 }) -ImagePath 'Z:\Images\Lab.wim' } '*exited with code 2*' 'apply: a DISM error stops the deploy'
+    $target = [pscustomobject]@{ Number = 0; BusType = 'NVMe'; Size = 64GB; UniqueId = 'disk-a'; SerialNumber = 'same' }
+    $applyPlan = [pscustomobject]@{ TargetDisk = $target; ImagePath = (Join-Path $tmp 'Lab.wim'); ImageBytes = 20GB; RamBytes = 8GB }
+    $install = @{ Answer = [pscustomobject]@{ DiskNumber = 0; ImageIndex = 1 }; DeployPlan = $applyPlan; Root = $tmp }
+    Set-Content -LiteralPath $applyPlan.ImagePath -Value 'mock image'
+    $script:targetNow = $target.PSObject.Copy()
+    $script:appliedNow = 20GB
+    function Get-Disk { param($Number) $script:targetNow }
+    function Get-ImageAppliedSize { $script:appliedNow }
+    $script:targetNow.UniqueId = 'disk-b'
+    Assert-Throws { Install-DeployImage @install } '*identity*Nothing was erased*' 'apply: a disk swapped at the same number is rejected'
+    $script:targetNow = $target.PSObject.Copy()
+    $script:targetNow.BusType = 'USB'
+    Assert-Throws { Install-DeployImage @install } '*internal target*' 'apply: the selected disk is now removable'
+    $script:targetNow = $null
+    Assert-Throws { Install-DeployImage @install } '*internal target*' 'apply: no fallback when a disk disappears'
+    $script:targetNow = $target.PSObject.Copy()
+    function Get-ContentDiskNumber { 0 }
+    Assert-Throws { Install-DeployImage @install } '*internal target*' 'apply: content disk is never erased'
+    function Get-ContentDiskNumber { }
+    $script:appliedNow = 80GB
+    Assert-Throws { Install-DeployImage @install } '*needs at least*Nothing was erased*' 'apply: capacity rechecked if image has grown'
+    $script:appliedNow = 0
+    Assert-Throws { Install-DeployImage @install } '*size can no longer be verified*' 'apply: stop if size metadata disappears'
+    $script:appliedNow = 20GB
+    Assert-Equal $script:native.Count 0 'apply: no diskpart or DISM for any rejected target'
+    Assert-Throws { Install-DeployImage @install } '*exited with code 2*' 'apply: a DISM error stops the deploy'
     function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress) $script:native.Add("$FilePath $($ArgumentList -join ' ')") }
     Reset-Records; $script:native.Clear()
-    Install-DeployImage -Answer ([pscustomobject]@{ DiskNumber = 0; ImageIndex = 1 }) -ImagePath 'Z:\Images\Lab.wim'
+    Install-DeployImage @install
+    Assert-Equal @($script:native | Where-Object { $_ -like 'diskpart.exe*' }).Count 1 'apply: the confirmed disk is partitioned once'
     Assert-Equal @($script:native | Where-Object { $_ -like 'dism.exe /Apply-Image*' }).Count 1 'apply: the image is applied once'
 
     Reset-Records

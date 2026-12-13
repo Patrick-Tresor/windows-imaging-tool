@@ -26,11 +26,13 @@ function Invoke-PcErase([object[]]$Disks, $Hardware, [string]$Root, [string]$Too
     Write-DeployLog 'Every disk is erased. No Windows was installed: turn the PC off.'
 }
 
-function Install-DeployImage($Answer, [string]$ImagePath) {
+function Install-DeployImage($Answer, $DeployPlan, [string]$Root) {
+    $imagePath = $DeployPlan.ImagePath
     # 1. Partition: EFI, MSR, Windows, Recovery.
     Set-DeployStatus -Step 'Partitioning the disk' -Percent 8
     $dp = Join-Path $env:TEMP 'diskpart.txt'
     New-DiskpartScript -DiskNumber $answer.DiskNumber | Set-Content -Path $dp -Encoding ascii
+    Assert-DeployTarget -Answer $Answer -DeployPlan $DeployPlan -Root $Root
     Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
 
     # 2. Apply the image.

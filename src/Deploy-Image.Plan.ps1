@@ -33,14 +33,24 @@ function Read-DeployAnswer([string]$Root, [string]$Name, [string]$JobOU) {
 $script:DiskNotes = @{}
 $script:ImageSizes = @{}   # applied image sizes, read once (Get-ImageAppliedSize)
 $script:RamBytes = $null
-$script:HardwareNoted = $null
 $script:PeDriversLoaded = $false
 $script:NoDiskLogged = $false
 
-function Get-ContentDiskNumber([string]$Root) {
-    # The disk the content root is on (the USB stick's DEPLOY partition), or nothing for a network share.
+function Get-ContentDiskNumber([string]$Root, [switch]$Verify) {
+    # UNC paths and mapped shares have no local disk to exclude.
     if ($Root -notmatch '^([A-Za-z]):') { return }
-    try { (Get-Partition -DriveLetter $Matches[1] -ErrorAction Stop).DiskNumber } catch { }
+    $letter = $Matches[1]
+    try {
+        $partitions = @(Get-Partition -DriveLetter $letter -ErrorAction Stop)
+        if ($partitions.Count -eq 1 -and $null -ne $partitions[0].DiskNumber) { return $partitions[0].DiskNumber }
+    } catch { }
+    if ($Verify) {
+        # A failed storage query cannot establish that a local source is safe to erase.
+        $type = try { [IO.DriveInfo]::new($letter + ':\').DriveType } catch { 'Unknown' }
+        if ($type -notin 'Network', 'CDRom', 'Ram') {
+            throw "Cannot identify the source disk for drive $letter. Nothing was erased."
+        }
+    }
 }
 
 function Assert-JoinAccount($Answer) {
@@ -63,7 +73,7 @@ function Assert-JoinAccount($Answer) {
         throw "The domain refused the join account $account ($($check.Reason)). Fix it in the answer file." }
 }
 
-function Get-DeployPlan($Root, $Answer, $Hardware) {
+function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
     # Everything that must be found before the disk is wiped. The wizard calls this each time an answer file is picked,
     # so a problem (missing image, no disk, a wrong join password) shows there.
     # No Windows 11 hardware check: Windows is installed on any PC (Patrick, 2026-11-22).
@@ -78,12 +88,13 @@ function Get-DeployPlan($Root, $Answer, $Hardware) {
 
     # The disk Windows goes on: the first internal disk, never the USB stick or the disk holding the content.
     # The wizard preselects it; the operator can still pick another (kept here on the next pass).
-    $exclude = @(Get-ContentDiskNumber $Root)
+    $exclude = @(Get-ContentDiskNumber $Root; Get-ContentDiskNumber $imagePath)
     $target = Resolve-TargetDisk -Disks @(Get-Disk) -Requested $Answer.DiskNumber -Exclude $exclude
     if (-not $target.Disk -and -not $script:PeDriversLoaded) {
         # No internal disk: load the storage drivers on the stick or share (Drivers\_WinPE) and look again, once.
         $script:PeDriversLoaded = $true
         if (Import-WinPEDrivers -Folder (Join-Path $Root 'Drivers\_WinPE')) {
+            $exclude = @(Get-ContentDiskNumber $Root; Get-ContentDiskNumber $imagePath)
             $target = Resolve-TargetDisk -Disks @(Get-Disk) -Requested $Answer.DiskNumber -Exclude $exclude
         }
     }
@@ -111,11 +122,10 @@ function Get-DeployPlan($Root, $Answer, $Hardware) {
     if (-not $script:ImageSizes.ContainsKey($sizeKey)) {
         $script:ImageSizes[$sizeKey] = Get-ImageAppliedSize -ImagePath $imagePath -Index $Answer.ImageIndex
     }
-    $hwCheck = Get-DeployHardwareCheck -DiskBytes ([int64]$target.Disk.Size) -ImageBytes $script:ImageSizes[$sizeKey] -RamBytes $script:RamBytes
-    if ($hwCheck.Stop) { Write-DeployLog $hwCheck.Stop -Level ERROR; throw $hwCheck.Stop }
-    if ($script:HardwareNoted -ne $sizeKey) {
-        $script:HardwareNoted = $sizeKey
-        foreach ($w in $hwCheck.Warnings) { Write-DeployLog $w -Level WARN }
+    # In the wizard this is only a default. Let the operator select a larger disk before checking capacity.
+    if (-not $ChoosingDisk) {
+        $hwCheck = Get-DeployHardwareCheck -DiskBytes $target.Disk.Size -ImageBytes $script:ImageSizes[$sizeKey] -RamBytes $script:RamBytes
+        if ($hwCheck.Stop) { Write-DeployLog $hwCheck.Stop -Level ERROR; throw $hwCheck.Stop }
     }
 
     # The domain join account is checked now, before the disk is wiped: a wrong password would otherwise only show
@@ -141,9 +151,13 @@ function Get-DeployPlan($Root, $Answer, $Hardware) {
     $bl = $Answer.BitLocker
     $details = @(
         "BitLocker:    $(if ($bl.Enabled) { "TPM, XtsAes256, at first boot" } else { 'off' })"
-    ) + @($hwCheck.Warnings | ForEach-Object { "Warning:      $_" })
+    )
 
     [pscustomobject]@{
+        TargetDisk    = $target.Disk
+        TargetDisks   = $target.Choices
+        ImageBytes    = $script:ImageSizes[$sizeKey]
+        RamBytes      = $script:RamBytes
         ImagePath     = $imagePath
         DriverMatch   = $driverMatch
         DriverPack    = $driverMatch.FullPath
@@ -154,6 +168,40 @@ function Get-DeployPlan($Root, $Answer, $Hardware) {
         DefaultName   = Resolve-ComputerName -Answer $Answer -WmiValue $wmiValue -Serial $namingSerial
         NameSource    = "answer file, $($Answer.NamingMode)"
         Details       = $details
+    }
+}
+
+function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
+    # Recheck the exact disk the operator confirmed. Resolve-TargetDisk can suggest a different disk
+    # during planning, but a replacement at the same number must never inherit that confirmation.
+    $expected = $DeployPlan.TargetDisk
+    $number = $Answer.DiskNumber
+    if (-not $expected -or $null -eq $number -or $expected.Number -ne $number) {
+        throw 'The target disk does not match the deployment plan. Nothing was erased.'
+    }
+    $path = $DeployPlan.ImagePath
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Image no longer available: $path. Nothing was erased." }
+    $imageBytes = Get-ImageAppliedSize -ImagePath $path -Index $Answer.ImageIndex -VerifyIndex
+    if ($DeployPlan.ImageBytes -gt 0 -and $imageBytes -le 0) {
+        throw 'The selected image size can no longer be verified. Nothing was erased.'
+    }
+    $exclude = @(Get-ContentDiskNumber $Root -Verify; Get-ContentDiskNumber $path -Verify)
+    $current = @(Select-TargetDisks -Disks @(Get-Disk -Number $number -ErrorAction Stop) -Exclude $exclude)
+    if ($current.Count -ne 1 -or $current[0].Number -ne $number -or $current[0].IsOffline -or $current[0].IsReadOnly) {
+        throw "Disk $number is missing or no longer a writable internal target. Nothing was erased."
+    }
+    $disk = $current[0]
+    $id = "$($expected.UniqueId)".Trim()
+    $serial = "$($expected.SerialNumber)".Trim()
+    if ((-not $id -and -not $serial) -or ($id -and $id -ne "$($disk.UniqueId)".Trim()) -or
+        ($serial -and $serial -ne "$($disk.SerialNumber)".Trim()) -or
+        $disk.BusType -ne $expected.BusType -or $disk.Size -ne $expected.Size) {
+        throw "Disk $number changed or its identity could not be verified. Nothing was erased."
+    }
+    $check = Get-DeployHardwareCheck -DiskBytes $disk.Size -ImageBytes $imageBytes -RamBytes $DeployPlan.RamBytes
+    if ($check.Stop) { throw $check.Stop }
+    if ($DeployPlan.ImageBytes -gt 0 -and $imageBytes -ne $DeployPlan.ImageBytes) {
+        throw 'The selected image changed after confirmation. Nothing was erased.'
     }
 }
 

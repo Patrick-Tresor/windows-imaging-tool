@@ -133,7 +133,7 @@ try {
     $readAnswer  = { param($Name) Read-DeployAnswer -Root $root -Name $Name -JobOU $jobOU }
     $missingSecrets = { param($Answer) Get-MissingDeploySecrets -Answer $Answer }
     $saveSecrets = { param($Values, $Secrets) Save-TypedSecrets -Values $Values -Secrets $Secrets }
-    $preparePlan = { param($Answer) Get-DeployPlan -Root $root -Answer $Answer -Hardware $hw }
+    $preparePlan = { param($Answer, [switch]$ChoosingDisk) Get-DeployPlan -Root $root -Answer $Answer -Hardware $hw -ChoosingDisk:$ChoosingDisk }
 
     # -NoPrompt and Unattended answer files start without the wizard. A key pressed during
     # the countdown opens the wizard instead, so the operator can change anything.
@@ -164,7 +164,7 @@ try {
             $deployPlan = & $preparePlan $answer
             $name = if ($ComputerName) { $ComputerName } else { $deployPlan.DefaultName }
             Write-Host ''
-            Get-DeploySummary -Answer $answer -Plan $deployPlan -ComputerName $name -Disk (Get-Disk -Number $answer.DiskNumber) -Applications $answer.Applications |
+            Get-DeploySummary -Answer $answer -Plan $deployPlan -ComputerName $name -Disk $deployPlan.TargetDisk -Applications $answer.Applications |
                 ForEach-Object { Write-Host $_ }
             Set-DeployStatus -Step 'Counting down' -Percent 5
             # Nobody may be at a PC reimaged from the console: count down, so someone who is can still stop it.
@@ -196,12 +196,11 @@ try {
     Set-DeployStatus -Step 'Checking the answer file' -Percent 6 -Fields @{ answerFile = $answer.Name; image = $answer.ImageFile; computerName = $ComputerName; toolVersion = $toolVersion.Text }
 
     $content = Get-DeployContent -Root $root -Answer $answer -DeployPlan $deployPlan -Hardware $hw -ComputerName $ComputerName
-    $disk = Get-Disk -Number $answer.DiskNumber
-    $summary = @(Get-DeploySummary -Answer $answer -Plan $deployPlan -ComputerName $ComputerName -Disk $disk -Applications @($content.Apps | ForEach-Object name))
-    foreach ($line in $summary) { Write-DeployLog $line }
+    $summary = @(Get-DeploySummary -Answer $answer -Plan $deployPlan -ComputerName $ComputerName -Disk $deployPlan.TargetDisk -Applications @($content.Apps | ForEach-Object name))
+    foreach ($line in $summary) { Write-DeployLog $line -Level $(if ($line -like 'Warning:*') { 'WARN' } else { 'INFO' }) }
 
     # Nothing was written to a disk until here.
-    Install-DeployImage -Answer $answer -ImagePath $deployPlan.ImagePath
+    Install-DeployImage -Answer $answer -DeployPlan $deployPlan -Root $root
     Add-DeployDrivers -DriverPack $deployPlan.DriverPack -DriverMatch $deployPlan.DriverMatch -DriverPackName $content.DriverPackName -Hardware $hw
     Add-DeployLanguagePacks -Answer $answer -Root $root
 

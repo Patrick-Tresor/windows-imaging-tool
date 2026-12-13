@@ -648,7 +648,7 @@ function Get-DeployHardwareCheck {
     param([int64]$DiskBytes, [int64]$ImageBytes, [int64]$RamBytes)
     $gb = { param([int64]$b) '{0:N0} GB' -f [Math]::Ceiling($b / 1GB) }
     $partitions = [int64]1.5GB   # EFI 260 MB, MSR 16 MB, Recovery 1 GB, rounded up
-    $stop = $null; $warnings = @()
+    $stop = $null; $warnings = @(); $needed = 0
     if ($DiskBytes -gt 0 -and $ImageBytes -gt 0) {
         $needed = $ImageBytes + $partitions + [int64]4GB
         if ($DiskBytes -lt $needed) {
@@ -661,13 +661,26 @@ function Get-DeployHardwareCheck {
         # 3.5: a "4 GB" PC reports a little less (memory the firmware and graphics keep).
         $warnings += "This PC has $('{0:N1}' -f ($RamBytes / 1GB)) GB of memory: Windows is slow with less than 4 GB."
     }
-    [pscustomobject]@{ Stop = $stop; Warnings = @($warnings) }
+    $space = if ($needed) { "disk $(& $gb $DiskBytes), image $(& $gb $ImageBytes), minimum $(& $gb $needed)" }
+             else { 'image size unknown, capacity not checked' }
+    $memory = if ($RamBytes -gt 0) { '{0:N1} GB' -f ($RamBytes / 1GB) } else { 'unknown' }
+    [pscustomobject]@{ Stop = $stop; Warnings = @($warnings); Summary = "$space, RAM $memory" }
 }
 
 function Get-ImageAppliedSize {
-    # The bytes an image index takes once applied (DISM's ImageSize), or 0 when it can't be read.
-    param([Parameter(Mandatory)][string]$ImagePath, [int]$Index = 1)
-    try { [int64](Get-WindowsImage -ImagePath $ImagePath -Index $Index -ErrorAction Stop).ImageSize } catch { [int64]0 }
+    # A plan can show an unknown size. Before diskpart, require a verified edition.
+    param([Parameter(Mandatory)][string]$ImagePath, [int]$Index = 1, [switch]$VerifyIndex)
+    try {
+        if (-not (Get-Command Get-WindowsImage -ErrorAction SilentlyContinue)) {
+            throw 'Get-WindowsImage is unavailable. Rebuild the boot media with WinPE-DismCmdlets.'
+        }
+        $edition = Get-WindowsImage -ImagePath $ImagePath -Index $Index -ErrorAction Stop
+        if (-not $edition -or $edition.ImageIndex -ne $Index) { throw "Index $Index was not found." }
+        [int64]$edition.ImageSize
+    } catch {
+        if ($VerifyIndex) { throw "Cannot verify index $Index in $ImagePath. Nothing was erased. $($_.Exception.Message)" }
+        [int64]0
+    }
 }
 
 function New-DiskpartScript {
