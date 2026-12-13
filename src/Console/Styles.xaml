@@ -956,6 +956,69 @@
               IsChecked="{Binding IsSelected, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
   </DataTemplate>
 
+  <!-- The image cards' progress bar: a rounded track, the done part in the accent colour with a light sweeping across
+       it all the time (DISM can sit on one step for minutes: the sweep shows it is still working), and a sliding
+       segment while nothing can be measured yet. -->
+  <Style x:Key="CardProgressBar" TargetType="ProgressBar">
+    <Setter Property="Height" Value="8"/>
+    <Setter Property="Minimum" Value="0"/>
+    <Setter Property="Maximum" Value="100"/>
+    <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
+    <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <!-- Each moving part starts its own animation when it loads (on its Margin: a storyboard in the template's
+             triggers can't find names inside it, and a transform made by a template can be frozen). -->
+        <ControlTemplate TargetType="ProgressBar">
+          <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="4" ClipToBounds="True">
+            <Grid ClipToBounds="True">
+              <Border x:Name="PART_Indicator" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}" CornerRadius="4" ClipToBounds="True">
+                <Rectangle Width="80" HorizontalAlignment="Left" Margin="-80,0,0,0">
+                  <Rectangle.Fill>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                      <GradientStop Color="#00FFFFFF" Offset="0"/>
+                      <GradientStop Color="#70FFFFFF" Offset="0.5"/>
+                      <GradientStop Color="#00FFFFFF" Offset="1"/>
+                    </LinearGradientBrush>
+                  </Rectangle.Fill>
+                  <Rectangle.Triggers>
+                    <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                      <BeginStoryboard>
+                        <Storyboard RepeatBehavior="Forever">
+                          <ThicknessAnimation Storyboard.TargetProperty="Margin" From="-80,0,0,0" To="360,0,0,0" Duration="0:0:1.8"/>
+                        </Storyboard>
+                      </BeginStoryboard>
+                    </EventTrigger>
+                  </Rectangle.Triggers>
+                </Rectangle>
+              </Border>
+              <Border x:Name="Sweep" Width="96" HorizontalAlignment="Left" Margin="-96,0,0,0" Background="{TemplateBinding Foreground}" CornerRadius="4" Visibility="Collapsed">
+                <Border.Triggers>
+                  <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                    <BeginStoryboard>
+                      <Storyboard RepeatBehavior="Forever">
+                        <ThicknessAnimation Storyboard.TargetProperty="Margin" From="-96,0,0,0" To="340,0,0,0" Duration="0:0:1.4">
+                          <ThicknessAnimation.EasingFunction><SineEase EasingMode="EaseInOut"/></ThicknessAnimation.EasingFunction>
+                        </ThicknessAnimation>
+                      </Storyboard>
+                    </BeginStoryboard>
+                  </EventTrigger>
+                </Border.Triggers>
+              </Border>
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsIndeterminate" Value="True">
+              <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed"/>
+              <Setter TargetName="Sweep" Property="Visibility" Value="Visible"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- A grid row's Status cell for work shown in its row instead of the Progress window (Status, StatusTip, Percent,
        Busy, Indeterminate, Failed): driver downloads, captures, image updates and rollbacks. -->
   <DataTemplate x:Key="RowStatusCellTemplate">

@@ -293,7 +293,36 @@
                         <TextBlock x:Name="UsedBy" Text="{Binding UsedBy}" TextWrapping="Wrap"/>
                         <TextBlock Text="Earlier versions" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,8,0,1"/>
                         <TextBlock Text="{Binding Versions}"/>
-                        <ContentControl x:Name="Status" Content="{Binding}" ContentTemplate="{StaticResource RowStatusCellTemplate}" Margin="-6,8,-4,0" Visibility="Collapsed"/>
+                        <!-- What runs on the image (an update, a rollback, a capture): the step, Step N of M, the whole job's
+                             percent, a bar that keeps moving, what DISM is on and the time left. Progress is an
+                             ImagingTool.CardProgress (RowProgress.ps1) that changes in place. -->
+                        <Border x:Name="Work" Visibility="Collapsed" Margin="0,12,0,0" Padding="12,10,12,9" CornerRadius="6"
+                                Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource InfoLineBrush}" BorderThickness="1"
+                                AutomationProperties.Name="Progress">
+                          <StackPanel>
+                            <DockPanel>
+                              <TextBlock DockPanel.Dock="Right" Text="{Binding Progress.PercentText}" FontSize="18" FontWeight="SemiBold"
+                                         Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Bottom" Margin="10,0,0,-2"/>
+                              <StackPanel>
+                                <TextBlock x:Name="WorkStep" Text="{Binding Progress.StepText}" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+                                <TextBlock Text="{Binding Progress.Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Progress.Title}"/>
+                              </StackPanel>
+                            </DockPanel>
+                            <ProgressBar Style="{StaticResource CardProgressBar}" Margin="0,8,0,7"
+                                         Value="{Binding Progress.Percent, Mode=OneWay}" IsIndeterminate="{Binding Progress.Indeterminate, Mode=OneWay}"/>
+                            <DockPanel>
+                              <TextBlock DockPanel.Dock="Right" Text="{Binding Progress.TimeText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="10,0,0,0"/>
+                              <TextBlock Text="{Binding Progress.Detail}" FontSize="11" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" ToolTip="{Binding Progress.Detail}"/>
+                            </DockPanel>
+                          </StackPanel>
+                        </Border>
+                        <Border x:Name="WorkFailed" Visibility="Collapsed" Margin="0,12,0,0" Padding="12,9" CornerRadius="6"
+                                Background="{DynamicResource ErrorSoftBrush}" BorderBrush="{DynamicResource ErrorLineBrush}" BorderThickness="1">
+                          <StackPanel>
+                            <TextBlock Text="{Binding Progress.Message}" Foreground="{DynamicResource ErrorBrush}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <TextBlock Text="More... shows the log and clears this message." FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0"/>
+                          </StackPanel>
+                        </Border>
                       </StackPanel>
                       <Border Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" CornerRadius="0,0,7,7" Padding="18,10,12,10">
                         <WrapPanel>
@@ -306,9 +335,10 @@
                     <DataTemplate.Triggers>
                       <DataTrigger Binding="{Binding UpdatedWarn}" Value="True"><Setter TargetName="Updated" Property="Foreground" Value="{DynamicResource WarningBrush}"/></DataTrigger>
                       <DataTrigger Binding="{Binding UsedBy}" Value=""><Setter TargetName="UsedBy" Property="Text" Value="Not used by an answer file"/><Setter TargetName="UsedBy" Property="Foreground" Value="{DynamicResource MutedBrush}"/></DataTrigger>
-                      <DataTrigger Binding="{Binding Busy}" Value="True"><Setter TargetName="Status" Property="Visibility" Value="Visible"/></DataTrigger>
-                      <DataTrigger Binding="{Binding Failed}" Value="True"><Setter TargetName="Status" Property="Visibility" Value="Visible"/></DataTrigger>
-                      <DataTrigger Binding="{Binding IsJobEntry}" Value="True"><Setter TargetName="Status" Property="Visibility" Value="Visible"/><Setter TargetName="BtnUpdate" Property="IsEnabled" Value="False"/></DataTrigger>
+                      <DataTrigger Binding="{Binding Progress.Active}" Value="True"><Setter TargetName="Work" Property="Visibility" Value="Visible"/><Setter TargetName="BtnUpdate" Property="IsEnabled" Value="False"/></DataTrigger>
+                      <DataTrigger Binding="{Binding Progress.StepText}" Value=""><Setter TargetName="WorkStep" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                      <DataTrigger Binding="{Binding Progress.Failed}" Value="True"><Setter TargetName="WorkFailed" Property="Visibility" Value="Visible"/></DataTrigger>
+                      <DataTrigger Binding="{Binding IsJobEntry}" Value="True"><Setter TargetName="BtnUpdate" Property="IsEnabled" Value="False"/></DataTrigger>
                     </DataTemplate.Triggers>
                   </DataTemplate>
                 </ListBox.ItemTemplate>
