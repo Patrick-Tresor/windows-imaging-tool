@@ -5,7 +5,7 @@
 Double-click `ImagingConsole.cmd` on a Windows admin PC (it asks for admin rights). Only the console window
 opens: the PowerShell window behind it stays hidden. If the console stops on an error, a message says so and
 the details go to `%LOCALAPPDATA%\ImagingConsole\console-error.log`.
-The side bar shows the tool's version, `v1.NN`, where NN counts the pull requests merged since v1.00
+The top menu shows the tool's version (under **Imaging Console**, beside the logo), `v1.NN`, where NN counts the pull requests merged since v1.00
 (from `src\version.txt` in a downloaded zip, or git in a clone). The same number is written on every
 stick and network boot image, in WinPE and at the top of `Deploy.log`. When a plugged-in stick is older than
 the console, or was built before Deploy Settings last changed something WinPE reads, the Media tab's
@@ -14,12 +14,14 @@ rebuilt by **Reimage...** itself). USB stick and network boot image builds show 
 one **Progress** window; captures, image updates and rollbacks show in the image's row on the Images
 tab, driver downloads in the model's row on the Driver Library, and Reinstall agent and reimages in each
 PC's row on the Computers tab (right-click a row for **What happened** and **Clear the message**). A job that worked leaves it 10 seconds after it ends, and the window closes
-by itself once nothing is left; a failed job, or one with a failed row (such as an application not downloaded), stays, with its log. **Show progress** in the side bar opens
+by itself once nothing is left; a failed job, or one with a failed row (such as an application not downloaded), stays, with its log. **Show progress** at the right of the top menu opens
 it again after you close it.
 
-The window has a dark side bar on the left: the logo and version at the top, the pages with an
-icon each in three groups (Prepare, Deploy, Settings). A slim bar over the page shows its name (plus
-**Show progress** while a job runs), with a status line under the page. Pick the **content root** (a local folder,
+The window has a dark menu across the top: the logo and version on the left, then the pages in the
+order of the work (Home, then Prepare, Deploy and Settings, with a short rule between the groups) and
+**Show progress** on the right while a job runs. Each page starts with a white title band that holds its name
+and its main button (such as **Capture new image...** on Images), with a status line at the bottom of the window. Images
+show as cards, each with its own **Update image...**, **Versions...** and **...** (more) buttons. Pick the **content root** (a local folder,
 the USB `DEPLOY` volume, or the share) on **Deploy Settings** > **Content root** with **Change...**; a new folder
 gets the content folders right away. Each tab
 reloads when you open it, so there are no Refresh buttons.

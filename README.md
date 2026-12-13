@@ -35,7 +35,7 @@ PowerShell.
 
 ## The console, page by page
 
-- [The console window](docs/console/overview.md): side bar, content root, version, progress, filters.
+- [The console window](docs/console/overview.md): top menu, content root, version, progress, filters.
 - [Images](docs/console/images.md): capture, update with Windows updates, versions and rollback.
 - [Driver Library](docs/console/driver-library.md): find, import and match driver packs; newer and missing packs.
 - [Apps and Tasks](docs/console/apps-and-tasks.md): application packs (and **Find an app online**) and task scripts.

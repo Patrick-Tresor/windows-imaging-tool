@@ -106,7 +106,9 @@ record if available. With no usable cache it uses only the listed manual files. 
 packages it stops before changing the image.
 
 Place manual `.msu` and `.cab` files directly in `Updates`. Move unwanted files out before
-starting. For manual-only servicing, clear the lookup checkbox under **Advanced update sources**.
+starting. With the lookup on, a Windows cumulative update left in `Updates` (for example by an earlier
+update that failed) is left out with a warning in the log, because the catalog's update replaces it; delete it
+from the folder. For manual-only servicing, clear the lookup checkbox under **Advanced update sources**.
 Use the original filenames and one Windows cumulative update for the image's architecture.
 A standalone servicing stack update goes first, then Windows, then .NET.
 
