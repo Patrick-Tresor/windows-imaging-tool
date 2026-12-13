@@ -58,7 +58,8 @@ Windows Setup requests `ImagingTool\FirstBoot` from `SetupComplete.cmd`.
 The task waits for Windows Setup and OOBE to finish before starting installers.
 Its five-minute startup trigger resumes after a restart and also handles editions
 that skip `SetupComplete.cmd` with OEM keys. If someone signs in while first
-boot is still running, FIRSTLOGON tasks wait for it to finish.
+boot is still running, FIRSTLOGON tasks wait for it to finish, for at most 2 hours; after that they run anyway
+and their log says so.
 Old `app.json` files with only `command` and `successCodes` still work.
 
 **Microsoft 365 Apps (Office)** goes in the reference image, not in an application pack: `OfficeSetup.exe`

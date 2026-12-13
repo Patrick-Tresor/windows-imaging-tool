@@ -193,7 +193,16 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
     $disk = $current[0]
     $id = "$($expected.UniqueId)".Trim()
     $serial = "$($expected.SerialNumber)".Trim()
-    if ((-not $id -and -not $serial) -or ($id -and $id -ne "$($disk.UniqueId)".Trim()) -or
+    if (-not $id -and -not $serial) {
+        # Some RAID/VMD volumes report neither an ID nor a serial number: the model name, with the bus and size
+        # checked below, is then what tells it from another disk (2026-12-13 review).
+        $model = "$($expected.FriendlyName)|$($expected.Model)".Trim('|', ' ')
+        if (-not $model -or $model -ne "$($disk.FriendlyName)|$($disk.Model)".Trim('|', ' ')) {
+            throw "Disk $number changed or its identity could not be verified. Nothing was erased."
+        }
+        Write-DeployLog "Disk $number reports no ID or serial number: checked by its model ($model), bus and size instead" -Level WARN
+    }
+    if (($id -and $id -ne "$($disk.UniqueId)".Trim()) -or
         ($serial -and $serial -ne "$($disk.SerialNumber)".Trim()) -or
         $disk.BusType -ne $expected.BusType -or $disk.Size -ne $expected.Size) {
         throw "Disk $number changed or its identity could not be verified. Nothing was erased."
