@@ -108,7 +108,8 @@ packages it stops before changing the image.
 Place manual `.msu` and `.cab` files directly in `Updates`. Move unwanted files out before
 starting. With the lookup on, a Windows cumulative update left in `Updates` (for example by an earlier
 update that failed) is left out with a warning in the log, because the catalog's update replaces it; delete it
-from the folder. A file with the same name as a downloaded one but different content still stops the job. For manual-only servicing, clear the lookup checkbox under **Advanced update sources**.
+from the folder. A file with the same name as a downloaded one is only taken for a copy when its SHA-256 matches;
+one with the same name but different content (even at the same size) still stops the job. For manual-only servicing, clear the lookup checkbox under **Advanced update sources**.
 An update an earlier job installed in every selected edition is not downloaded or added again; when nothing
 is left, the image is left as it is. The tool knows this from the image's update history
 (`Images\<name>.updates.json`), which belongs to that one image file: a new capture starts with no history (the old

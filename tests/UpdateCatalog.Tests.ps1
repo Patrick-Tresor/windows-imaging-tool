@@ -173,6 +173,17 @@ try {
     [IO.File]::WriteAllText($other, 'a different package')
     $pick = Select-ManualUpdatePackages -Paths @($other) -CatalogFiles $catFiles
     Assert-Equal (@($pick.Keep) -join ',') $other 'a same-named file with other content is not silently left out'
+    # Same name AND same size, other content (2026-12-13 list, item 3): SHA-256 tells them apart.
+    [IO.File]::WriteAllText($other, 'CATALOG')
+    Assert-Equal ([IO.FileInfo]::new($other).Length) ([IO.FileInfo]::new($catFiles[1]).Length) 'test setup: both files have the same size'
+    $pick = Select-ManualUpdatePackages -Paths @($other) -CatalogFiles $catFiles
+    Assert-Equal (@($pick.Keep) -join ',') $other 'a same-named, same-size file with other content is kept (compared by SHA-256), so the job refuses it'
+    Assert-Equal (@($pick.Skipped).Count) 0 'and it is not reported as a copy of the catalog file'
+    [IO.File]::WriteAllText($other, 'catalog')
+    $pick = Select-ManualUpdatePackages -Paths @($other) -CatalogFiles $catFiles
+    Assert-Equal (@($pick.Skipped) -join ',') 'windows11.0-kb5072033-x64_bb.msu' 'an exact copy (same SHA-256) is left out'
+    Assert-Equal (Get-FileSha256 -Path $other) '652F55016243BF1B9F1BBEA46D5749EF892DBE394E46DE9D66AB1AACF0B4AF57' 'Get-FileSha256 gives the SHA-256 in hex'
+    Assert-Equal (Test-SameFileContent -Path $other -Other ([IO.Path]::Combine($top, 'missing.msu'))) $false 'a missing file is never the same content'
 } finally { Remove-Item -LiteralPath $top -Recurse -Force -ErrorAction SilentlyContinue }
 Assert-Equal ($script -match 'Select-ManualUpdatePackages -Paths') $true 'Update-OfflineImage filters the hand-picked packages when Latest update is on'
 
