@@ -16,7 +16,7 @@ function Read-VmxSettings {
     # The key = "value" lines of a .vmx (or of Workstation's inventory.vmls and preferences.ini), keys lowercased.
     param([Parameter(Mandatory)][string]$Path)
     $settings = [ordered]@{}
-    foreach ($line in Get-Content -LiteralPath $Path) {
+    foreach ($line in Get-Content -LiteralPath $Path -ErrorAction Stop) {
         if ($line -match '^\s*([^#=\s][^=]*?)\s*=\s*"(.*)"\s*$') { $settings[$Matches[1].ToLowerInvariant()] = $Matches[2] }
     }
     $settings
@@ -45,7 +45,7 @@ function Get-VmxDiskPaths {
         if ($file -notmatch '\.vmdk$') { continue }
         if ($settings["$dev.present"] -ieq 'FALSE') { continue }
         if ($settings["$dev.devicetype"] -match 'cdrom') { continue }
-        $path = if ([IO.Path]::IsPathRooted($file)) { $file } else { Join-Path $folder $file }
+        $path = if ([IO.Path]::IsPathRooted($file) -or $file -match '^(?:[a-z]:[\\/]|\\\\)') { $file } else { Join-Path $folder $file }
         [pscustomobject]@{ Path = $path; Bus = $bus; Controller = $controller; Unit = $unit }
     }
     @($disks | Sort-Object Bus, Controller, Unit | ForEach-Object { $_.Path })
@@ -74,44 +74,72 @@ function Get-VmdkDescriptor {
 function Get-VmdkDescriptorPaths {
     # Every .vmdk in a VM folder that is a disk (has a descriptor), not an extent file.
     param([Parameter(Mandatory)][string]$Folder)
-    @(Get-ChildItem -LiteralPath $Folder -Filter *.vmdk -File | Where-Object { Get-VmdkDescriptor -Path $_.FullName } | ForEach-Object { $_.FullName })
+    @(Get-ChildItem -LiteralPath $Folder -Filter *.vmdk -File -ErrorAction Stop | Where-Object { Get-VmdkDescriptor -Path $_.FullName } | ForEach-Object { $_.FullName })
+}
+
+function Get-VmdkParentPath {
+    # A linked clone can point outside its own folder. Only fall back to a sibling of the
+    # same name for a stale absolute path in a VM that has been moved.
+    param([string]$Path, [string]$Descriptor)
+    if ($Descriptor -notmatch '(?m)^parentFileNameHint\s*=\s*"([^"]+)"') { return }
+    $hint = $Matches[1]
+    if ([IO.Path]::IsPathRooted($hint) -or $hint -match '^[a-z]:[\\/]') {
+        if ([IO.File]::Exists($hint)) { return [IO.Path]::GetFullPath($hint) }
+        $hint = Split-Path -Leaf $hint
+    }
+    [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $Path) $hint))
 }
 
 function Get-VmdkLeafPaths {
-    # The current disk of each snapshot chain in a VM folder: every .vmdk with a descriptor that no other .vmdk
-    # names as its parent, most recently written first. A delta left behind by an interrupted snapshot operation
-    # is a leaf too, so the newest one is the likeliest to be the disk the VM just used. Used when the .vmx is
-    # encrypted and no snapshot taken by this run tells which disk is current.
+    # For the wizard's folder inventory only. Timestamps order the list for display.
     param([Parameter(Mandatory)][string]$Folder)
     $descriptors = @(Get-VmdkDescriptorPaths -Folder $Folder | ForEach-Object { Get-Item -LiteralPath $_ })
     $parents = @(foreach ($d in $descriptors) {
-        if ((Get-VmdkDescriptor -Path $d.FullName) -match '(?m)^parentFileNameHint\s*=\s*"([^"]+)"') { Split-Path -Leaf $Matches[1] }
+        Get-VmdkParentPath -Path $d.FullName -Descriptor (Get-VmdkDescriptor -Path $d.FullName)
     })
-    @($descriptors | Where-Object { $parents -notcontains $_.Name } | Sort-Object LastWriteTimeUtc, Name -Descending | ForEach-Object { $_.FullName })
+    @($descriptors | Where-Object { $parents -notcontains $_.FullName } | Sort-Object LastWriteTimeUtc, Name -Descending | ForEach-Object { $_.FullName })
 }
 
 function Resolve-VmdkCurrentDisk {
-    # The disk to read for a .vmdk someone picked: the file itself, or, when snapshots were taken on top of it, the
-    # newest delta whose snapshot chain goes back to it (the base disk alone holds the VM as it was at the first
-    # snapshot). Other disk formats are returned unchanged.
+    # Prefer the configured disk. Modification times cannot identify the active branch.
     param([Parameter(Mandatory)][string]$Path)
     if ([IO.Path]::GetExtension($Path) -ine '.vmdk') { return $Path }
-    $folder = Split-Path -Parent ([IO.Path]::GetFullPath($Path))
+    $picked = [IO.Path]::GetFullPath($Path)
+    $folder = Split-Path -Parent $picked
     $parentOf = @{}
     foreach ($d in Get-VmdkDescriptorPaths -Folder $folder) {
-        $parentOf[(Split-Path -Leaf $d).ToLowerInvariant()] =
-            if ((Get-VmdkDescriptor -Path $d) -match '(?m)^parentFileNameHint\s*=\s*"([^"]+)"') { (Split-Path -Leaf $Matches[1]).ToLowerInvariant() }
+        $parentOf[$d] = Get-VmdkParentPath -Path $d -Descriptor (Get-VmdkDescriptor -Path $d)
     }
-    $picked = (Split-Path -Leaf $Path).ToLowerInvariant()
-    foreach ($leaf in Get-VmdkLeafPaths -Folder $folder) {
-        # Newest first, so the first chain that reaches the picked disk wins.
-        $name = (Split-Path -Leaf $leaf).ToLowerInvariant()
-        for ($i = 0; $name -and $i -lt 64; $i++) {
-            if ($name -eq $picked) { return $leaf }
-            $name = $parentOf[$name]
+    if (-not $parentOf.ContainsKey($picked)) {
+        throw "No disk descriptor in $picked. Select the disk's .vmdk descriptor, not a split extent."
+    }
+    # Walk downward from the picked disk to avoid unrelated disks or same-named
+    # parents in other folders. An explicitly picked branch stays on that branch.
+    $descendants = @{}
+    $pending = [Collections.Generic.Stack[string]]::new()
+    $pending.Push($picked)
+    while ($pending.Count) {
+        $node = $pending.Pop()
+        if ($descendants.ContainsKey($node)) { throw "Snapshot cycle at $node." }
+        $children = @($parentOf.Keys | Where-Object { $parentOf[$_] -eq $node })
+        $descendants[$node] = $children.Count
+        foreach ($child in $children) { $pending.Push($child) }
+    }
+    $configured = @(foreach ($vmx in Get-ChildItem -LiteralPath $folder -Filter '*.vmx' -File -ErrorAction Stop) {
+        foreach ($disk in Get-VmxDiskPaths -VmxPath $vmx.FullName) {
+            if (-not $disk) { continue }
+            $abs = [IO.Path]::GetFullPath($disk)
+            if ($descendants.ContainsKey($abs)) { $abs }
         }
+    })
+    $choices = @($configured | Sort-Object -Unique)
+    if (-not $choices) {
+        $choices = @($descendants.Keys | Where-Object { $descendants[$_] -eq 0 })
     }
-    $Path
+    if ($choices.Count -ne 1) {
+        throw "Multiple snapshot branches for $picked. Select the active .vmdk explicitly in the capture wizard."
+    }
+    $choices[0]
 }
 
 function Get-VmdkExtentPaths {
@@ -130,37 +158,44 @@ function Get-VmdkExtentPaths {
 }
 
 function Get-VmdkChainFiles {
-    # Every file of the disk a capture reads from a picked .vmdk: its newest snapshot, each parent back to the base
-    # disk, and their extents. Other VMs in the same folder are left out.
-    param([Parameter(Mandatory)][string]$Path)
-    $folder = Split-Path -Parent ([IO.Path]::GetFullPath($Path))
+    # Validate the selected disk and each parent before conversion. The caller can pin
+    # the path already resolved for lock checking to avoid resolving a different branch.
+    param([Parameter(Mandatory)][string]$Path, [switch]$Resolved)
     $files = [Collections.Generic.List[string]]::new()
-    $disk = Resolve-VmdkCurrentDisk -Path ([IO.Path]::GetFullPath($Path))
-    for ($i = 0; $disk -and [IO.File]::Exists($disk) -and $i -lt 64; $i++) {
-        foreach ($f in Get-VmdkExtentPaths -Path $disk) { if (-not $files.Contains($f)) { $files.Add($f) } }
-        $parent = $null
-        if ((Get-VmdkDescriptor -Path $disk) -match '(?m)^parentFileNameHint\s*=\s*"([^"]+)"') {
-            # A linked clone names a parent in another folder; a copied VM names its old folder, so look next to it.
-            $hint = $Matches[1]
-            $parent = if ([IO.Path]::IsPathRooted($hint) -and [IO.File]::Exists($hint)) { $hint } else { [IO.Path]::Combine($folder, [IO.Path]::GetFileName($hint)) }
+    $visited = @{}
+    $disk = if ($Resolved) { $Path } else { Resolve-VmdkCurrentDisk -Path $Path }
+    $expected = $null
+    while ($disk) {
+        if ($visited.ContainsKey($disk)) { throw "Snapshot cycle at $disk." }
+        $visited[$disk] = $true
+        if (-not [IO.File]::Exists($disk)) { throw "Missing snapshot disk: $disk." }
+        $descriptor = Get-VmdkDescriptor -Path $disk
+        if (-not $descriptor) { throw "Missing disk descriptor in $disk." }
+        if ($expected -and ($descriptor -notmatch '(?im)^CID\s*=\s*([0-9a-f]{8})\s*$' -or $Matches[1] -ne $expected)) {
+            throw "Snapshot parent CID mismatch in $disk. Check the parent disk before capturing."
         }
+        foreach ($f in Get-VmdkExtentPaths -Path $disk) {
+            if (-not [IO.File]::Exists($f)) { throw "Missing disk extent: $f." }
+            if (-not $files.Contains($f)) { $files.Add($f) }
+        }
+        $expected = if ($descriptor -match '(?im)^parentCID\s*=\s*([0-9a-f]{8})' -and $Matches[1] -ne 'ffffffff') { $Matches[1] }
+        $parent = Get-VmdkParentPath -Path $disk -Descriptor $descriptor
+        if ($expected -and -not $parent) { throw "Missing parentFileNameHint in $disk." }
         $disk = $parent
     }
     @($files)
 }
 
 function Get-VMDiskFilesInUse {
-    # The files of the disk the capture reads (for a .vmdk: its newest snapshot and that one's extents) that a
-    # running VM holds open. Only this VM counts: other VMs may run, even in the same folder. VMware's .lck
-    # folders are not used: VMware leaves them behind after a crash or a forced close, and a linked clone or
-    # another VM in the folder has its own. A VM that runs has its current disk open for writing; the parent
-    # disks of a snapshot chain are only read, so another VM sharing them (a linked clone) does not count.
-    param([Parameter(Mandatory)][string]$DiskPath)
+    # Check only the exact disk being captured and its extents. A linked clone can
+    # legitimately hold a parent open for reading. VMware also leaves .lck folders behind.
+    param([Parameter(Mandatory)][string]$DiskPath, [switch]$Resolved)
     if (-not [IO.File]::Exists($DiskPath)) { return @() }
     $full = [IO.Path]::GetFullPath($DiskPath)
     $files = @($full)
     if ([IO.Path]::GetExtension($full) -ieq '.vmdk') {
-        try { $files = Get-VmdkExtentPaths -Path (Resolve-VmdkCurrentDisk -Path $full) } catch { }
+        if (-not $Resolved) { $full = Resolve-VmdkCurrentDisk -Path $full }
+        $files = Get-VmdkExtentPaths -Path $full
     }
     @(foreach ($f in $files) {
         if ([IO.File]::Exists($f) -and (Test-FileHeldOpen -Path $f)) { $f }

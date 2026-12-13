@@ -70,16 +70,29 @@ try {
     Assert-Equal $leaves.Count 2 'a leftover delta is also a leaf'
     Assert-Equal (Split-Path -Leaf $leaves[0]) 'Staff-000002.vmdk' 'the disk written last comes first, not the first by name'
 
-    # Picking a disk file: a disk with snapshots on top is read through its newest snapshot.
+    # Pick the configured branch even if a different branch was written more recently.
     $current = { param($n) Split-Path -Leaf (Resolve-VmdkCurrentDisk -Path (Join-Path $chain $n)) }
+    Assert-Throws { & $current 'Staff.vmdk' } '*Multiple snapshot branches*' 'no timestamp guess for an ambiguous base'
+    $config = Join-Path $chain 'Staff.vmx'
+    Set-Content -LiteralPath $config -Encoding ASCII -Value 'scsi0:0.fileName = "Staff-000003.vmdk"'
+    Assert-Equal (& $current 'Staff.vmdk') 'Staff-000003.vmdk' 'VMX selects the older branch'
+    Set-Content -LiteralPath $config -Encoding ASCII -Value 'scsi0:0.fileName = "Staff-000002.vmdk"'
     Assert-Equal (& $current 'Staff.vmdk') 'Staff-000002.vmdk' 'the base disk resolves to the newest delta on top of it'
     Assert-Equal (& $current 'Staff-000001.vmdk') 'Staff-000002.vmdk' 'a middle delta resolves to the newest delta on top of it'
     Assert-Equal (& $current 'Staff-000002.vmdk') 'Staff-000002.vmdk' 'the current disk stays itself'
     Assert-Equal (& $current 'Staff-000003.vmdk') 'Staff-000003.vmdk' 'a leaf of another chain stays itself'
     Assert-Equal (Resolve-VmdkCurrentDisk -Path 'D:\VMs\a.vhdx') 'D:\VMs\a.vhdx' 'other formats are not resolved'
 
+    $secondConfig = Join-Path $chain 'Second.vmx'
+    Set-Content -LiteralPath $secondConfig -Encoding ASCII -Value 'scsi0:0.fileName = "Staff-000003.vmdk"'
+    Assert-Throws { & $current 'Staff.vmdk' } '*Multiple snapshot branches*' 'two VMX files on different branches require a specific choice'
+    Assert-Equal (& $current 'Staff-000003.vmdk') 'Staff-000003.vmdk' 'explicitly picking a leaf resolves the conflict'
+    Set-Content -LiteralPath $secondConfig -Encoding ASCII -Value 'scsi0:0.fileName = "Other.vmdk"'
+    Assert-Equal (& $current 'Staff.vmdk') 'Staff-000002.vmdk' 'a different VMX in the same folder does not affect selection'
+
     # The files of the disk a capture reads: the newest delta, its parents and every extent; not other VMs' disks.
     $extent = Join-Path $chain 'Staff-000002-s001.vmdk'
+    Assert-Throws { Get-VmdkChainFiles -Path (Join-Path $chain 'Staff.vmdk') } '*Missing disk extent*' 'a missing extent blocks capture'
     [IO.File]::WriteAllBytes($extent, [byte[]](1..64))
     $names = @(Get-VmdkChainFiles -Path (Join-Path $chain 'Staff.vmdk') | ForEach-Object { Split-Path -Leaf $_ }) -join ','
     Assert-Equal $names 'Staff-000002.vmdk,Staff-000002-s001.vmdk,Staff-000001.vmdk,Staff.vmdk,Staff-s001.vmdk' 'the chain is the newest delta back to the base, with extents'
@@ -109,6 +122,17 @@ try {
     } finally { $otherHeld.Dispose() }
     Remove-Item -LiteralPath $otherVm, (Join-Path $chain 'Staff.vmx.lck'), (Join-Path $chain 'Staff-000002.vmdk.lck') -Recurse -Force
 
+    $broken = Join-Path $chain 'Bad.vmdk'
+    Set-Content -LiteralPath $broken -Encoding ASCII -Value @('# Disk DescriptorFile', 'parentFileNameHint="Missing.vmdk"')
+    Assert-Throws { Get-VmdkChainFiles -Path $broken } '*Missing snapshot disk*' 'a missing parent blocks capture'
+    Set-Content -LiteralPath $broken -Encoding ASCII -Value @('# Disk DescriptorFile', 'parentCID=11223344', 'parentFileNameHint="Staff.vmdk"')
+    Assert-Throws { Get-VmdkChainFiles -Path $broken } '*CID mismatch*' 'a mismatched parent blocks capture'
+    Set-Content -LiteralPath (Join-Path $chain 'NoId.vmdk') -Encoding ASCII -Value '# Disk DescriptorFile'
+    Set-Content -LiteralPath $broken -Encoding ASCII -Value @('# Disk DescriptorFile', 'parentCID=11223344', 'parentFileNameHint="NoId.vmdk"')
+    Assert-Throws { Get-VmdkChainFiles -Path $broken } '*CID mismatch*' 'a missing required parent CID blocks capture'
+    Set-Content -LiteralPath $broken -Encoding ASCII -Value @('# Disk DescriptorFile', 'parentFileNameHint="Bad.vmdk"')
+    Assert-Throws { Resolve-VmdkCurrentDisk -Path $broken } '*Snapshot cycle*' 'a circular parent chain cannot be captured'
+    Assert-Equal (& $current 'Staff.vmdk') 'Staff-000002.vmdk' 'an unrelated cycle is ignored'
     # Workstation's library and recent VMs.
     $appData = Join-Path $root 'AppData'
     New-Item -ItemType Directory -Path $appData | Out-Null

@@ -79,7 +79,10 @@ function Show-CaptureWizard {
         if ($vmx -and -not $w.TxtDiskFile.Text) {
             try {
                 $disk = @(Get-VmxDiskPaths -VmxPath $vmx[0])[0]
-                if (-not $disk) { $disk = @(Get-VmdkLeafPaths -Folder (Split-Path -Parent $vmx[0]))[0] }
+                if (-not $disk -and @(Get-ChildItem -LiteralPath (Split-Path -Parent $vmx[0]) -Filter '*.vmx' -File -ErrorAction Stop).Count -eq 1) {
+                    $leaves = @(Get-VmdkLeafPaths -Folder (Split-Path -Parent $vmx[0]))
+                    if ($leaves.Count -eq 1) { $disk = $leaves[0] }
+                }
                 if ($disk) { $w.TxtDiskFile.Text = $disk }
             } catch { }
         }
@@ -220,9 +223,9 @@ function Show-CaptureWizard {
 
     $showSummary = {
         $c = & $getChoice
-        $current = try { Resolve-VmdkCurrentDisk -Path $c.DiskFile } catch { $c.DiskFile }
+        $current = $state.Result.readPath
         $target = "Disk file $current, captured on this PC" +
-            $(if ($current -ne $c.DiskFile) { "`r`n               (the newest snapshot of $(Split-Path -Leaf $c.DiskFile))" }) +
+            $(if ($current -ne $c.DiskFile) { "`r`n               (the selected snapshot of $(Split-Path -Leaf $c.DiskFile))" }) +
             $(if ($state.Result -and "$($state.Result.state)" -eq 'done') {
                 "`r`nWindows:       $($state.Result.windowsName), $(Format-ByteSize ([double]$state.Result.usedBytes)) used, $(if ($state.Result.generalized -eq $true) { 'generalized' } else { 'not sysprepped' })" }) +
             $(if ($c.SysprepAtDeploy -and -not ($state.Result -and $state.Result.generalized -eq $true)) { "`r`nSysprep:       on each PC at its first start (5-10 minutes and one restart more)" })
@@ -256,7 +259,14 @@ function Show-CaptureWizard {
         $c = & $getChoice
         # Its own process, shown in the new image's row on the Images tab (step, bar, time left; RowProgress.ps1,
         # Patrick 2026-11-27: in the page, not the Progress window).
+        $fileName = "$($c.Name).$(if ($c.Compression -eq 'recovery') { 'esd' } else { 'wim' })"
+        if ((& $isDefaultSaveTo $c.SaveTo) -and -not (Test-ImageActionReady -Row ([pscustomobject]@{ Name = $fileName }))) {
+            throw "Another job is using $fileName. Wait for it to finish before capturing this image."
+        }
         $reuse = if ($state.Result -and $state.CheckedDisk -eq $c.DiskFile) { "$($state.Result.convertedPath)" } else { '' }
+        if ($reuse -and (Resolve-VmdkCurrentDisk -Path $c.DiskFile) -ne $state.Result.readPath) {
+            throw 'The active snapshot changed. Go back to Check the disk and click Check again.'
+        }
         $job = Start-ConsoleJob -Name "capture-$($c.Name)" -ArgumentList {
             param($progressFile, $logPath)
             Get-VMCaptureArguments -ScriptPath (Join-Path $SrcDir 'Capture-VMImage.ps1') `
@@ -264,7 +274,7 @@ function Show-CaptureWizard {
                 -SysprepAtDeploy:$c.SysprepAtDeploy -ImagesDir $(if (& $isDefaultSaveTo $c.SaveTo) { '' } else { $c.SaveTo }) -ReuseConvertedDisk $reuse -ProgressFile $progressFile -LogPath $logPath
         }
         $state.HandedOver = $true
-        $null = Start-RowJob -Job $job -Title "Capturing $($c.Name)" -Grid 'images' -Keys @("$($c.Name).$(if ($c.Compression -eq 'recovery') { 'esd' } else { 'wim' })") -FailedWord 'Capture failed' -Noun 'capture' `
+        $null = Start-RowJob -Job $job -Title "Capturing $($c.Name)" -Grid 'images' -Keys @($fileName) -FailedWord 'Capture failed' -Noun 'capture' `
             -Owner $Owner -OnFinished { try { Update-Images; Update-Answers } catch { } }
         $true
     }

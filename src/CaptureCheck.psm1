@@ -14,10 +14,7 @@ function Get-DiskSourceFiles {
     param([Parameter(Mandatory)][string]$Path)
     $ext = [IO.Path]::GetExtension($Path)
     if ($ext -ieq '.vmdk') {
-        $chain = @(try { Get-VmdkChainFiles -Path $Path } catch { })
-        if ($chain.Count) { return @($chain | Sort-Object) }
-        $folder = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Path))
-        return @([IO.Directory]::GetFiles($folder, '*.vmdk') | Sort-Object)
+        return @(Get-VmdkChainFiles -Path ([IO.Path]::GetFullPath($Path)) -Resolved | Sort-Object)
     }
     @([IO.Path]::GetFullPath($Path))
 }
@@ -27,7 +24,7 @@ function Get-DiskSourceSignature {
     param([Parameter(Mandatory)][string]$Path)
     $lines = foreach ($f in Get-DiskSourceFiles -Path $Path) {
         $info = New-Object IO.FileInfo($f)
-        '{0}|{1}|{2}' -f $info.Name.ToLowerInvariant(), $info.Length, $info.LastWriteTimeUtc.Ticks
+        '{0}|{1}|{2}' -f $info.FullName.ToLowerInvariant(), $info.Length, $info.LastWriteTimeUtc.Ticks
     }
     "$([IO.Path]::GetFullPath($Path).ToLowerInvariant())`n$(@($lines) -join "`n")"
 }
@@ -62,7 +59,7 @@ function Get-CaptureDiskChecklist {
     <#
     .SYNOPSIS
         The quick checks on a VM's disk file, before anything is read from it: one row per check with Ok $true or
-        $false and a short detail. ReadPath is the disk file that will be read (a VMware disk's newest snapshot).
+        $false and a short detail. ReadPath is the disk file that will be read (the configured or uniquely identified snapshot).
         Passed is true when every row is Ok.
     #>
     param(
@@ -78,7 +75,6 @@ function Get-CaptureDiskChecklist {
         return (& $result $null)
     }
     $full = [IO.Path]::GetFullPath($DiskPath)
-    $folder = [IO.Path]::GetDirectoryName($full)
     $ext = [IO.Path]::GetExtension($full).ToLowerInvariant()
     [void]$rows.Add((New-CheckRow 'file' 'Disk file' $true ([IO.Path]::GetFileName($full))))
 
@@ -97,24 +93,25 @@ function Get-CaptureDiskChecklist {
         New-CheckRow 'local' 'On a drive in this PC' $true $(if ($driveText) { $driveText } else { 'Local drive' })
     }))
 
-    [void]$rows.Add($(if ($inUse = @(Get-VMDiskFilesInUse -DiskPath $full)) {
-        New-CheckRow 'off' 'VM shut down' $false "This VM is still running ($([IO.Path]::GetFileName($inUse[0])) is open). Let sysprep shut it down, or shut it down in VMware. Other VMs may keep running."
-    } else {
-        New-CheckRow 'off' 'VM shut down' $true 'This VM''s disk is not open in VMware.'
-    }))
-
-    $read = $full
-    if ($ext -eq '.vmdk') {
-        try {
-            $read = Resolve-VmdkCurrentDisk -Path $full
+    try {
+        $read = Resolve-VmdkCurrentDisk -Path $full
+        $inUse = @(Get-VMDiskFilesInUse -DiskPath $read -Resolved)
+        [void]$rows.Add($(if ($inUse) {
+            New-CheckRow 'off' 'VM shut down' $false "This VM is still running ($([IO.Path]::GetFileName($inUse[0])) is open). Let sysprep shut it down, or shut it down in VMware. Other VMs may keep running."
+        } else {
+            New-CheckRow 'off' 'VM shut down' $true 'This VM''s disk is not open in VMware.'
+        }))
+        if ($ext -eq '.vmdk') {
+            $sourceFiles = @(Get-DiskSourceFiles -Path $read)
             [void]$rows.Add($(if ($read -ne $full) {
-                New-CheckRow 'snapshots' 'Snapshots' $true "The disk has snapshots, so the newest one is read: $([IO.Path]::GetFileName($read))."
+                New-CheckRow 'snapshots' 'Snapshots' $true "Selected snapshot: $([IO.Path]::GetFileName($read))."
             } else {
-                New-CheckRow 'snapshots' 'Snapshots' $true 'No snapshots on top of this disk.'
+                New-CheckRow 'snapshots' 'Snapshots' $true 'Reading the selected disk directly.'
             }))
-        } catch {
-            [void]$rows.Add((New-CheckRow 'snapshots' 'Snapshots' $false "Could not read the snapshot chain: $($_.Exception.Message)"))
         }
+    } catch {
+        [void]$rows.Add((New-CheckRow 'snapshots' 'Snapshots' $false "Could not read the snapshot chain: $($_.Exception.Message)"))
+        return (& $result $null)
     }
 
     if ($ext -in '.vhd', '.vhdx') {
@@ -133,7 +130,7 @@ function Get-CaptureDiskChecklist {
 
     # The temporary VHD holds what the disk files hold, so their total size is a safe guess.
     $need = [double]0
-    foreach ($f in Get-DiskSourceFiles -Path $full) { $need += (New-Object IO.FileInfo($f)).Length }
+    foreach ($f in $sourceFiles) { $need += (New-Object IO.FileInfo($f)).Length }
     try {
         $tempDrive = New-Object IO.DriveInfo([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($TempDir)))
         $free = [double]$tempDrive.AvailableFreeSpace

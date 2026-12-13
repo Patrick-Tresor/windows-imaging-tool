@@ -4,8 +4,8 @@
 .DESCRIPTION
     Runs on the admin PC (elevated, with DISM). The VM must already be shut down and its Windows already
     sysprepped: boot it, run Prepare-Reference.ps1 in it, and let sysprep shut it down. The file can be a VHD or
-    VHDX, which is mounted directly, or a VMDK, which is converted to a temporary VHD first with qemu-img. A VMware disk with snapshots is read at its newest
-    snapshot. The script does not change the VM, its disk file, or its snapshots.
+    VHDX, which is mounted directly, or a VMDK, which is converted to a temporary VHD first with qemu-img. A VMware disk uses the configured snapshot
+    or a unique branch. Choose a specific delta when the snapshot chain branches. The script does not change the VM, its disk file, or its snapshots.
 
     -CheckOnly only reads the disk and reports, in the JSON file -ResultPath, which Windows is on it and whether
     sysprep has run (the capture wizard's Check the disk page). A VMDK is copied to a temporary VHD for that; the
@@ -131,11 +131,11 @@ function Resolve-CaptureDisk {
     param([Parameter(Mandatory)][string]$Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Disk file not found: $Path" }
     $original = (Resolve-Path -LiteralPath $Path).ProviderPath
-    $folder = Split-Path -Parent $original
-    if ($inUse = @(Get-VMDiskFilesInUse -DiskPath $original)) {
+    $current = Resolve-VmdkCurrentDisk -Path $original
+    if ($inUse = @(Get-VMDiskFilesInUse -DiskPath $current -Resolved)) {
         throw "VMware still has this VM running ($(Split-Path -Leaf $inUse[0]) is open). Shut this VM down, then try again. Other VMs may keep running."
     }
-    $current = Resolve-VmdkCurrentDisk -Path $original
+    if ([IO.Path]::GetExtension($current) -ieq '.vmdk') { $null = Get-VmdkChainFiles -Path $current -Resolved }
     if ($current -ne $original) {
         Write-DeployLog "$(Split-Path -Leaf $original) has snapshots on top of it, so reading $(Split-Path -Leaf $current), the VM's current disk." -Level WARN
     }
@@ -326,6 +326,12 @@ try {
     $existing = @(Get-ExistingImageFiles -ImagesDir $imagesDir -Name $Name)
 
     $DiskPath = Resolve-CaptureDisk -Path $DiskPath
+    # The wizard already showed this branch in its confirmation. Never silently
+    # capture a different branch if the VM configuration changed in the meantime.
+    if ($ReuseConvertedDisk -and [IO.File]::Exists("$ReuseConvertedDisk.source") -and
+        [IO.File]::ReadAllLines("$ReuseConvertedDisk.source")[0] -ine $DiskPath) {
+        throw 'The active snapshot changed after the disk check. Check the disk again before capture.'
+    }
     if (-not $NoPrompt -and (Read-Host "Type YES to capture $(Split-Path $DiskPath -Leaf) (its VM must be shut down)") -ne 'YES') {
         Write-DeployLog 'Cancelled by operator' -Level WARN
         $status = 'CANCELLED'

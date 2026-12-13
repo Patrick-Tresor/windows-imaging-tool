@@ -55,7 +55,7 @@ without a screen.
 ## Capture, versions and updates
 
 `Capture-VMImage.ps1` reads a shut-down VM's disk file on the admin PC (a VHD/VHDX mounted read-only, a VMDK
-converted to a temporary VHD with qemu-img, a VMware snapshot read at its newest delta) and captures into
+converted to a temporary VHD with qemu-img, a VMware snapshot selected by VMX configuration or a unique branch tip) and captures into
 a unique `.capture-*` staging folder, so a failed capture leaves the current image alone. The wizard's Check the disk page
 runs it with `-CheckOnly -ResultPath`; the converted disk is reused while its `.source` note still matches.
 
