@@ -37,12 +37,13 @@ function Get-CatalogReleaseNames {
 function ConvertFrom-CatalogSearch {
     # The result rows of a catalog search page: Id (the update's GUID), Title, Kb and Date (last updated).
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Html)
-    $rows = [regex]::Matches($Html, '<a[^>]*\bid="([0-9a-fA-F-]{36})_link"[^>]*>\s*([^<]+?)\s*</a>')
+    # The id is in single quotes on the live page (2026-12) and was in double quotes before: accept both.
+    $rows = [regex]::Matches($Html, '<a[^>]*\bid=[''"]([0-9a-fA-F-]{36})_link[''"][^>]*>\s*([^<]+?)\s*</a>')
     foreach ($m in $rows) {
         $id = $m.Groups[1].Value
         $title = [Net.WebUtility]::HtmlDecode($m.Groups[2].Value) -replace '\s+', ' '
         $date = $null
-        $d = [regex]::Match($Html, 'id="' + [regex]::Escape($id) + '_C4_R\d+"[^>]*>\s*([^<]+?)\s*<')
+        $d = [regex]::Match($Html, 'id=[''"]' + [regex]::Escape($id) + '_C4_R\d+[''"][^>]*>\s*([^<]+?)\s*<')
         if ($d.Success) {
             $parsed = [datetime]::MinValue
             if ([datetime]::TryParseExact($d.Groups[1].Value, 'M/d/yyyy', [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$parsed)) { $date = $parsed }
@@ -88,13 +89,15 @@ function Invoke-CatalogRequest {
     # GET (no -Body) or form POST to the catalog; returns the page text.
     param([Parameter(Mandatory)][string]$Url, [string]$Body)
     try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
+    # English titles: the catalog translates them for other languages (a French browser gets "Mise a jour cumulative").
+    $headers = @{ 'Accept-Language' = 'en-US' }
     $old = $ProgressPreference
     $ProgressPreference = 'SilentlyContinue'
     try {
         if ($PSBoundParameters.ContainsKey('Body')) {
-            (Invoke-WebRequest -Uri $Url -Method Post -Body $Body -ContentType 'application/x-www-form-urlencoded' -UseBasicParsing -TimeoutSec 120).Content
+            (Invoke-WebRequest -Uri $Url -Method Post -Body $Body -ContentType 'application/x-www-form-urlencoded' -Headers $headers -UseBasicParsing -TimeoutSec 120).Content
         } else {
-            (Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 120).Content
+            (Invoke-WebRequest -Uri $Url -Headers $headers -UseBasicParsing -TimeoutSec 120).Content
         }
     } finally { $ProgressPreference = $old }
 }

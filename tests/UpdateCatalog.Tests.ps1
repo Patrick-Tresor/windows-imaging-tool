@@ -35,6 +35,13 @@ $best = Select-LatestCumulativeUpdate -Rows $rows -Release 'Windows 11 Version 2
 Assert-Equal $best.Id $ids[1] 'newest regular x64 update picked: not preview, arm64, dynamic, .NET or another version'
 Assert-Equal (Select-LatestCumulativeUpdate -Rows $rows -Release 'Windows 10 Version 22H2') $null 'nothing for a release not in the results'
 Assert-Equal @(ConvertFrom-CatalogSearch -Html '<html>no results</html>').Count 0 'a page with no results gives no rows'
+# The live page (2026-12) puts the link id in single quotes and the build after the KB.
+$liveId = [guid]::NewGuid().ToString()
+$live = "<td class=""resultsbottomBorder resultspadding"" id=""${liveId}_C1_R0"">`r`n  <a id='${liveId}_link' href= ""javascript:void(0);"" onclick='goToDetails(""$liveId"");' class=""contentTextItemSpacerNoBreakLink"">`r`n    2026-12 Cumulative Update for Windows 11, version 25H2 for x64-based Systems (KB5143899) (26200.10253)`r`n  </a>`r`n</td>" +
+    "<td class=""resultsbottomBorder resultspadding"" id=""${liveId}_C4_R0"">`r`n  12/11/2026`r`n</td>"
+$liveRows = @(ConvertFrom-CatalogSearch -Html $live)
+Assert-Equal "$($liveRows.Count)|$($liveRows[0].Kb)|$($liveRows[0].Date.ToString('yyyy-MM-dd'))" '1|KB5143899|2026-12-11' 'a row with the id in single quotes is read'
+Assert-Equal (Select-LatestCumulativeUpdate -Rows $liveRows -Release 'Windows 11 Version 25H2').Id $liveId 'a title with the build after the KB is picked'
 
 $dialog = @"
 var downloadInformation = new Array();
