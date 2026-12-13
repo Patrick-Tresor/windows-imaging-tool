@@ -386,6 +386,14 @@ function Format-SameLookingDisks {
     'Disks {0} look the same ({1}, {2:N0} GB, {3}) and report no serial number: pick the disk to erase.' -f (($numbers -join ' and ')), (Get-DiskModelKey $first), ($first.Size / 1GB), $first.BusType
 }
 
+function Get-SameLookingDisksWaitStep {
+    # The deploy status step while a reimage job waits in the wizard for someone at the PC to pick one of the disks that
+    # look the same (list after #289, item 3). The Dashboard and Computers tab show it; the WinPE progress window
+    # treats every 'Waiting for the operator*' step alike (DeployProgress.psm1).
+    param([Parameter(Mandatory)][object[]]$Disks)
+    'Waiting for the operator: disks {0} look the same, pick the disk at this PC' -f ((@($Disks | Sort-Object Number | ForEach-Object Number)) -join ' and ')
+}
+
 function Resolve-TargetDisk {
     <#
     .SYNOPSIS
@@ -1077,5 +1085,5 @@ function Copy-DeployLogs {
     [pscustomobject]@{ Path = $folder; Count = $count }
 }
 
-Export-ModuleMember -Function Get-DeploySteps, Get-DeployWizardStepIndexes, New-DeploySidebar, Set-SummaryRows, Update-SummaryLayout, Set-FullScreen, Set-FittingFont, Get-TextHeight, Set-FittedHeight, Set-FittedButton, Set-StackLayout, Set-ButtonRow, Update-DeployWizardLayout, Get-WizardErrorText, Set-DeploySidebarStep, Format-DiskChoice, Select-TargetDisks, Get-TargetDisks, Get-DiskModelKey, Test-DiskHasId, Get-DiskLookalikes, Test-SameDisk, Format-SameLookingDisks, Resolve-TargetDisk, Get-AppChoices, Get-DeploySummary,
+Export-ModuleMember -Function Get-DeploySteps, Get-DeployWizardStepIndexes, New-DeploySidebar, Set-SummaryRows, Update-SummaryLayout, Set-FullScreen, Set-FittingFont, Get-TextHeight, Set-FittedHeight, Set-FittedButton, Set-StackLayout, Set-ButtonRow, Update-DeployWizardLayout, Get-WizardErrorText, Set-DeploySidebarStep, Format-DiskChoice, Select-TargetDisks, Get-TargetDisks, Get-DiskModelKey, Test-DiskHasId, Get-DiskLookalikes, Test-SameDisk, Format-SameLookingDisks, Get-SameLookingDisksWaitStep, Resolve-TargetDisk, Get-AppChoices, Get-DeploySummary,
     Show-DeployWizard, Show-PasswordPrompt, Get-ThemeColor, Get-LogoImage, New-WinPEWallpaper, Set-ThemeButton, Set-ModernLook, Set-SecretRows, Get-LogCopyTarget, Copy-DeployLogs

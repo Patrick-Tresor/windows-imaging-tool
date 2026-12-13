@@ -78,6 +78,8 @@ Assert-Equal "$($v.Title)|$($v.ShowChange)|$($v.SidebarStep)|$($v.Busy)" 'Starti
 $v = Get-ProgressView -Record (New-Record @{ step = 'Waiting for the operator'; percent = 5 })
 Assert-Equal "$($v.Title)|$($v.ShowChange)|$($v.Busy)" 'Waiting for your choices|False|False' 'wizard open: waiting for choices'
 Assert-Equal $v.Hidden $true 'wizard open: the progress window hides, so only one Deploy Windows window shows'
+$v = Get-ProgressView -Record (New-Record @{ step = 'Waiting for the operator: disks 0 and 1 look the same, pick the disk at this PC'; percent = 5 })
+Assert-Equal "$($v.Hidden)|$($v.Busy)" 'True|False' 'a reimage job waiting for the disk pick: the wizard shows, the progress window hides'
 $v = Get-ProgressView -Record (New-Record @{ step = 'Waiting for the operator'; percent = 5; countdown = 9 })
 Assert-Equal $v.Hidden $false 'countdown: the progress window stays, it has the Change settings button'
 $v = Get-ProgressView -Record (New-Record @{ step = 'Applying the image (50 %)'; percent = 40 })

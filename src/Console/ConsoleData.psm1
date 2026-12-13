@@ -153,6 +153,9 @@ function Get-ImageList {
             UpdatedDetail = $summary.Detail
             UpdatedWarn   = $summary.Warn
             LastAttempt   = $summary.LastAttempt
+            # Another console (or a job here) is changing it: one line on the card, and right-click > Remove lock when
+            # that job is gone (Get-ImageLock; a stale lock is taken over by the next job, so it is not shown).
+            LockText = $(try { $lock = Get-ImageLock -ImagePath $f.FullName; if ($lock -and -not $lock.Stale) { "Locked: $($lock.Text)" } else { '' } } catch { '' })
             FullName = $f.FullName
         }
     }

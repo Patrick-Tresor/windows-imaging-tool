@@ -219,7 +219,7 @@ try {
     $first = Lock-Image -ImagePath $img -Operation 'Update image'
     $held = Get-ImageLock -ImagePath $img
     Assert-Equal "$($held.Operation)|$($held.Pid)|$($held.Stale)" "Update image|$PID|False" 'the lock names the job and its process, and is live while that process runs'
-    Assert-Throws { Lock-Image -ImagePath $img -Operation 'Rollback' } 'Win11 is being changed: Update image on *since*Wait for it to finish, then try again.' 'a second job on the same image is refused and told who holds it'
+    Assert-Throws { Lock-Image -ImagePath $img -Operation 'Rollback' } 'Win11 is being changed: Update image on *since*Wait for it to finish, then try again. If that job no longer runs, right-click the image and choose Remove lock.' 'a second job on the same image is refused and told who holds it'
     Assert-Throws { Lock-Image -ImagePath (Join-Path $lockDir 'Win11.esd') -Operation 'Capture' } '*being changed*' 'a capture over the same name is refused too'
     $other = Lock-Image -ImagePath (Join-Path $lockDir 'Win10.wim') -Operation 'Update image'
     Assert-Equal ([IO.File]::Exists((Join-Path $lockDir 'Win10.lock'))) $true 'another image can be changed at the same time'
@@ -253,6 +253,18 @@ try {
     Unlock-Image $taken
     Assert-Equal ([IO.File]::Exists($lockFile)) $true 'a job does not release a lock another job took over'
     Remove-Item -LiteralPath $lockFile -Force
+
+    # Remove lock (Images tab, list after #289 item 2): the operator removes another PC's live lock, but only the one
+    # they saw; a lock another job took meanwhile stays.
+    & $write 'OTHER-PC' (Get-Date).AddHours(-1) 4242
+    $seen = Get-ImageLock -ImagePath $img
+    Assert-Equal (Remove-ImageLock -ImagePath $img -Token 'someone-else') $false 'a lock with another token is not removed'
+    Assert-Equal ([IO.File]::Exists($lockFile)) $true 'and stays'
+    Assert-Equal (Remove-ImageLock -ImagePath $img -Token $seen.Token) $true 'the lock the operator saw is removed'
+    Assert-Equal ([IO.File]::Exists($lockFile)) $false 'and the image can be changed again'
+    Assert-Equal (Remove-ImageLock -ImagePath $img -Token $seen.Token) $false 'removing it twice does nothing'
+    Set-Content -LiteralPath $lockFile -Value 'not json'
+    Assert-Equal (Remove-ImageLock -ImagePath $img -Token (Get-ImageLock -ImagePath $img).Token) $true 'an unreadable lock can be removed too'
 
     # A damaged lock file is stale once it is a few minutes old.
     Set-Content -LiteralPath $lockFile -Value 'not json'

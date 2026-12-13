@@ -64,6 +64,7 @@ $ssdNew = $ssd.PSObject.Copy(); $ssdNew | Add-Member -NotePropertyName UniqueId 
 $ssdOld = $ssd.PSObject.Copy(); $ssdOld | Add-Member -NotePropertyName UniqueId -NotePropertyValue 'first' -Force
 Assert-Equal (Test-SameDisk -Expected $ssdOld -Current $ssdNew) 'identity' 'same disk: another UniqueId is another disk'
 Assert-Equal (Test-SameDisk -Expected $ssdOld -Current $null) 'missing' 'same disk: a disk that is gone'
+Assert-Equal (Get-SameLookingDisksWaitStep -Disks $raidB, $raidA) 'Waiting for the operator: disks 1 and 2 look the same, pick the disk at this PC' 'a reimage job waiting on look-alike disks says so in its status step'
 Assert-Equal ((Format-SameLookingDisks -Disks $raidB, $raidA) -like 'Disks 1 and 2 look the same (Intel Raid 0 Volume, 512 GB, RAID)*pick*') $true 'the notice names the disks, model, size and bus'
 $twins = [pscustomobject]@{ Disk = $raidA; Choices = @($raidA, $raidB) }
 & (Get-Module DeployWizard) { param($w, $target) Set-WizardDiskChoices -Wiz $w -Disks $target.Choices -Requested $target.Disk.Number -NoDefault } $wiz $twins

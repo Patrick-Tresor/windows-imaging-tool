@@ -518,13 +518,30 @@ function Lock-Image {
             $held = Get-ImageLock @lockArgs
             if (-not $held) { continue }   # released in between: try again
             if (-not $held.Stale -or $try -gt 0) {
-                throw "$name is being changed: $($held.Text). Wait for it to finish, then try again."
+                throw "$name is being changed: $($held.Text). Wait for it to finish, then try again. If that job no longer runs, right-click the image and choose Remove lock."
             }
             & $OnNote "Took over a stale lock on $name ($($held.Text)): $($held.StaleWhy)."
             try { [IO.File]::Delete($path) } catch { throw "$name has a stale lock ($($held.Text)) that can't be removed: delete $path." }
         }
     }
     throw "Could not lock $name. Try again."
+}
+
+function Remove-ImageLock {
+    <#
+    .SYNOPSIS
+        Removes a lock the operator says is left over (Images tab, right-click > Remove lock): a console on another PC
+        that crashed or was closed mid-job leaves its lock for 24 hours otherwise. -Token is the lock the operator saw
+        (Get-ImageLock); a lock taken since by another job (other token) is left alone. Returns $true when removed.
+    #>
+    param([Parameter(Mandatory)][string]$ImagePath, [Parameter(Mandatory)][AllowEmptyString()][string]$Token)
+    $path = Get-ImageLockPath -ImagePath $ImagePath
+    if (-not [IO.File]::Exists($path)) { return $false }
+    $data = try { [IO.File]::ReadAllText($path) | ConvertFrom-Json } catch { $null }
+    # An unreadable lock has no token: the operator saw it as unreadable (empty token) and may remove it.
+    if ("$(if ($data) { $data.token })" -ne $Token) { return $false }
+    [IO.File]::Delete($path)
+    $true
 }
 
 function Unlock-Image {
@@ -537,7 +554,7 @@ function Unlock-Image {
 
 #endregion
 
-Export-ModuleMember -Function Get-ImageLockPath, Get-ImageLock, Lock-Image, Unlock-Image, Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Get-VerifiedImageEditions, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
+Export-ModuleMember -Function Get-ImageLockPath, Get-ImageLock, Lock-Image, Unlock-Image, Remove-ImageLock, Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Get-VerifiedImageEditions, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
     Save-ImageVersion, Restore-ImageVersion, Remove-ImageVersion, Get-ImageVersionsToPrune,
     Get-ImageVersionUsage, Invoke-ImageVersionRetention,
     Test-ImageHardLinks
