@@ -48,8 +48,8 @@ jobs:
           if ($bad) { Write-Host "$bad problem(s)"; exit 1 }
 
       # Pictures of every console page with made-up rows, to look at a layout change before merging it.
+      # A page that throws while it loads or draws fails this step (it used to be allowed to fail, which hid #278's crash).
       - name: Console screenshots
-        continue-on-error: true
         shell: powershell
         run: powershell -NoProfile -STA -File .\tests\Save-ConsoleScreenshots.ps1 -OutDir "$env:RUNNER_TEMP\console-screenshots"
 

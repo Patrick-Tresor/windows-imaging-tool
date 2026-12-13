@@ -40,15 +40,17 @@ function Show-UpdateImageDialog {
     $d.BtnStart.Add_Click({
         try {
             $latest = $d.ChkLatestUpdate.IsChecked -eq $true
+            $reinstall = $d.ChkReinstall.IsChecked -eq $true
             # Checked now, so a mistake shows here; the job builds the same command with its progress file and log.
             $getArgs = {
                 param($ProgressFile, $LogPath)
                 Get-ImageUpdateArguments -ScriptPath (Join-Path $SrcDir 'Update-OfflineImage.ps1') -ImagePath $Image.FullName `
-                    -Packages @($packages | ForEach-Object FullName) -LatestUpdate:$latest -Cleanup `
+                    -Packages @($packages | ForEach-Object FullName) -LatestUpdate:$latest -Reinstall:$reinstall -Cleanup `
                     -ProgressFile $ProgressFile -LogPath $LogPath
             }
             [void](& $getArgs '' '')
-            $lines = @(if ($latest) { '- The latest cumulative update (downloaded first)' }) + @($packages | ForEach-Object { "- $($_.Name)" })
+            $lines = @(if ($latest) { '- The latest cumulative update (downloaded first)' }) + @($packages | ForEach-Object { "- $($_.Name)" }) +
+                @(if ($reinstall) { '- Added again even if the image already has them' })
             $text = "Update $($Image.Name) with:`n`n" + ($lines -join "`n") +
                 "`n`nDo not deploy this image until its Status on the Images tab says it is done."
             if ([Windows.MessageBox]::Show($dlg, $text, 'Update Image', 'YesNo', 'Question') -ne 'Yes') { return }

@@ -35,6 +35,7 @@ param(
     [int[]]$Index,                                    # default: every edition in the image
     [switch]$Cleanup,                                 # DISM /StartComponentCleanup after the updates
     [switch]$ResetBase,                               # with -Cleanup: smaller, but the updates can no longer be removed
+    [switch]$Reinstall,                               # add updates again even when the image's history says it has them
     [string]$WorkDir = (Join-Path $env:ProgramData 'ImagingConsole\Servicing'), # parent for per-job folders and the update cache
     [switch]$NoPrompt,
     [string]$ProgressFile,                            # step-by-step progress for the console's Progress window
@@ -143,7 +144,10 @@ try {
     }
     # A KB an earlier update job installed in every selected edition is not downloaded or added again
     # (Patrick, 2026-12-13: the 4 GB KB5143899 was downloaded again for an image that already had it).
-    $have = @(Get-ImageInstalledKBs -ImagePath $image.FullName -Index @($indices.ImageIndex))
+    # The history is read once, before the image file is replaced, so the record written after the swap keeps it.
+    $priorHistory = @(Get-ImageServicingHistory -ImagePath $image.FullName)
+    $have = @(if (-not $Reinstall) { Get-ImageInstalledKBs -ImagePath $image.FullName -Index @($indices.ImageIndex) -History $priorHistory })
+    if ($Reinstall) { Write-DeployLog 'Reinstall anyway: updates the image history lists as installed are added again.' }
     if ($LatestUpdate) {
         # Before anything is copied: when the catalog fails, the image is not touched.
         Start-BuildStep 'download'
@@ -345,7 +349,7 @@ try {
         & $assertUnchanged
         $reason = 'No packages applied. The original image was left unchanged.'
         Write-DeployLog $reason -Level WARN
-        Add-ImageServicingRecord -ImagePath $image.FullName -Results $results -Captured $image.LastWriteTime
+        Add-ImageServicingRecord -ImagePath $image.FullName -Results $results -Captured $image.LastWriteTime -History $priorHistory
         Complete-BuildStep 'export' -State skipped -Detail $reason
         Complete-BuildStep 'save' -State skipped -Detail $reason
         Stop-BuildProgress
@@ -392,7 +396,7 @@ try {
     Write-DeployLog "Kept the previous version in $backup"
 
     Add-ImageServicingRecord -ImagePath $image.FullName -Results $results `
-        -Builds $builds -Captured $image.LastWriteTime `
+        -Builds $builds -Captured $image.LastWriteTime -History $priorHistory `
         -Cleanup:$Cleanup -ResetBase:$ResetBase
     if ((Split-Path $imagesDir -Leaf) -eq 'Images') {
         try {

@@ -179,7 +179,7 @@ Assert-Equal ($script -match 'Select-ManualUpdatePackages -Paths') $true 'Update
 $window = Get-Content -Raw (Join-Path $repo 'src/Console/UpdateImage.ps1')
 [xml]$layout = Get-Content -Raw (Join-Path $repo 'src/Console/UpdateImage.xaml')
 $latest = $layout.SelectSingleNode('//*[@*[local-name()="Name"]="ChkLatestUpdate"]')
-Assert-Equal ($latest.GetAttribute('IsChecked') -eq 'True' -and $latest.ParentNode.LocalName -eq 'Expander') $true 'catalog lookup defaults on and can be changed under Advanced update sources'
+Assert-Equal ($latest.GetAttribute('IsChecked') -eq 'True' -and @($latest.ParentNode.LocalName, $latest.ParentNode.ParentNode.LocalName) -contains 'Expander') $true 'catalog lookup defaults on and can be changed under Advanced update sources'
 Assert-Equal ($window -match 'ChkLatestUpdate\.IsChecked') $true 'Update image uses the operator''s catalog lookup choice'
 
 Complete-Tests

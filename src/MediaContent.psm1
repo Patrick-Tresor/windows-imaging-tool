@@ -273,7 +273,10 @@ function Get-MediaDriverPacks {
         if (@($existing | Where-Object { $key.StartsWith("$($_.ToLowerInvariant())\") }).Count) { continue }
         $full = Join-ContentPath $ContentRoot (Join-MediaRelative $DriverRoot, $path)
         $base = (Get-Item -LiteralPath $full).FullName.TrimEnd('\', '/')
-        foreach ($file in Get-ChildItem -LiteralPath $full -Recurse -File -ErrorAction SilentlyContinue) {
+        # .NET enumeration: several times faster than Get-ChildItem -Recurse on a share (the Media tab opened slowly).
+        $files = try { @([IO.DirectoryInfo]::new($base).EnumerateFiles('*', [IO.SearchOption]::AllDirectories)) }
+                 catch { @(Get-ChildItem -LiteralPath $full -Recurse -File -ErrorAction SilentlyContinue) }
+        foreach ($file in $files) {
             # The file's folder relative to the driver root, then each folder above it up to this one.
             $rel = $key + $file.DirectoryName.Substring($base.Length).Replace('/', '\').ToLowerInvariant()
             while ($rel.Length -ge $key.Length) {

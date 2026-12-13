@@ -46,6 +46,66 @@ function Update-Dashboard {
         $ui.TxtDashRefresh.ToolTip = $_.Exception.Message
         throw
     }
+    Show-DashboardData $data
+}
+
+$script:pendingDashRefresh = $null
+function Start-DashboardRefresh {
+    <#
+    .SYNOPSIS
+        The Dashboard's timed refresh (every 10 s on the Dashboard, the notices every 30 s elsewhere), read in the
+        background: the status share, the Logs folder and any plugged-in stick no longer freeze the console when the
+        network is slow. Opening the tab or a button still reads at once (Update-Dashboard). -NoticesOnly reads only
+        the status records, for the notices shown on the other tabs.
+    #>
+    param([switch]$NoticesOnly)
+    if ($script:pendingDashRefresh) { return }
+    $folder = Get-DashboardFolder
+    if (-not $folder) { return }
+    $context = [pscustomobject]@{ Folder = $folder; Root = $script:root; NoticesOnly = [bool]$NoticesOnly }
+    # The background call works on a copy of the cache and hands it back, so the screen never shares it mid-read.
+    $script:pendingDashRefresh = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'dashboard') -Context $context `
+        -Arguments @($srcDir, $folder, $script:root, $script:deploymentStatusCache.Clone(), [bool]$NoticesOnly) -Work {
+        param($srcDir, $folder, $root, $cache, $noticesOnly)
+        if (-not (Get-Module DeployStatus)) { Import-Module ([IO.Path]::Combine($srcDir, 'DeployStatus.psm1')) -DisableNameChecking -ErrorAction Stop }
+        if (-not (Get-Module ConsoleData)) { Import-Module ([IO.Path]::Combine($srcDir, 'Console', 'ConsoleData.psm1')) -DisableNameChecking -ErrorAction Stop }
+        $imported = 0; $problems = @()
+        if (-not $noticesOnly) {
+            # Same as Import-StickDashboard: deployments a stick kept because it had no network folder.
+            foreach ($stick in Get-DeployStickRoots) {
+                try { $imported += Import-StickDeployStatus -StickRoot $stick -Folder $folder -LogFolder ([IO.Path]::Combine($root, 'Logs')) }
+                catch { $problems += "Could not read the deployments on the USB stick $stick : $($_.Exception.Message)" }
+            }
+        }
+        $live = @(Get-DeploymentStatus -Folder $folder -Cache $cache)
+        $history = @()
+        if (-not $noticesOnly) {
+            $expired = @(Get-ExpiredDeployments -Rows $live)
+            if ($expired) { Remove-DeploymentStatus -Rows $expired; $live = @($live | Where-Object { $expired -notcontains $_ }) }
+            if (Test-ContentRoot $root) { $history = @(Get-DeploymentHistoryRows -ContentRoot $root -DashboardLogFiles @($live | ForEach-Object LogFile)) }
+        }
+        [pscustomobject]@{ Live = $live; History = $history; Cache = $cache; Imported = $imported; Problems = $problems }
+    } -Done {
+        param($result, $context)
+        $script:pendingDashRefresh = $null
+        # The content root or the status folder changed while it read: this answer is for the old one.
+        if ($script:root -ne $context.Root -or (Get-DashboardFolder) -ne $context.Folder) { return }
+        if ($result.Error) {
+            if (-not $context.NoticesOnly) { $ui.TxtDashRefresh.Text = 'Refresh failed'; $ui.TxtDashRefresh.ToolTip = $result.Error }
+            return
+        }
+        $data = $result.Output | Select-Object -Last 1
+        if (-not $data) { return }
+        $script:deploymentStatusCache = $data.Cache
+        foreach ($p in @($data.Problems)) { Set-Status $p }
+        if ($data.Imported) { Set-Status "Added $($data.Imported) deployment(s) from the USB stick to the dashboard" }
+        if ($context.NoticesOnly) { Show-DashboardNotices -Rows @($data.Live); return }
+        # The person may have left the Dashboard while it read: the rows are kept for when they come back.
+        Show-DashboardData ([pscustomobject]@{ Live = @($data.Live); History = @($data.History) })
+    }
+}
+
+function Show-DashboardData($data) {
     $script:dashboardLive = $data.Live
     $script:dashboardHistory = $data.History
     $ui.TxtDashRefresh.Text = if ($script:root) { 'Updated {0:HH:mm:ss}' -f (Get-Date) } else { '' }
@@ -343,19 +403,19 @@ $script:consoleRefreshTimer.Add_Tick({
         $now = Get-Date
         if ($tab -eq $ui.TabMedia -and $script:nextConsoleRefresh.Usb -le $now) {
             $script:nextConsoleRefresh.Usb = $now.AddSeconds(5)
-            try { Update-UsbDisks }
+            try { Start-UsbDiskRefresh }
             catch {
                 $script:nextConsoleRefresh.Usb = $now.AddSeconds(15)
                 Set-Status "USB device refresh failed. Retrying: $($_.Exception.Message)"
             }
         }
+        # Read in the background (Start-DashboardRefresh): a slow status share no longer freezes the console.
         if ($tab -eq $ui.TabDashboard -and $script:nextConsoleRefresh.Dashboard -le $now) {
             $script:nextConsoleRefresh.Dashboard = $now.AddSeconds(10)
-            Update-Dashboard
+            Start-DashboardRefresh
         } elseif ($tab -ne $ui.TabDashboard -and $script:nextConsoleRefresh.Notices -le $now) {
             $script:nextConsoleRefresh.Notices = $now.AddSeconds(30)
-            $folder = Get-DashboardFolder
-            if ($folder) { Show-DashboardNotices -Rows @(Get-DeploymentStatus -Folder $folder -Cache $script:deploymentStatusCache) }
+            Start-DashboardRefresh -NoticesOnly
         }
         if ($tab -eq $ui.TabComputers -and $script:nextConsoleRefresh.Computers -le $now) {
             $script:nextConsoleRefresh.Computers = $now.AddSeconds(30)

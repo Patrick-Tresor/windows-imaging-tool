@@ -126,11 +126,36 @@ function Get-ImageServicingHistoryPath {
     Join-Path (Split-Path $ImagePath -Parent) ([IO.Path]::GetFileNameWithoutExtension($ImagePath) + '.updates.json')
 }
 
+function Get-ImageFileKey {
+    # The image file's size and last write time (as the inventory uses): history is only trusted for the very same file.
+    param([Parameter(Mandatory)][string]$ImagePath)
+    $f = New-Object IO.FileInfo $ImagePath
+    if (-not $f.Exists) { return '' }
+    "$($f.Length)|$($f.LastWriteTimeUtc.ToString('o'))"
+}
+
 function Get-ImageServicingHistory {
+    <#
+    .SYNOPSIS
+        The update history of this very image file. History written for another file (a new capture, or a .wim
+        replaced by hand) is ignored, so a fresh image never looks like it already has the old one's updates.
+        Older history files have no file key: they count unless the image file was written well after their last entry.
+    #>
     param([Parameter(Mandatory)][string]$ImagePath)
     $path = Get-ImageServicingHistoryPath -ImagePath $ImagePath
     if (-not (Test-Path -LiteralPath $path)) { return @() }
-    @((Get-Content -Raw -LiteralPath $path | ConvertFrom-Json).history)
+    $data = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+    $history = @($data.history | Where-Object { $_ })
+    $file = New-Object IO.FileInfo $ImagePath
+    if (-not $file.Exists -or -not $history) { return $history }
+    if ("$($data.key)") {
+        if ("$($data.key)" -ne (Get-ImageFileKey -ImagePath $ImagePath)) { return @() }
+        return $history
+    }
+    $last = [datetime]::MinValue
+    if ([datetime]::TryParse("$($history[-1].date)", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$last) -and
+        $file.LastWriteTime -gt $last.AddHours(2)) { return @() }
+    $history
 }
 
 function Get-ImageInstalledKBs {
@@ -140,8 +165,9 @@ function Get-ImageInstalledKBs {
         <image>.updates.json), so the next job does not download and add them again (Patrick, 2026-12-13: it
         downloaded KB5143899 again for an image that already had it). Empty when the image has no history.
     #>
-    param([Parameter(Mandatory)][string]$ImagePath, [int[]]$Index = @())
-    $installed = @(Get-ImageServicingHistory -ImagePath $ImagePath | ForEach-Object { @($_.packages) } |
+    param([Parameter(Mandatory)][string]$ImagePath, [int[]]$Index = @(), [AllowEmptyCollection()][object[]]$History)
+    if (-not $PSBoundParameters.ContainsKey('History')) { $History = @(Get-ImageServicingHistory -ImagePath $ImagePath) }
+    $installed = @($History | ForEach-Object { @($_.packages) } |
         Where-Object { $_ -and $_.result -eq 'Installed' })
     $kbs = @($installed | ForEach-Object { Get-UpdateKB "$($_.package)" } | Where-Object { $_ } | Select-Object -Unique)
     if (-not $Index) { return $kbs }
@@ -211,9 +237,12 @@ function Add-ImageServicingRecord {
         [switch]$Cleanup,
         [switch]$ResetBase,
         [datetime]$Date = (Get-Date),
-        [datetime]$Captured = [datetime]::MinValue
+        [datetime]$Captured = [datetime]::MinValue,
+        # The history read before the job replaced the image file (Update-OfflineImage.ps1): after the swap the
+        # file is new, so reading it again here would find history for another file and drop it.
+        [AllowEmptyCollection()][object[]]$History
     )
-    $history = @(Get-ImageServicingHistory -ImagePath $ImagePath)
+    $history = @(if ($PSBoundParameters.ContainsKey('History')) { $History | Where-Object { $_ } } else { Get-ImageServicingHistory -ImagePath $ImagePath })
     if (-not $history -and $Captured -eq [datetime]::MinValue -and -not ($Results | Where-Object result -eq 'Installed')) {
         $Captured = (Get-Item -LiteralPath $ImagePath -ErrorAction Stop).LastWriteTime
     }
@@ -227,7 +256,8 @@ function Add-ImageServicingRecord {
         resetBase = [bool]$ResetBase
         packages  = @($Results | ForEach-Object { [pscustomobject]@{ index = $_.index; package = $_.package; result = $_.result } })
     }
-    Save-JsonFile -Path (Get-ImageServicingHistoryPath -ImagePath $ImagePath) -InputObject ([pscustomobject]@{ history = $history }) -Depth 5
+    Save-JsonFile -Path (Get-ImageServicingHistoryPath -ImagePath $ImagePath) -InputObject ([pscustomobject]@{
+        key = Get-ImageFileKey -ImagePath $ImagePath; history = @($history) }) -Depth 5
 }
 
 function ConvertTo-PsLiteral([string]$Value) {
@@ -251,6 +281,7 @@ function Get-ImageUpdateArguments {
         [int[]]$Index,
         [switch]$Cleanup,
         [switch]$ResetBase,
+        [switch]$Reinstall,
         [string]$ProgressFile,
         [string]$LogPath
     )
@@ -262,6 +293,7 @@ function Get-ImageUpdateArguments {
     if ($Index) { $cmd += " -Index $($Index -join ',')" }
     if ($Cleanup) { $cmd += ' -Cleanup' }
     if ($ResetBase) { $cmd += ' -ResetBase' }
+    if ($Reinstall) { $cmd += ' -Reinstall' }
     if ($ProgressFile) { $cmd += " -ProgressFile $(ConvertTo-PsLiteral $ProgressFile)" }
     if ($LogPath) { $cmd += " -LogPath $(ConvertTo-PsLiteral $LogPath)" }
     $cmd += ' -NoPrompt'   # the console already asked
