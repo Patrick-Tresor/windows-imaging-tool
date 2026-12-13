@@ -87,8 +87,7 @@ function Get-ImageFreshness {
 }
 
 function Format-ImageRelease {
-    # What an image card says about its Windows (Patrick, 2026-12-13: does my image say 25H2 or 26H2?), from the
-    # first edition's version: '10.0.26200.8037' -> 'Windows 11 25H2, build 26200.8037'. '' when unknown.
+    # One edition's release and build: '10.0.26200.8037' -> 'Windows 11 25H2, build 26200.8037'. '' when unknown.
     param([string]$Version)
     if ($Version -notmatch '^\d+\.\d+\.(\d+)(?:\.(\d+))?') { return '' }
     $build = if ($Matches[2]) { "$($Matches[1]).$($Matches[2])" } else { $Matches[1] }
@@ -96,36 +95,64 @@ function Format-ImageRelease {
     if ($name) { "$($name -replace ' Version ', ' '), build $build" } else { "Windows build $build" }
 }
 
+$script:ReleaseCache = @{}
+function Get-ImageReleaseLabel {
+    # Individual editions can be serviced independently. Only show a single
+    # release for the whole image when all indexes report the same version.
+    param($File, [object[]]$Editions)
+    if (-not $Editions) { return '' }
+    # The console refreshes the list whenever the tab opens. Avoid repeating
+    # slow DISM detail queries for an unchanged image, especially over SMB.
+    $key = "$($File.LastWriteTimeUtc.Ticks)|$($File.Length)|$($Editions.ImageIndex -join ',')"
+    $cached = $script:ReleaseCache[$File.FullName]
+    if ($cached -and $cached.Key -eq $key) { return $cached.Label }
+    $labels = [Collections.Generic.List[string]]::new()
+    foreach ($edition in $Editions) {
+        $version = $edition.Version
+        if (-not $version) {
+            try { $version = (Get-WindowsImage -ImagePath $File.FullName -Index $edition.ImageIndex -ErrorAction Stop).Version }
+            catch { return '' }
+        }
+        $label = Format-ImageRelease -Version "$version"
+        if (-not $label) { return '' }
+        $labels.Add($label)
+    }
+    $text = if (@($labels | Select-Object -Unique).Count -eq 1) { $labels[0] } else {
+        $perIndex = for ($i = 0; $i -lt $Editions.Count; $i++) { "$($Editions[$i].ImageIndex): $($labels[$i])" }
+        "Multiple builds ($($perIndex -join '; '))"
+    }
+    $script:ReleaseCache[$File.FullName] = @{ Key = $key; Label = $text }
+    $text
+}
+
 function Get-ImageList {
-    param([Parameter(Mandatory)][string]$ContentRoot, [datetime]$Now = (Get-Date))
+    param([Parameter(Mandatory)][string]$ContentRoot, [datetime]$Now = (Get-Date), [switch]$SkipRelease)
     $dir = Join-Path $ContentRoot 'Images'
     $files = Get-ChildItem -Path $dir -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Extension -in '.wim', '.esd' }
     foreach ($f in $files) {
         $parts = @(Get-ImageFileItem -ImagePath $f.FullName)
-        $indexes = ''
-        $release = ''
+        $editions = @()
         if (Get-Command Get-WindowsImage -ErrorAction SilentlyContinue) {
-            try {
-                $editions = @(Get-WindowsImage -ImagePath $f.FullName -ErrorAction Stop)
-                $indexes = ($editions | ForEach-Object { "$($_.ImageIndex): $($_.ImageName)" }) -join '; '
-                # The first edition's build: every edition of a captured image has the same.
-                if ($editions) { $release = Format-ImageRelease -Version "$((Get-WindowsImage -ImagePath $f.FullName -Index $editions[0].ImageIndex -ErrorAction Stop).Version)" }
-            } catch { $indexes = '(could not read image)' }
+            try { $editions = @(Get-WindowsImage -ImagePath $f.FullName -ErrorAction Stop) }
+            catch { $editions = @() }
         }
-        $last = @(Get-ImageServicingHistory -ImagePath $f.FullName) | Select-Object -Last 1
-        $fresh = Get-ImageFreshness -LastUpdated $(if ($last) { "$($last.date)" }) -Captured $f.LastWriteTime -Now $Now
+        $choices = @($editions | ForEach-Object { "$($_.ImageIndex): $($_.ImageName)" })
+        $versions = @(Get-ImageVersions -ImagePath $f.FullName)
+        $summary = Get-ImageUpdateSummary -File $f -Versions $versions -Now $Now
         [pscustomobject]@{
             Name     = $f.Name
             SizeGB   = [Math]::Round((($parts | Measure-Object Length -Sum).Sum) / 1GB, 2)
-            Indexes  = $indexes
-            Release  = $release
-            Versions = @(Get-ImageVersions -ImagePath $f.FullName).Count
-            # Last updated is the row's one date (the Modified column folded into it, Patrick 2026-12-07): the last update
-            # with its KBs, or the capture date when the image was never updated; the file's own date is in the tooltip.
-            Updated  = (@($(if ($last) { '{0} ({1})' -f $last.date, ((@($last.packages | Where-Object result -eq 'Installed').package | Select-Object -Unique | ForEach-Object { Get-UpdateKB $_ }) -join ', ') } else { "Captured $($f.LastWriteTime.ToString('yyyy-MM-dd'))" }), $fresh.Text) | Where-Object { $_ }) -join ', '
-            UpdatedDetail = "$($fresh.Detail) File saved $($f.LastWriteTime.ToString('yyyy-MM-dd HH:mm'))."
-            UpdatedWarn   = $fresh.Warn
+            Indexes  = $choices -join '; '
+            EditionChoices = $choices
+            Release  = if ($SkipRelease) { '' } else { Get-ImageReleaseLabel -File $f -Editions $editions }
+            Versions = $versions.Count
+            Updated  = $summary.Updated
+            UpdatedDateText = $summary.UpdatedDateText
+            InstalledKBs = $summary.InstalledKBs
+            UpdatedDetail = $summary.Detail
+            UpdatedWarn   = $summary.Warn
+            LastAttempt   = $summary.LastAttempt
             FullName = $f.FullName
         }
     }
@@ -204,7 +231,7 @@ function Get-DriverPackMaker {
         HP     = '\b(hp|hewlett|elitebook|probook|zbook|elitedesk|prodesk|elite\s?one|elitepad|pro\s?one|z[0-9]+ g[0-9]+|sp[0-9]{5,6})\b'
         Lenovo = '\b(lenovo|thinkpad|thinkcentre|thinkstation|thinkbook|ideapad|ideacentre|yoga|legion)\b|^tp_'
     }
-    $name = if ($Source) { [IO.Path]::GetFileName("$Source".TrimEnd('\', '/')) } else { '' }
+    $name = if ($Source) { [IO.Path]::GetFileName("$Source".TrimEnd('\', '/').Replace('\', '/')) } else { '' }
     foreach ($text in @($Model, ($name -replace '[_\-.]', ' '), $name)) {
         if (-not $text) { continue }
         foreach ($maker in $lines.Keys) { if ($text -match $lines[$maker]) { return $maker } }

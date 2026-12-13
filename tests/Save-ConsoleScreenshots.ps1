@@ -19,8 +19,8 @@ $c['TxtToolVersion'].Text = 'v1.71 (2026-12-04)'
 $c['TxtRoot'].Text = '\\SERVER01\Deploy'
 $c['TxtStatus'].Text = 'Loaded \\SERVER01\Deploy'
 $c['GridImages'].ItemsSource = @(
-    [pscustomobject]@{ Name = 'Win11-24H2-Base.wim'; UsedBy = 'Windows 11 Finance, Windows 11 Lab'; SizeGB = 21.5; Versions = 2; Updated = 'November 2026 update'; UpdatedWarn = $false; Indexes = '1: Windows 11 Enterprise'; Status = '' }
-    [pscustomobject]@{ Name = 'Win10-22H2.wim'; UsedBy = 'Windows 10 Shop floor'; SizeGB = 17.2; Versions = 0; Updated = '2 months old'; UpdatedWarn = $true; Indexes = '1: Windows 10 Pro'; Status = '' })
+    [pscustomobject]@{ Name = 'Win11-24H2-Base.wim'; UsedBy = 'Windows 11 Finance, Windows 11 Lab'; SizeGB = 21.5; Versions = 2; Updated = 'November 2026 update (KB5140001)'; UpdatedDateText = 'November 2026 update'; InstalledKBs = 'KB5140001'; UpdatedWarn = $false; Indexes = '1: Windows 11 Enterprise'; Status = '' }
+    [pscustomobject]@{ Name = 'Win10-22H2.wim'; UsedBy = 'Windows 10 Shop floor'; SizeGB = 17.2; Versions = 0; Updated = '2 months old'; UpdatedDateText = '2 months old'; InstalledKBs = ''; UpdatedWarn = $true; Indexes = '1: Windows 10 Pro'; Status = '' })
 $c['GridDrivers'].ItemsSource = @(
     [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5521'; Sku = '0A62'; MachineType = ''; ModelPattern = ''; Path = 'Dell\Latitude 5521'; Status = '' }
     [pscustomobject]@{ Maker = 'Lenovo'; Model = 'ThinkPad T14 Gen 6'; Sku = ''; MachineType = '21QC'; ModelPattern = ''; Path = 'Lenovo\ThinkPad T14 Gen 6'; Status = '' }
@@ -93,9 +93,11 @@ Add-RowDetails -DataGrid $c['GridDrivers'] -Panel $c['PnlDriverDetails'] -Keep '
 $p1 = [ImagingTool.CardProgress]::new()
 $p1.Active = $true; $p1.Percent = 47; $p1.PercentText = '47%'; $p1.StepText = 'Step 3 of 5'; $p1.Title = 'Adding the updates'
 $p1.Detail = 'Windows 11 Enterprise - adding KB5143899'; $p1.TimeText = 'about 12 min left'
+$c['GridImages'].ItemsSource[0].Status = 'Adding the updates 47%'
 $c['GridImages'].ItemsSource[0] | Add-Member -NotePropertyName Progress -NotePropertyValue $p1
 $p2 = [ImagingTool.CardProgress]::new()
 $p2.Failed = $true; $p2.Message = 'Update failed: Adding KB5143899 to index 1 failed with DISM code 0x800F081F.'
+$c['GridImages'].ItemsSource[1].Status = $p2.Message
 $c['GridImages'].ItemsSource[1] | Add-Member -NotePropertyName Progress -NotePropertyValue $p2
 $c['GridImages'].ItemsSource[0] | Add-Member -NotePropertyName Release -NotePropertyValue 'Windows 11 24H2, build 26100.7462'
 $c['GridImages'].ItemsSource[1] | Add-Member -NotePropertyName Release -NotePropertyValue 'Windows 10 22H2, build 19045.6575'
@@ -128,8 +130,10 @@ try {
     $c['GridImages'].SelectedIndex = 0
     $c['GridDrivers'].SelectedIndex = 0
     $i = 0
-    foreach ($tab in @($c['Tabs'].Items)) {
+    foreach ($tab in (@($c['Tabs'].Items) + @($c['TabImages']))) {
         $i++
+        $compact = $i -gt $c['Tabs'].Items.Count
+        $c['ChkCompactImages'].IsChecked = $compact
         $c['Tabs'].SelectedItem = $tab
         $win.UpdateLayout()
         # Let bindings, templates and the grids' column fitting run before the picture is taken, and let the
@@ -144,6 +148,7 @@ try {
         $png = [Windows.Media.Imaging.PngBitmapEncoder]::new()
         $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
         $file = [IO.Path]::Combine($OutDir, ('{0}-{1}.png' -f $i, ($tab.Header -replace '\W+', '-')))
+        if ($compact) { $file = [IO.Path]::Combine($OutDir, '2b-Images-compact.png') }
         $fs = [IO.File]::Create($file)
         try { $png.Save($fs) } finally { $fs.Dispose() }
         Write-Host "Saved $file"

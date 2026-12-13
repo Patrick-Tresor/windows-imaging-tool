@@ -17,7 +17,7 @@
     -LatestUpdate first finds the newest cumulative update for the image's Windows version in the Microsoft Update
     Catalog and downloads it into the content root's Updates folder (src/UpdateCatalog.psm1). The catalog has no
     API, so this can break when Microsoft changes its pages: the update last downloaded for that Windows release is
-    then used (Updates\latest-<build>.json), and the image's row says so. With none, the packages picked by hand are
+    then used from Updates\Catalog\<build> with a warning. With none, the packages picked by hand are
     added; with none of those either, the error says to download the .msu by hand.
 
     Order matters: a standalone servicing stack update (SSU) goes before the cumulative
@@ -49,12 +49,11 @@ Import-Module (Join-Path $PSScriptRoot 'BuildSteps.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'UpdateCatalog.psm1') -Force
 
 function Copy-ImageFileLive {
-    # Copies the image to the work folder in 8 MB pieces and moves step -StepId's bar about once a second: '3.1 of
-    # 7.8 GB' (a plain Copy-Item showed nothing for minutes).
+    # Copy to a new work or staging file. Keep the last percent for verification and publication.
     param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Destination, [Parameter(Mandatory)][string]$StepId)
     $in = [IO.File]::OpenRead($Source)
     try {
-        $out = [IO.File]::Create($Destination)
+        $out = [IO.File]::Open($Destination, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
         try {
             $total = [double]$in.Length
             $buffer = New-Object byte[] (8MB)
@@ -63,11 +62,12 @@ function Copy-ImageFileLive {
             while (($read = $in.Read($buffer, 0, $buffer.Length)) -gt 0) {
                 $out.Write($buffer, 0, $read)
                 $copied += $read
-                if ($clock.ElapsedMilliseconds -ge 1000 -and $total -gt 0) {
-                    Set-BuildStepProgress $StepId -Percent (100 * $copied / $total) -Detail ('{0:N1} of {1:N1} GB' -f ($copied / 1GB), ($total / 1GB))
+                if ($clock.ElapsedMilliseconds -ge 1000 -or $copied -eq $total) {
+                    Set-BuildStepProgress $StepId -Percent (99 * $copied / $total) -Detail ('{0:N1} of {1:N1} GB' -f ($copied / 1GB), ($total / 1GB))
                     $clock.Restart()
                 }
             }
+            if ($copied -ne $total -or $copied -eq 0) { throw "Incomplete image copy from $Source." }
         } finally { $out.Dispose() }
     } finally { $in.Dispose() }
 }
@@ -82,6 +82,15 @@ $notApplicable = @(-2146498530, 2148468766)   # 0x800F081E
 $rebootRequired = 3010
 
 $image = Get-Item -LiteralPath $ImagePath
+# Another console can publish a capture or rollback while this job works on its local copy.
+$imageBytes = $image.Length
+$originalTime = $image.LastWriteTimeUtc
+$assertUnchanged = {
+    $now = Get-Item -LiteralPath $image.FullName -ErrorAction Stop
+    if ($now.Length -ne $imageBytes -or $now.LastWriteTimeUtc -ne $originalTime) {
+        throw "The source image changed during servicing. Discarding this job's changes. Refresh Images and try again."
+    }
+}
 $name = $image.BaseName
 $imagesDir = $image.DirectoryName
 if ($image.Extension -eq '.swm') { throw "$($image.Name) is a split image (.swm), which this tool no longer uses. Join it into one .wim first (dism /Export-Image /SWMFile)." }
@@ -110,15 +119,35 @@ $results = @()
 
 # The content root's Updates folder (the dialog's list), or the work folder's cache for an image outside a content root.
 $updatesDir = if ((Split-Path $imagesDir -Leaf) -eq 'Images') { Join-Path $contentRoot 'Updates' } else { Join-Path $WorkDir 'Updates' }
-$appliedFiles = @()
+$cache = $null
 
 try {
+    $latest = $null
+    $original = @(Get-VerifiedImageEditions -ImagePath $image.FullName)
+    foreach ($requested in $Index) {
+        if ($requested -notin $original.ImageIndex) { throw "Index $requested is not in $($image.Name)." }
+    }
+    $indices = @($original | Where-Object { -not $Index -or $_.ImageIndex -in $Index })
+    if (-not $indices) { throw "No selected edition in $($image.Name)." }
+    $info = Get-WindowsImage -ImagePath $image.FullName -Index $indices[0].ImageIndex
+    $build = $info.Version
+    if (-not $build -or [string]::IsNullOrWhiteSpace("$($info.Architecture)")) { throw 'Cannot verify the Windows build and architecture.' }
+    if ($LatestUpdate -and "$($info.Architecture)" -notin '9', 'amd64', 'x64') {
+        throw 'Automatic catalog lookup supports x64 images. Turn it off and select packages for this architecture.'
+    }
+    foreach ($edition in @($indices | Select-Object -Skip 1)) {
+        $other = Get-WindowsImage -ImagePath $image.FullName -Index $edition.ImageIndex
+        if ($other.Architecture -ne $info.Architecture -or ([version]$other.Version).Build -ne ([version]$build).Build) {
+            throw 'Select editions with the same build and architecture for one update job.'
+        }
+    }
     if ($LatestUpdate) {
         # Before anything is copied: when the catalog fails, the image is not touched.
         Start-BuildStep 'download'
-        $build = (Get-WindowsImage -ImagePath $image.FullName -Index (@(Get-WindowsImage -ImagePath $image.FullName)[0].ImageIndex)).Version
+        # Top-level MSUs are manual choices. Automatic downloads never become manual selections on a later job.
+        $cache = Join-Path (Join-Path $updatesDir 'Catalog') (([version]$build).ToString(3))
         try {
-            $latest = Save-LatestCumulativeUpdate -Build $build -Folder $updatesDir -OnFile {
+            $latest = Save-LatestCumulativeUpdate -Build $build -Folder $cache -OnFile {
                 param($FileName, $Number, $Count)
                 Write-DeployLog "Downloading $FileName ($Number of $Count)"
                 Set-BuildStepProgress 'download' -Percent (100 * ($Number - 1) / $Count) -Detail $FileName
@@ -127,57 +156,65 @@ try {
         } catch {
             # The catalog page changed or can't be reached: the update downloaded last time for this release, if any.
             $catalogError = $_.Exception.Message
-            Write-DeployLog "Microsoft Update Catalog: $catalogError" -Level WARN
-            $latest = Get-SavedCumulativeUpdate -Build $build -Folder $updatesDir
+            $latest = Get-SavedCumulativeUpdate -Build $build -Folder $cache
+            if (-not $latest) { $latest = Get-SavedCumulativeUpdate -Build $build -Folder $updatesDir }
+            $fallback = if ($latest) { "Using cached $($latest.Kb) from $($latest.Saved)." } elseif ($PackagePath) { 'Using manual packages only.' }
+            Write-DeployLog "Microsoft Update Catalog: $catalogError $fallback" -Level WARN
             $fromCatalog = $false
             if (-not $latest) {
                 $why = "$catalogError Put its .msu from the Microsoft Update Catalog in $updatesDir and pick it in Update image."
                 if (-not $PackagePath) { throw $why }
-                Write-DeployLog $why -Level WARN
             }
         }
         if ($latest) {
             Write-DeployLog "$(if ($fromCatalog) { 'Latest' } else { "Catalog unreachable: using the last downloaded ($($latest.Saved))" }) cumulative update for build ${build}: $(if ($latest.Title) { $latest.Title } else { $latest.Kb })"
-            # The downloaded files go first; a package chosen by hand that is the same file is not added twice.
-            $PackagePath = @($latest.Files) + @($PackagePath | Where-Object { [IO.Path]::GetFileName($_) -notin @($latest.Files | ForEach-Object { [IO.Path]::GetFileName($_) }) })
+            # Standalone servicing stack updates must precede the catalog bundle.
+            # Only drop an exact repeat. Equal filenames in different folders are checked below.
+            $manual = @($PackagePath | Where-Object { $_ -notin $latest.Files })
+            $stack = @($manual | Where-Object { [IO.Path]::GetFileName($_) -match '(^|[-_.])ssu([-_.]|$)' })
+            $PackagePath = $stack + @($latest.Files) + @($manual | Where-Object { $_ -notin $stack })
             if ($fromCatalog) { Complete-BuildStep 'download' -Detail $latest.Kb }
-            else { Complete-BuildStep 'download' -State failed -Detail "Catalog unreachable: using $($latest.Kb), downloaded $($latest.Saved)" }
+            else { Complete-BuildStep 'download' -State reused -Detail $fallback }
         } else {
-            Complete-BuildStep 'download' -State failed -Detail 'Catalog unreachable: only the chosen packages are added (What happened has the details)'
+            Complete-BuildStep 'download' -State skipped -Detail $fallback
         }
     }
 
     $packages = foreach ($p in $PackagePath) {
         $f = Get-Item -LiteralPath $p
+        if ($f.PSIsContainer -or $f.Length -eq 0) { throw "Empty or invalid package: $p" }
         if ($f.Extension -notin '.msu', '.cab') { throw "$($f.Name) is not an .msu or .cab update package." }
         $f
     }
 
-    $appliedFiles = @($packages | ForEach-Object FullName)
+    # Preserve the source file metadata before staging and check it again before cleanup.
+    $inputs = @($packages)
+    if (@($inputs | Group-Object Name | Where-Object { @($_.Group.FullName | Select-Object -Unique).Count -gt 1 }).Count) {
+        throw 'Two packages have the same filename in different folders. Select a single copy.'
+    }
     $jobDir = New-ImagingWorkDirectory -Root $WorkDir -Kind service
     # The checkpoint update (KB5043080 for 24H2 and later) is not added on its own: DISM gets the newest cumulative
     # update and reads the checkpoint from the same folder (adding it alone fails with 0x80070228).
-    $plan = Get-CheckpointPlan -Paths @($packages | ForEach-Object FullName)
-    if ($plan.Checkpoints) {
-        if (-not $plan.Together) {
-            # Picked from different folders: both go into one folder of the work folder.
-            $together = Join-Path $jobDir 'Packages'
-            New-Item -ItemType Directory -Path $together -Force | Out-Null
-            foreach ($f in @($plan.Checkpoints) + @($plan.Newest)) { Copy-Item -LiteralPath $f -Destination $together -Force }
-            $moved = Join-Path $together ([IO.Path]::GetFileName($plan.Newest))
-            $plan.Apply = @($plan.Apply | ForEach-Object { if ($_ -eq $plan.Newest) { $moved } else { $_ } })
+    $plan = Get-CheckpointPlan -Paths @($packages | ForEach-Object FullName) -Build $build -Architecture $info.Architecture -CatalogKb $latest.Kb -CatalogFiles $latest.Files
+    if ($plan.Newest) {
+        # Isolate the bundle from unrelated updates in the shared download cache.
+        $together = Join-Path $jobDir 'Packages'
+        New-Item -ItemType Directory -Path $together -Force | Out-Null
+        foreach ($f in @($plan.Checkpoints) + @($plan.Newest)) { Copy-Item -LiteralPath $f -Destination $together -Force }
+        $moved = Join-Path $together ([IO.Path]::GetFileName($plan.Newest))
+        $plan.Apply = @($plan.Apply | ForEach-Object { if ($_ -eq $plan.Newest) { $moved } else { $_ } })
+        if ($plan.Checkpoints) {
+            Write-DeployLog ("Checkpoint update {0}: not added on its own, DISM reads it beside {1}" -f (($plan.Checkpoints | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ', '), [IO.Path]::GetFileName($plan.Newest))
         }
-        Write-DeployLog ("Checkpoint update {0}: not added on its own, DISM reads it beside {1}" -f (($plan.Checkpoints | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ', '), [IO.Path]::GetFileName($plan.Newest))
-        $packages = @($plan.Apply | ForEach-Object { Get-Item -LiteralPath $_ })
     }
+    $packages = @($plan.Apply | ForEach-Object { Get-Item -LiteralPath $_ })
     $mountDir = Join-Path $jobDir 'Mount'
     $scratchDir = Join-Path $jobDir 'Scratch'
     $sourceWim = Join-Path $jobDir 'source.wim'
     $outWim = Join-Path $jobDir 'serviced.wim'
     New-Item -ItemType Directory -Path $mountDir, $scratchDir -Force | Out-Null
 
-    $imageBytes = $image.Length
-    $drive = Get-PSDrive -Name (Split-Path $jobDir -Qualifier).TrimEnd(':')
+    $drive = Get-PSDrive -Name (Get-Item -LiteralPath $jobDir).PSDrive.Name
     if ($drive.Free -lt ($imageBytes * 3 + 10GB)) {
         throw ('{0} has {1:N0} GB free; servicing this {2:N1} GB image needs about {3:N0} GB. Use -WorkDir on a bigger drive.' -f `
             $drive.Root, ($drive.Free / 1GB), ($imageBytes / 1GB), (($imageBytes * 3 + 10GB) / 1GB))
@@ -187,7 +224,7 @@ try {
     Write-DeployLog "Copying $($image.Name) to $jobDir"
     Start-BuildStep 'copy' -Detail $jobDir
     if ($isEsd) {
-        $esdIndexes = @((Get-WindowsImage -ImagePath $image.FullName).ImageIndex)
+        $esdIndexes = @($original.ImageIndex)
         $n = 0
         foreach ($i in $esdIndexes) {
             Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList @('/Export-Image', "/SourceImageFile:$($image.FullName)", "/SourceIndex:$i",
@@ -203,8 +240,8 @@ try {
     Set-ItemProperty -LiteralPath $sourceWim -Name IsReadOnly -Value $false
     Complete-BuildStep 'copy'
 
-    $editions = @(Get-WindowsImage -ImagePath $sourceWim)
-    $targets = if ($Index) { @($editions | Where-Object ImageIndex -in $Index) } else { $editions }
+    $editions = @(Get-VerifiedImageEditions -ImagePath $sourceWim -Expected $original)
+    $targets = @($editions | Where-Object { -not $Index -or $_.ImageIndex -in $Index })
     if (-not $targets) { throw "Index $($Index -join ', ') is not in $($image.Name)." }
 
     Write-DeployLog ("Updating {0} ({1}) with: {2}" -f $image.Name, (($targets | ForEach-Object { "$($_.ImageIndex): $($_.ImageName)" }) -join '; '), ($packages.Name -join ', '))
@@ -248,6 +285,12 @@ try {
             $results += [pscustomobject]@{ index = $t.ImageIndex; package = $pkg.Name; result = $result }
         }
 
+        if (-not ($results | Where-Object { $_.index -eq $t.ImageIndex -and $_.result -eq 'Installed' })) {
+            & $live $t $k 'no applicable updates' @('/Unmount-Image', "/MountDir:$mountDir", '/Discard')
+            $mounted = $false
+            $done++
+            continue
+        }
         if ($Cleanup) {
             $cleanupArgs = @("/Image:$mountDir", '/Cleanup-Image', '/StartComponentCleanup', "/ScratchDir:$scratchDir")
             if ($ResetBase) { $cleanupArgs += '/ResetBase' }
@@ -263,25 +306,43 @@ try {
     }
     Complete-BuildStep 'update' -Detail ('{0} installed, {1} not applicable' -f @($results | Where-Object result -eq 'Installed').Count, @($results | Where-Object result -ne 'Installed').Count)
 
+    if (-not ($results | Where-Object result -eq 'Installed')) {
+        # A servicing attempt belongs in the history but must not replace or redate the image.
+        & $assertUnchanged
+        $reason = 'No packages applied. The original image was left unchanged.'
+        Write-DeployLog $reason -Level WARN
+        Add-ImageServicingRecord -ImagePath $image.FullName -Results $results -Captured $image.LastWriteTime
+        Complete-BuildStep 'export' -State skipped -Detail $reason
+        Complete-BuildStep 'save' -State skipped -Detail $reason
+        Stop-BuildProgress
+        $status = 'OK'
+        return
+    }
+
     # Exporting every edition to a fresh file drops the replaced components still stored in the old one.
     Start-BuildStep 'export'
+    # For an ESD, reserve the second half of this step for recovery compression.
+    $exportShare = if ($isEsd) { 50 } else { 100 }
     $n = 0
     foreach ($e in $editions) {
         $what = if ($editions.Count -gt 1) { "Edition $($n + 1) of $($editions.Count): $($e.ImageName)" } else { "$($e.ImageName)" }
-        Set-BuildStepProgress 'export' -Percent (100 * $n / $editions.Count) -Detail $what
+        Set-BuildStepProgress 'export' -Percent ($exportShare * $n / $editions.Count) -Detail $what
         Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList @('/Export-Image', "/SourceImageFile:$sourceWim", "/SourceIndex:$($e.ImageIndex)",
             "/DestinationImageFile:$outWim", '/Compress:max', '/CheckIntegrity') -OnProgress {
             param($pct)
-            if ($null -ne $pct) { Set-BuildStepProgress 'export' -Percent (100 * ($n + [Math]::Min(100, $pct) / 100) / $editions.Count) -Detail "$what $pct%" }
+            if ($null -ne $pct) { Set-BuildStepProgress 'export' -Percent ($exportShare * ($n + [Math]::Min(100, $pct) / 100) / $editions.Count) -Detail "$what $pct%" }
         }
         $n++
     }
-    if (@(Get-WindowsImage -ImagePath $outWim).Count -ne $editions.Count) { throw 'The exported image is missing editions; the original was left unchanged.' }
-    $builds = @(Get-WindowsImage -ImagePath $outWim | ForEach-Object { (Get-WindowsImage -ImagePath $outWim -Index $_.ImageIndex).Version } | Select-Object -Unique)
+    $exported = @(Get-VerifiedImageEditions -ImagePath $outWim -Expected $editions)
+    $builds = @($exported | ForEach-Object { (Get-WindowsImage -ImagePath $outWim -Index $_.ImageIndex).Version } | Select-Object -Unique)
     $outFile = $outWim
     if ($isEsd) {
         Write-DeployLog 'Compressing the updated image back to .esd (Smallest)'
-        $outFile = Convert-ImageToEsd -WimPath $outWim
+        $outFile = Convert-ImageToEsd -WimPath $outWim -OnProgress {
+            param($percent, $number, $count, $pct)
+            Set-BuildStepProgress 'export' -Percent (50 + $percent / 2) -Detail "Compressing .esd edition $number of $count ($pct%)"
+        } -Expected $editions
     }
 
     Complete-BuildStep 'export' -Detail "build $($builds -join ', ')"
@@ -289,14 +350,15 @@ try {
     # Copy to the destination volume before touching the current image. One swap publishes the new image and archives the old.
     $publishPath = Join-Path $imagesDir ".serviced-$([guid]::NewGuid().ToString('N')).tmp"
     Write-DeployLog "Staging the updated image in $imagesDir"
-    [IO.File]::Copy($outFile, $publishPath)
+    Copy-ImageFileLive -Source $outFile -Destination $publishPath -StepId 'save'
+    & $assertUnchanged
     $kept = Save-ImageVersion -ImagePath $image.FullName -ReplacementPath $publishPath -Reason 'Replaced by an offline update' -Note ($packages.Name -join ', ')
     $published = $true
     $backup = $kept.Folder
     Write-DeployLog "Kept the previous version in $backup"
 
     Add-ImageServicingRecord -ImagePath $image.FullName -Results $results `
-        -Builds $builds `
+        -Builds $builds -Captured $image.LastWriteTime `
         -Cleanup:$Cleanup -ResetBase:$ResetBase
     if ((Split-Path $imagesDir -Leaf) -eq 'Images') {
         try {
@@ -305,12 +367,26 @@ try {
         } catch { Write-DeployLog "Could not apply the keep limit: $($_.Exception.Message)" -Level WARN }
     }
     Write-DeployLog "Updated $($image.Name). Answer files that use it get the updates on the next deploy."
-    # The image has them now: the update files in the Updates folder are deleted, so the folder is empty for the next
-    # update and the dialog does not add them again (Patrick, 2026-12-13). Only after the image was saved; a failed
-    # update keeps them for the next try.
-    $removed = Remove-AppliedUpdateFiles -Folder $updatesDir -Paths $appliedFiles
-    if ($removed.Deleted) { Write-DeployLog "Deleted from ${updatesDir}: $($removed.Deleted -join ', ')" }
-    if ($removed.Failed) { Write-DeployLog "Could not delete from ${updatesDir} (in use?): $($removed.Failed -join ', ')" -Level WARN }
+    # A checkpoint is used only if DISM installed its target cumulative update.
+    $installed = @($results | Where-Object result -eq 'Installed' | ForEach-Object package)
+    $appliedFiles = @(foreach ($file in $inputs) {
+        if ($file.Name -in $installed -or ($file.FullName -in $plan.Checkpoints -and [IO.Path]::GetFileName($plan.Newest) -in $installed)) {
+            $current = Get-Item -LiteralPath $file.FullName -ErrorAction SilentlyContinue
+            if ($current -and $current.Length -eq $file.Length -and $current.LastWriteTimeUtc -eq $file.LastWriteTimeUtc) {
+                $file.FullName
+            }
+        }
+    })
+    try {
+        $removed = @(
+            Remove-AppliedUpdateFiles -Folder $updatesDir -Paths $appliedFiles
+            if ($cache) { Remove-AppliedUpdateFiles -Folder $cache -Paths $appliedFiles }
+        )
+        foreach ($r in $removed) {
+            if ($r.Deleted) { Write-DeployLog "Deleted from $($updatesDir): $($r.Deleted -join ', ')" }
+            if ($r.Failed) { Write-DeployLog "Could not delete from $($updatesDir): $($r.Failed -join ', ')" -Level WARN }
+        }
+    } catch { Write-DeployLog "The image was saved but package cleanup failed: $($_.Exception.Message)" -Level WARN }
     Complete-BuildStep 'save' -Detail $(if ($backup) { 'Previous version kept' } else { '' })
     Stop-BuildProgress
     $status = 'OK'

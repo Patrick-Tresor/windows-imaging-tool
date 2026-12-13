@@ -15,10 +15,11 @@ function Show-UpdateImageDialog {
     $d = $form.Controls
 
     $d.TxtTitle.Text = "Update $($Image.Name)"
-    $last = @(Get-ImageServicingHistory -ImagePath $Image.FullName) | Select-Object -Last 1
     $d.TxtCurrent.Text = @(
         "Editions:      $(if ($Image.Indexes) { $Image.Indexes } else { '(not read)' })"
-        "Last updated:  $(if ($last) { "$($last.date), build $($last.builds -join ', ')" } else { 'never (as captured)' })"
+        "Last updated:  $($Image.Updated)"
+        if ($Image.Release) { "Windows:       $($Image.Release)" }
+        if ($Image.LastAttempt) { "Last attempt:  $($Image.LastAttempt)" }
     ) -join "`r`n"
 
     $updatesDir = Join-Path $ContentRoot 'Updates'

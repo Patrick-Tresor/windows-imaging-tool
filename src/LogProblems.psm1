@@ -9,6 +9,10 @@
 # rule whose Match finds the problem line (or the lines just before it) explains it. Keep Fix to one or two short
 # sentences a technician can act on.
 $script:KnownProblems = @(
+    @{ Match = 'Microsoft Update Catalog|Catalog unreachable: (using KB|only the chosen packages)'; Generic = $true
+       Title = 'The Microsoft Update Catalog lookup failed'
+       Cause = 'The Windows update lookup or download could not finish.'
+       Fix   = 'Check which cached or manual packages were used. Check connectivity and retry if you need the latest Windows update.' }
     @{ Match = 'No internal disk found|no (fixed|internal) disk|Resolve-TargetDisk.*(none|no disk)'
        Title = "WinPE can't see the PC's disk"
        Cause = 'WinPE has no storage driver for this PC (Intel RST/VMD on many Dell and HP laptops).'

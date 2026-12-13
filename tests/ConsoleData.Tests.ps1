@@ -76,6 +76,48 @@ try {
     Assert-Equal (Format-ImageRelease -Version '') '' 'image release: nothing read, nothing shown'
     Assert-Equal ($images[0].PSObject.Properties.Name -contains 'Release') $true 'image list: every row has its Release'
 
+    # Mock DISM in the module scope. A failed optional lookup must leave the
+    # editor's edition choices intact, including any punctuation in the names.
+    $releaseRows = & (Get-Module ConsoleData) {
+        param($dir)
+        function Get-WindowsImage {
+            param($ImagePath, $Index)
+            if (-not $Index) {
+                [pscustomobject]@{ ImageIndex = 1; ImageName = 'Home; English' }
+                [pscustomobject]@{ ImageIndex = 2; ImageName = 'Pro' }
+            } elseif ($Index -eq 1) { [pscustomobject]@{ Version = '10.0.26100.1' } }
+            elseif ($ImagePath -like '*.esd') { throw 'Optional version unavailable' }
+            else { [pscustomobject]@{ Version = '10.0.26200.2' } }
+        }
+        Get-ImageList -ContentRoot $dir
+    } $root
+    $unreadable = $releaseRows | Where-Object Name -eq 'Small.esd'
+    Assert-Equal "$($unreadable.Release)|$($unreadable.EditionChoices.Count)|$($unreadable.Indexes)" '|2|1: Home; English; 2: Pro' 'an unavailable build never removes a valid edition'
+    $mixed = $releaseRows | Where-Object Name -eq 'Win11.wim'
+    Assert-Equal ($mixed.Release -like 'Multiple builds (*1: *26100.1*2: *26200.2*)') $true 'mixed editions identify both indexes and builds'
+    $refreshed = & (Get-Module ConsoleData) {
+        param($dir)
+        function Get-WindowsImage {
+            param($ImagePath, $Index)
+            if (-not $Index) {
+                [pscustomobject]@{ ImageIndex = 1; ImageName = 'Home; English' }
+                [pscustomobject]@{ ImageIndex = 2; ImageName = 'Pro' }
+            } else { [pscustomobject]@{ Version = '10.0.26200.3' } }
+        }
+        Get-ImageList -ContentRoot $dir
+        Add-Content -LiteralPath (Join-Path $dir 'Images/Win11.wim') -Value 'updated'
+        Get-ImageList -ContentRoot $dir
+    } $root
+    Assert-Equal $refreshed[0].Release 'Windows 11 25H2, build 26200.3' 'a failed build lookup is retried and identical versions are combined'
+    Assert-Equal $refreshed[1].Release $mixed.Release 'an unchanged image reuses its complete release label'
+    Assert-Equal $refreshed[3].Release 'Windows 11 25H2, build 26200.3' 'a changed image refreshes the build metadata'
+    $none = & (Get-Module ConsoleData) {
+        param($dir)
+        function Get-WindowsImage { throw 'Cannot read the edition list' }
+        Get-ImageList -ContentRoot $dir
+    } $root
+    Assert-Equal "$($none[0].EditionChoices.Count)|$($none[0].Indexes)" '0|' 'a failed edition query gives no selectable placeholder'
+
     # Logs: name parsing.
     Set-Content (Join-Path $root 'Logs/ABC123_20261022-1530_OK.log') 'done'
     $log = Get-DeploymentLogs -ContentRoot $root | Select-Object -First 1
@@ -205,6 +247,24 @@ try {
     $f2 = Get-ImageFreshness -LastUpdated '' -Captured ([datetime]'2026-11-30') -Now ([datetime]'2026-12-01')
     Assert-Equal "$($f2.Text)|$($f2.Warn)" '|False' 'a new capture is fine'
     Assert-Equal (@(Get-ImageList -ContentRoot $root).Name -contains 'Win11.updates.json') $false 'history file is not listed as an image'
+
+    Assert-Equal "$($imgRow.InstalledKBs)|$($imgRow.UpdatedDateText)|$($imgRow.LastAttempt)" 'KB5044284|2026-11-12 09:30|' 'the card separates installed KBs from the date'
+    Add-ImageServicingRecord -ImagePath $wimPath -Results @($res[1]) -Date ([datetime]'2027-01-14')
+    $unchanged = Get-ImageList -ContentRoot $root -Now ([datetime]'2027-01-15') | Where-Object Name -eq 'Win11.wim'
+    Assert-Equal "$($unchanged.Updated)|$($unchanged.UpdatedWarn)|$($unchanged.InstalledKBs)" "$($oldRow.Updated)|True|KB5044284" 'no applicable update leaves the last installation date, age warning and installed KBs intact'
+    Assert-Equal ($unchanged.LastAttempt -like '2027-01-14*no packages installed*') $true 'an inapplicable attempt remains visible'
+    $esd = Join-Path $root 'Images/Small.esd'
+    Add-ImageServicingRecord -ImagePath $esd -Results @($res[1]) -Date ([datetime]'2027-01-14') -Captured ([datetime]'2026-11-12')
+    $captured = Get-ImageList -ContentRoot $root -Now ([datetime]'2027-01-15') | Where-Object Name -eq 'Small.esd'
+    Assert-Equal "$($captured.Updated)|$($captured.InstalledKBs)" 'Captured 2026-11-12, 64 days old: update it|' 'no installations: use the original capture date and show no installed KB'
+    $legacy = Join-Path $root 'Images/Small.updates.json'
+    Set-Content -LiteralPath $legacy -Value '{"history":[{"date":"2027-01-14 12:30","packages":[{"result":"Not applicable"}]}]}'
+    $unknown = Get-ImageList -ContentRoot $root | Where-Object Name -eq 'Small.esd'
+    Assert-Equal "$($unknown.Updated)|$($unknown.UpdatedWarn)" 'Capture date unknown|True' 'legacy no-op without a baseline never looks current'
+    $oldFile = New-Item -Path (Join-Path $root 'Images/Previous/Small_20270114-1230/Small.esd') -ItemType File -Force
+    $oldFile.LastWriteTime = [datetime]'2026-11-12'
+    $recovered = Get-ImageList -ContentRoot $root -Now ([datetime]'2027-01-15') | Where-Object Name -eq 'Small.esd'
+    Assert-Equal $recovered.Updated $captured.Updated 'legacy no-op recovers capture date from the corresponding archive'
 
     $ua = Get-ImageUpdateArguments -ScriptPath 'C:\Imaging Tool\src\Update-OfflineImage.ps1' -ImagePath "\\srv\Deploy\Images\O'Brien.wim" `
         -Packages @('D:\Up dates\a.msu', 'D:\b.msu') -Cleanup

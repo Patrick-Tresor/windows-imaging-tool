@@ -23,7 +23,7 @@ function Get-SelectedImage {
     # The image picked in the list, or $null with the reason in the status bar (still capturing, none selected).
     $image = $ui.GridImages.SelectedItem
     if (-not $image) { Set-Status 'Select an image first.'; return }
-    if ($image.PSObject.Properties['IsJobEntry'] -and $image.IsJobEntry) { Set-Status "$($image.Name) is still being captured."; return }
+    if (-not (Test-ImageActionReady $image)) { Set-Status "Wait for the job on $($image.Name) to finish before starting another."; return }
     $image
 }
 function Show-ImageVersions {
@@ -45,7 +45,7 @@ function Start-ImageUpdate {
 }
 # Right-click an image: Update image, Versions, then What happened of what runs on it (else its newest capture or
 # update log) and Clear the message. No buttons for them under the list. Double-click opens Versions.
-$imageReady = { param($row) [bool]($row -and -not ($row.PSObject.Properties['IsJobEntry'] -and $row.IsJobEntry)) }
+$imageReady = { param($row) Test-ImageActionReady $row }
 Add-RowJobMenu -DataGrid $ui.GridImages -Grid 'images' -FallbackLog {
     param($row)
     if (-not (Test-ContentRoot $script:root)) { return $null }
@@ -57,7 +57,22 @@ Add-RowJobMenu -DataGrid $ui.GridImages -Grid 'images' -FallbackLog {
 # Right-click a column header to show or hide columns; Editions starts hidden (Last updated stays: it turns
 # orange when the image is over 45 days behind).
 Add-ColumnChooser -DataGrid $ui.GridImages -Key 'images' -DefaultHidden 'Editions (index: name)'
-$ui.GridImages.Add_MouseDoubleClick({ Invoke-Safely { if ($ui.GridImages.SelectedItem) { Show-ImageVersions } } })
+$ui.GridImages.Add_MouseDoubleClick({
+    param($sender, $e)
+    if ($e.OriginalSource -is [Windows.DependencyObject] -and [Windows.Controls.ItemsControl]::ContainerFromElement($sender, $e.OriginalSource) -is [Windows.Controls.DataGridRow]) {
+        Invoke-Safely { Show-ImageVersions }
+    }
+})
+# The table shares its menu with card buttons. Release their placement when returning to a table row.
+$ui.GridImages.ContextMenu.Add_Closed({
+    param($sender)
+    $sender.ClearValue([Windows.Controls.ContextMenu]::PlacementTargetProperty)
+    $sender.ClearValue([Windows.Controls.ContextMenu]::PlacementProperty)
+})
+$ui.GridImages.Add_IsVisibleChanged({
+    param($sender)
+    if ($sender.IsVisible) { $sender.Items.Refresh() }
+})
 
 # The image cards (round 4 "top menu" layout, 2026-12-12): each card's buttons act on its image, right-click opens the
 # image's menu, double-click opens Versions. The cards show GridImages' rows and share its selection.
@@ -77,6 +92,11 @@ $ui.LstImageCards.AddHandler([Windows.Controls.Primitives.ButtonBase]::ClickEven
             'update' { Start-ImageUpdate }
             'versions' { Show-ImageVersions }
             'more' { Open-ImageMenu $btn }
+            'details' {
+                foreach ($state in Get-RowJobsOn -Grid images -Row $btn.DataContext) {
+                    Invoke-ProgressJobButton -Ctx $state.Job -Action 'log'
+                }
+            }
         }
     }
 })
@@ -89,8 +109,13 @@ $ui.LstImageCards.Add_PreviewMouseRightButtonUp({
 })
 $ui.LstImageCards.Add_MouseDoubleClick({
     param($sender, $e)
-    if ($e.OriginalSource -is [Windows.DependencyObject] -and [Windows.Controls.ItemsControl]::ContainerFromElement($ui.LstImageCards, $e.OriginalSource)) {
-        Invoke-Safely { if ($ui.GridImages.SelectedItem) { Show-ImageVersions } }
+    $node = $e.OriginalSource
+    while ($node -is [Windows.Media.Visual] -and $node -isnot [Windows.Controls.ListBoxItem]) {
+        if ($node -is [Windows.Controls.Button]) { return }
+        $node = [Windows.Media.VisualTreeHelper]::GetParent($node)
+    }
+    if ($node -is [Windows.Controls.ListBoxItem]) {
+        Invoke-Safely { $ui.GridImages.SelectedItem = $node.DataContext; Show-ImageVersions }
     }
 })
 # "No images yet" while the list is empty.
