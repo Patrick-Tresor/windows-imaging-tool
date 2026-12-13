@@ -66,6 +66,14 @@ file names. `Update-OfflineImage.ps1` adds .msu/.cab updates to every index of a
 on local NTFS), exports to a new WIM, and only then archives and replaces the original; the history goes to
 `Images\<name>.updates.json`, keyed by the image file's size and date so it only counts for that file. A new capture
 (`Publish-CapturedImage`) clears it next to the new image; the old history stays in the replaced image's version.
+Every job that changes an image (update, capture under its name, rollback, deleting versions) holds
+`Images\<name>.lock` (`Lock-Image`, created with `CreateNew` so only one console wins on a share) and releases it
+in `finally`; a lock whose process is gone (same PC) or older than 24 hours (another PC) is taken over.
+
+Before WinPE erases a disk, `Deploy-Image.Plan.ps1` checks the image file (`Test-ImageFile`: WIM header, every
+resource inside the file, SHA-1 of three integrity-table chunks) and the disk (`Test-SameDisk`: ID and serial, or
+model, bus and size; disks that look the same need the operator's pick). Erase this PC runs the same disk check
+(`Assert-EraseTargets`).
 
 ## Why the golden image is hardware-independent
 
