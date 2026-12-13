@@ -147,6 +147,26 @@ Assert-Equal ($script -match 'Remove-AppliedUpdateFiles -Folder \$updatesDir') $
 $okAt = $script.IndexOf('Remove-AppliedUpdateFiles -Folder'); $catchAt = $script.IndexOf("`ncatch {")
 Assert-Equal ($okAt -gt $script.IndexOf('Save-ImageVersion') -and $okAt -lt $catchAt) $true 'files are deleted only on the success path, after the new image is saved'
 
+# Latest update on: Windows updates left in Updates by an earlier failed run are left out, not refused (2026-12-13 review).
+$catDir = [IO.Path]::Combine('C:', 'Updates', 'Catalog', '10.0.26200')
+$catFiles = @([IO.Path]::Combine($catDir, 'windows11.0-kb5043080-x64_aa.msu'), [IO.Path]::Combine($catDir, 'windows11.0-kb5072033-x64_bb.msu'))
+$top = [IO.Path]::Combine('C:', 'Updates')
+$picked = @(
+    [IO.Path]::Combine($top, 'windows11.0-kb5043080-x64_aa.msu')
+    [IO.Path]::Combine($top, 'windows11.0-kb5068861-x64_cc.msu')
+    [IO.Path]::Combine($top, 'windows11.0-kb5054979-x64-ndp481_dd.msu')
+    [IO.Path]::Combine($top, 'ssu-26100.1-x64.msu')
+    [IO.Path]::Combine($top, 'language-fix.cab')
+    $catFiles[1]
+)
+$pick = Select-ManualUpdatePackages -Paths $picked -CatalogFiles $catFiles
+Assert-Equal (@($pick.Skipped) -join ',') 'windows11.0-kb5043080-x64_aa.msu,windows11.0-kb5068861-x64_cc.msu' 'old Windows cumulative updates and copies of catalog files are left out'
+Assert-Equal (@($pick.Keep | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ',') 'windows11.0-kb5054979-x64-ndp481_dd.msu,ssu-26100.1-x64.msu,language-fix.cab' '.NET, servicing stack and other packages are kept; the catalog file itself is not repeated'
+$bundle = @($pick.Keep) + $catFiles
+$plan = Get-CheckpointPlan -Paths $bundle -CatalogKb KB5072033 -CatalogFiles $catFiles -Build 10.0.26200.8037 -Architecture 9
+Assert-Equal $plan.Newest $catFiles[1] 'what is kept passes the checkpoint plan, with the catalog update as the target'
+Assert-Equal ($script -match 'Select-ManualUpdatePackages -Paths') $true 'Update-OfflineImage filters the hand-picked packages when Latest update is on'
+
 $window = Get-Content -Raw (Join-Path $repo 'src/Console/UpdateImage.ps1')
 [xml]$layout = Get-Content -Raw (Join-Path $repo 'src/Console/UpdateImage.xaml')
 $latest = $layout.SelectSingleNode('//*[@*[local-name()="Name"]="ChkLatestUpdate"]')
