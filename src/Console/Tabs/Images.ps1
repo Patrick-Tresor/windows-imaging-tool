@@ -23,10 +23,10 @@ function Get-SelectedImage {
     # The image picked in the list, or $null with the reason in the status bar (still capturing, none selected).
     $image = $ui.GridImages.SelectedItem
     if (-not $image) { Set-Status 'Select an image first.'; return }
-    if (-not (Test-ImageActionReady $image)) { Set-Status "Wait for the job on $($image.Name) to finish before starting another."; return }
+    if (-not (Test-ImageActionReady $image)) { Show-Error "Wait for the job on $($image.Name) to finish before starting another."; return }
     # Another console (or a job of this one) is changing it now: Images\<name>.lock (ImageVersions.psm1, Lock-Image).
     $lock = try { Get-ImageLock -ImagePath (Join-Path $script:root "Images\$($image.Name)") } catch { $null }
-    if ($lock -and -not $lock.Stale) { Set-Status "$($image.Name) is being changed: $($lock.Text). Wait for it to finish."; return }
+    if ($lock -and -not $lock.Stale) { Show-Error "$($image.Name) is being changed: $($lock.Text). Wait for it to finish."; return }
     $image
 }
 function Show-ImageVersions {

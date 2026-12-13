@@ -27,9 +27,25 @@ function global:Set-Disk { param($InputObject, [string]$PartitionStyle, $IsOffli
     if ($null -ne $IsReadOnly) { $global:FakeCalls += "Writable"; $global:FakeDisk.IsReadOnly = $IsReadOnly }
 }
 
+# What the device reports (Get-UsbDiskFacts): Win32_DiskDrive MediaType, Get-PhysicalDisk MediaType, partitions and labels.
+# $global:FakeOther holds the same for the disks of the Media tab list (by number); otherwise $global:FakeDisk answers.
+$global:FakeOther = @{}
+function Get-FakeFor($Number) { if ($global:FakeOther.ContainsKey([int]$Number)) { $global:FakeOther[[int]$Number] } else { $global:FakeDisk } }
+function global:Get-CimInstance { param([string]$ClassName, [string]$Filter)
+    $n = [int]($Filter -replace '\D', ''); $f = Get-FakeFor $n
+    [pscustomobject]@{ Index = $n; MediaType = $(if ($f.Removable) { 'Removable Media' } else { 'External hard disk media' }) } }
+function global:Get-PhysicalDisk {
+    foreach ($n in @(@($global:FakeDisk.Number) + @($global:FakeOther.Keys))) { [pscustomobject]@{ DeviceId = "$n"; MediaType = (Get-FakeFor $n).Physical } } }
+function global:Get-Partition { param([int]$DiskNumber, $Disk)
+    $f = Get-FakeFor $DiskNumber
+    if ($f.PartitionError) { throw 'Access denied.' }
+    $labels = @($f.Labels)
+    for ($i = 0; $i -lt [int]$f.Partitions; $i++) { [pscustomobject]@{ PartitionNumber = $i + 1; Type = 'Basic'; Label = $(if ($i -lt $labels.Count) { $labels[$i] } else { '' }) } } }
+function global:Get-Volume { param([Parameter(ValueFromPipeline)]$Partition) process { [pscustomobject]@{ FileSystemLabel = $Partition.Label } } }
+
 function Reset-Fake([hashtable]$Changes) {
     $global:FakeDisk = @{ Number = 2; UniqueId = 'selected-stick'; FriendlyName = 'SanDisk Ultra'; BusType = 'USB'; Size = 32GB; PartitionStyle = 'MBR'; Partitions = 2
-        IsBoot = $false; IsSystem = $false; IsOffline = $false; IsReadOnly = $false }
+        IsBoot = $false; IsSystem = $false; IsOffline = $false; IsReadOnly = $false; Removable = $true; Physical = 'Unspecified'; Labels = @('DATA') }
     foreach ($k in $Changes.Keys) { $global:FakeDisk[$k] = $Changes[$k] }
     $global:FakeCalls = @()
 }
@@ -75,32 +91,51 @@ Reset-Fake @{ UniqueId = '' }
 Assert-Throws { Reset-UsbDisk -DiskNumber 2 } '*no device ID*' 'a disk without a verifiable identity is refused'
 Assert-Equal $global:FakeCalls.Count 0 'a disk without an ID gets no writes'
 
-# Only USB sticks under 150 GB: a big external USB drive is never erased, even when its number is typed by hand.
-Reset-Fake @{ Size = 150GB; FriendlyName = 'WD Elements' }
-Assert-Equal (Get-Error { Reset-UsbDisk -DiskNumber 2 }) 'Disk 2 is 150 GB, too big for a USB stick (150 GB or more). Not erased.' 'a 150 GB USB drive is refused'
-Assert-Equal $global:FakeCalls.Count 0 'nothing is erased on the big USB drive'
-Reset-Fake @{ Size = 2000GB }
-Assert-Equal ((Get-Error { Get-UsbStickVolumes -DiskNumber 2 }) -like '*too big*Not erased.') $true 'a big USB drive is not updated in place either'
+# A stick is told from an external drive by what the device reports, not by its size: a drive with files on it is
+# never erased, even when its number is typed by hand.
+Reset-Fake @{ Size = 2000GB; FriendlyName = 'WD Elements'; Removable = $false; Physical = 'HDD'; Labels = @('Backup') }
+Assert-Equal (Get-Error { Reset-UsbDisk -DiskNumber 2 }) 'Disk 2 is a USB hard drive with partitions on it, not a USB stick. Not erased.' 'an external hard drive with files is refused'
+Assert-Equal $global:FakeCalls.Count 0 'nothing is erased on the external hard drive'
+Assert-Equal ((Get-Error { Get-UsbStickVolumes -DiskNumber 2 }) -like '*hard drive*Not erased.') $true 'an external hard drive is not updated in place either'
+Reset-Fake @{ Size = 64GB; FriendlyName = 'Samsung T7'; Removable = $false; Physical = 'SSD'; Labels = @('T7') }
+Assert-Equal ((Get-Error { Reset-UsbDisk -DiskNumber 2 }) -like 'Disk 2 is an external USB drive with partitions on it*Disk Management first). Not erased.') $true 'a small external SSD with files is refused too'
+Assert-Equal $global:FakeCalls.Count 0 'nothing is erased on the external SSD'
+Reset-Fake @{ Size = 256GB; FriendlyName = 'SanDisk Extreme'; Removable = $true }
+Assert-Equal (Get-UsbTargetDisk -DiskNumber 2).Number 2 'a big USB stick (removable media) is accepted whatever its size'
+Reset-Fake @{ Removable = $false; Physical = 'SSD'; Partitions = 0; Labels = @(); PartitionStyle = 'RAW' }
+Reset-UsbDisk -DiskNumber 2
+Assert-Equal ($global:FakeCalls -join ', ') 'Initialize MBR' 'an empty fixed USB disk (a fast stick after Clean) is used'
+Reset-Fake @{ Removable = $false; Physical = 'Unspecified'; Labels = @('WINPE', 'DEPLOY') }
+Assert-Equal (Get-UsbTargetDisk -DiskNumber 2).Number 2 'a fixed USB disk this tool built stays usable (update and rebuild)'
+Reset-Fake @{ Removable = $false; Physical = 'Unspecified'; PartitionError = $true }
+Assert-Equal ((Get-Error { Get-UsbTargetDisk -DiskNumber 2 }) -like '*external USB drive*') $true 'a fixed disk whose partitions cannot be read is never taken for empty'
 Reset-Fake @{ Size = 0 }
 Assert-Equal ((Get-Error { Get-UsbTargetDisk -DiskNumber 2 }) -like '*no media*') $true 'a card reader with no card is refused'
-Reset-Fake @{ Size = 149GB }
-Assert-Equal (Get-UsbTargetDisk -DiskNumber 2).Number 2 'a 149 GB USB stick is accepted'
 
-$out = & { Reset-Fake @{ Size = 1000GB }; try { Get-UsbTargetDisk -DiskNumber 2 } catch { } } 6>&1 | Out-String
-Assert-Equal ($out -match 'disk 2.*SanDisk Ultra.*USB,\s*1[\s,.]*000[.,]0 GB.*too big') $true 'the details of a refused disk go to the log'
+$out = & { Reset-Fake @{ Size = 1000GB; Removable = $false; Physical = 'HDD' }; try { Get-UsbTargetDisk -DiskNumber 2 } catch { } } 6>&1 | Out-String
+Assert-Equal ($out -match 'disk 2.*SanDisk Ultra.*USB,\s*1[\s,.]*000[.,]0 GB.*External hard disk media.*HDD.*hard drive') $true 'the details of a refused disk go to the log'
 
 # What the Media tab lists (Get-UsbDiskChoices keeps the disks with no problem).
+Reset-Fake @{ Number = 99 }
+$global:FakeOther = @{
+    2 = @{ Removable = $true; Physical = 'Unspecified'; Partitions = 1; Labels = @('KINGSTON') }
+    3 = @{ Removable = $false; Physical = 'HDD'; Partitions = 1; Labels = @('Backup') }
+    4 = @{ Removable = $false; Physical = 'Unspecified'; Partitions = 2; Labels = @('WINPE', 'DEPLOY') }
+    7 = @{ Removable = $false; Physical = 'SSD'; Partitions = 1; Labels = @('Photos') }
+}
 $disks = @(
     [pscustomobject]@{ Number = 0; BusType = 'NVMe'; Size = 512GB; IsBoot = $true; IsSystem = $true }
     [pscustomobject]@{ Number = 1; BusType = 'SATA'; Size = 100GB; IsBoot = $false; IsSystem = $false }
     [pscustomobject]@{ Number = 2; BusType = 'USB'; UniqueId = 'stick-2'; Size = 58GB; IsBoot = $false; IsSystem = $false }
-    [pscustomobject]@{ Number = 3; BusType = 'USB'; Size = 1863GB; IsBoot = $false; IsSystem = $false }
+    [pscustomobject]@{ Number = 3; BusType = 'USB'; UniqueId = 'hdd-3'; Size = 1863GB; IsBoot = $false; IsSystem = $false }
     [pscustomobject]@{ Number = 4; BusType = 'USB'; UniqueId = 'stick-4'; Size = 119GB; IsBoot = $false; IsSystem = $false }
     [pscustomobject]@{ Number = 5; BusType = 'USB'; Size = 0; IsBoot = $false; IsSystem = $false }
     [pscustomobject]@{ Number = 6; BusType = 'USB'; Size = 64GB; IsBoot = $true; IsSystem = $false }
+    [pscustomobject]@{ Number = 7; BusType = 'USB'; UniqueId = 'ssd-7'; Size = 120GB; IsBoot = $false; IsSystem = $false }
 )
 $listed = @($disks | Where-Object { -not (Get-UsbDiskProblem -Disk $_) } | ForEach-Object Number)
-Assert-Equal ($listed -join ',') '2,4' 'only USB sticks under 150 GB with media are listed'
+Assert-Equal ($listed -join ',') '2,4' 'only USB sticks are listed, never an external drive with files'
+$global:FakeOther = @{}
 
 $console = (Get-ConsoleCode)
 Assert-Equal ($console -match 'Get-Disk -ErrorAction Stop \| Where-Object \{ -not \(Get-UsbDiskProblem -Disk \$_\) \}') $true 'the Media tab lists disks through Get-UsbDiskProblem'

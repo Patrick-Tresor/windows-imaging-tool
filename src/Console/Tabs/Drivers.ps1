@@ -56,7 +56,7 @@ function Remove-DriverRow {
     if ($row -isnot [ImagingTool.DriverRow]) { return }
     # A download's row: the failed download's message goes (a running one stays); the catalog entry is not touched.
     if ($row.DownloadJob) {
-        if ($row.Busy) { Set-Status "$($row.Maker) $($row.Model) is still downloading. It can be removed once it ends." }
+        if ($row.Busy) { Show-Error "$($row.Maker) $($row.Model) is still downloading. It can be removed once it ends." }
         elseif (Clear-RowJobMessage -Grid 'drivers' -Row $row) { Set-Status "Removed the failed download of $($row.Maker) $($row.Model)." }
         return
     }

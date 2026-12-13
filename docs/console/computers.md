@@ -15,7 +15,7 @@ time; **Installed apps**), **Reinstall agent**,
 **Copy all**. Right-click a column header to hide or show columns (remembered).
 **Installed apps** (double-click a PC, or right-click > **Look up**) lists every app installed on that
 PC with its version and publisher, a search box, **Copy list** and **Install an app...** (through its agent): from the list its agent sends every 6 hours.
-Hints such as "Select one or more PCs first" show in the status bar, not in a pop-up. From the PC's agent, a **Health**
+A click with no PC selected does nothing (no pop-up). From the PC's agent, a **Health**
 column (point at it for the details; orange when it needs a look) names the worst problem: a disk Windows calls
 unhealthy or 80% worn, a battery under 60%, less than 10 GB free on C:, or **Updates behind** when the last
 Windows update installed is more than 45 days old.

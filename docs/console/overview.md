@@ -9,7 +9,7 @@ The top menu shows the tool's version (under **Imaging Console**, beside the log
 (from `src\version.txt` in a downloaded zip, or git in a clone). The same number is written on every
 stick and network boot image, in WinPE and at the top of `Deploy.log`. When a plugged-in stick is older than
 the console, or was built before Deploy Settings last changed something WinPE reads, the Media tab's
-**Check selected stick** button turns blue as **Update selected stick** and the status line says so (an older network boot image is
+**Check selected stick** button turns blue as **Update selected stick** and its tooltip says why (an older network boot image is
 rebuilt by **Reimage...** itself). USB stick and network boot image builds show as cards in
 one **Progress** window; captures, image updates and rollbacks show in the image's row on the Images
 tab, driver downloads in the model's row on the Driver Library, and Reinstall agent and reimages in each
@@ -20,7 +20,7 @@ it again after you close it.
 The window has a dark menu across the top: the logo and version on the left, then the pages in the
 order of the work (Home, then Prepare, Deploy and Settings, with a short rule between the groups) and
 **Show progress** on the right while a job runs. Each page starts with a white title band that holds its name
-and its main button (such as **Capture new image...** on Images), with a status line at the bottom of the window. Images
+and its main button (such as **Capture new image...** on Images); there is no status line at the bottom of the window. Images
 show as cards, each with its own **Update image...**, **Versions...** and **...** (more) buttons. Pick the **content root** (a local folder,
 the USB `DEPLOY` volume, or the share) on **Deploy Settings** > **Content root** with **Change...**; a new folder
 gets the content folders right away. Each tab

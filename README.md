@@ -11,7 +11,7 @@ PowerShell.
   The console's Media tab says when they are missing and has a **Download ADK** button.
 - A content root: a local folder, or a share on a server (`\\server\Deploy`) when PCs deploy over the network.
 - A reference Windows in a VM (VMware Workstation, or Hyper-V) to capture.
-- A USB stick (under 150 GB) for USB deploys.
+- A USB stick for USB deploys (any size; external hard drives and SSDs with files on them are never offered).
 
 ## First image, first stick, first deploy
 

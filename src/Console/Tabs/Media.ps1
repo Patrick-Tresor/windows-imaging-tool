@@ -49,7 +49,7 @@ function Update-MediaKind {
 }
 
 function Get-UsbDiskChoices {
-    # Only verified removable disks are ever offered for writing.
+    # Only USB sticks (Get-UsbDiskProblem: never an external hard drive with files on it) are ever offered for writing.
     Get-Disk -ErrorAction Stop | Where-Object { -not (Get-UsbDiskProblem -Disk $_) } | ForEach-Object {
         $disk = $_
         $volumes = @(Get-Partition -Disk $disk -ErrorAction SilentlyContinue | Get-Volume -ErrorAction SilentlyContinue)
@@ -140,7 +140,7 @@ function Update-UsbMode {
     $ui.BtnBuild.IsEnabled = [bool]$d -and $script:usbBuildReady -ne $false
     $ui.BtnBuild.Content = if (-not $d) { 'Build USB' } elseif ($d.Ours) { 'Update USB' } else { 'Erase and build...' }
     $ui.TxtUsbMode.Text = if (-not $d -and $ui.CmbUsb.Items.Count) { 'Select the intended USB stick.' }
-        elseif (-not $d) { 'Connect a USB stick under 150 GB.' }
+        elseif (-not $d) { '' }
         elseif ($d.Ours) { "$($d.Label) will be updated in place." }
         else { "$($d.Label) will be erased before building." }
     $ui.TxtUsbMode.SetResourceReference([Windows.Controls.TextBlock]::ForegroundProperty, $(if ($d -and -not $d.Ours) { 'WarningBrush' } else { 'MutedBrush' }))

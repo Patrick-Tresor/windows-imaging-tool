@@ -12,8 +12,10 @@ the next time you open the tab).
 A USB stick gets the answer files you check in the list, the image each one
 names (its pinned version when it has one), drivers, applications and config.
 The build stops before erasing the stick when an answer file's image is missing.
-Pick the **USB disk** (only USB sticks under 150 GB are listed, never an internal disk or a big
-external drive, and the build refuses those even from the command line; a stick this tool built
+Pick the **USB disk** (only USB sticks are listed, never an internal disk or an external hard drive or
+SSD with files on it, and the build refuses those even from the command line. A stick is told apart by
+what the device reports, removable media, not by its size; a fast stick that reports itself as a fixed
+drive is listed once its partitions are deleted in Disk Management; a stick this tool built
 before is updated in place, any other is erased), check the **Driver packs** you need (the packs for the
 models you have, from the Dashboard and the agents' check-ins, start checked), type the
 **WinPE password** (twice the first time; the console remembers it for your Windows
@@ -28,7 +30,7 @@ and shows the list in a Details window (select or **Copy all**): files missing o
 pack on the stick as one `.wim` counts as there, but only for the folders a build packs; its contents are not compared;
 parts of the content root that could not be read are listed and the stick is never called up to date), then offers to update it.
 When the selected stick was built with an older version of the tool or before the last change to a setting WinPE
-reads (share, account, password, wired sign-in), the button becomes **Update selected stick** and the status line
+reads (share, account, password, wired sign-in), the button becomes **Update selected stick** and its tooltip
 explains why. The update keeps the stick's existing selection of answer files and driver packs. The Defender troubleshooting tip lists build folders.
 An administrator can use the list to review exclusions under the organization's endpoint protection policy.
 
