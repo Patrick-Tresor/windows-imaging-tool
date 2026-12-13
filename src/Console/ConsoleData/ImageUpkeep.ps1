@@ -198,9 +198,11 @@ function Add-ImageServicingRecord {
     if (-not $history -and $Captured -eq [datetime]::MinValue -and -not ($Results | Where-Object result -eq 'Installed')) {
         $Captured = (Get-Item -LiteralPath $ImagePath -ErrorAction Stop).LastWriteTime
     }
+    $captureDate = if ($history) { $history[0].captured }
+                   elseif ($Captured -ne [datetime]::MinValue) { $Captured.ToString('yyyy-MM-dd HH:mm') }
     $history += [pscustomobject]@{
         date      = $Date.ToString('yyyy-MM-dd HH:mm')
-        captured  = if ($history) { $history[0].captured } elseif ($Captured -ne [datetime]::MinValue) { $Captured.ToString('yyyy-MM-dd HH:mm') }
+        captured  = $captureDate
         builds    = @($Builds)
         cleanup   = [bool]$Cleanup
         resetBase = [bool]$ResetBase
