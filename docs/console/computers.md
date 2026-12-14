@@ -45,10 +45,6 @@ on the ones you pick, with nobody at the PCs.
    whose PC was off at that time expires an hour later. **Cancel reimage** removes a scheduled one too.
    An agent from before scheduled reimages is refused (it updates itself within minutes while the
    console is open; then try again).
-   **Files only on these PCs**: each agent counts, about once an hour, the files in every profile's
-   Desktop, Documents and Downloads (not shortcuts, not OneDrive files or folders moved to OneDrive, not
-   system profiles). The Reimage window names the PCs and users that have some, for example
-   `PC-114: jdoe: 34 file(s), 120 MB`, so they can be copied first. Nothing is copied for you.
 
 For each PC, the console (Start-RemoteReimage.ps1): checks from its agent's
 check-in that it answers with its own name, starts in UEFI mode, has a BIOS

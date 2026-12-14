@@ -3,7 +3,7 @@
 
 function Show-ReimageDialog {
     # Returns @{ Answer; StartAt } (StartAt $null = now), or $null when cancelled. -Notes: what the operator must know
-    # (restart warning, agent installs, boot image build, files only on the PCs), shown under the choices.
+    # (restart warning, agent installs, boot image build), shown under the choices.
     param(
         [Parameter(Mandatory)]$Owner,
         [Parameter(Mandatory)][string[]]$Names,

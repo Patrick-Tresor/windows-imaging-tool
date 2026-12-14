@@ -150,12 +150,6 @@ function Start-ComputerReimage {
     }
     if ($off) { $notes += "Not reimaged, its agent is not checking in now (turn it on first): $(@($off | Select-Object -First 5) -join ', ')$(if ($off.Count -gt 5) { ', ...' })." }
     if ($rebuild) { $notes += "The network boot image is built first ($rebuild), which takes a few minutes." }
-    # Files people keep only on these PCs (their agents count them about once an hour): nothing copies them.
-    $userFiles = @(try { Get-UserFilesWarning -Rows $rows -CheckIns @(Get-ConsoleAgentCheckIns) } catch { })
-    if ($userFiles) {
-        $notes += "FILES ONLY ON THESE PCS (Desktop, Documents, Downloads, not in OneDrive). They are erased; copy them first if they are needed:`n" +
-            ((@($userFiles | Select-Object -First 8) + $(if ($userFiles.Count -gt 8) { "... and $($userFiles.Count - 8) more PC(s)" })) -join "`n")
-    }
     $answers = @(Get-AnswerFileNames -ContentRoot $script:root)
     $pick = Show-ReimageDialog -Owner $window -Names @($rows | ForEach-Object { "$($_.Name)" }) -Answers $answers -Answer "$script:reimageLastAnswer" `
         -When $(if ($script:reimageLastWhen) { $script:reimageLastWhen } else { 'Now' }) -Notes $notes
