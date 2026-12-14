@@ -112,6 +112,10 @@ try {
     $pc1v = $pc1.PSObject.Copy(); $pc1v.agentVersion = 'v1.35'; $pc1v | Add-Member -NotePropertyName agentCode -NotePropertyValue 'c1' -Force
     Assert-Equal (Get-AgentRowView -Agent $pc1v -CurrentCode 'c1').Agent 'v1.35' 'the Agent column: its version (v1.x) only'
     Assert-Equal (Get-AgentRowView -Agent $pc1v -CurrentCode 'c2').Agent 'v1.35 updating' 'an agent the console is updating'
+    # The Operating system column in a few words (the tooltip has the agent's full text).
+    Assert-Equal (ConvertTo-ShortOsName 'Microsoft Windows 11 Enterprise 10.0.26100') 'Win 11 Enterprise' 'short OS name: Windows 11'
+    Assert-Equal (ConvertTo-ShortOsName 'Microsoft Windows 10 Pro 10.0.19045') 'Win 10 Pro' 'short OS name: Windows 10'
+    Assert-Equal (ConvertTo-ShortOsName 'Microsoft Windows Server 2022 Standard 10.0.20348') 'Windows Server 2022 Standard' 'short OS name: a server keeps its name'
     # TES: an agent that trusts another console key refuses every job from this one.
     $keyed = New-AgentCheckIn -Identity $identity -AgentId 'agent-1' -KeyIds @('aaaaaaaaaaaa') -Now $now
     Assert-Equal (@($keyed.keyIds) -join ',') 'aaaaaaaaaaaa' 'a check-in says which console keys the agent trusts'

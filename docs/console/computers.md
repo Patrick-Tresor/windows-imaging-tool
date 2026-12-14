@@ -28,7 +28,8 @@ on the ones you pick, with nobody at the PCs.
 1. The list is read again each time the tab opens, and kept up to date while it is open. The
    **Search name or IP** box over it shows only the PCs whose name, IP address or any other column contains
    what you type. Each row shows the IP address its agent reported, the OU it is in (read by the agent on the PC),
-   Windows version, model, when its agent last checked in, the agent and its health. The **Agent** column says
+   Windows version in short (**Win 11 Enterprise**; point at it for the full name and build), model, when its agent
+   last checked in, the agent and its health. The **Agent** column says
    the agent's version, for example **v1.35** (when it last checked in is in **Last seen**)
    (**updating** while the console sends it the new agent, **old** when it needs
    **Reinstall agent** once, or **off** after three missed check-ins plus a 30-second grace period).

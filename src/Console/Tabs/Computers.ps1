@@ -60,7 +60,7 @@ function Get-AgentComputerRows($CheckIns) {
     @(foreach ($a in @($CheckIns | Where-Object { $_ -and $_.computerName } | Sort-Object computerName)) {
         $name = "$($a.computerName)".ToUpperInvariant()
         $row = if ($old.ContainsKey($name)) { $old[$name] } else {
-            [pscustomobject]@{ Name = $name; Address = ''; OUPath = ''; JoinOU = ''; OperatingSystem = ''; Model = ''; LastSeenText = '' }
+            [pscustomobject]@{ Name = $name; Address = ''; OUPath = ''; JoinOU = ''; OperatingSystem = ''; OperatingSystemDetail = ''; Model = ''; LastSeenText = '' }
         }
         $ou = if ($a.PSObject.Properties['ou']) { "$($a.ou)" } else { '' }
         $row.Address = $(if ($a.ipAddress) { "$($a.ipAddress)" } else { $name })
@@ -68,7 +68,8 @@ function Get-AgentComputerRows($CheckIns) {
         # A reimage joins the PC back into the OU it is in now (its agent reads it on the PC); the default Computers
         # container is not an OU, so there the answer file's OU is used.
         $row.JoinOU = $(if ($ou -match '(?i)^OU=') { $ou } else { '' })
-        $row.OperatingSystem = "$($a.os)"
+        $row.OperatingSystem = ConvertTo-ShortOsName "$($a.os)"
+        $row.OperatingSystemDetail = "$($a.os)"
         $row.Model = (@((ConvertTo-MakerName "$($a.maker)"), "$($a.model)") | Where-Object { $_ }) -join ' '
         $row.LastSeenText = "$($a.LastSeenText)"
         $row
