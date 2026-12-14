@@ -676,7 +676,11 @@
                   <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="120" ElementStyle="{StaticResource KeyCell}"/>
                   <DataGridTextColumn Header="IP address" Binding="{Binding IpAddress}" Width="120"/>
                   <DataGridTextColumn Header="OU" Binding="{Binding OUPath}" Width="*"/>
-                  <DataGridTextColumn Header="Operating system" Binding="{Binding OperatingSystem}" Width="*"/>
+                  <DataGridTextColumn Header="Operating system" Binding="{Binding OperatingSystem}" Width="*">
+                    <DataGridTextColumn.ElementStyle>
+                      <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding OperatingSystemDetail}"/></Style>
+                    </DataGridTextColumn.ElementStyle>
+                  </DataGridTextColumn>
                   <DataGridTextColumn Header="Last seen" Binding="{Binding LastSeenText}" Width="110"/>
                   <DataGridTextColumn Header="Agent" Binding="{Binding Agent}" Width="110">
                     <DataGridTextColumn.ElementStyle>

@@ -40,9 +40,9 @@ $c['GridAnswers'].ItemsSource = @(
     [pscustomobject]@{ Name = 'Windows 11 Finance'; Mode = 'Unattended'; Image = 'Win11-24H2-Base.wim'; Apps = 4; Joins = 'corp.local'; Status = 'Ready' }
     [pscustomobject]@{ Name = 'Windows 11 Lab'; Mode = 'Interactive'; Image = 'Win11-24H2-Base.wim'; Apps = 2; Joins = 'Workgroup LAB'; Status = 'Ready' })
 $c['GridComputers'].ItemsSource = @(
-    [pscustomobject]@{ Name = 'GWHZLG3'; IpAddress = '10.10.64.51'; OUPath = 'Workstations/Finance'; OperatingSystem = 'Windows 11 Enterprise'; LastSeenText = '2 min ago'
+    [pscustomobject]@{ Name = 'GWHZLG3'; IpAddress = '10.10.64.51'; OUPath = 'Workstations/Finance'; OperatingSystem = 'Win 11 Enterprise'; OperatingSystemDetail = 'Microsoft Windows 11 Enterprise 10.0.26100'; LastSeenText = '2 min ago'
         Agent = 'v1.71'; AgentDetail = ''; Health = 'OK, battery 92%'; HealthWarn = $false; Reimage = ''; Model = 'Dell Latitude 5521' }
-    [pscustomobject]@{ Name = 'DPF5VT945'; IpAddress = '10.10.64.77'; OUPath = 'Workstations/Lab'; OperatingSystem = 'Windows 10 Pro'; LastSeenText = 'Yesterday 16:40'
+    [pscustomobject]@{ Name = 'DPF5VT945'; IpAddress = '10.10.64.77'; OUPath = 'Workstations/Lab'; OperatingSystem = 'Win 10 Pro'; OperatingSystemDetail = 'Microsoft Windows 10 Pro 10.0.19045'; LastSeenText = 'Yesterday 16:40'
         Agent = 'v1.71, off'; AgentDetail = ''; Health = 'C: 6 GB free, updates behind'; HealthWarn = $true; Reimage = ''; Model = 'HP EliteBook 840 G8' })
 $c['GridDash'].ItemsSource = @(
     [pscustomobject]@{ ComputerName = 'GWHZLG3'; Model = 'Dell Latitude 5521'; IpAddress = '10.10.64.51'; LastSeenText = '1 min ago'; State = 'Running'; Percent = 40; ProgressValue = [double]40; StatusText = 'Applying the image'; StatusTip = ''; Result = ''; ResultText = ''; ResultState = ''; Started = [datetime]'2026-12-04 10:00'; Duration = '12 min' }
@@ -117,11 +117,11 @@ $c['GridImages'].ItemsSource[0] | Add-Member -NotePropertyName Release -NoteProp
 $c['GridImages'].ItemsSource[1] | Add-Member -NotePropertyName Release -NotePropertyValue 'Windows 10 22H2, build 19045.6575'
 $c['GridImages'].ItemsSource[0] | Add-Member -NotePropertyName UpdatedDetail -NotePropertyValue 'Last updated 2026-11-20, 22 days ago. File saved 2026-11-20 14:02.'
 $c['LstHomeChecks'].ItemsSource = @(
-    [pscustomobject]@{ Item = 'Golden image'; Detail = 'Win11-24H2-Base.wim, up to date.'; Tone = 'Success'; Action = 'Images'; Go = 'images' }
+    [pscustomobject]@{ Item = 'Images'; Detail = 'Win11-24H2-Base.wim, up to date.'; Tone = 'Success'; Action = 'Images'; Go = 'images' }
     [pscustomobject]@{ Item = 'Templates'; Detail = '2 templates, all ready.'; Tone = 'Success'; Action = 'Templates'; Go = 'answers' }
-    [pscustomobject]@{ Item = 'Driver packs'; Detail = '2 models seen on the network have no pack.'; Tone = 'Warning'; Action = 'Driver Library'; Go = 'drivers' }
-    [pscustomobject]@{ Item = 'Network share'; Detail = '\\SERVER01\Deploy. Deployed PCs report to its Status folder.'; Tone = 'Success'; Action = 'Settings'; Go = 'settings' }
-    [pscustomobject]@{ Item = 'USB stick'; Detail = 'The USB stick in E: was built with version 1.69 on 2026-11-28; this console is 1.71.'; Tone = 'Warning'; Action = 'Update'; Go = 'stick-update' })
+    [pscustomobject]@{ Item = 'Driver Library'; Detail = '2 models seen on the network have no pack.'; Tone = 'Warning'; Action = 'Driver Library'; Go = 'drivers' }
+    [pscustomobject]@{ Item = 'Network share'; Detail = '\\SERVER01\Deploy. Deployed PCs report to its Status folder.'; Tone = 'Success'; Action = 'Deploy Settings'; Go = 'settings' }
+    [pscustomobject]@{ Item = 'USB stick'; Detail = 'Built with 1.69 on 2026-11-28. This console is 1.71.'; Tone = 'Warning'; Action = 'Update'; Go = 'stick-update' })
 $c['TxtHomeSummary'].Text = 'Saturday, December 12 - 2 things to look at before the next deployment.'
 $c['TxtHomeNextTitle'].Text = 'Next step: update the USB stick'
 $c['TxtHomeNextDetail'].Text = 'Updating copies only what changed.'
@@ -134,7 +134,7 @@ $c['LstHomeDeployCounts'].ItemsSource = @(
     [pscustomobject]@{ Label = 'Attention'; Count = '1'; Tone = 'Error' })
 $c['LstHomeDeploys'].ItemsSource = @(
     [pscustomobject]@{ Name = 'GWHZLG3'; Detail = 'Dell Latitude 5521 - Applying the image'; StateText = '40%'; Tone = 'Accent'; Running = $true; Percent = [double]40 }
-    [pscustomobject]@{ Name = 'ELB-017'; Detail = 'HP EliteBook 840 G9 - Not ready: VPN client failed'; StateText = 'Not ready'; Tone = 'Error'; Running = $false; Percent = [double]0 }
+    [pscustomobject]@{ Name = 'ELB-017'; Detail = 'HP EliteBook 840 G9 - VPN client failed'; StateText = 'Not ready'; Tone = 'Error'; Running = $false; Percent = [double]0 }
     [pscustomobject]@{ Name = 'T14-0042'; Detail = 'Lenovo ThinkPad T14 Gen 6 - 41 min'; StateText = 'Ready'; Tone = 'Success'; Running = $false; Percent = [double]0 }
     [pscustomobject]@{ Name = 'OPT-7010'; Detail = 'Dell OptiPlex 7010 - 38 min'; StateText = 'Ready'; Tone = 'Success'; Running = $false; Percent = [double]0 })
 $c['TxtHomeNoDeploys'].Visibility = 'Collapsed'
