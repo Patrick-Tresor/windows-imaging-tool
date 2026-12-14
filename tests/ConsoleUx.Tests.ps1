@@ -212,7 +212,7 @@ $usbWork = $media.Substring($media.IndexOf('function Start-UsbDiskRefresh'))
 $usbWork = $usbWork.Substring(0, $usbWork.IndexOf('-Done'))
 Assert-Equal ($usbWork -match "'Format\.psm1'") $true 'the background USB look loads Format-ByteSize'
 $tabOpen = $dash.Substring($dash.IndexOf('$ui.Tabs.Add_SelectionChanged'))
-Assert-Equal ($tabOpen -match '(?m)^\s*[^#\r\n]*\b(Get-UsbDiskChoices|Update-UsbDisks|Get-Disk)\b') $false 'opening the Media tab does not read the disks on the screen''s thread'
+Assert-Equal ($tabOpen -match '(?m)^\s*[^#\r\n]*\b(Update-UsbDisks|Get-Disk)\b') $false 'opening the Media tab does not read the disks on the screen''s thread'
 Assert-Equal ($tabOpen -match 'Start-UsbDiskRefresh') $true 'opening the Media tab starts the background USB look'
 # The Media tab's pack sizes walk every driver file: read in the background, not when the Driver Library opens.
 $packWork = $media.Substring($media.IndexOf('function Update-MediaPacks'))

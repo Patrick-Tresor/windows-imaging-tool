@@ -124,7 +124,7 @@ $out = & { Reset-Fake @{ Size = 1000GB; Removable = $false; Physical = 'HDD' }; 
 $out = $out -join ' '
 Assert-Equal ($out -match 'disk 2.*SanDisk Ultra.*USB,\s*1[\s,.]*000[.,]0 GB.*External hard disk media.*HDD.*hard drive') $true 'the details of a refused disk go to the log'
 
-# What the Media tab lists (Get-UsbDiskChoices keeps the disks with no problem).
+# What the Media tab lists (its background USB look keeps the disks with no problem).
 Reset-Fake @{ Number = 99 }
 $global:FakeOther = @{
     2 = @{ Removable = $true; Physical = 'Unspecified'; Partitions = 1; Labels = @('KINGSTON') }

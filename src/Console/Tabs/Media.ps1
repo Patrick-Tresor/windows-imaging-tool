@@ -74,22 +74,6 @@ function Update-MediaKind {
         else { "At deploy, WinPE maps $share and shows every template there, with the images, drivers and apps on that share. Build it on any PC; only the WinPE password and the Deploy Settings go on the stick." }
 }
 
-function Get-UsbDiskChoices {
-    # Only USB sticks (Get-UsbDiskProblem: never an external hard drive with files on it) are ever offered for writing.
-    Get-Disk -ErrorAction Stop | Where-Object { -not (Get-UsbDiskProblem -Disk $_) } | ForEach-Object {
-        $disk = $_
-        $volumes = @(Get-Partition -Disk $disk -ErrorAction SilentlyContinue | Get-Volume -ErrorAction SilentlyContinue)
-        $deploy = @($volumes | Where-Object { $_.FileSystemLabel -eq 'DEPLOY' -and $_.DriveLetter })[0]
-        [pscustomobject]@{
-            Number = $disk.Number
-            UniqueId = "$($disk.UniqueId)".Trim()
-            Ours = Test-ToolStickLabels @($volumes | ForEach-Object FileSystemLabel)
-            DeployRoot = if ($deploy) { "$($deploy.DriveLetter):\" } else { '' }
-            Label = "$($disk.Number): $($disk.FriendlyName) ($(Format-ByteSize $disk.Size))"
-        }
-    }
-}
-
 function Get-SelectedDeployStickRoot($Disk) {
     if (-not $Disk -or -not $Disk.Ours -or -not $Disk.DeployRoot) { return '' }
     $target = Get-UsbTargetDisk -DiskNumber $Disk.Number -ExpectedUniqueId $Disk.UniqueId
@@ -103,14 +87,27 @@ function Start-UsbDiskRefresh {
     # The Media tab's look at the sticks, when the tab opens and every 5 s while it is open, in the background:
     # Get-Disk, Get-PhysicalDisk and the volumes take seconds, longer while a stick is busy, and froze the console.
     if ($script:selfTest -or $script:pendingUsbRefresh) { return }
-    $script:pendingUsbRefresh = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'usb') -Arguments @($srcDir, ${function:Get-UsbDiskChoices}.ToString()) -Work {
-        param($srcDir, $choices)
+    $script:pendingUsbRefresh = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'usb') -Arguments @($srcDir) -Work {
+        param($srcDir)
         if (-not (Get-Module UsbDisk)) { Import-Module ([IO.Path]::Combine($srcDir, 'UsbDisk.psm1')) -DisableNameChecking -ErrorAction Stop }
         if (-not (Get-Module MediaContent)) { Import-Module ([IO.Path]::Combine($srcDir, 'MediaContent.psm1')) -DisableNameChecking -ErrorAction Stop }
         # Format-ByteSize for the disk labels: MediaContent imports it for itself only, not for this runspace.
         Import-Module ([IO.Path]::Combine($srcDir, 'Format.psm1')) -DisableNameChecking -ErrorAction Stop
-        # The same Get-UsbDiskChoices the tab uses when it opens.
-        , @(& ([scriptblock]::Create($choices)))
+        , @(
+            # Only USB sticks (Get-UsbDiskProblem: never an external hard drive with files on it) are ever offered for writing.
+            Get-Disk -ErrorAction Stop | Where-Object { -not (Get-UsbDiskProblem -Disk $_) } | ForEach-Object {
+                $disk = $_
+                $volumes = @(Get-Partition -Disk $disk -ErrorAction SilentlyContinue | Get-Volume -ErrorAction SilentlyContinue)
+                $deploy = @($volumes | Where-Object { $_.FileSystemLabel -eq 'DEPLOY' -and $_.DriveLetter })[0]
+                [pscustomobject]@{
+                    Number = $disk.Number
+                    UniqueId = "$($disk.UniqueId)".Trim()
+                    Ours = Test-ToolStickLabels @($volumes | ForEach-Object FileSystemLabel)
+                    DeployRoot = if ($deploy) { "$($deploy.DriveLetter):\" } else { '' }
+                    Label = "$($disk.Number): $($disk.FriendlyName) ($(Format-ByteSize $disk.Size))"
+                }
+            }
+        )
     } -Done {
         param($result)
         $script:pendingUsbRefresh = $null
