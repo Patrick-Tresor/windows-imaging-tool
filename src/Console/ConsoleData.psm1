@@ -173,6 +173,21 @@ function Get-DriverCatalog {
     Get-Content -Raw (Join-ContentPath $ContentRoot 'config\driver-catalog.json') | ConvertFrom-Json
 }
 
+function Repair-DriverCatalogModels {
+    # Rows saved from Dell's catalog before 2026-12-07 have the product line twice ("Latitude Latitude 5531"). That
+    # model matches no PC, so those PCs deployed without their pack. Writes the catalog back once with the model
+    # fixed (its folder keeps its name) and returns the models it fixed.
+    param([Parameter(Mandatory)][string]$ContentRoot)
+    $catalog = Get-DriverCatalog -ContentRoot $ContentRoot
+    $fixed = foreach ($e in @($catalog.entries | Where-Object { $_ -and $_.PSObject.Properties['model'] })) {
+        $model = "$($e.model)".Trim()
+        $clean = $model -replace '^(\S+)\s+\1\s+', '$1 '
+        if ($clean -ne $model) { $e.model = $clean; $clean }
+    }
+    if ($fixed) { Save-JsonFile -Path (Join-ContentPath $ContentRoot 'config\driver-catalog.json') -InputObject $catalog -Depth 5 }
+    @($fixed)
+}
+
 function Test-VirtualMachineModel {
     # True for a virtual machine's maker/model (Hyper-V "Microsoft Corporation Virtual Machine", VMware, VirtualBox,
     # KVM, QEMU): it needs no driver pack.
@@ -800,7 +815,7 @@ function Get-ListFilterSource {
 foreach ($part in 'ImageUpkeep.ps1', 'DeploySettingsPage.ps1') { . ([IO.Path]::Combine($PSScriptRoot, 'ConsoleData', $part)) }
 
 Export-ModuleMember -Function Format-ImageRelease, Test-VirtualMachineModel, Get-ImageFreshness, Filter-ConsoleRows, Get-ListFilterSource, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot,
-    Get-ImageList, Get-DriverCatalog, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
+    Get-ImageList, Get-DriverCatalog, Repair-DriverCatalogModels, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
     Get-DeploySettings, Save-DeploySettings, Get-WinPEPasswordPath, Save-WinPEPassword, Read-WinPEPassword,
     Get-UncRoot, Test-ExampleShare, ConvertTo-NotifySettings, Get-DeploySettingsView, Get-SharePasswordState, Get-SharePassword, Get-DeploySettingsProblems, Save-DeploySettingsPage, Get-ShareErrorText, Test-ShareConnection,
     Get-DeploymentLogs, Get-DeploymentHistoryRows, Get-ImageLogPath,

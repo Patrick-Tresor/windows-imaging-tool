@@ -5,6 +5,7 @@ function Update-Drivers {
     $script:driversEdited = $false
     $script:drivers.Clear()
     if (Test-ContentRoot $script:root) {
+        try { [void](Repair-DriverCatalogModels -ContentRoot $script:root) } catch { }
         foreach ($r in Get-DriverCatalogRows -ContentRoot $script:root) {
             $row = New-Object ImagingTool.DriverRow
             foreach ($p in 'Maker', 'Model', 'Sku', 'MachineType', 'ModelPattern', 'Path', 'Status') { $row.$p = $r.$p }

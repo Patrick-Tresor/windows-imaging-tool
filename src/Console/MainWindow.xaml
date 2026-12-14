@@ -441,7 +441,7 @@
 
               <!-- The selected row: its details and actions (Common\Layout.ps1). -->
               <Border x:Name="PnlDriverDetails" Style="{StaticResource DetailsPanel}"/>
-              <DataGrid x:Name="GridDrivers" VerticalAlignment="Top" CanUserAddRows="True" CanUserDeleteRows="False">
+              <DataGrid x:Name="GridDrivers" VerticalAlignment="Top" CanUserAddRows="False" CanUserDeleteRows="False">
                 <DataGrid.Columns>
                   <DataGridTextColumn Header="Maker" Binding="{Binding Maker}" Width="90"/>
                   <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="2*" ElementStyle="{StaticResource KeyCell}"/>
