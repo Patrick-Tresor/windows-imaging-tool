@@ -34,7 +34,7 @@ $script:deploymentQuery = {
         $location = $previous
         if (-not $previous -or $previous.Key -ne $key) {
             $settings = Get-DeploySettings -ContentRoot $root
-            $location = [pscustomobject]@{ Key = $key; Root = $root; Folder = Get-StatusFolder -ContentRoot $root -Settings $settings; Share = "$($settings.share.path)".Trim() }
+            $location = [pscustomobject]@{ Key = $key; Root = $root; Folder = Get-StatusFolder -ContentRoot $root -Settings $settings; Share = "$($settings.share.path)".Trim(); SettingsChanged = "$($settings.winpeChangedAt)" }
             $cache = @{}
         }
         $folder = $location.Folder
@@ -86,6 +86,7 @@ function Start-DashboardRefresh {
             $ui.GridComputers.ItemsSource = $null
         }
         $script:dashLocation = $data.Location
+        if ($data.Location) { $script:settingsChangedCache = [pscustomobject]@{ Root = $context.Root; At = Get-Date; Value = $data.Location.SettingsChanged } }
         $script:deploymentStatusCache = $data.Cache
         if ($context.NoticesOnly) { Show-DashboardNotices -Rows @($data.Live); return }
         Show-DashboardData $data
@@ -201,7 +202,7 @@ function Update-DashboardDetail {
         $ui.DashDetailsRow.Height = [Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)
     }
     # Keep the splitter for long lists. Short lists need only the rendered table height.
-    $ui.DashTableRow.MaxHeight = if ($ui.GridDash.Items.Count -le 5) { 44 + 46 * $ui.GridDash.Items.Count } else { [double]::PositiveInfinity }
+    $ui.DashTableRow.MaxHeight = if ($ui.GridDash.Items.Count -le 5) { 36 + 36 * $ui.GridDash.Items.Count } else { [double]::PositiveInfinity }
     if ($history) {
         # A finished deployment: what its final log says went wrong, not the log itself (What happened has more).
         $ui.TxtDashVerdict.Text = "$($r.Serial), $($r.State), $($r.Started.ToString('yyyy-MM-dd HH:mm'))"

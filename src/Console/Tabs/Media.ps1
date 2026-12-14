@@ -110,8 +110,7 @@ function Show-UsbDisks([object[]]$disks) {
         $ui.CmbUsb.ItemsSource = $disks
         $selected = @(if ($was) { $disks | Where-Object UniqueId -eq $was.UniqueId })[0]
         if ($selected) { $ui.CmbUsb.SelectedItem = $selected }
-        elseif ($was) { $ui.TxtUsbMode.Text = 'The selected USB stick was disconnected. Select the intended stick again.' }
-        elseif ($disks.Count -eq 1 -and -not $script:usbSelectionLost) { $ui.CmbUsb.SelectedIndex = 0 }
+        elseif (-not $was -and $disks.Count -eq 1 -and -not $script:usbSelectionLost) { $ui.CmbUsb.SelectedIndex = 0 }
         if ($was -and -not $selected) { $script:usbSelectionLost = $true }
     }
     Update-UsbMode
@@ -139,7 +138,8 @@ function Update-UsbMode {
     $d = $ui.CmbUsb.SelectedItem
     $ui.BtnBuild.IsEnabled = [bool]$d -and $script:usbBuildReady -ne $false
     $ui.BtnBuild.Content = if (-not $d) { 'Build USB' } elseif ($d.Ours) { 'Update USB' } else { 'Erase and build...' }
-    $ui.TxtUsbMode.Text = if (-not $d -and $ui.CmbUsb.Items.Count) { 'Select the intended USB stick.' }
+    $ui.TxtUsbMode.Text = if (-not $d -and $script:usbSelectionLost) { 'The selected USB stick was disconnected. Select the intended stick again.' }
+        elseif (-not $d -and $ui.CmbUsb.Items.Count) { 'Select the intended USB stick.' }
         elseif (-not $d) { '' }
         elseif ($d.Ours) { "$($d.Label) will be updated in place." }
         else { "$($d.Label) will be erased before building." }
@@ -149,9 +149,9 @@ function Update-UsbMode {
 function Get-SettingsChangedAt {
     # When Deploy Settings last changed something WinPE reads, or '' (Save-DeploySettingsPage).
     # Poll the share at most every 30 seconds. A save clears the cache to refresh the banner at once.
-    if (-not (Test-ContentRoot $script:root)) { return '' }
     $c = $script:settingsChangedCache
     if ($c -and $c.Root -eq $script:root -and ((Get-Date) - $c.At).TotalSeconds -lt 30) { return $c.Value }
+    if (-not (Test-ContentRoot $script:root)) { return '' }
     $s = try { Get-DeploySettings -ContentRoot $script:root } catch { $null }
     $v = if ($s -and $s.PSObject.Properties['winpeChangedAt']) { "$($s.winpeChangedAt)" } else { '' }
     $script:settingsChangedCache = [pscustomobject]@{ Root = $script:root; At = Get-Date; Value = $v }
@@ -163,7 +163,7 @@ function Update-StickButton {
     $root = if ($disk -and $disk.Ours) { $disk.DeployRoot } else { '' }
     $msg = if ($root) { "$(Get-StaleStickMessage -Console $script:toolVersion -StickRoots @($root) -SettingsChanged (Get-SettingsChangedAt))" } else { '' }
     $ui.BtnStickCheck.IsEnabled = [bool]$root -and -not $script:stickComparison
-    if ($msg -and $msg -ne $script:stickOld) { $ui.TxtUsbMode.Text = $msg }
+    if ($msg) { $ui.TxtUsbMode.Text = $msg }
     $script:stickOld = $msg
     if ($msg) {
         $ui.BtnStickCheck.Style = $window.FindResource('Primary')

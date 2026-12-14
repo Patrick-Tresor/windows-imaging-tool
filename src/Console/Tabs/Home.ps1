@@ -34,7 +34,9 @@ function Get-HomeState {
     $live = @($script:dashboardLive | Where-Object { $_ })
     $sum = Get-DeploymentSummary -Rows $live
     $stale = Get-HomeStaleStick
-    $share = "$(try { Get-ConfiguredShare } catch { '' })"
+    $ready = $script:dashLocation -and $script:dashLocation.Root -eq $script:root
+    $share = if ($ready) { $script:dashLocation.Share } else { try { Get-ConfiguredShare } catch { '' } }
+    if (-not $ready) { $ready = Test-ContentRoot $script:root }
 
     $checks = New-Object Collections.ArrayList
     $oldImages = @($images | Where-Object { $_.UpdatedWarn })
@@ -56,11 +58,11 @@ function Get-HomeState {
         if ($brokenPacks) { $bits += "$($brokenPacks.Count) pack$(if ($brokenPacks.Count -ne 1) { 's' }) without drivers" }
         [void]$checks.Add((New-HomeCheck 'Driver packs' (($bits -join ', ') + '.') 'Warning' 'Driver Library' 'drivers'))
     } else { [void]$checks.Add((New-HomeCheck 'Driver packs' "$($packs.Count) model$(if ($packs.Count -ne 1) { 's' }) in the library, none missing." 'Success' 'Driver Library' 'drivers')) }
-    [void]$checks.Add($(if ($share) { New-HomeCheck 'Network share' "$share. Deployed PCs report to its Status folder." 'Success' 'Settings' 'settings' }
-        else { New-HomeCheck 'Network share' 'Not set: PCs deploy from USB sticks only, and report back through the stick.' 'Success' 'Settings' 'settings' }))
+    [void]$checks.Add($(if ($share) { New-HomeCheck 'Network share' "$share. Deployed PCs report to its Status folder." 'Success' 'Deploy Settings' 'settings' }
+        else { New-HomeCheck 'Network share' 'Not set: PCs deploy from USB sticks only, and report back through the stick.' 'Success' 'Deploy Settings' 'settings' }))
 
     # The one next step: the first thing that stops a deployment, else the most useful thing to do.
-    $next = if (-not (Test-ContentRoot $script:root)) {
+    $next = if (-not $ready) {
         @{ Icon = [char]0xE8B7; Title = 'Choose a content root'; Detail = 'The folder (or share) that holds the images, drivers, apps and templates.'; Button = 'Choose...'; Go = 'root' }
     } elseif (-not $images) {
         @{ Icon = [char]0xEDA2; Title = 'Next step: capture a golden image'; Detail = 'Prepare a reference PC or VM, then capture it. The wizard walks you through it.'; Button = 'Capture an image...'; Go = 'capture' }
@@ -88,7 +90,7 @@ function Get-HomeState {
     $problems = @($checks | Where-Object Tone -ne 'Success').Count
     if ($stale -and $next.Go -eq 'stick-update') { $problems++ }
     [pscustomobject]@{
-        Summary = $(if (-not (Test-ContentRoot $script:root)) { 'No content root yet.' }
+        Summary = $(if (-not $ready) { 'No content root yet.' }
                     elseif ($problems) { "$((Get-Date).ToString('dddd, MMMM d')) - $problems thing$(if ($problems -ne 1) { 's' }) to look at before the next deployment." }
                     else { "$((Get-Date).ToString('dddd, MMMM d')) - ready for the next deployment." })
         Checks  = @($checks)

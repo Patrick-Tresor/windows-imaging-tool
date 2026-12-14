@@ -32,10 +32,10 @@
               </DockPanel>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="Content" Value="Deploying"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource AccentBrush}"/></Trigger>
-              <Trigger Property="Content" Value="Succeeded"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource SuccessBrush}"/></Trigger>
-              <Trigger Property="Content" Value="With warnings"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource WarningBrush}"/></Trigger>
-              <Trigger Property="Content" Value="Need attention"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource ErrorBrush}"/></Trigger>
+              <Trigger Property="Tag" Value="Running"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource AccentBrush}"/></Trigger>
+              <Trigger Property="Tag" Value="Succeeded"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource SuccessBrush}"/></Trigger>
+              <Trigger Property="Tag" Value="Warning"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource WarningBrush}"/></Trigger>
+              <Trigger Property="Tag" Value="Attention"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource ErrorBrush}"/></Trigger>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Tile" Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
                 <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource ControlBorderHoverBrush}"/>
@@ -703,7 +703,7 @@
             <Border DockPanel.Dock="Top" Style="{StaticResource PageHeader}">
               <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                  <Button x:Name="BtnDashExport" Style="{StaticResource LinkButton}" Content="Export CSV..." ToolTip="Export current and historical deployments."/>
+                  <Button x:Name="BtnDashExport" Style="{StaticResource LinkButton}" Content="Export CSV" Margin="0,0,20,0" ToolTip="Export current and historical deployments."/>
                   <Button x:Name="BtnDashActions" Style="{StaticResource LinkButton}" Content="Status folder" Margin="0" ToolTip="Open the deployment status folder in File Explorer."/>
                 </StackPanel>
                 <TextBlock Style="{StaticResource SectionTitle}" Text="Dashboard" VerticalAlignment="Center"/>
@@ -716,7 +716,7 @@
                 <ListBox.ItemsPanel>
                   <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
                 </ListBox.ItemsPanel>
-                <ListBoxItem Tag="All" Content="Current" AutomationProperties.Name="All deployments" AutomationProperties.ItemStatus="0"/>
+                <ListBoxItem Tag="All" Content="Current" AutomationProperties.Name="Current deployments" AutomationProperties.ItemStatus="0"/>
                 <ListBoxItem Tag="Running" Content="Deploying" AutomationProperties.ItemStatus="0"/>
                 <ListBoxItem Tag="Succeeded" Content="Succeeded" AutomationProperties.ItemStatus="0"/>
                 <ListBoxItem Tag="Warning" Content="Warnings" AutomationProperties.ItemStatus="0"/>
@@ -786,7 +786,7 @@
                         </DataTemplate>
                       </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="Started" Binding="{Binding Started, StringFormat=yyyy-MM-dd HH:mm}" Width="132"/>
+                    <DataGridTextColumn Header="Started" Binding="{Binding Started, StringFormat=yyyy-MM-dd HH:mm}" Width="158"/>
                     <DataGridTextColumn Header="Duration" Binding="{Binding Duration}" Width="75"/>
                   </DataGrid.Columns>
                 </DataGrid>

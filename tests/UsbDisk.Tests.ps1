@@ -107,6 +107,8 @@ Reset-UsbDisk -DiskNumber 2
 Assert-Equal ($global:FakeCalls -join ', ') 'Initialize MBR' 'an empty fixed USB disk (a fast stick after Clean) is used'
 Reset-Fake @{ Removable = $false; Physical = 'Unspecified'; Labels = @('WINPE', 'DEPLOY') }
 Assert-Equal (Get-UsbTargetDisk -DiskNumber 2).Number 2 'a fixed USB disk this tool built stays usable (update and rebuild)'
+Reset-Fake @{ Partitions = 3; Labels = @('WINPE','DEPLOY','BACKUP') }
+Assert-Throws { Reset-UsbDisk -DiskNumber 2 } '*unexpected partitions*' 'an extra partition never changes an update to an erase'
 foreach ($type in 'HDD','SSD','Unspecified') {
     Reset-Fake @{ Removable = $false; Physical = $type; Partitions = 3; Labels = @('WINPE','DEPLOY','ARCHIVE') }
     Assert-Throws { Reset-UsbDisk -DiskNumber 2 } '*Not erased*' "extra partition on fixed $type is protected"

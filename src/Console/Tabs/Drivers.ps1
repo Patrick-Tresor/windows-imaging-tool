@@ -15,7 +15,6 @@ function Update-Drivers {
         # downloads, so a download for one of them shows on its row (Patrick, 2026-12-06: no Unknown models panel).
         Add-UnknownModelRows
         Start-DriverCounts
-        Start-DriverUpdateCheck
     }
     # Packs downloading now show in their rows again (a new row on top for a model not in the library yet).
     Update-DriverDownloadRows
@@ -43,6 +42,7 @@ function Start-DriverCounts {
             if ($result.Error) { $row.StatusTip = $result.Error }
         }
         Show-DriverPackUpdates
+        if (-not $result.Error) { Start-DriverUpdateCheck -Rows @($result.Output) }
         if ($ui.Tabs.SelectedItem -eq $ui.TabHome) { Update-Home }
     }
 }
@@ -121,7 +121,7 @@ $script:driverUpdates = @{}
 $script:driverUpdateCheck = $null
 $script:driverUpdateRoot = ''
 
-function Start-DriverUpdateCheck {
+function Start-DriverUpdateCheck([object[]]$Rows) {
     if (-not (Test-ContentRoot $script:root)) { return }
     if ($script:driverUpdateRoot -ne $script:root) {
         Stop-ConsoleCall $script:driverUpdateCheck
@@ -130,14 +130,14 @@ function Start-DriverUpdateCheck {
         $script:driverUpdates = @{}
     }
     if ($script:driverUpdateCheck) { return }
-    $argsForCheck = @((Join-Path $script:consoleDir 'DriverPacks.psm1'), (Join-Path $script:consoleDir 'DriverReport.psm1'), $script:root)
-    $script:driverUpdateCheck = Start-ConsoleCall -Context $script:root -Arguments $argsForCheck -Work {
-        param($Module, $Report, $Root)
+    $argsForCheck = @((Join-Path $script:consoleDir 'DriverPacks.psm1'), (Join-Path $script:consoleDir 'DriverReport.psm1'), $script:root, $Rows)
+    $script:driverUpdateCheck = Start-ConsoleCall -Context $script:root -TimeoutSeconds 180 -Arguments $argsForCheck -Work {
+        param($Module, $Report, $Root, $rows)
         Import-Module $Module -DisableNameChecking -ErrorAction Stop
         Import-Module $Report -DisableNameChecking -ErrorAction Stop
         $u = Get-DriverPackUpdates -ContentRoot $Root
         $unknown = @(try { Get-UnknownModels -ContentRoot $Root } catch { })
-        $missing = try { Get-MissingDriverPacks -ContentRoot $Root -UnknownModels $unknown } catch { [pscustomobject]@{ Packs = @(); NotFound = @(); Errors = @("$($_.Exception.Message)") } }
+        $missing = try { Get-MissingDriverPacks -ContentRoot $Root -Rows $rows -UnknownModels $unknown } catch { [pscustomobject]@{ Packs = @(); NotFound = @(); Errors = @("$($_.Exception.Message)") } }
         [pscustomobject]@{ Updates = @($u.Updates); Missing = $missing }
     } -Done { param($result, $root) Complete-DriverUpdateCheck $result $root }
 }
@@ -168,7 +168,6 @@ function Start-MissingDriverDownloads {
     $packs = @(Select-AutoDownloadPacks -Packs @(@($Missing.Packs | ForEach-Object { $_ }) | Where-Object { "$($_.Url)" -notin $busy }))
     if (-not $packs) { return $false }
     Start-DriverPackDownload -Packs $packs -ContentRoot $script:root -SrcDir $srcDir -Owner $window | Out-Null
-    $names = (@($packs | ForEach-Object { Format-DriverPackName $_ }) -join ', ')
 
     $true
 }

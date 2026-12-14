@@ -57,7 +57,7 @@ $c['PnlDashDetails'].Visibility = 'Visible'
 $c['DashDetailsSplitter'].Visibility = 'Visible'
 $c['DashDetailsRow'].Height = [Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)
 $c['DashDetailsRow'].MinHeight = 90
-$c['DashTableRow'].MaxHeight = 44 + 46 * $c['GridDash'].Items.Count
+$c['DashTableRow'].MaxHeight = 36 + 36 * $c['GridDash'].Items.Count
 $c['BtnDashOpenLog'].IsEnabled = $true
 $c['LstDashChecks'].ItemsSource = @(
     [pscustomobject]@{ Item = 'Applications'; Result = 'Failed'; Detail = 'VPN client returned exit code 1603.' }
@@ -117,11 +117,11 @@ $c['LstHomeChecks'].ItemsSource = @(
     [pscustomobject]@{ Item = 'Golden image'; Detail = 'Win11-24H2-Base.wim, up to date.'; Tone = 'Success'; Action = 'Images'; Go = 'images' }
     [pscustomobject]@{ Item = 'Templates'; Detail = '2 templates, all ready.'; Tone = 'Success'; Action = 'Templates'; Go = 'answers' }
     [pscustomobject]@{ Item = 'Driver packs'; Detail = '2 models seen on the network have no pack.'; Tone = 'Warning'; Action = 'Driver Library'; Go = 'drivers' }
-    [pscustomobject]@{ Item = 'Network share'; Detail = '\\SERVER01\Deploy. Deployed PCs report to its Status folder.'; Tone = 'Success'; Action = 'Settings'; Go = 'settings' }
-    [pscustomobject]@{ Item = 'USB stick'; Detail = 'The USB stick in E: was built with version 1.69 on 2026-11-28; this console is 1.71.'; Tone = 'Warning'; Action = 'Update'; Go = 'stick-update' })
+    [pscustomobject]@{ Item = 'Network share'; Detail = '\\SERVER01\Deploy. Deployed PCs report to its Status folder.'; Tone = 'Success'; Action = 'Deploy Settings'; Go = 'settings' }
+)
 $c['TxtHomeSummary'].Text = 'Saturday, December 12 - 2 things to look at before the next deployment.'
 $c['TxtHomeNextTitle'].Text = 'Next step: update the USB stick'
-$c['TxtHomeNextDetail'].Text = 'Updating copies only what changed.'
+$c['TxtHomeNextDetail'].Text = 'USB drive E: was built with version 1.69. This console is on version 1.71.'
 $c['BtnHomeNext'].Content = 'Update the stick'
 $c['BtnHomeNext2'].Content = 'Media'; $c['BtnHomeNext2'].Visibility = 'Visible'
 $c['LstHomeCounts'].ItemsSource = @(foreach ($p in @(('Images', 2), ('Driver packs', 3), ('Apps', 12), ('Tasks', 7), ('Templates', 2))) { [pscustomobject]@{ Label = $p[0]; Count = "$($p[1])"; Tone = '' } })

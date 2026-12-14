@@ -12,6 +12,7 @@
   <SolidColorBrush x:Key="AccentHoverBrush" Color="#0B5A4D"/>
   <SolidColorBrush x:Key="AccentPressedBrush" Color="#084638"/>
   <SolidColorBrush x:Key="AccentSoftBrush" Color="#E1EFEA"/>
+  <SolidColorBrush x:Key="SelectedCellBrush" Color="#E7EBF0"/>
   <SolidColorBrush x:Key="WindowBrush" Color="#F2F1EC"/>
   <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF"/>
   <SolidColorBrush x:Key="SubtleBrush" Color="#F8F7F3"/>
@@ -851,9 +852,9 @@
     </Setter>
     <Style.Triggers>
       <Trigger Property="IsSelected" Value="True">
-        <Setter Property="Background" Value="{StaticResource AccentSoftBrush}"/>
+        <Setter Property="Background" Value="{StaticResource SelectedCellBrush}"/>
         <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
-        <Setter Property="BorderBrush" Value="{StaticResource AccentSoftBrush}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource SelectedCellBrush}"/>
       </Trigger>
     </Style.Triggers>
   </Style>

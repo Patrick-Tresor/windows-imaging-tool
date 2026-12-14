@@ -26,12 +26,14 @@ function Get-UsbDiskFacts {
         $count = $parts.Count
         if ($count -eq 0 -and [int]$Disk.NumberOfPartitions -gt 1) { $count = -1 }
     } catch { $count = -1 }
+    $formatted = $true
     $labels = @(foreach ($p in $parts) {
         try {
             $v = $p | Get-Volume -ErrorAction Stop
-            if (($v.FileSystemLabel -eq 'WINPE' -and $v.FileSystem -eq 'FAT32') -or
-                ($v.FileSystemLabel -eq 'DEPLOY' -and $v.FileSystem -eq 'NTFS')) { $v.FileSystemLabel }
-        } catch { }
+            if (($v.FileSystemLabel -eq 'WINPE' -and $v.FileSystem -ne 'FAT32') -or
+                ($v.FileSystemLabel -eq 'DEPLOY' -and $v.FileSystem -ne 'NTFS')) { $formatted = $false }
+            $v.FileSystemLabel
+        } catch { $formatted = $false }
     })
     [pscustomobject]@{
         Removable = $mediaType -match 'Removable'
@@ -39,6 +41,7 @@ function Get-UsbDiskFacts {
         Physical = $physical
         Partitions = $count
         Labels = $labels
+        IncorrectFormat = -not $formatted
     }
 }
 
@@ -62,7 +65,10 @@ function Get-UsbDiskProblem {
     if ($Facts.Partitions -eq 0) { return '' }
     if ($Facts.Partitions -lt 0) { return 'is an external USB drive whose partitions could not be read' }
     if ($Facts.Physical -eq 'HDD') { return 'is a USB hard drive with partitions on it, not a USB stick' }
-    if ($Facts.Partitions -eq 2 -and (Test-ToolStickLabels $Facts.Labels)) { return '' }
+    if ($Facts.Labels -contains 'WINPE' -and $Facts.Labels -contains 'DEPLOY') {
+        if ($Facts.Partitions -eq 2 -and (Test-ToolStickLabels $Facts.Labels) -and -not $Facts.IncorrectFormat) { return '' }
+        return 'has unexpected partitions or filesystems on the deployment disk'
+    }
     if (-not $Facts.Removable) {
         return 'is an external USB drive with partitions on it, not a USB stick (if it really is a stick, delete its partitions in Disk Management first)'
     }
