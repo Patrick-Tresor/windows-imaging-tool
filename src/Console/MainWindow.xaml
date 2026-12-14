@@ -389,16 +389,17 @@
                 <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" ElementStyle="{StaticResource KeyCell}"/>
                 <DataGridTextColumn Header="Windows" Binding="{Binding Release}" Width="2*"/>
                 <DataGridTextColumn Header="Used by" Binding="{Binding UsedBy}" Width="2*"/>
-                <DataGridTextColumn Header="Size (GB)" Binding="{Binding SizeGB}" Width="90"/>
-                <DataGridTextColumn Header="Earlier versions" Binding="{Binding Versions}" Width="110"/>
-                <DataGridTextColumn Header="Last updated" Binding="{Binding Updated}" Width="2*">
+                <!-- Short headers (third cleanup, 2026-12-14): a header never wraps, so "Earlier versions" held 110 px for "2". -->
+                <DataGridTextColumn Header="Size" Binding="{Binding SizeGB, StringFormat={}{0} GB}" Width="90"/>
+                <DataGridTextColumn Header="Versions" Binding="{Binding Versions}" Width="80"/>
+                <DataGridTextColumn Header="Updated" Binding="{Binding UpdatedDateText}" Width="2*">
                   <DataGridTextColumn.ElementStyle>
                     <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding UpdatedDetail}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
                       <Style.Triggers><DataTrigger Binding="{Binding UpdatedWarn}" Value="True"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger></Style.Triggers>
                     </Style>
                   </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
-                <DataGridTextColumn Header="Editions (index: name)" Binding="{Binding Indexes}" Width="3*"/>
+                <DataGridTextColumn Header="Editions" Binding="{Binding Indexes}" Width="3*"/>
                 <!-- A capture, update or rollback of the image: "Capturing the image 35%, about 20 min left" with a bar; a
                      failure stays until Clear the message (right-click). RowProgress.ps1. -->
                 <DataGridTemplateColumn Header="Status" Width="220" SortMemberPath="Status" CellTemplate="{StaticResource RowStatusCellTemplate}"/>
@@ -811,7 +812,8 @@
                       <TextBlock x:Name="TxtDashInfo" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
                     </StackPanel>
                   </DockPanel>
-                  <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="6" Background="{DynamicResource SurfaceBrush}">
+                  <!-- Ends after the last check (Top), and scrolls when they don't fit. -->
+                  <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="6" Background="{DynamicResource SurfaceBrush}" VerticalAlignment="Top">
                     <Grid>
                       <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="10,6">
                         <ItemsControl x:Name="LstDashChecks">
@@ -885,11 +887,12 @@
                 <Grid Grid.Column="2" VerticalAlignment="Top">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                   <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
-                  <Label Content="Folder"/>
+                  <!-- No "Folder" label: the heading on the left says it (third cleanup); the empty first column keeps
+                       the box in line with the other cards' boxes. -->
                   <Border Grid.Column="1" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="8,0" MinHeight="32">
                     <DockPanel VerticalAlignment="Center">
                       <Ellipse DockPanel.Dock="Left" Width="7" Height="7" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                      <TextBox x:Name="TxtRoot" IsReadOnly="True" Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0" Cursor="Arrow"
+                      <TextBox x:Name="TxtRoot" AutomationProperties.Name="Content root folder" IsReadOnly="True" Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0" Cursor="Arrow"
                                TextWrapping="NoWrap" VerticalAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                     </DockPanel>
                   </Border>
@@ -916,8 +919,7 @@
                 <StackPanel Grid.Column="2">
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <Label Content="Share"/>
-                    <TextBox x:Name="TxtSharePath" Grid.Column="1" ToolTip="For example \\SERVER01\Deploy."/>
+                    <TextBox x:Name="TxtSharePath" Grid.Column="1" AutomationProperties.Name="Content share" ToolTip="For example \\SERVER01\Deploy."/>
                   </Grid>
                   <TextBlock Style="{StaticResource Hint}" Margin="120,8,0,0" Text="Give Domain Computers Modify on its Status folder, or PCs show Stalled after first boot."
                              ToolTip="After the restart, Windows reports as the computer account: give Domain Computers Modify on the share's Status folder, or the PC shows Stalled after first boot."/>
@@ -932,7 +934,7 @@
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
-                    <Label Content="Account"/>
+                    <Label Content="User name" Target="{Binding ElementName=TxtShareUser}"/>
                     <TextBox x:Name="TxtShareUser" Grid.Column="1" ToolTip="CORP\svc-deploy or svc-deploy@corp.example.com"/>
                     <Label Grid.Row="2" Content="Password"/>
                     <DockPanel Grid.Row="2" Grid.Column="1">

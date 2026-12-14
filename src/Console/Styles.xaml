@@ -1206,8 +1206,11 @@
   </Style>
   <!-- The selected row's details, right of a list (Images, Driver Library, Apps and Tasks, Templates, Computers):
        hidden until a row is selected, filled by Show-RowDetails (Common\Layout.ps1). -->
+  <!-- Ends after its content (third cleanup, 2026-12-14): a row with one line no longer opens a page-tall white box.
+       A long one still stops at the page's bottom and scrolls (Show-RowDetails puts it in a ScrollViewer). -->
   <Style x:Key="DetailsPanel" TargetType="Border">
     <Setter Property="DockPanel.Dock" Value="Right"/>
+    <Setter Property="VerticalAlignment" Value="Top"/>
     <Setter Property="Width" Value="300"/>
     <Setter Property="Margin" Value="16,0,0,0"/>
     <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
