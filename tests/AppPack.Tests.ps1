@@ -294,14 +294,15 @@ Installers:
     Assert-Throws { Get-AppDownload -Definition $hd -AppFolder $hf -Log { param($m) } -Attempts 2 -WaitSeconds 0 -Downloader $broken } '*after 2 tries*' 'a download that worked clears the offline memory'
 
     # An installer stuck on a window with nothing happening is stopped early, not after its whole timeout.
+    $runner = (Get-Process -Id $PID).Path
     $pLog = Join-Path $tmp 'stuck.log'
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    $stuckRun = Invoke-PackProcess -FilePath 'cmd.exe' -Arguments '/c ping -n 120 127.0.0.1 >nul' -TimeoutMinutes 5 -LogPath $pLog -Log { param($m) } -IdleSeconds 8 -Activity { param($Id) [pscustomobject]@{ Work = 42; HasWindow = $true } }
+    $stuckRun = Invoke-PackProcess -FilePath $runner -Arguments '-NoProfile -NonInteractive -Command Start-Sleep -Seconds 120' -TimeoutMinutes 5 -LogPath $pLog -Log { param($m) } -IdleSeconds 8 -Activity { param($Id) [pscustomobject]@{ Work = 42; HasWindow = $true } }
     Assert-Equal "$($stuckRun.Stuck)|$($stuckRun.TimedOut)|$($sw.Elapsed.TotalSeconds -lt 60)" 'True|True|True' 'stuck installer: stopped after the idle time'
     $script:work = 0
-    $busyRun = Invoke-PackProcess -FilePath 'cmd.exe' -Arguments '/c ping -n 16 127.0.0.1 >nul' -TimeoutMinutes 5 -LogPath $pLog -Log { param($m) } -IdleSeconds 8 -Activity { param($Id) $script:work++; [pscustomobject]@{ Work = $script:work; HasWindow = $true } }
+    $busyRun = Invoke-PackProcess -FilePath $runner -Arguments '-NoProfile -NonInteractive -Command Start-Sleep -Seconds 16' -TimeoutMinutes 5 -LogPath $pLog -Log { param($m) } -IdleSeconds 8 -Activity { param($Id) $script:work++; [pscustomobject]@{ Work = $script:work; HasWindow = $true } }
     Assert-Equal "$($busyRun.Stuck)|$($busyRun.ExitCode)" 'False|0' 'busy installer with a window: left to finish'
-    $quietRun = Invoke-PackProcess -FilePath 'cmd.exe' -Arguments '/c ping -n 16 127.0.0.1 >nul' -TimeoutMinutes 5 -LogPath $pLog -Log { param($m) } -IdleSeconds 8 -Activity { param($Id) [pscustomobject]@{ Work = 1; HasWindow = $false } }
+    $quietRun = Invoke-PackProcess -FilePath $runner -Arguments '-NoProfile -NonInteractive -Command Start-Sleep -Seconds 16' -TimeoutMinutes 5 -LogPath $pLog -Log { param($m) } -IdleSeconds 8 -Activity { param($Id) [pscustomobject]@{ Work = 1; HasWindow = $false } }
     Assert-Equal "$($quietRun.Stuck)|$($quietRun.ExitCode)" 'False|0' 'quiet installer without a window (msiexec /qn): left to finish'
     # Chrome's "latest" MSI brings a new product code: detection follows the MSI that was downloaded (5521, 2026-11-24).
     $md = ConvertTo-AppDefinition -Name 'Chrome' -Json @{ installer = 'c.msi'; command = 'msiexec /i c.msi /qn'; detection = @{ match = 'all'; rules = @(@{ type = 'msi'; target = '{1B4E8B6D-8317-3063-B39C-D6EFE62A6D47}' }) } }
@@ -313,8 +314,10 @@ Installers:
     $suite = ConvertTo-AppDefinition -Name 'Suite' -Json @{ installer = 's.msi'; command = 'msiexec /i s.msi /qn'; detection = @{ match = 'all'; rules = @(@{ type = 'msi'; target = '{11111111-1111-1111-1111-111111111111}' }, @{ type = 'msi'; target = '{22222222-2222-2222-2222-222222222222}' }) } }
     Update-MsiDetectionRule -Definition $suite -ProductCode '{AAAAAAAA-1111-2222-3333-444444444444}'
     Assert-Equal "$($suite.detection.rules[0].target)" '{11111111-1111-1111-1111-111111111111}' 'MSI detection: a pack with several MSI rules is left alone'
-    $real = Get-ProcessTreeActivity -Id $PID
-    Assert-Equal ($real.Work -gt 0) $true 'process activity: CPU and I/O counted'
+    if ($env:OS -eq 'Windows_NT') {
+        $real = Get-ProcessTreeActivity -Id $PID
+        Assert-Equal ($real.Work -gt 0) $true 'process activity: CPU and I/O counted'
+    } else { Write-Host 'SKIP Windows process activity counters' }
     $hd.downloadSha256 = 'xyz'
     Assert-Equal @(@(Test-AppPack -Definition $hd) -like '*64 hexadecimal*').Count 1 'a SHA256 must be 64 hexadecimal characters'
 

@@ -2,6 +2,7 @@
 # check-ins read in the background for the Computers tab and the Dashboard, and new agent code sent to them as a
 # signed update job.
 
+$script:computerHelp = $ui.TxtComputerInfo.ToolTip
 $script:agentCache = $null
 $script:agentFiles = $null
 $script:pendingAgentRefresh = $null
@@ -37,58 +38,44 @@ function Test-AgentFolderChanged($Before, $After) {
     $false
 }
 
-function Start-ConsoleAgentRefresh {
-    $folder = Get-DashboardFolder
-    if (-not $folder -or $script:pendingAgentRefresh -or (Get-Date) -lt $script:agentRetryAt) { return }
-    $files = if ($script:agentFiles.Folder -eq $folder) { $script:agentFiles.Cache.Clone() } else { @{} }
-    # Every 3 s on the Computers tab and the Dashboard: in a runspace kept open, so the module is imported once.
-    $script:pendingAgentRefresh = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'agents') -Arguments @((Join-Path $srcDir 'ImagingAgent.psm1'), $folder, $files) -Context $folder -Work {
-        param($module, $folder, $files)
-        if (-not (Get-Module ImagingAgent)) { Import-Module $module -DisableNameChecking -ErrorAction Stop }
-        [pscustomobject]@{ Files = $files; Rows = @(Get-AgentCheckIns -StatusFolder $folder -Cache $files) }
-    } -Done {
-        param($result, $folder)
-        $script:pendingAgentRefresh = $null
-        if ((Get-DashboardFolder) -ne $folder) { return }
-        if ($result.Error) { $script:agentRetryAt = (Get-Date).AddSeconds(15); return }
-        $snapshot = $result.Output | Select-Object -Last 1
-        if (-not $snapshot) { return }
-        $changed = Test-AgentFolderChanged $script:agentCache.Rows $snapshot.Rows
-        Save-ConsoleAgentSnapshot $folder $snapshot.Files $snapshot.Rows
-        if (-not $changed) { return }
-        if ($ui.Tabs.SelectedItem -eq $ui.TabComputers) { Update-ComputerRowsLive }
-        elseif ($ui.Tabs.SelectedItem -eq $ui.TabDashboard) { Update-DashboardAgentRows @($snapshot.Rows) }
-    }
-}
-
-# The agent the console has (Get-AgentCodeHash of src): an online agent with other code gets it as a signed update
-# job, once per PC while the console runs (Send-AgentUpdates, from the Computers tab and the Dashboard).
 $script:agentCode = try { Get-AgentCodeHash -Folder $srcDir } catch { '' }
-$script:agentUpdatesSent = @{}
-$script:agentUpdateRetryAt = @{}
-$script:agentUpdateRoot = ''
-function Get-ConsoleKeyId {
-    # The id of this content root's agent key (Get-AgentKeyId), '' when it has none yet. Kept per content root.
-    $c = $script:consoleKeyId
-    if ($c -and $c.Root -eq $script:root -and ((Get-Date) - $c.At).TotalSeconds -lt 30) { return $c.Id }
-    $id = try { $k = Get-AgentPublicKey -ContentRoot $script:root; if ($k) { Get-AgentKeyId $k } else { '' } } catch { '' }
-    $script:consoleKeyId = [pscustomobject]@{ Root = $script:root; Id = $id; At = Get-Date }
-    $id
-}
-function Send-AgentUpdates([object[]]$CheckIns) {
-    # Never fails the page: an update that can't go now is tried at the next refresh (or the next console start).
-    try {
-        if (-not $script:agentCode -or -not (Test-ContentRoot $script:root)) { return }
-        if ($script:agentUpdateRoot -ne $script:root) {
-            $script:agentUpdateRoot = $script:root
-            $script:agentUpdatesSent.Clear()
-            $script:agentUpdateRetryAt.Clear()
+
+# Executed in the reusable agent runspace. Keep file reads and job publication off the dispatcher.
+$script:agentQuery = {
+    param($srcDir, $location, $files, $code)
+    $ErrorActionPreference = 'Stop'
+    if (-not (Get-Module ImagingAgent)) { Import-Module (Join-Path $srcDir 'ImagingAgent.psm1') -DisableNameChecking }
+    if (-not (Get-Module RemoteReimage)) { Import-Module (Join-Path $srcDir 'RemoteReimage.psm1') -DisableNameChecking }
+    $folder = $location.Folder
+    if ($script:lastLocation -ne $location.Key) {
+        $script:lastLocation = $location.Key
+        $script:agentUpdatesSent = @{}
+        $script:agentUpdateRetryAt = @{}
+        $script:reimageFileCache = @{}
+        $script:nextLookup = [datetime]::MinValue
+    }
+    $script:root = $location.Root
+    $script:agentCode = $code
+    $checkIns = @(Get-AgentCheckIns -StatusFolder $folder -Cache $files)
+    $refresh = (Get-Date) -ge $script:nextLookup
+    if ($refresh) {
+        $script:nextLookup = (Get-Date).AddSeconds(30)
+        $script:states = @{}
+        $script:pending = @{}
+        $script:keyId = ''
+        $k = Get-AgentPublicKey -ContentRoot $script:root
+        if ($k) { $script:keyId = Get-AgentKeyId $k }
+        if ($location.Share) {
+            $index = Get-ReimageJobIndex -ContentRoot $location.Share -Cache $script:reimageFileCache
+            $script:states = Get-ReimageStates -ContentRoot $location.Share -Index $index
+            $script:pending = $index.PendingByName
         }
-        # An agent that trusts another console key would refuse the update: Reinstall agent fixes both.
-        $keyId = Get-ConsoleKeyId
+    }
+    $keyId = $script:keyId
+    $problems = @(& {
+        if (-not $code -or -not $keyId) { return }
         $todo = @(Select-AgentsToUpdate -CheckIns @($CheckIns) -CurrentCode $script:agentCode -Sent $script:agentUpdatesSent | Where-Object { -not (Test-AgentKeyMismatch -Agent $_ -KeyId $keyId) })
         if (-not $todo) { return }
-        $folder = Get-DashboardFolder
         $key = Get-AgentSigningKey -ContentRoot $script:root
         if (-not $folder -or -not $key) { return }
         foreach ($a in $todo) {
@@ -100,11 +87,51 @@ function Send-AgentUpdates([object[]]$CheckIns) {
                 $null = New-AgentJob -StatusFolder $folder -PrivateKey $key -CheckIn $a -Action update -SourceDir $srcDir -Message 'Agent update'
                 $script:agentUpdatesSent[$serial] = $script:agentCode
                 $script:agentUpdateRetryAt.Remove($serial)
-                Set-Status "Sent $($a.computerName) the new agent ($script:agentCode)."
             } catch {
                 $script:agentUpdateRetryAt[$serial] = (Get-Date).AddSeconds(30)
-                Set-Status "Could not send $($a.computerName) the new agent: $($_.Exception.Message)"
+                "Could not send $($a.computerName) the new agent: $($_.Exception.Message)"
             }
         }
-    } catch { }
+    })
+    [pscustomobject]@{ Files = $files; Rows = $checkIns; KeyId = $keyId; States = $script:states
+        Pending = $script:pending; Refresh = $refresh; Problems = $problems }
+}
+
+function Set-AgentRefreshProblem([string]$Text) {
+    if ($Text) {
+        Show-RefreshProblem $Text
+        $ui.TxtComputerInfo.Text = [char]0xE7BA
+        $ui.TxtComputerInfo.ToolTip = $Text
+        $ui.TxtComputerInfo.SetResourceReference([Windows.Controls.TextBlock]::ForegroundProperty,'ErrorBrush')
+    } else {
+        $ui.TxtComputerInfo.ClearValue([Windows.Controls.TextBlock]::TextProperty)
+        $ui.TxtComputerInfo.ClearValue([Windows.Controls.TextBlock]::ForegroundProperty)
+        $ui.TxtComputerInfo.ToolTip = $script:computerHelp
+    }
+}
+
+function Start-ConsoleAgentRefresh {
+    $location = $script:dashLocation
+    if (-not $location -or $script:pendingAgentRefresh -or (Get-Date) -lt $script:agentRetryAt) { return }
+    $files = if ($script:agentFiles.Folder -eq $location.Folder) { $script:agentFiles.Cache.Clone() } else { @{} }
+    $script:pendingAgentRefresh = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'agents') -Context $location -Work $script:agentQuery -Arguments @($srcDir, $location, $files, $script:agentCode) -Done {
+        param($result, $location)
+        $script:pendingAgentRefresh = $null
+        if ($script:dashLocation.Key -ne $location.Key) { return }
+        if ($result.Error) {
+            $script:agentRetryAt = (Get-Date).AddSeconds(15)
+            Set-AgentRefreshProblem $result.Error
+            return
+        }
+        $snapshot = $result.Output | Select-Object -Last 1
+        if (-not $snapshot) { return }
+        if ($snapshot.Problems) { Set-AgentRefreshProblem ($snapshot.Problems -join [Environment]::NewLine) }
+        elseif ($snapshot.Refresh) { Set-AgentRefreshProblem '' }
+        $changed = $snapshot.Refresh -or (Test-AgentFolderChanged $script:agentCache.Rows $snapshot.Rows)
+        Save-ConsoleAgentSnapshot $location.Folder $snapshot.Files $snapshot.Rows
+        $script:computerSnapshot = $snapshot
+        if (-not $changed) { return }
+        if ($ui.Tabs.SelectedItem -eq $ui.TabComputers) { Update-ComputerRowsLive }
+        elseif ($ui.Tabs.SelectedItem -eq $ui.TabDashboard) { Update-DashboardAgentRows @($snapshot.Rows) }
+    }
 }

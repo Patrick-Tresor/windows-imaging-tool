@@ -34,15 +34,6 @@ function Get-NetworkBootRebuild {
     Get-NetworkBootRebuildReason -Settings $settings -Boot $boot -Stale "$stale" -SettingsNewer:$newer
 }
 
-$script:reimageFileCache = @{}
-function Get-ConsoleReimageIndex {
-    if (-not (Test-ContentRoot $script:root)) { return $null }
-    $share = Get-ConfiguredShare
-    if ($share) {
-        [pscustomobject]@{ Share = $share; Index = (Get-ReimageJobIndex -ContentRoot $share -Cache $script:reimageFileCache) }
-    }
-}
-
 function ConvertTo-OUFriendlyPath([string]$DN) {
     # OU=Laptops,OU=Sales,DC=corp,DC=local -> Sales/Laptops (top first); the domain part is left out.
     $names = @([regex]::Split("$DN", '(?<!\\),') | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '(?i)^DC=' } |
@@ -77,8 +68,8 @@ function Get-AgentComputerRows($CheckIns) {
 }
 
 function Show-ComputerRows {
-    $checkIns = @(Get-ConsoleAgentCheckIns)
-    Send-AgentUpdates $checkIns
+    Start-ConsoleAgentRefresh
+    $checkIns = @($script:agentCache.Rows | Where-Object { $_ })
     $picked = @($ui.GridComputers.SelectedItems | ForEach-Object Name)
     $script:computerRows = @(Get-AgentComputerRows $checkIns)
     $script:rowsComputers = @(Set-ComputerRowValues -CheckIns $checkIns)
@@ -90,10 +81,9 @@ function Show-ComputerRows {
 function Update-ComputerRowsLive {
     # Refresh the same rows so the sort, selection and scroll position stay; a PC whose agent checked in for the
     # first time (or whose check-in is gone) redraws the list.
-    $checkIns = @(Get-ConsoleAgentCheckIns)
+    $checkIns = @($script:agentCache.Rows | Where-Object { $_ })
     $names = @($checkIns | Where-Object { $_ -and $_.computerName } | ForEach-Object { "$($_.computerName)".ToUpperInvariant() } | Sort-Object)
     if (-not $ui.GridComputers.ItemsSource -or ($names -join '|') -ne (@($script:computerRows | ForEach-Object Name | Sort-Object) -join '|')) { Show-ComputerRows; return }
-    Send-AgentUpdates $checkIns
     $script:computerRows = @(Get-AgentComputerRows $checkIns)
     $null = Set-ComputerRowValues -CheckIns $checkIns
     Update-ComputerRowJobs
@@ -107,16 +97,9 @@ $script:computerRowColumns = @('IpAddress', 'Agent', 'AgentDetail', 'HasAgent', 
 
 function Set-ComputerRowValues($CheckIns) {
     if (-not $script:computerRows) { return }
-    $keyId = Get-ConsoleKeyId
-    $states = @{}
-    $pending = @{}
-    try {
-        $jobs = Get-ConsoleReimageIndex
-        if ($jobs) {
-            $states = Get-ReimageStates -ContentRoot $jobs.Share -Index $jobs.Index
-            $pending = $jobs.Index.PendingByName
-        }
-    } catch { }
+    $keyId = $script:computerSnapshot.KeyId
+    $states = if ($script:computerSnapshot.States) { $script:computerSnapshot.States } else { @{} }
+    $pending = if ($script:computerSnapshot.Pending) { $script:computerSnapshot.Pending } else { @{} }
     $byName = (Get-AgentCheckInIndex -CheckIns @($CheckIns)).ByName
     @(foreach ($row in @($script:computerRows)) {
         $props = $row.PSObject.Properties
@@ -153,7 +136,6 @@ function Update-AgentInstaller {
         $statusFolder = Get-DashboardFolder
         if (-not $share -or $share -notlike '\\*' -or -not $statusFolder -or $statusFolder -notlike '\\*') { return }
         $key = Get-AgentPublicKey -ContentRoot $script:root -Create
-        $script:consoleKeyId = $null
         $config = New-AgentConfig -StatusFolder $statusFolder -PublicKeys @($key) `
             -Deploy ([pscustomobject]@{ answerFile = ''; image = ''; toolVersion = ''; deployedAt = '' })
         $folder = Publish-AgentInstaller -Folder "$($share.TrimEnd('\'))\Agent" -SourceDir $srcDir -Config $config
@@ -171,8 +153,7 @@ function Select-ComputerRow([string]$Name) {
     $row = @($script:rowsComputers | Where-Object { "$($_.Name)" -eq $Name })[0]
     if ($row) {
         $ui.GridComputers.SelectedItems.Clear(); $ui.GridComputers.SelectedItem = $row; $ui.GridComputers.ScrollIntoView($row)
-        Set-Status "$Name is selected: right-click it and choose Reimage...."
-    } else { Set-Status "$Name has no agent checking in, so it is not on the Computers tab." }
+    } else { Show-Error "$Name has no agent checking in, so it is not on the Computers tab." }
 }
 
 # The search box: narrows the grid as you type (the full list stays in $script:rowsComputers); Esc clears it, as on every tab.

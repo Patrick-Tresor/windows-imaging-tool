@@ -1,10 +1,13 @@
-# Admin console, shared helpers (dot-sourced into ImagingConsole.ps1, so they share its scope): the status line,
+# Admin console, shared helpers (dot-sourced into ImagingConsole.ps1, so they share its scope):
 # messages, folder picker, the guard every button runs through, list filters, and the refresh of every page.
 
-function Set-Status([string]$Text) { $ui.TxtStatus.Text = $Text }
+function Show-RefreshProblem([string]$Text) {
+    if ($script:selfTest) { Write-SelfTestLine "REFRESH: $Text" }
+    $ui.TxtDashRefresh.Text = 'Refresh failed'
+    $ui.TxtDashRefresh.ToolTip = $Text
+}
 
 function Show-Error([string]$Text) {
-    Set-Status "Error: $Text"
     if ($script:selfTest) { Write-SelfTestLine "ERROR: $Text"; return }
     [Windows.MessageBox]::Show($window, $Text, 'Imaging Console', 'OK', 'Error') | Out-Null
 }
@@ -93,5 +96,4 @@ function Update-All {
     $ui.TxtRoot.Text = $script:root
     Update-Answers; Update-Images; Update-Library; Update-Drivers; Update-Settings; Update-Computers; Update-Dashboard
     Update-Home
-    Set-Status $(if (Test-ContentRoot $script:root) { "Loaded $($script:root)" } else { 'Choose a content root to start' })
 }

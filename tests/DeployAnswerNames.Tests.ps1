@@ -78,9 +78,10 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $old 'AnswerFiles') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $old 'AnswerFiles/Lab.xml') -Value '<x/>'
     Set-Content -LiteralPath (Join-Path $old 'AnswerFiles/Staff.xml') -Value '<old/>'
-    Assert-Equal (Move-LegacyTemplateFolder -Root $old) $true 'both folders: the missing file moves'
+    Assert-Throws { Move-LegacyTemplateFolder -Root $old } '*Staff.xml*' 'both folders: the operator sees the conflicting file'
+    Assert-Equal ([IO.File]::Exists((Join-Path $old 'AnswerFiles/Lab.xml'))) $false 'non-conflicting files still move'
     Assert-Equal (@(Get-AnswerFileNames -ContentRoot $old) -join ',') 'Lab,Staff' 'both folders: Templates has both'
-    Assert-Equal "$((Get-Content -Raw (Join-Path $old 'Templates/Staff.xml')).Trim())|$([IO.File]::Exists((Join-Path $old 'AnswerFiles/Staff.xml')))" '<x/>|True' 'both folders: a file Templates has is not overwritten, the old copy stays'
+    Assert-Equal "$((Get-Content -Raw (Join-Path $old 'Templates/Staff.xml')).Trim())|$((Get-Content -Raw (Join-Path $old 'AnswerFiles/Staff.xml')).Trim())" '<x/>|<old/>' 'both folders: a file Templates has is not overwritten, the old copy stays'
     Remove-Item -LiteralPath (Join-Path $old 'AnswerFiles/Staff.xml') -Force
     [void](Move-LegacyTemplateFolder -Root $old)
     Assert-Equal ([IO.Directory]::Exists((Join-Path $old 'AnswerFiles'))) $false 'an empty AnswerFiles folder is deleted'

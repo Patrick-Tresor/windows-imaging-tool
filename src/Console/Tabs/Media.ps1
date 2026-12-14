@@ -93,7 +93,7 @@ function Start-UsbDiskRefresh {
         $script:pendingUsbRefresh = $null
         if ($result.Error) {
             $script:nextConsoleRefresh.Usb = (Get-Date).AddSeconds(15)
-            Set-Status "USB device refresh failed. Retrying: $($result.Error)"
+            $ui.TxtUsbMode.Text = "USB device refresh failed. Retrying: $($result.Error)"
             return
         }
         if ($ui.Tabs.SelectedItem -ne $ui.TabMedia) { return }
@@ -110,8 +110,7 @@ function Show-UsbDisks([object[]]$disks) {
         $ui.CmbUsb.ItemsSource = $disks
         $selected = @(if ($was) { $disks | Where-Object UniqueId -eq $was.UniqueId })[0]
         if ($selected) { $ui.CmbUsb.SelectedItem = $selected }
-        elseif ($was) { Set-Status 'The selected USB stick was disconnected. Select the intended stick again.' }
-        elseif ($disks.Count -eq 1 -and -not $script:usbSelectionLost) { $ui.CmbUsb.SelectedIndex = 0 }
+        elseif (-not $was -and $disks.Count -eq 1 -and -not $script:usbSelectionLost) { $ui.CmbUsb.SelectedIndex = 0 }
         if ($was -and -not $selected) { $script:usbSelectionLost = $true }
     }
     Update-UsbMode
@@ -140,7 +139,8 @@ function Update-UsbMode {
     $d = $ui.CmbUsb.SelectedItem
     $ui.BtnBuild.IsEnabled = [bool]$d -and $script:usbBuildReady -ne $false
     $ui.BtnBuild.Content = if (-not $d) { 'Build USB' } elseif ($d.Ours) { 'Update USB' } else { 'Erase and build...' }
-    $ui.TxtUsbMode.Text = if (-not $d -and $ui.CmbUsb.Items.Count) { 'Select the intended USB stick.' }
+    $ui.TxtUsbMode.Text = if (-not $d -and $script:usbSelectionLost) { 'The selected USB stick was disconnected. Select the intended stick again.' }
+        elseif (-not $d -and $ui.CmbUsb.Items.Count) { 'Select the intended USB stick.' }
         elseif (-not $d) { '' }
         elseif ($d.Ours) { "Disk $($d.Number) will be updated" }
         else { "Disk $($d.Number) will be erased" }
@@ -151,9 +151,9 @@ function Update-UsbMode {
 function Get-SettingsChangedAt {
     # When Deploy Settings last changed something WinPE reads, or '' (Save-DeploySettingsPage).
     # Poll the share at most every 30 seconds. A save clears the cache to refresh the banner at once.
-    if (-not (Test-ContentRoot $script:root)) { return '' }
     $c = $script:settingsChangedCache
     if ($c -and $c.Root -eq $script:root -and ((Get-Date) - $c.At).TotalSeconds -lt 30) { return $c.Value }
+    if (-not (Test-ContentRoot $script:root)) { return '' }
     $s = try { Get-DeploySettings -ContentRoot $script:root } catch { $null }
     $v = if ($s -and $s.PSObject.Properties['winpeChangedAt']) { "$($s.winpeChangedAt)" } else { '' }
     $script:settingsChangedCache = [pscustomobject]@{ Root = $script:root; At = Get-Date; Value = $v }
@@ -165,7 +165,7 @@ function Update-StickButton {
     $root = if ($disk -and $disk.Ours) { $disk.DeployRoot } else { '' }
     $msg = if ($root) { "$(Get-StaleStickMessage -Console $script:toolVersion -StickRoots @($root) -SettingsChanged (Get-SettingsChangedAt))" } else { '' }
     $ui.BtnStickCheck.IsEnabled = [bool]$root -and -not $script:stickComparison
-    if ($msg -and $msg -ne $script:stickOld) { Set-Status $msg }
+    if ($msg) { $ui.TxtUsbMode.Text = $msg }
     $script:stickOld = $msg
     if ($msg) {
         $ui.BtnStickCheck.Style = $window.FindResource('Primary')
@@ -214,7 +214,7 @@ function Invoke-StickCheckOrUpdate {
     if (-not (Test-RootReady)) { return }
     $disk = $ui.CmbUsb.SelectedItem
     $stick = Get-SelectedDeployStickRoot $disk
-    if (-not $stick) { Set-Status 'Select a stick with a readable DEPLOY partition.'; return }
+    if (-not $stick) { $ui.TxtUsbMode.Text = 'Select a stick with a readable DEPLOY partition.'; return }
     if (Test-StickStale -Console $script:toolVersion -Stick (Get-StickToolVersion -StickRoot $stick) -SettingsChanged (Get-SettingsChangedAt)) {
         Start-UsbMediaBuild -Disk $disk -ExistingStickRoot $stick
         return
@@ -225,14 +225,14 @@ function Invoke-StickCheckOrUpdate {
 function Show-StickCheck {
     param([Parameter(Mandatory)]$Disk, [Parameter(Mandatory)][string]$Stick)
     if (Test-NetworkStick -StickRoot $stick) {
-        Set-Status "$stick is a WinPE-only stick: it loads the templates, images, drivers and apps from the share at deploy, so there is nothing on it to compare."
+        $ui.TxtUsbMode.Text = "$stick is a WinPE-only stick: it loads the templates, images, drivers and apps from the share at deploy, so there is nothing on it to compare."
         return
     }
     $on = Get-StickContentChoice -StickRoot $stick
     $templates = Get-TemplateFolder -Root $script:root
     $names = @($on.AnswerFiles | Where-Object { [IO.File]::Exists([IO.Path]::Combine($templates, "$_.xml")) })
     if (-not $names) { Show-Error "None of the templates on $stick ($(@($on.AnswerFiles) -join ', ')) is in $templates, so there is nothing to compare it with."; return }
-    Set-Status "Checking $stick against $script:root..."
+    $ui.TxtUsbMode.Text = "Checking $stick against $script:root..."
     $ui.BtnStickCheck.IsEnabled = $false
     $context = @{ Root = $script:root; Stick = $Stick; Disk = $Disk; Gone = @($on.AnswerFiles | Where-Object { $names -notcontains $_ }) }
     $script:stickComparison = Start-ConsoleCall -Arguments @($srcDir, $context.Root, $Stick, $names, @($on.DriverPacks)) -Context $context -Work {
@@ -259,7 +259,7 @@ function Show-StickCheck {
         if ($context.Gone) { $text += [Environment]::NewLine + "Templates on the stick missing from the content root: $($context.Gone -join ', ')" }
         $verdict = if ($check.UpToDate) { "$stick matches the content root." }
             else { "$stick needs updating: $(@($check.Missing).Count) missing, $(@($check.Changed).Count) changed." }
-        Set-Status $verdict
+        $ui.TxtUsbMode.Text = $verdict
         Show-DetailsWindow -Owner $window -Title 'Check the stick' -Heading $verdict -Lines @($text)
         if (-not $check.UpToDate) { Start-UsbMediaBuild -Disk $context.Disk -ExistingStickRoot $stick }
     }
@@ -277,7 +277,7 @@ function Start-UsbMediaBuild {
     $settingsPath = Join-Path $script:root 'config\deploy-settings.json'
     $buildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (ConvertTo-Arg "$srcDir\New-DeploymentMedia.ps1"), '-SettingsPath', (ConvertTo-Arg $settingsPath))
 
-    if (-not $disk) { Set-Status 'Select the USB stick to build.'; return }
+    if (-not $disk) { $ui.TxtUsbMode.Text = 'Select the USB stick to build.'; return }
     $null = Get-UsbTargetDisk -DiskNumber $disk.Number -ExpectedUniqueId $disk.UniqueId
     if ($ExistingStickRoot -and (Get-SelectedDeployStickRoot $disk) -ne $ExistingStickRoot) {
         Show-Error 'The selected stick changed. Select the intended stick and try again.'
@@ -323,7 +323,7 @@ function Start-UsbMediaBuild {
             $packs = @($ui.LstMediaPacks.SelectedItems | ForEach-Object Path)
             if ($allPacks -and $packs.Count -lt $allPacks.Count) { $packArgs.DriverPacks = $packs }
         }
-        if (-not $names) { Set-Status 'Choose at least one template for the stick in Build media.'; return }
+        if (-not $names) { $ui.TxtUsbMode.Text = 'Choose at least one template for the stick in Build media.'; return }
         $content = Get-MediaContent -ContentRoot $script:root -AnswerFiles $names @packArgs
         if ($content.Problems) { Show-Error ("The USB stick would not deploy:`n`n" + ($content.Problems -join "`n`n")); return }
         $text = if ($disk.Ours) { "Update USB disk $($disk.Label) in place? WinPE is replaced, changed files are copied, and files no longer needed are deleted. Logs are kept." }
@@ -333,7 +333,10 @@ function Start-UsbMediaBuild {
     }
     # Deployments the stick holds go to the dashboard first: erasing it would lose them.
     $dashFolder = Get-DashboardFolder
-    if ($dashFolder) { Import-StickDashboard $dashFolder }
+    if ($dashFolder) {
+        $errors = @(Import-StickDashboard $dashFolder)
+        if ($errors) { throw ($errors -join [Environment]::NewLine) }
+    }
     $buildArgs += @('-Target', 'Usb', '-UsbDiskNumber', $disk.Number, '-UsbDiskUniqueId', (ConvertTo-Arg $disk.UniqueId), '-Force')
     if ($disk.Ours) { $buildArgs += '-UpdateOnly' }
     if ($fromShare) { $buildArgs += '-ContentFromShare' }
@@ -354,7 +357,6 @@ function Start-UsbMediaBuild {
     try { $job = Start-ConsoleJob -Name 'media-build' -ArgumentList $buildArgs }
     catch { [IO.File]::Delete($pwFile); throw }
     Show-BuildProgress -Owner $window -ProgressFile $job.ProgressFile -LogPath $job.LogPath -Process $job.Process -Title "Building USB stick $($disk.Label)"
-    Set-Status 'Media build started. The Build progress window shows each step.'
 }
 
 $ui.BtnBuild.Add_Click({ Invoke-Safely { Start-UsbMediaBuild -Disk $ui.CmbUsb.SelectedItem } })

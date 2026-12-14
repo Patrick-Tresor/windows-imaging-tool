@@ -311,6 +311,7 @@ function Get-DeploymentStatus {
             Image        = $s.image
             DriverPack   = $s.driverPack
             State        = $state
+            RecordedState = $s.state
             Phase        = $s.phase
             Step         = $s.step
             Percent      = [Math]::Max(0, [Math]::Min(100, $percent))
@@ -379,8 +380,36 @@ function Remove-DeploymentStatus {
     # Clears a PC from the dashboard. Its final log in Logs\ is kept.
     param([Parameter(Mandatory)][object[]]$Rows)
     foreach ($r in $Rows) {
-        Remove-Item -Path $r.StatusPath -Force -ErrorAction SilentlyContinue
-        if ($r.LogPath) { Remove-Item -Path $r.LogPath -Force -ErrorAction SilentlyContinue }
+        # A serial is reused. Lock the observed record while detaching its log, then
+        # verify the exact bytes claimed by rename before deleting anything.
+        $path = $r.StatusPath
+        $suffix = ".$([guid]::NewGuid().ToString('N')).pending"
+        $claimed = $path + $suffix
+        $log = $r.LogPath
+        $heldLog = $null
+        try {
+            if (-not [IO.File]::Exists($path)) { continue }
+            $reader = [IO.File]::OpenText($path)
+            try {
+                $text = $reader.ReadToEnd()
+                $current = $text | ConvertFrom-Json -ErrorAction Stop
+                if ($current.id -ne $r.Id -or $current.state -ne $r.RecordedState -or
+                    (ConvertTo-StatusDate $current.started) -ne $r.Started -or
+                    (ConvertTo-StatusDate $current.updated) -ne $r.Updated) { continue }
+                if ($log -and [IO.File]::Exists($log)) {
+                    [IO.File]::Move($log, $log + $suffix)
+                    $heldLog = $log + $suffix
+                }
+            } finally { $reader.Dispose() }
+            [IO.File]::Move($path, $claimed)
+            if ([IO.File]::ReadAllText($claimed) -cne $text) { continue }
+            [IO.File]::Delete($claimed)
+            if ($heldLog) { [IO.File]::Delete($heldLog) }
+        } finally {
+            # A new writer wins. Never replace its files during recovery.
+            if ($heldLog -and [IO.File]::Exists($heldLog) -and -not [IO.File]::Exists($log)) { [IO.File]::Move($heldLog, $log) }
+            if ([IO.File]::Exists($claimed) -and -not [IO.File]::Exists($path)) { [IO.File]::Move($claimed, $path) }
+        }
     }
 }
 
@@ -586,8 +615,13 @@ function Update-DeployCheckResults {
           [scriptblock]$CheckWarning, [string[]]$FixedApps = @(), [string[]]$LogLines, [string]$By = 'the agent', [datetime]$Now = (Get-Date))
     $file = ($Id.Trim() -replace '[\\/:*?"<>|\s]', '_')
     $path = [IO.Path]::Combine($StatusFolder, "$file.json")
-    if (-not [IO.File]::Exists($path)) { return $null }
-    $r = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+    # File.Exists hides network and permission errors. Only a genuinely absent row
+    # in a reachable directory allows the agent to finish locally.
+    try { $r = [IO.File]::ReadAllText($path) | ConvertFrom-Json -ErrorAction Stop }
+    catch [IO.FileNotFoundException] {
+        if (-not [IO.Directory]::Exists($StatusFolder)) { throw }
+        return $null
+    }
     $checks = Merge-CheckResults -Checks @(if ($r.PSObject.Properties['checks']) { @($r.checks) }) -Results $Results
     $warnings = @(if ($r.PSObject.Properties['warnings']) { @($r.warnings) | Where-Object { $_ } })
     foreach ($n in @($FixedApps | Where-Object { $_ })) { $warnings = @($warnings | Where-Object { "$_" -notlike "$n failed*" }) }

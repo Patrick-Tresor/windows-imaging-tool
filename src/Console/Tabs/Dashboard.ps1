@@ -6,16 +6,10 @@ function Get-DashboardFolder {
     Get-StatusFolder -ContentRoot $script:root -Settings (Get-DeploySettings -ContentRoot $script:root)
 }
 
-function Import-StickDashboard([string]$Folder) {
-    # PCs deployed from a USB stick with no network folder to report to left their status on the stick: move it into
-    # the dashboard whenever a DEPLOY stick is plugged into this PC. Never fails the refresh.
-    $n = 0
+function Import-StickDashboard([string]$Folder, [string]$Root = $script:root) {
     foreach ($stick in Get-DeployStickRoots) {
-        try { $n += Import-StickDeployStatus -StickRoot $stick -Folder $Folder -LogFolder (Join-Path $script:root 'Logs') }
-        catch { Set-Status "Could not read the deployments on the USB stick $stick : $($_.Exception.Message)" }
-    }
-    if ($n) {
-        Set-Status "Added $n deployment(s) from the USB stick to the dashboard"
+        try { $null = Import-StickDeployStatus -StickRoot $stick -Folder $Folder -LogFolder ([IO.Path]::Combine($Root, 'Logs')) }
+        catch { "Could not import deployments from $stick. $($_.Exception.Message)" }
     }
 }
 
@@ -24,84 +18,80 @@ $script:dashboardLive = @()
 $script:dashboardHistory = @()
 $script:deploymentStatusCache = @{}
 $script:dashReselecting = $false
-
-function Get-ConsoleDeploymentRows {
-    param([switch]$Housekeeping)
-    $folder = Get-DashboardFolder
-    if ($folder -and $Housekeeping) { Import-StickDashboard $folder }
-    $live = @(if ($folder) { Get-DeploymentStatus -Folder $folder -Cache $script:deploymentStatusCache })
-    if ($Housekeeping) {
-        $expired = @(Get-ExpiredDeployments -Rows $live)
-        if ($expired) { Remove-DeploymentStatus -Rows $expired; $live = @($live | Where-Object { $expired -notcontains $_ }) }
-    }
-    $history = @(if (Test-ContentRoot $script:root) {
-        Get-DeploymentHistoryRows -ContentRoot $script:root -DashboardLogFiles @($live | ForEach-Object LogFile)
-    })
-    [pscustomobject]@{ Live = $live; History = $history }
-}
-function Update-Dashboard {
-    try { $data = Get-ConsoleDeploymentRows -Housekeeping }
-    catch {
-        $ui.TxtDashRefresh.Text = 'Refresh failed'
-        $ui.TxtDashRefresh.ToolTip = $_.Exception.Message
-        throw
-    }
-    Show-DashboardData $data
-}
-
+$script:dashGeneration = 0
 $script:pendingDashRefresh = $null
-function Start-DashboardRefresh {
-    <#
-    .SYNOPSIS
-        The Dashboard's timed refresh (every 10 s on the Dashboard, the notices every 30 s elsewhere), read in the
-        background: the status share, the Logs folder and any plugged-in stick no longer freeze the console when the
-        network is slow. Opening the tab or a button still reads at once (Update-Dashboard). -NoticesOnly reads only
-        the status records, for the notices shown on the other tabs.
-    #>
-    param([switch]$NoticesOnly)
-    if ($script:pendingDashRefresh) { return }
-    $folder = Get-DashboardFolder
-    if (-not $folder) { return }
-    $context = [pscustomobject]@{ Folder = $folder; Root = $script:root; NoticesOnly = [bool]$NoticesOnly }
-    # The background call works on a copy of the cache and hands it back, so the screen never shares it mid-read.
-    $script:pendingDashRefresh = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'dashboard') -Context $context `
-        -Arguments @($srcDir, $folder, $script:root, $script:deploymentStatusCache.Clone(), [bool]$NoticesOnly) -Work {
-        param($srcDir, $folder, $root, $cache, $noticesOnly)
-        if (-not (Get-Module DeployStatus)) { Import-Module ([IO.Path]::Combine($srcDir, 'DeployStatus.psm1')) -DisableNameChecking -ErrorAction Stop }
-        if (-not (Get-Module ConsoleData)) { Import-Module ([IO.Path]::Combine($srcDir, 'Console', 'ConsoleData.psm1')) -DisableNameChecking -ErrorAction Stop }
-        $imported = 0; $problems = @()
-        if (-not $noticesOnly) {
-            # Same as Import-StickDashboard: deployments a stick kept because it had no network folder.
-            foreach ($stick in Get-DeployStickRoots) {
-                try { $imported += Import-StickDeployStatus -StickRoot $stick -Folder $folder -LogFolder ([IO.Path]::Combine($root, 'Logs')) }
-                catch { $problems += "Could not read the deployments on the USB stick $stick : $($_.Exception.Message)" }
+
+# Run this same query on demand (export and history) and in the refresh worker.
+$script:deploymentQuery = {
+    param($srcDir, $root, $cache, $mode, $importCode, $previous)
+    $ErrorActionPreference = 'Stop'
+    if (-not (Get-Module DeployStatus)) { Import-Module ([IO.Path]::Combine($srcDir, 'DeployStatus.psm1')) -DisableNameChecking }
+    if (-not (Get-Module ConsoleData)) { Import-Module ([IO.Path]::Combine($srcDir, 'Console', 'ConsoleData.psm1')) -DisableNameChecking }
+    $live = @(); $history = @(); $problems = @(); $location = $null
+    if ($root -and (Test-ContentRoot $root)) {
+        $file = [IO.FileInfo]::new([IO.Path]::Combine($root,'config','deploy-settings.json'))
+        $key = "$root|$($file.LastWriteTimeUtc.Ticks)|$($file.Length)"
+        $location = $previous
+        if (-not $previous -or $previous.Key -ne $key) {
+            $settings = Get-DeploySettings -ContentRoot $root
+            $location = [pscustomobject]@{ Key = $key; Root = $root; Folder = Get-StatusFolder -ContentRoot $root -Settings $settings; Share = "$($settings.share.path)".Trim(); SettingsChanged = "$($settings.winpeChangedAt)" }
+            $cache = @{}
+        }
+        $folder = $location.Folder
+        if ($mode -eq 'Refresh') { $problems = @(& ([scriptblock]::Create($importCode)) $folder $root) }
+        $live = @(Get-DeploymentStatus -Folder $folder -Cache $cache)
+        if ($mode -eq 'Refresh') {
+            $expired = @(Get-ExpiredDeployments -Rows $live)
+            if ($expired) {
+                Remove-DeploymentStatus -Rows $expired
+                $live = @(Get-DeploymentStatus -Folder $folder)
             }
         }
-        $live = @(Get-DeploymentStatus -Folder $folder -Cache $cache)
-        $history = @()
-        if (-not $noticesOnly) {
-            $expired = @(Get-ExpiredDeployments -Rows $live)
-            if ($expired) { Remove-DeploymentStatus -Rows $expired; $live = @($live | Where-Object { $expired -notcontains $_ }) }
-            if (Test-ContentRoot $root) { $history = @(Get-DeploymentHistoryRows -ContentRoot $root -DashboardLogFiles @($live | ForEach-Object LogFile)) }
-        }
-        [pscustomobject]@{ Live = $live; History = $history; Cache = $cache; Imported = $imported; Problems = $problems }
-    } -Done {
+        if ($mode -ne 'Notices') { $history = @(Get-DeploymentHistoryRows -ContentRoot $root -DashboardLogFiles @($live | ForEach-Object LogFile)) }
+    } elseif ($root) { throw "Cannot access $root" }
+    [pscustomobject]@{ Live = $live; History = $history; Cache = $cache; Problems = $problems; Location = $location }
+}
+
+function Get-ConsoleDeploymentRows {
+    & $script:deploymentQuery $srcDir $script:root @{} 'Read' $null $null
+}
+
+function Update-Dashboard {
+    # Coalesce manual refreshes. An earlier read cannot repopulate a removed row.
+    $script:dashGeneration++
+    $script:dashLocation = $null
+    Start-DashboardRefresh
+}
+
+function Start-DashboardRefresh {
+    param([switch]$NoticesOnly)
+    if ($script:pendingDashRefresh) { return }
+    $mode = if ($NoticesOnly) { 'Notices' } else { 'Refresh' }
+    $context = [pscustomobject]@{ Generation = $script:dashGeneration; Root = $script:root; NoticesOnly = [bool]$NoticesOnly }
+    $script:pendingDashRefresh = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'dashboard') -Context $context `
+        -Work $script:deploymentQuery -Arguments @($srcDir, $script:root, $script:deploymentStatusCache.Clone(), $mode, ${function:Import-StickDashboard}.ToString(), $script:dashLocation) -Done {
         param($result, $context)
         $script:pendingDashRefresh = $null
-        # The content root or the status folder changed while it read: this answer is for the old one.
-        if ($script:root -ne $context.Root -or (Get-DashboardFolder) -ne $context.Folder) { return }
-        if ($result.Error) {
-            if (-not $context.NoticesOnly) { $ui.TxtDashRefresh.Text = 'Refresh failed'; $ui.TxtDashRefresh.ToolTip = $result.Error }
+        if ($script:root -ne $context.Root -or $script:dashGeneration -ne $context.Generation) {
+            Start-DashboardRefresh
             return
         }
+        if ($result.Error) { Show-RefreshProblem $result.Error; return }
         $data = $result.Output | Select-Object -Last 1
         if (-not $data) { return }
+        if ($script:agentCache.Folder -ne $data.Location.Folder) {
+            $script:agentCache = $null
+            $script:computerSnapshot = $null
+            $script:computerRows = @()
+            $ui.GridComputers.ItemsSource = $null
+        }
+        $script:dashLocation = $data.Location
+        if ($data.Location) { $script:settingsChangedCache = [pscustomobject]@{ Root = $context.Root; At = Get-Date; Value = $data.Location.SettingsChanged } }
         $script:deploymentStatusCache = $data.Cache
-        foreach ($p in @($data.Problems)) { Set-Status $p }
-        if ($data.Imported) { Set-Status "Added $($data.Imported) deployment(s) from the USB stick to the dashboard" }
         if ($context.NoticesOnly) { Show-DashboardNotices -Rows @($data.Live); return }
-        # The person may have left the Dashboard while it read: the rows are kept for when they come back.
-        Show-DashboardData ([pscustomobject]@{ Live = @($data.Live); History = @($data.History) })
+        Show-DashboardData $data
+        if ($data.Problems) { Show-RefreshProblem ($data.Problems -join [Environment]::NewLine) }
+        if ($ui.Tabs.SelectedItem -eq $ui.TabHome) { Update-Home }
     }
 }
 
@@ -120,8 +110,8 @@ function Show-DashboardData($data) {
 
     # One Last seen: the agent's last check-in (by serial) when it is newer than the deployment's last report,
     # otherwise that report; and the address the agent has now.
-    $checkIns = Get-ConsoleAgentCheckIns
-    Send-AgentUpdates $checkIns
+    $checkIns = @(if ($script:dashLocation -and $script:agentCache.Folder -eq $script:dashLocation.Folder) { $script:agentCache.Rows })
+    Start-ConsoleAgentRefresh
     Update-DashboardAgentRows @($checkIns)
 }
 
@@ -146,6 +136,7 @@ function Update-DashboardAgentRows([object[]]$CheckIns) {
         # The Status column: the step while it deploys, the state once it ends; the tooltip has both and the percent.
         $step = "$(if ($r.PSObject.Properties['Step']) { $r.Step })"
         $text = switch ("$($r.State)") { 'Running' { $step } 'Stalled' { "Stalled: $step" } default { "$($r.State)" } }
+        if ($r.Result -and $r.State -notin 'Running','Stalled') { $text = $r.Result }
         $r | Add-Member -NotePropertyName StatusText -NotePropertyValue $text -Force
         $r | Add-Member -NotePropertyName StatusTip -NotePropertyValue ("$($r.State): $step ($($r.Percent) %)".Replace(':  (', ': (')) -Force
         $r | Add-Member -NotePropertyName ProgressValue -NotePropertyValue ([double]$r.Percent) -Force
@@ -234,7 +225,7 @@ function Update-DashboardDetail {
         $ui.LstDashChecks.ItemsSource = @(Get-DashLogRows -Row $r)
     } else {
         $name = (@($r.ComputerName, $(if ($r.Model) { "($($r.Model))" })) | Where-Object { $_ }) -join ' '
-        $ui.TxtDashVerdict.Text = (@($name, $(if ($r.Result) { $r.Result } else { $r.StatusText })) | Where-Object { $_ }) -join ' - '
+        $ui.TxtDashVerdict.Text = if ($name) { $name } else { $r.Serial }
         $info = @()
         if ($r.Serial)     { $info += "Serial $($r.Serial)" }
         if ($r.AnswerFile) { $info += "Template $($r.AnswerFile)" }
@@ -351,7 +342,6 @@ $ui.BtnDashExport.Add_Click({ Invoke-Safely {
     $dlg.FileName = 'Deployments-{0:yyyy-MM-dd}.csv' -f (Get-Date)
     if (-not $dlg.ShowDialog($window)) { return }
     $report | Export-Csv -LiteralPath $dlg.FileName -NoTypeInformation -UseCulture -Encoding UTF8
-    Set-Status "Exported $($report.Count) deployment(s) to $($dlg.FileName)"
 } })
 
 function Open-DashLog {
@@ -384,12 +374,11 @@ $ui.DashDetailsSplitter.Add_DragStarted({ $ui.GridDash.MaxHeight = [double]::Pos
 
 function Remove-DashRow {
     $r = $ui.GridDash.SelectedItem
-    if (-not $r) { Set-Status 'Select a PC first.'; return }
+    if (-not $r) { return }
     if ($r.PSObject.Properties['IsHistory']) { Show-Error 'This deployment is already off the Dashboard.'; return }
     if ($r.State -eq 'Running' -and -not (Confirm-Action "$($r.ComputerName) ($($r.Serial)) is still deploying. Remove it from the dashboard anyway? It reappears at its next update.")) { return }
     Remove-DeploymentStatus -Rows @($r)
     Update-Dashboard
-    Set-Status "Removed $($r.Serial) from the dashboard. History has its final log."
 }
 # Right-click a PC: What happened, Deploy history, Reimage..., Remove (also the Delete key). Each is greyed out when it
 # does not apply to that PC.
@@ -426,7 +415,7 @@ $script:consoleRefreshTimer.Add_Tick({
             try { Start-UsbDiskRefresh }
             catch {
                 $script:nextConsoleRefresh.Usb = $now.AddSeconds(15)
-                Set-Status "USB device refresh failed. Retrying: $($_.Exception.Message)"
+                $ui.TxtUsbMode.Text = "USB device refresh failed. Retrying: $($_.Exception.Message)"
             }
         }
         # Read in the background (Start-DashboardRefresh): a slow status share no longer freezes the console.
@@ -439,13 +428,13 @@ $script:consoleRefreshTimer.Add_Tick({
         }
         if ($tab -eq $ui.TabComputers -and $script:nextConsoleRefresh.Computers -le $now) {
             $script:nextConsoleRefresh.Computers = $now.AddSeconds(30)
-            Update-ComputerRowsLive
+            Start-ConsoleAgentRefresh
         }
         if ($tab -in @($ui.TabDashboard, $ui.TabComputers) -and $script:nextConsoleRefresh.Agents -le $now) {
             $script:nextConsoleRefresh.Agents = $now.AddSeconds(3)
             Start-ConsoleAgentRefresh
         }
-    } catch { Set-Status "Refresh failed: $($_.Exception.Message)" }
+    } catch { Show-RefreshProblem "Refresh failed: $($_.Exception.Message)" }
 })
 $script:consoleRefreshTimer.Start()
 # The search box: narrows the list as you type; Esc clears it, as on every tab (Add-FilterBoxEscape).
@@ -456,7 +445,7 @@ $ui.Tabs.Add_SelectionChanged({
     param($sender, $e)
     # SelectionChanged bubbles up from the grids and combo boxes inside the tabs; only react to tab switches.
     # Each tab reloads when it is opened (no Refresh buttons). The Driver Library keeps rows being edited until Save.
-    if ($e.OriginalSource -eq $ui.Tabs -and (Test-ContentRoot $script:root)) {
+    if ($e.OriginalSource -eq $ui.Tabs -and $script:root) {
         $tab = $ui.Tabs.SelectedItem
         try {
             if ($tab -eq $ui.TabDashboard) { Update-Dashboard }
@@ -464,15 +453,15 @@ $ui.Tabs.Add_SelectionChanged({
             elseif ($tab -eq $ui.TabAnswers) { Update-Answers }
             elseif ($tab -eq $ui.TabLibrary) { Update-Library }
             elseif ($tab -eq $ui.TabDrivers -and -not $script:driversEdited) { Update-Drivers }
-        } catch { Set-Status "Refresh failed: $($_.Exception.Message)" }
+        } catch { Show-Error "Refresh failed: $($_.Exception.Message)" }
     }
     if ($e.OriginalSource -eq $ui.Tabs -and $ui.Tabs.SelectedItem -eq $ui.TabMedia) {
         # No Refresh or Check again buttons: the sticks and the ADK are looked at each time the tab opens.
-        try { Update-UsbDisks; Update-AdkStatus | Out-Null } catch { Set-Status "Refresh failed: $($_.Exception.Message)" }
+        try { Update-UsbDisks; Update-AdkStatus | Out-Null } catch { $ui.TxtUsbMode.Text = "Refresh failed: $($_.Exception.Message)" }
     }
     if ($e.OriginalSource -eq $ui.Tabs -and $ui.Tabs.SelectedItem -eq $ui.TabComputers) {
         # The PCs whose agent checks in, read again each time the tab opens (no Active Directory).
-        try { Show-ComputerRows } catch { Set-Status "Refresh failed: $($_.Exception.Message)" }
+        try { Show-ComputerRows } catch { Show-Error "Refresh failed: $($_.Exception.Message)" }
     }
 })
 # An error in a timer or a queued UI callback (not a button, which runs through Invoke-Safely) would otherwise

@@ -4,15 +4,9 @@
 $ui.BtnShowProgress.Add_Click({ Invoke-Safely { Show-ProgressWindows } })
 
 function Update-TemplateFolder {
-    # The templates' old folder (AnswerFiles, before 2026-12-13) becomes Templates when the console opens a content
-    # root. Returns what the status line says: nothing when there was nothing to move.
-    if (-not (Test-ContentRoot $script:root)) { return '' }
-    try {
-        if (Move-LegacyTemplateFolder -Root $script:root) { return "Renamed the AnswerFiles folder to Templates in $($script:root)" }
-    } catch {
-        return "Could not rename the AnswerFiles folder to Templates in $($script:root): $($_.Exception.Message) The console keeps using AnswerFiles until it can."
-    }
-    ''
+    if (-not (Test-ContentRoot $script:root)) { return }
+    try { [void](Move-LegacyTemplateFolder -Root $script:root) }
+    catch { Show-Error "Template migration needs attention. $($_.Exception.Message)" }
 }
 
 $ui.BtnOpenRoot.Add_Click({ Invoke-Safely { if (Test-RootReady) { Invoke-Item $script:root } } })
@@ -33,13 +27,17 @@ $ui.BtnBrowseRoot.Add_Click({ Invoke-Safely {
         $script:pendingAgentRefresh = $null
         $script:stickComparison = $null
         $script:agentRetryAt = [datetime]::MinValue
+        $script:dashLocation = $null
+        $script:agentCache = $null
+        $script:computerSnapshot = $null
+        $script:dashboardLive = @()
+        $script:dashboardHistory = @()
         $script:computerRows = @()
+        Show-DashboardRows
         $script:dashLastStates = $null
     }
     $script:root = $path
-    $moved = Update-TemplateFolder
+    Update-TemplateFolder
     Update-All
     Update-StickButton
-    if ($created) { Set-Status "Created the content folders (Images, Drivers, Templates, Applications, Tasks, config, Logs) in $path" }
-    elseif ($moved) { Set-Status $moved }
 } })

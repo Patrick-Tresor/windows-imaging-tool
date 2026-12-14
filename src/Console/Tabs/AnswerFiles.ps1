@@ -13,7 +13,7 @@ function Update-Answers {
 function Edit-AnswerFile([string]$Path, [string]$NewName) {
     $saved = if ($Path) { Show-AnswerEditor -Owner $window -ContentRoot $script:root -Path $Path }
              else { Show-AnswerEditor -Owner $window -ContentRoot $script:root -NewName $NewName }
-    if ($saved) { Update-Answers; Update-Images; Update-Library; Set-Status 'Template saved' }
+    if ($saved) { Update-Answers; Update-Images; Update-Library }
 }
 
 
@@ -41,7 +41,6 @@ function Remove-SelectedAnswerFile {
     if (-not (Confirm-Action $check.Text)) { return }
     [void](Remove-AnswerFile -ContentRoot $script:root -Name $row.Name)
     Update-Answers; Update-Images; Update-Library
-    Set-Status "Deleted $($row.Name)"
 }
 function Show-DeployPreview {
     # Preview a deploy: pick a model, see the driver pack, apps, tasks and name that answer file gives it.

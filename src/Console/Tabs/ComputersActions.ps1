@@ -17,7 +17,7 @@ function Start-NetworkBootBuild {
         $script:bootBuilding = $false
         Invoke-Safely { Start-PendingReimage }
     }
-    Set-Status 'Building the network boot image first; the reimage starts when it is done.'
+
     $true
 }
 
@@ -55,7 +55,7 @@ function Start-PendingReimage {
     # Each PC's Reimage column shows its part (RowProgress.ps1), not the Progress window (Patrick, 2026-11-27).
     $null = Start-RowJob -Job $job -Title "Reimaging $($rows.Count) PC(s) with $($p.Answer)$(if ($p.StartAt) { " at $(Format-ReimageStartTime $p.StartAt)" })" -Grid 'computers' -Column 'Reimage' -Keys @($rows | ForEach-Object Name) `
         -Noun 'reimage' -Owner $window -OnFinished { try { Show-ComputerRows } catch { } }
-    Set-Status "Reimage of $($rows.Count) PC(s) started. Each deploy then shows on the Dashboard.$(if ($left) { " Not reimaged (no agent checking in): $($left -join ', ')." })"
+    if ($left) { Show-Error "No agent checked in for these PCs. Reimage skipped them. $($left -join ', ')" }
 }
 
 function Start-AgentInstall {
@@ -193,7 +193,6 @@ function Send-ComputerAgentJob {
             $app = Show-PickList -Title "Install an app on $($row.Name)" -Prompt 'Pick the application to install. The agent installs it in the background, as first boot does.' -Items $apps
             if (-not $app) { return }
             $job = New-AgentJob -StatusFolder $statusFolder -PrivateKey $key -CheckIn $agent -Action installapps -Apps @($app) -AppRoot $appRoot -Message "IT is installing $app on this PC."
-            Set-Status "Sent $($row.Name) a job to install $app (job $($job.id.Substring(0, 8))). Its Agent column shows how it goes."
         }
         'runtask' {
             $taskRoot = Join-Path $script:root 'Tasks'
@@ -204,19 +203,16 @@ function Send-ComputerAgentJob {
             $def = Read-TaskPack -TaskRoot $taskRoot -Name $task
             if ($def.phase -eq 'POSTIMAGE' -and -not (Confirm-Action "$task is an After the image task: it was made to run in WinPE on the new Windows partition (W:). Run it on $($row.Name)'s Windows anyway?")) { return }
             $job = New-AgentJob -StatusFolder $statusFolder -PrivateKey $key -CheckIn $agent -Action runtask -Task $task -TaskRoot $taskRoot -Message "IT is running $task on this PC."
-            Set-Status "Sent $($row.Name) a job to run $task (job $($job.id.Substring(0, 8))). Its Agent column shows the result."
         }
         'restart' {
             if (-not (Confirm-Action "Restart $($row.Name) in 2 minutes?$who They get a notice to save their work.")) { return }
             $job = New-AgentJob -StatusFolder $statusFolder -PrivateKey $key -CheckIn $agent -Action restart -DelaySeconds 120 -Message 'IT is restarting this PC in 2 minutes. Save your work.'
-            Set-Status "Sent $($row.Name) a restart (job $($job.id.Substring(0, 8)))."
         }
         'rename' {
             $new = Show-NamePrompt -Title "Rename $($row.Name)" -Current $row.Name -Suggested $(if ($agent.serial) { "$($agent.serial)" } else { $row.Name }) `
                 -Prompt "New name for $($row.Name): letters, digits and dashes, 15 at most. The PC restarts 2 minutes later to take it.$who"
             if (-not $new) { return }
             $job = New-AgentJob -StatusFolder $statusFolder -PrivateKey $key -CheckIn $agent -Action rename -NewName $new -DelaySeconds 120 -Message "IT is renaming this PC $new. It restarts in 2 minutes: save your work."
-            Set-Status "Sent $($row.Name) a rename to $new (job $($job.id.Substring(0, 8))). The new name shows after its restart."
         }
     }
     $script:agentCache = $null
@@ -227,7 +223,7 @@ function Send-ComputerAgentJob {
 function Show-ComputerInstalledApps {
     # Every app installed on the selected PC (InstalledApps.ps1), from the list its agent sends every 6 hours.
     $row = $ui.GridComputers.SelectedItem
-    if (-not $row -or -not $row.Name) { Set-Status 'Select a PC first.'; return }
+    if (-not $row -or -not $row.Name) { return }
     $folder = $(if (Test-ContentRoot $script:root) { Get-DashboardFolder })
     $next = Show-InstalledAppsDialog -Owner $window -ComputerName "$($row.Name)" -Serial "$($row.Serial)" -StatusFolder "$folder" `
         -HasAgent:([bool]$row.HasAgent)
@@ -251,7 +247,7 @@ function Show-PcDeployHistory {
     $deployments = Get-ConsoleDeploymentRows
     $lines = @(Get-PcDeployHistory -Rows (@($deployments.Live) + @($deployments.History)) -Serial $Serial -ComputerName $Name)
     $who = if ($Name) { $Name } else { $Serial }
-    if (-not $lines) { Set-Status "No deployment of $who on the Dashboard or in History.$(if (-not $Serial) { ' Its serial is not known (no agent), so only its name was looked for.' })"; return }
+    if (-not $lines) { Show-Error "No deployment of $who on the Dashboard or in History.$(if (-not $Serial) { ' Its serial is not known (no agent), so only its name was looked for.' })"; return }
     Show-DetailsWindow -Owner $window -Title 'Deploy history' -Heading "${who}: $($lines.Count) deployment(s)" -Lines $lines
 }
 
@@ -269,7 +265,7 @@ function Start-ComputerReimage {
     # (Show-ReimageDialog). The answer file and time picked last are offered again.
     if (-not (Test-RootReady)) { return }
     $rows = @($ui.GridComputers.SelectedItems)
-    if (-not $rows) { Set-Status 'Select one or more PCs first (Ctrl+click or Shift+click for several).'; return }
+    if (-not $rows) { return }
     $self = @($rows | Where-Object { $_.Name -eq "$env:COMPUTERNAME".ToUpperInvariant() })
     if ($self) { Show-Error "$($self[0].Name) is this PC, the one running the console: reimage it from the USB stick."; return }
     $problems = @(Get-RemoteReimageProblems -Settings (Get-DeploySettings -ContentRoot $script:root))
@@ -322,7 +318,7 @@ function Start-ComputerReimage {
     if ($noAgent -or $rebuild) {
         $what = if ($noAgent -and $rebuild) { "Installing the agent on $($noAgent.Count) PC(s) and building the network boot image" }
             elseif ($noAgent) { "Installing the agent on $($noAgent.Count) PC(s)" } else { 'Building the network boot image' }
-        Set-Status "$what; the reimage starts when it is done."
+
         return
     }
     Start-PendingReimage
@@ -334,7 +330,7 @@ function Stop-ComputerReimage {
     # Cancel reimage (the Computers tab's right-click menu): removes the waiting job of the selected PCs.
     if (-not (Test-RootReady)) { return }
     $rows = @($ui.GridComputers.SelectedItems)
-    if (-not $rows) { Set-Status 'Select the PCs whose reimage to cancel.'; return }
+    if (-not $rows) { return }
     $share = Get-ConfiguredShare
     if (-not $share) { return }
     $n = 0
@@ -348,13 +344,12 @@ function Stop-ComputerReimage {
         }
     }
     Show-ComputerRows
-    Set-Status "Cancelled $n waiting reimage(s). A PC already restarting into WinPE then waits for someone at its screen."
 }
 
 function Install-AgentOnSelected {
     # Reinstall agent (the Computers tab's right-click menu).
     if (-not (Test-RootReady)) { return }
     $rows = @($ui.GridComputers.SelectedItems)
-    if (-not $rows) { Set-Status 'Select the PCs to put the agent on (Ctrl+click or Shift+click for several).'; return }
-    if (Start-AgentInstall -Rows $rows) { Set-Status "Installing the agent on $($rows.Count) PC(s). Each one checks in within a few minutes." }
+    if (-not $rows) { return }
+    [void](Start-AgentInstall -Rows $rows)
 }
