@@ -655,7 +655,7 @@
                            ToolTip="Shows the PCs whose name, IP address or any other column contains this text. Press Esc to clear."/>
                   <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource SectionTitle}" Text="Computers"/>
-                    <TextBlock Style="{StaticResource TitleInfo}" AutomationProperties.Name="About this page"
+                    <TextBlock x:Name="TxtComputerInfo" Style="{StaticResource TitleInfo}" AutomationProperties.Name="About this page"
                                ToolTip="The PCs whose agent checks in. Every PC deployed while the network share is set gets the agent; for an older PC, run Install-Agent.cmd from the share's Agent folder on it as administrator."/>
                   </StackPanel>
                 </DockPanel>

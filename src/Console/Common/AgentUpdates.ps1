@@ -2,6 +2,7 @@
 # check-ins read in the background for the Computers tab and the Dashboard, and new agent code sent to them as a
 # signed update job.
 
+$script:computerHelp = $ui.TxtComputerInfo.ToolTip
 $script:agentCache = $null
 $script:agentFiles = $null
 $script:pendingAgentRefresh = $null
@@ -96,6 +97,19 @@ $script:agentQuery = {
         Pending = $script:pending; Refresh = $refresh; Problems = $problems }
 }
 
+function Set-AgentRefreshProblem([string]$Text) {
+    if ($Text) {
+        Show-RefreshProblem $Text
+        $ui.TxtComputerInfo.Text = [char]0xE7BA
+        $ui.TxtComputerInfo.ToolTip = $Text
+        $ui.TxtComputerInfo.SetResourceReference([Windows.Controls.TextBlock]::ForegroundProperty,'ErrorBrush')
+    } else {
+        $ui.TxtComputerInfo.ClearValue([Windows.Controls.TextBlock]::TextProperty)
+        $ui.TxtComputerInfo.ClearValue([Windows.Controls.TextBlock]::ForegroundProperty)
+        $ui.TxtComputerInfo.ToolTip = $script:computerHelp
+    }
+}
+
 function Start-ConsoleAgentRefresh {
     $location = $script:dashLocation
     if (-not $location -or $script:pendingAgentRefresh -or (Get-Date) -lt $script:agentRetryAt) { return }
@@ -106,12 +120,13 @@ function Start-ConsoleAgentRefresh {
         if ($script:dashLocation.Key -ne $location.Key) { return }
         if ($result.Error) {
             $script:agentRetryAt = (Get-Date).AddSeconds(15)
-            Show-RefreshProblem $result.Error
+            Set-AgentRefreshProblem $result.Error
             return
         }
         $snapshot = $result.Output | Select-Object -Last 1
         if (-not $snapshot) { return }
-        if ($snapshot.Problems) { Show-RefreshProblem ($snapshot.Problems -join [Environment]::NewLine) }
+        if ($snapshot.Problems) { Set-AgentRefreshProblem ($snapshot.Problems -join [Environment]::NewLine) }
+        elseif ($snapshot.Refresh) { Set-AgentRefreshProblem '' }
         $changed = $snapshot.Refresh -or (Test-AgentFolderChanged $script:agentCache.Rows $snapshot.Rows)
         Save-ConsoleAgentSnapshot $location.Folder $snapshot.Files $snapshot.Rows
         $script:computerSnapshot = $snapshot

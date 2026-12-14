@@ -45,6 +45,17 @@ $script:consoleCallTimer.Add_Tick({
 $script:consoleRunspaces = @{}
 function Get-ConsoleRunspace([Parameter(Mandatory)][string]$Name) {
     $rs = $script:consoleRunspaces[$Name]
+    # A cancelled pipeline may still own its worker during a content-root change.
+    if ($rs -and $rs.RunspaceAvailability -ne 'Available') {
+        foreach ($call in $script:consoleCalls.ToArray()) {
+            if ($call.Runspace -eq $rs -and $call.Cancelled) {
+                $call.Retired = $true
+                $script:consoleRunspaces.Remove($Name)
+                $rs = $null
+                break
+            }
+        }
+    }
     if (-not $rs -or $rs.RunspaceStateInfo.State -ne 'Opened') {
         if ($rs) { try { $rs.Dispose() } catch { } }
         $rs = [runspacefactory]::CreateRunspace()

@@ -102,7 +102,7 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     Update-Answers; Update-Settings; Update-Dashboard; Update-Computers
     $script:settingsChangedCache = $null
     Update-StickButton
-    $ui.TxtSettingsProblem.Text = $(if ($r.MediaOutOfDate) { 'Deploy settings saved. Open Media to update existing USB sticks. Reimage refreshes the network boot image automatically.' } else { 'Deploy settings saved' })
+    if ($r.MediaOutOfDate) { $ui.TxtSettingsProblem.Text = 'Open Media to update existing USB sticks.' }
 } })
 
 $ui.BtnNotifyTest.Add_Click({ Invoke-Safely {

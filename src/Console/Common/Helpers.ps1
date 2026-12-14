@@ -1,4 +1,4 @@
-# Admin console, shared helpers (dot-sourced into ImagingConsole.ps1, so they share its scope): the refresh messages,
+# Admin console, shared helpers (dot-sourced into ImagingConsole.ps1, so they share its scope):
 # messages, folder picker, the guard every button runs through, list filters, and the refresh of every page.
 
 function Show-RefreshProblem([string]$Text) {
@@ -8,7 +8,6 @@ function Show-RefreshProblem([string]$Text) {
 }
 
 function Show-Error([string]$Text) {
-
     if ($script:selfTest) { Write-SelfTestLine "ERROR: $Text"; return }
     [Windows.MessageBox]::Show($window, $Text, 'Imaging Console', 'OK', 'Error') | Out-Null
 }

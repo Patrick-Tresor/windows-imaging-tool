@@ -560,6 +560,17 @@ function Update-AgentDeployStatus {
     Update-DeployAppResults -StatusFolder $StatusFolder -Id (Get-StatusId -Serial $Serial) -Results $Results -By 'the agent' -Now $Now
 }
 
+function Save-AgentCheckResults {
+    # Commit to the Dashboard first. If the share is unavailable the old local
+    # result remains eligible for the next BitLocker or daily check.
+    param([string]$StatusFolder, [string]$Serial, [object[]]$Results, [datetime]$Now, [string]$DataPath, [string]$ResultPath)
+    if ($StatusFolder -and $Serial) {
+        $null = Update-DeployCheckResults -StatusFolder $StatusFolder -Id (Get-StatusId -Serial $Serial) -Results $Results -By 'the agent' -Now $Now `
+            -CheckWarning { param($all) ConvertTo-CheckWarning (Get-PostDeployCheckSummary -Results @($all)) }
+    }
+    $null = Update-LocalDeployResult -Results $Results -DataPath $DataPath -ResultPath $ResultPath
+}
+
 function Sync-AgentBitLockerCheck {
     <#
     .SYNOPSIS
@@ -588,13 +599,7 @@ function Sync-AgentBitLockerCheck {
     $check = Get-BitLockerCheck -BitLocker $BitLocker -Outcome "$($old.result)"
     if ($check.result -ne 'Passed') { return $null }
 
-    # The Dashboard first: when the share is down, nothing is saved and the next check-in tries again.
-    if ($StatusFolder -and $Serial) {
-        $null = Update-DeployCheckResults -StatusFolder $StatusFolder -Id (Get-StatusId -Serial $Serial) -Results @($check) -By 'the agent' -Now $Now `
-            -CheckWarning { param($all) ConvertTo-CheckWarning (Get-PostDeployCheckSummary -Results @($all)) }
-    }
-    # The whole result made again from deploy-result.json.
-    $null = Update-LocalDeployResult -Results @($check) -DataPath $dataPath -ResultPath $ResultPath
+    Save-AgentCheckResults -StatusFolder $StatusFolder -Serial $Serial -Results @($check) -Now $Now -DataPath $dataPath -ResultPath $ResultPath
     $check
 }
 
@@ -696,12 +701,7 @@ function Sync-AgentDeployChecks {
         if (-not $was -or "$($was.result)" -ne "$($r.result)") { $r }
     })
     if (-not $changed) { return @() }
-    # The Dashboard first: when the share is down, nothing is saved and the next day tries again.
-    if ($StatusFolder -and $Serial) {
-        $null = Update-DeployCheckResults -StatusFolder $StatusFolder -Id (Get-StatusId -Serial $Serial) -Results $changed -By 'the agent' -Now $Now `
-            -CheckWarning { param($all) ConvertTo-CheckWarning (Get-PostDeployCheckSummary -Results @($all)) }
-    }
-    $null = Update-LocalDeployResult -Results $changed -DataPath $dataPath -ResultPath $ResultPath
+    Save-AgentCheckResults -StatusFolder $StatusFolder -Serial $Serial -Results $changed -Now $Now -DataPath $dataPath -ResultPath $ResultPath
     $changed
 }
 

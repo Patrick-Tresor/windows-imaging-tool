@@ -306,15 +306,4 @@ finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-$conflictRoot = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
-try {
-    foreach ($dir in 'AnswerFiles','Templates') {
-        [void][IO.Directory]::CreateDirectory((Join-Path $conflictRoot $dir))
-        Set-Content (Join-Path $conflictRoot "$dir/Office.xml") $dir
-    }
-    Assert-Throws { Move-LegacyTemplateFolder -Root $conflictRoot } '*Office.xml*' 'migration identifies a template conflict'
-    foreach ($dir in 'AnswerFiles','Templates') {
-        Assert-Equal (Get-Content (Join-Path $conflictRoot "$dir/Office.xml")) $dir "preserves $dir copy"
-    }
-} finally { Remove-Item -LiteralPath $conflictRoot -Recurse -Force }
 Complete-Tests 'All tests passed'

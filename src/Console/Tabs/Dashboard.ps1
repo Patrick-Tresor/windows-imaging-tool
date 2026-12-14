@@ -428,7 +428,7 @@ $ui.Tabs.Add_SelectionChanged({
     param($sender, $e)
     # SelectionChanged bubbles up from the grids and combo boxes inside the tabs; only react to tab switches.
     # Each tab reloads when it is opened (no Refresh buttons). The Driver Library keeps rows being edited until Save.
-    if ($e.OriginalSource -eq $ui.Tabs -and (Test-ContentRoot $script:root)) {
+    if ($e.OriginalSource -eq $ui.Tabs -and $script:root) {
         $tab = $ui.Tabs.SelectedItem
         try {
             if ($tab -eq $ui.TabDashboard) { Update-Dashboard }
@@ -436,15 +436,15 @@ $ui.Tabs.Add_SelectionChanged({
             elseif ($tab -eq $ui.TabAnswers) { Update-Answers }
             elseif ($tab -eq $ui.TabLibrary) { Update-Library }
             elseif ($tab -eq $ui.TabDrivers -and -not $script:driversEdited) { Update-Drivers }
-        } catch { Show-RefreshProblem "Refresh failed: $($_.Exception.Message)" }
+        } catch { Show-Error "Refresh failed: $($_.Exception.Message)" }
     }
     if ($e.OriginalSource -eq $ui.Tabs -and $ui.Tabs.SelectedItem -eq $ui.TabMedia) {
         # No Refresh or Check again buttons: the sticks and the ADK are looked at each time the tab opens.
-        try { Update-UsbDisks; Update-AdkStatus | Out-Null } catch { Show-RefreshProblem "Refresh failed: $($_.Exception.Message)" }
+        try { Update-UsbDisks; Update-AdkStatus | Out-Null } catch { $ui.TxtUsbMode.Text = "Refresh failed: $($_.Exception.Message)" }
     }
     if ($e.OriginalSource -eq $ui.Tabs -and $ui.Tabs.SelectedItem -eq $ui.TabComputers) {
         # The PCs whose agent checks in, read again each time the tab opens (no Active Directory).
-        try { Show-ComputerRows } catch { Show-RefreshProblem "Refresh failed: $($_.Exception.Message)" }
+        try { Show-ComputerRows } catch { Show-Error "Refresh failed: $($_.Exception.Message)" }
     }
 })
 # An error in a timer or a queued UI callback (not a button, which runs through Invoke-Safely) would otherwise

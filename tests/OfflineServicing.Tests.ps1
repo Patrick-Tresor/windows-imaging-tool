@@ -164,6 +164,13 @@ function Test-AlreadyInstalled([string]$Case) {
         [IO.File]::WriteAllText($PackagePath[0], 'leftover')
     }
     $Reinstall = $Case -eq 'reinstall'
+    if ($Case -eq 'cacheBusy') {
+        $other = [IO.File]::Open((Join-Path $store 'servicing.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+        try { & $worker } finally { $other.Dispose() }
+        Assert-Equal ((Get-Content -Raw $LogPath) -match 'Cannot lock the update cache') $true 'a second image cannot use the build cache concurrently'
+        Assert-Equal "$($state.Finds)|$($state.Saves)|$([IO.File]::ReadAllText($ImagePath))" '0|0|original' 'busy cache leaves the image and downloads alone'
+        return
+    }
     & $worker
     $view = Get-BuildStepView (Read-BuildProgress $ProgressFile)
     if ($Case -eq 'reinstall') {
@@ -206,6 +213,7 @@ try {
     Test-ServicingRun 'duplicate' 0
     Test-ServicingRun 'lateFailure' 0
     Test-ServicingRun 'replaced' 0
+    Test-AlreadyInstalled 'cacheBusy'
     Test-AlreadyInstalled 'catalog'
     Test-AlreadyInstalled 'cached'
     Test-AlreadyInstalled 'manual'

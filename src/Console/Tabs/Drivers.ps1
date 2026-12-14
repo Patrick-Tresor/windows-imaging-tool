@@ -122,7 +122,6 @@ $script:driverUpdateCheck = $null
 $script:driverUpdateRoot = ''
 
 function Start-DriverUpdateCheck([object[]]$Rows) {
-    if (-not (Test-ContentRoot $script:root)) { return }
     if ($script:driverUpdateRoot -ne $script:root) {
         Stop-ConsoleCall $script:driverUpdateCheck
         $script:driverUpdateCheck = $null
