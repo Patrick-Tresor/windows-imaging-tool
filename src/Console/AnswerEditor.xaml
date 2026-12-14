@@ -196,7 +196,7 @@
       <DockPanel Visibility="{Binding IsSelected, ElementName=NavTasks, Converter={StaticResource BoolToVisibility}}">
         <StackPanel DockPanel.Dock="Top">
           <TextBlock Style="{StaticResource Title}" Text="Tasks"/>
-          <TextBlock Style="{StaticResource Hint}" Text="Tasks from the Apps and Tasks tab, run in this order. POSTIMAGE: in WinPE once the image and drivers are applied (%OSDRIVE% is the new Windows drive, %DEPLOYROOT% the content root). FIRSTBOOT: on the PC as SYSTEM, after the applications. FIRSTLOGON: when the first user logs on. Arguments are optional. New task opens the task builder."/>
+          <TextBlock Style="{StaticResource Hint}" Text="Tasks from the Apps and Tasks tab, run in this order. After the image: in WinPE once the image and drivers are applied (%OSDRIVE% is the new Windows drive, %DEPLOYROOT% the content root). First boot: on the PC as SYSTEM, after the applications. First sign-in: when the first user signs in. Arguments are optional. New task opens the task builder."/>
         </StackPanel>
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -213,7 +213,7 @@
             <TextBlock DockPanel.Dock="Top" Text="Run order" FontWeight="SemiBold" Margin="0,0,0,6"/>
             <DataGrid x:Name="GridTasks">
               <DataGrid.Columns>
-                <DataGridComboBoxColumn Header="When" SelectedItemBinding="{Binding Phase}" Width="120"/>
+                <DataGridComboBoxColumn Header="When" SelectedValueBinding="{Binding Phase}" SelectedValuePath="Code" DisplayMemberPath="Text" Width="120"/>
                 <DataGridTextColumn Header="Task" Binding="{Binding Task}" IsReadOnly="True" Width="*"/>
                 <DataGridTextColumn Header="Arguments" Binding="{Binding Command}" Width="*"/>
               </DataGrid.Columns>

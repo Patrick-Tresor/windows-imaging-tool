@@ -69,7 +69,7 @@ function Get-AgentComputerRows($CheckIns) {
         # container is not an OU, so there the answer file's OU is used.
         $row.JoinOU = $(if ($ou -match '(?i)^OU=') { $ou } else { '' })
         $row.OperatingSystem = "$($a.os)"
-        $row.Model = (@("$($a.maker)", "$($a.model)") | Where-Object { $_ }) -join ' '
+        $row.Model = (@((ConvertTo-MakerName "$($a.maker)"), "$($a.model)") | Where-Object { $_ }) -join ' '
         $row.LastSeenText = "$($a.LastSeenText)"
         $row
     })

@@ -34,7 +34,8 @@ function Show-TaskEditor {
     # LoadedText: the script text as read, so an unchanged imported file is copied as is and not rewritten.
     $state = @{ Saved = $null; LoadedText = $null }
 
-    $e.CmbPhase.ItemsSource = @('POSTIMAGE', 'FIRSTBOOT', 'FIRSTLOGON')
+    $e.CmbPhase.DisplayMemberPath = 'Text'; $e.CmbPhase.SelectedValuePath = 'Code'
+    $e.CmbPhase.ItemsSource = @(Get-TaskPhaseChoices)
     $templates = @(Get-TaskTemplates)
     Initialize-TemplatePicker -Controls $e -Templates $templates -Note { param($t) "$($t.description). $($t.notes)" }
     $e.TxtName.IsReadOnly = -not $isNew
@@ -42,7 +43,7 @@ function Show-TaskEditor {
         param($d)
         $e.TxtName.Text = $d.name
         $e.TxtDescription.Text = $d.description
-        $e.CmbPhase.SelectedItem = $d.phase
+        $e.CmbPhase.SelectedValue = "$($d.phase)"
         $e.CmbScript.Text = $d.script
         $e.TxtArguments.Text = $d.arguments
         $e.TxtCodes.Text = $d.successCodes -join ', '
@@ -91,7 +92,7 @@ function Show-TaskEditor {
             default      { if ($file) { 'Use a .ps1, .cmd, .bat or .exe file name.' } else { '' } }
         }
         $e.TxtScript.IsEnabled = $type -ne 'exe'
-        $e.TxtPhaseNote.Text = Get-TaskPhaseNote "$($e.CmbPhase.SelectedItem)"
+        $e.TxtPhaseNote.Text = Get-TaskPhaseNote "$($e.CmbPhase.SelectedValue)"
         $e.TxtCommandLine.Text = if ($type) {
             $d = [pscustomobject]@{ script = $file; type = $type; arguments = $e.TxtArguments.Text.Trim() }
             "Runs: $(Get-TaskCommandLine -Definition $d -Folder '<task folder>')"
@@ -137,7 +138,7 @@ function Show-TaskEditor {
             description    = $e.TxtDescription.Text.Trim()
             script         = $e.CmbScript.Text.Trim()
             arguments      = $e.TxtArguments.Text.Trim()
-            phase          = "$($e.CmbPhase.SelectedItem)"
+            phase          = "$($e.CmbPhase.SelectedValue)"
             timeoutMinutes = if ([int]::TryParse($e.TxtTimeout.Text, [ref]$n)) { $n } else { 0 }
             successCodes   = @(ConvertFrom-ListText $e.TxtCodes.Text -Numbers)
             stopOnFailure  = [bool]$e.ChkStop.IsChecked

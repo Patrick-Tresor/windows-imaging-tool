@@ -219,6 +219,20 @@ function Invoke-NativeWithProgress {
     }
 }
 
+function ConvertTo-MakerName {
+    # The short maker name the driver catalog and every screen use: Dell Inc. -> Dell, Hewlett-Packard -> HP,
+    # LENOVO -> Lenovo; any other maker as WMI gives it.
+    param([string]$Manufacturer)
+    $m = "$Manufacturer".Trim()
+    switch -Wildcard ($m) {
+        'Dell*'    { 'Dell' }
+        'HP'       { 'HP' }
+        'Hewlett*' { 'HP' }
+        'LENOVO'   { 'Lenovo' }
+        default    { $m }
+    }
+}
+
 function Get-HardwareIdentity {
     # Returns the values the driver catalog can match on.
     $cs   = Get-CimInstance Win32_ComputerSystem
@@ -228,14 +242,7 @@ function Get-HardwareIdentity {
     try { $sku = (Get-CimInstance -Namespace root\wmi -ClassName MS_SystemInformation -ErrorAction Stop).SystemSKU } catch { }
 
     # Some firmware does not supply all the SMBIOS strings. An absent identifier must not stop deployment.
-    $manufacturer = ([string]$cs.Manufacturer).Trim()
-    $maker = switch -Wildcard ($manufacturer) {
-        'Dell*'            { 'Dell' }
-        'HP' { 'HP' }
-        'Hewlett*'         { 'HP' }
-        'LENOVO'           { 'Lenovo' }
-        default            { $manufacturer }
-    }
+    $maker = ConvertTo-MakerName ([string]$cs.Manufacturer)
 
     $model = ([string]$cs.Model).Trim()
     $machineType = $null
@@ -1288,7 +1295,7 @@ function New-EraseReport {
 
 #endregion
 
-Export-ModuleMember -Function New-ImagingWorkDirectory, Get-WinPEDriverPlan, New-WinPEDriverStaging, Get-WinPEDriverResults, Get-WinPEBuildKey, Get-WinPEBuildCacheDir, Find-WinPEBuildCache, Save-WinPEBuildCache, Get-WinPEPackCopyPlan, Format-ConsoleText, Set-DeployConsole, Test-WinPE, Set-DeployConsoleWindow, Get-NativeProgress, Get-NativeLogLines, Read-SharedText, Get-AddDriverArgs, Get-WinPEDriverInfs, Import-WinPEDrivers, Format-WinPEDriverReport, Write-WinPEDriverReport, Get-DevicesWithoutDriver, Set-DeployLogPath, Write-DeployLog, Invoke-Native, Invoke-NativeWithProgress, Get-HardwareIdentity, Test-UefiBoot, New-DiskpartScript, Find-DriverCatalogMatch, Find-WinPEFallbackPack, Resolve-DriverPack,
+Export-ModuleMember -Function New-ImagingWorkDirectory, Get-WinPEDriverPlan, New-WinPEDriverStaging, Get-WinPEDriverResults, Get-WinPEBuildKey, Get-WinPEBuildCacheDir, Find-WinPEBuildCache, Save-WinPEBuildCache, Get-WinPEPackCopyPlan, Format-ConsoleText, Set-DeployConsole, Test-WinPE, Set-DeployConsoleWindow, Get-NativeProgress, Get-NativeLogLines, Read-SharedText, Get-AddDriverArgs, Get-WinPEDriverInfs, Import-WinPEDrivers, Format-WinPEDriverReport, Write-WinPEDriverReport, Get-DevicesWithoutDriver, Set-DeployLogPath, Write-DeployLog, Invoke-Native, Invoke-NativeWithProgress, ConvertTo-MakerName, Get-HardwareIdentity, Test-UefiBoot, New-DiskpartScript, Find-DriverCatalogMatch, Find-WinPEFallbackPack, Resolve-DriverPack,
     Find-ContentRoot, Mount-NetworkShare, Get-DeployNetworkState, Format-DeployNetwork, Wait-DeployNetwork, Get-NoNetworkMessage, Get-ShareCandidates, Connect-DeployShare, Get-ShareHosts, Get-ShareDomainHost, Get-NetUseErrorCode, Get-JoinCheckResult, Test-JoinAccount, Get-ShareCredential, Get-DiskConversionCommand, Get-OfflineImageState,
     Select-WindowsBootEntry, Get-WindowsBootNextArgs, Set-WindowsBootNext, New-DeployedMarker, Find-UnstartedDeployment,
     Get-EraseScript, Invoke-DiskErase, New-EraseReport, Get-DeployHardwareCheck, Get-ImageAppliedSize, Test-ImageFile

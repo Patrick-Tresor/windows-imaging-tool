@@ -601,12 +601,12 @@ function Get-LibraryRows {
     param([Parameter(Mandatory)][string]$ContentRoot)
     foreach ($r in @(Get-ApplicationList -ContentRoot $ContentRoot)) {
         $r | Add-Member -NotePropertyName Kind -NotePropertyValue 'Application' -PassThru |
-            Add-Member -NotePropertyName Runs -NotePropertyValue 'FIRSTBOOT (app)' -PassThru |
+            Add-Member -NotePropertyName Runs -NotePropertyValue (Get-TaskPhaseText 'FIRSTBOOT') -PassThru |
             Add-Member -NotePropertyName Detail -NotePropertyValue ((@($r.Type, $r.Version) | Where-Object { $_ }) -join ' ') -PassThru
     }
     foreach ($r in @(Get-TaskList -ContentRoot $ContentRoot)) {
         $r | Add-Member -NotePropertyName Kind -NotePropertyValue 'Task' -PassThru |
-            Add-Member -NotePropertyName Runs -NotePropertyValue $r.Phase -PassThru |
+            Add-Member -NotePropertyName Runs -NotePropertyValue (Get-TaskPhaseText $r.Phase) -PassThru |
             Add-Member -NotePropertyName Detail -NotePropertyValue (@($r.Script, $r.Description) | Where-Object { $_ } | Select-Object -First 1) -PassThru
     }
 }

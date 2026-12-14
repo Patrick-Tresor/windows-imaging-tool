@@ -38,6 +38,16 @@ Assert-Equal ($w -join ',') '60,50,50' 'too narrow: every column at its minimum'
 $w = Get-FitColumnWidths -Base 90, 60 -Min 50, 50 -Max 90, 60 -Available 1000
 Assert-Equal ($w -join ',') '90,60' 'only pixel columns: none grows past its XAML width'
 
+# Sized to their text (2026-12-14): a column gets what its longest text needs, even past its XAML width, when all fit.
+$w = Get-FitColumnWidths -Base 200, 120 -Min 60, 50 -Max $inf, 120 -Available 1000 -Need 80, 200
+Assert-Equal ($w -join ',') '800,200' 'text fits: the 120 px Status column gets the 200 its text needs, the * column the rest'
+$w = Get-FitColumnWidths -Base 100, 100, 100 -Min 50, 50, 50 -Max $inf, $inf, $inf -Available 600 -Need 300, 60, 500
+Assert-Equal ($w -join ',') '270,60,270' 'text does not fit: the short column keeps its 60, the long ones share the rest evenly'
+$w = Get-FitColumnWidths -Base 100, 100 -Min 80, 80 -Max $inf, $inf -Available 120 -Need 300, 300
+Assert-Equal ($w -join ',') '80,80' 'not even the minimums fit: every column at its minimum'
+$w = Get-FitColumnWidths -Base 120, 100 -Min 60, 50 -Max 120, $inf -Available 1000 -Need 0, 0
+Assert-Equal ($w[0]) 120 'no text measured yet: sized as before'
+
 $sta = [Threading.Thread]::CurrentThread.GetApartmentState() -eq 'STA'
 if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
     Write-Host 'SKIP layout checks: WPF needs Windows' -ForegroundColor Yellow
@@ -64,7 +74,7 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
     $ui.Controls['GridComputers'].ItemsSource = @([pscustomobject]@{
         Name = 'GWHZLG3'; IpAddress = '10.10.64.51'; OUPath = 'corp.local/Workstations/Montreal/Finance'
         OperatingSystem = 'Windows 11 Enterprise'; LastSeenText = '4 min ago'
-        Agent = 'v1.35 updating, seen 4 min ago'; AgentDetail = ''; Reimage = 'Waiting for the PC to restart into WinPE'; Model = 'Dell Inc. Latitude 5521'
+        Agent = 'v1.35 updating'; AgentDetail = ''; Reimage = 'Waiting for the PC to restart into WinPE'; Model = 'Dell Latitude 5521'
     })
     $ui.Controls['GridDash'].ItemsSource = @([pscustomobject]@{
         ComputerName = 'GWHZLG3'; Model = 'Latitude 5521'; Serial = 'GWHZLG3'; IpAddress = '10.10.64.51'; LastSeenText = '1 min ago'
@@ -160,13 +170,14 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
             $ui = $preview.Controls
             Update-UsbMode
             Assert-Equal $ui.BtnBuild.IsEnabled $false 'the USB action requires a selected disk'
-            $ui.CmbUsb.ItemsSource = @([pscustomobject]@{ Label = 'USB fixture'; Ours = $false }, [pscustomobject]@{ Label = 'Existing fixture'; Ours = $true })
+            $ui.CmbUsb.ItemsSource = @([pscustomobject]@{ Label = 'USB fixture'; Number = 2; Ours = $false }, [pscustomobject]@{ Label = 'Existing fixture'; Number = 3; Ours = $true })
             $ui.CmbUsb.SelectedIndex = 0
             Update-UsbMode
-            Assert-Equal "$($ui.BtnBuild.Content)|$($ui.TxtUsbMode.Text)" 'Erase and build...|USB fixture will be erased before building.' 'the footer names an erased USB before the operator acts'
+            Assert-Equal "$($ui.BtnBuild.Content)|$($ui.TxtUsbMode.Text)" 'Erase and build...|Disk 2 will be erased' 'the title band names an erased USB before the operator acts'
+            Assert-Equal ("$($ui.TxtUsbMode.ToolTip)" -like 'USB fixture: everything on it is erased*') $true 'and the tooltip names the stick'
             $ui.CmbUsb.SelectedIndex = 1
             Update-UsbMode
-            Assert-Equal "$($ui.BtnBuild.Content)|$($ui.TxtUsbMode.Text)" 'Update USB|Existing fixture will be updated in place.' 'the footer identifies updates in place'
+            Assert-Equal "$($ui.BtnBuild.Content)|$($ui.TxtUsbMode.Text)" 'Update USB|Disk 3 will be updated' 'the title band identifies updates in place'
         } finally { $ui = $preview }
 
         # Rows arriving after the grid is on screen bring its vertical scroll bar, which narrows the room and runs

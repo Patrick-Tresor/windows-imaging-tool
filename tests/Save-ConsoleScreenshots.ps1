@@ -35,15 +35,15 @@ $c['GridDrivers'].ItemsSource = @(
     [pscustomobject]@{ Maker = 'HP'; Model = 'EliteBook 840 G9'; Sku = '896D'; MachineType = ''; ModelPattern = 'HP EliteBook 840 G9*'; Path = 'HP\EliteBook 840 G9'; Status = '' })
 $c['GridLibrary'].ItemsSource = @(
     [pscustomobject]@{ Name = '7-Zip'; Kind = 'Application'; Runs = 'First boot'; Detail = 'Downloads from 7-zip.org'; For = 'All PCs'; UsedBy = 'Windows 11 Finance'; Status = 'Ready' }
-    [pscustomobject]@{ Name = 'Set power plan'; Kind = 'Task'; Runs = 'FIRSTBOOT'; Detail = 'set_power_config.ps1'; For = 'Laptops'; UsedBy = 'Windows 11 Lab'; Status = 'Ready (no detection)' })
+    [pscustomobject]@{ Name = 'Set power plan'; Kind = 'Task'; Runs = 'First boot'; Detail = 'set_power_config.ps1'; For = 'Laptops'; UsedBy = 'Windows 11 Lab'; Status = 'Ready (no detection)' })
 $c['GridAnswers'].ItemsSource = @(
     [pscustomobject]@{ Name = 'Windows 11 Finance'; Mode = 'Domain'; Image = 'Win11-24H2-Base.wim'; Apps = 4; Joins = 'corp.local/Finance'; Status = 'Ready' }
     [pscustomobject]@{ Name = 'Windows 11 Lab'; Mode = 'Workgroup'; Image = 'Win11-24H2-Base.wim'; Apps = 2; Joins = 'LAB'; Status = 'Ready' })
 $c['GridComputers'].ItemsSource = @(
     [pscustomobject]@{ Name = 'GWHZLG3'; IpAddress = '10.10.64.51'; OUPath = 'corp.local/Workstations/Finance'; OperatingSystem = 'Windows 11 Enterprise'; LastSeenText = '2 min ago'
-        Agent = 'v1.71, seen 2 min ago'; AgentDetail = ''; Health = 'OK, battery 92%'; HealthWarn = $false; Reimage = ''; Model = 'Dell Inc. Latitude 5521' }
+        Agent = 'v1.71'; AgentDetail = ''; Health = 'OK, battery 92%'; HealthWarn = $false; Reimage = ''; Model = 'Dell Latitude 5521' }
     [pscustomobject]@{ Name = 'DPF5VT945'; IpAddress = '10.10.64.77'; OUPath = 'corp.local/Workstations/Lab'; OperatingSystem = 'Windows 10 Pro'; LastSeenText = 'Yesterday 16:40'
-        Agent = 'v1.71, off (seen yesterday 16:40)'; AgentDetail = ''; Health = 'C: 6 GB free, updates behind'; HealthWarn = $true; Reimage = ''; Model = 'HP EliteBook 840 G8' })
+        Agent = 'v1.71, off'; AgentDetail = ''; Health = 'C: 6 GB free, updates behind'; HealthWarn = $true; Reimage = ''; Model = 'HP EliteBook 840 G8' })
 $c['GridDash'].ItemsSource = @(
     [pscustomobject]@{ ComputerName = 'GWHZLG3'; Model = 'Latitude 5521'; IpAddress = '10.10.64.51'; LastSeenText = '1 min ago'; State = 'Running'; Percent = 40; ProgressValue = [double]40; StatusText = 'Applying the image'; StatusTip = ''; Result = ''; ResultText = ''; ResultState = ''; Started = [datetime]'2026-12-04 10:00'; Duration = '12 min' }
     [pscustomobject]@{ ComputerName = 'ELB-017'; Model = 'EliteBook 840 G9'; IpAddress = '10.10.64.78'; LastSeenText = '3 min ago'; State = 'Not ready'; Percent = 100; StatusText = 'Not ready'; Result = 'Not ready: VPN client failed'; ResultState = 'NotReady'; Started = [datetime]'2026-12-04 09:10'; Duration = '36 min' }
@@ -56,6 +56,8 @@ $c['TxtDashVerdict'].Text = 'ELB-017 (EliteBook 840 G9) - Not ready: VPN client 
 $c['TxtDashInfo'].Text = 'Template Windows 11 Finance    Checked 2026-12-04 09:46'
 $c['PnlDashDetails'].Visibility = 'Visible'
 $c['DashDetailsSplitter'].Visibility = 'Visible'
+$c['DashListRow'].Height = [Windows.GridLength]::Auto   # as Set-DashDetailsShown: details right under the list
+$c['GridDash'].MaxHeight = 400
 $c['DashDetailsRow'].Height = [Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)
 $c['DashDetailsRow'].MinHeight = 90
 $c['BtnDashOpenLog'].IsEnabled = $true
@@ -68,7 +70,7 @@ $c['CmbUsb'].ItemsSource = @([pscustomobject]@{ Label = 'Disk 2: Kingston DataTr
 $c['LstMediaAnswers'].ItemsSource = @([pscustomobject]@{ Label = 'Windows 11 Finance (Win11-24H2-Base.wim)' }, [pscustomobject]@{ Label = 'Windows 11 Lab (Win11-24H2-Base.wim)' })
 $c['LstMediaPacks'].ItemsSource = @([pscustomobject]@{ Label = 'Dell Latitude 5521' }, [pscustomobject]@{ Label = 'Lenovo ThinkPad T14 Gen 6' })
 # The ADK is installed: its bar stays hidden (it shows only when something is missing).
-$c['TxtUsbMode'].Text = 'Disk 2: Kingston DataTraveler 3.0 (57.7 GB) will be erased before building.'
+$c['TxtUsbMode'].Text = 'Disk 2 will be erased'
 $c['TxtUsbMode'].Foreground = $win.FindResource('WarningBrush')
 $c['BtnBuild'].Content = 'Erase and build...'
 $c['BtnBuild'].IsEnabled = $true
@@ -93,7 +95,7 @@ Set-Variable -Name RowDetails -Scope Script -Value $global:RowDetails
     @{ Header = 'Update pack'; Click = { } }
     @{ Separator = $true }
     @{ Header = 'Remove row'; Click = { } }))
-Add-RowDetails -DataGrid $c['GridDrivers'] -Panel $c['PnlDriverDetails'] -Keep 'Maker', 'Model', 'Status' -Title { param($r) "$($r.Maker) $($r.Model)".Trim() }
+Add-RowDetails -DataGrid $c['GridDrivers'] -Panel $c['PnlDriverDetails'] -Keep 'Maker', 'Model', 'Status' -Title { param($r) "$($r.Maker) $($r.Model)".Trim() } -Skip 'Model'
 # Columns empty in every row hide (driver Status, Computers Reimage), as in the console.
 Import-ConsoleFunctions 'Common/Helpers.ps1' 'Get-ColumnValuePath', 'Update-EmptyColumns'
 Set-Variable -Name EmptyColumnRules -Scope Script -Value @{ GridDrivers = @('Status'); GridComputers = @('Reimage') }
@@ -124,7 +126,7 @@ $c['TxtHomeNextTitle'].Text = 'Next step: update the USB stick'
 $c['TxtHomeNextDetail'].Text = 'Updating copies only what changed.'
 $c['BtnHomeNext'].Content = 'Update the stick'
 $c['BtnHomeNext2'].Content = 'Media'; $c['BtnHomeNext2'].Visibility = 'Visible'
-$c['LstHomeCounts'].ItemsSource = @(foreach ($p in @(('Images', 2), ('Driver packs', 3), ('Apps', 12), ('Tasks', 7), ('Templates', 2))) { [pscustomobject]@{ Label = $p[0]; Count = "$($p[1])"; Tone = '' } })
+$c['LstHomeCounts'].ItemsSource = @(foreach ($p in @(('Images', 2), ('Drivers', 3), ('Apps', 12), ('Tasks', 7), ('Templates', 2))) { [pscustomobject]@{ Label = $p[0]; Count = "$($p[1])"; Tone = '' } })
 $c['LstHomeDeployCounts'].ItemsSource = @(
     [pscustomobject]@{ Label = 'Deploying'; Count = '1'; Tone = 'Accent' }
     [pscustomobject]@{ Label = 'Succeeded'; Count = '14'; Tone = 'Success' }
@@ -237,7 +239,7 @@ try {
         }
     })
     $timer.Start()
-    $hw = [pscustomobject]@{ Maker = 'Dell Inc.'; Model = 'Latitude 5521'; Serial = 'GWHZLG3'; Sku = '0A67' }
+    $hw = [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5521'; Serial = 'GWHZLG3'; Sku = '0A67' }
     $disk = [pscustomobject]@{ Number = 0; FriendlyName = 'NVMe PC SN730 512GB'; Size = 512GB; BusType = 'NVMe' }
     [void](Show-DeployWizard -Hardware $hw -AnswerFiles @('Windows 11 Finance', 'Windows 11 Lab') -Default 'Windows 11 Finance' -Disks @($disk) `
         -ReadAnswer { param($Name) throw 'preview' } -PreparePlan { param($Answer) })

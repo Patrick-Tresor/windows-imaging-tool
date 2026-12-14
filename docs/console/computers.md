@@ -29,7 +29,7 @@ on the ones you pick, with nobody at the PCs.
    **Search name or IP** box over it shows only the PCs whose name, IP address or any other column contains
    what you type. Each row shows the IP address its agent reported, the OU it is in (read by the agent on the PC),
    Windows version, model, when its agent last checked in, the agent and its health. The **Agent** column says
-   what each PC's agent last reported, for example **v1.35, seen 2 min ago**
+   the agent's version, for example **v1.35** (when it last checked in is in **Last seen**)
    (**updating** while the console sends it the new agent, **old** when it needs
    **Reinstall agent** once, or **off** after three missed check-ins plus a 30-second grace period).
 2. Once: set **Network share** on the Deploy Settings tab. **Reimage...** builds
@@ -97,7 +97,7 @@ the share, written as the computer account, like first boot's status.
   signed in, free space on C:, and about every 6 hours the disk and battery health and the last Windows
   update (the **Health** column), plus its installed programs in
   `Status\Agents\Programs\<serial>.json` (for **Installed apps**). The Computers tab's **Agent** column says its
-  version and when it last checked in (point at it for the details), and the IP column the agent's address. The Dashboard's **Last seen** column shows the same for each
+  version and **Last seen** when it last checked in (point at Agent for the details), and the IP column the agent's address. The Dashboard's **Last seen** column shows the same for each
   deployment, and a line above its list names the agents that have not checked
   in for over a day (up to two weeks): those PCs are off or their agent stopped.
 - **Updates**: the **Agent** column on the Computers tab says **updating** or
@@ -109,8 +109,8 @@ the share, written as the computer account, like first boot's status.
   agent installs again the applications that failed at first boot.
 - **Install an app, run a task, restart, rename**: right-click a PC whose agent is checking in, **On the PC**. **Install an app...**
   sends the pack you pick as a signed job, installed as first boot does. **Run a task...** sends a task from the
-  task library the same way; the agent runs it now as SYSTEM with its timeout and success codes (a FIRSTLOGON
-  task too, so not as the user; a POSTIMAGE task asks first, as it was made for WinPE). Its output goes to
+  task library the same way; the agent runs it now as SYSTEM with its timeout and success codes (a First sign-in
+  task too, so not as the user; an After the image task asks first, as it was made for WinPE). Its output goes to
   `C:\ProgramData\ImagingTool\Agent\Logs\Task-<name>.log` and the result to the Agent column. **Restart...** restarts it after
   2 minutes, with a notice to whoever is signed in. **Rename...** (the serial number is suggested) renames it
   and restarts it. A domain may refuse a rename made by the PC itself: the row then says why.

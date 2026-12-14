@@ -102,6 +102,7 @@ Import-Module (Join-Path $srcDir 'ImageVersions.psm1') -Force
 Import-Module (Join-Path $srcDir 'AdkCheck.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'DriverPacks.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'DriverReport.psm1') -Force
+Import-Module (Join-Path $srcDir 'DeployCommon.psm1') -Function ConvertTo-MakerName   # Computers tab: Dell, not Dell Inc.
 Import-Module (Join-Path $srcDir 'DeployStatus.psm1') -Force
 Import-Module (Join-Path $srcDir 'AppPack.psm1') -Force
 Import-Module (Join-Path $srcDir 'TaskPack.psm1') -Force
