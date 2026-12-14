@@ -1,4 +1,4 @@
-# Work shown in the row it is about instead of the Progress window (Patrick, 2026-11-27: show the entry, and in front
+# Work shown in the row it is about instead of the Progress window (show the entry, and in front
 # of it that it is downloading; then the same on every page that opened the Progress window, except the USB stick
 # and network boot builds, which keep their step list there). Dot-sourced by ImagingConsole.ps1 after
 # BuildProgress.ps1.
@@ -9,7 +9,7 @@
 # The job runs and is read as before (Start-ConsoleJob, Show-BuildProgress -NoWindow); a job that worked lets go
 # 5 s after it ends and the page reloads; a failed one keeps its message on the row until Clear the message (right-
 # click), and What happened (right-click) has the details.
-# The image cards show it as a progress panel (Patrick, 2026-12-12: "a well-made progress bar"): the step, Step N of
+# The image cards show it as a progress panel: the step, Step N of
 # M, the whole job's percent, what DISM is on and the time left, in an ImagingTool.CardProgress on each row (Progress)
 # that changes in place, so the bar's motion never restarts.
 
@@ -152,7 +152,7 @@ function Set-CardProgress {
     param([Parameter(Mandatory)]$Row, $Values)
     $p = $Row.PSObject.Properties['Progress']
     # ::new(), not New-Object: New-Object's object is wrapped in a PSObject, which the card's binding reads once and
-    # never hears change (the card showed nothing while an update ran, 2026-12-13).
+    # never hears change (the card showed nothing while an update ran).
     if (-not $p -or -not ($p.Value -is [ImagingTool.CardProgress])) { $Row | Add-Member -NotePropertyName Progress -NotePropertyValue ([ImagingTool.CardProgress]::new()) -Force }
     $card = $Row.Progress
     if (-not $Values) { $Values = Get-CardProgressValues -State $null }
@@ -266,7 +266,7 @@ function Update-ComputerRowJobs {
     # (<Column>Shown is what was written, so a refreshed value is seen as the new base).
     $g = $script:ui.GridComputers
     # No Reinstall agent or Reimage running and none shown: nothing to write (saves a look per row and column on every
-    # refresh, Patrick 2026-12-01: the Computers tab was slow with many PCs).
+    # refresh: the Computers tab was slow with many PCs).
     $anyJob = @($script:WindowlessJobs | Where-Object { $_.RowTarget -and $_.RowTarget.Grid -eq 'computers' }).Count -gt 0
     if (-not $anyJob -and -not $script:computerRowJobsShown) { return }
     $changed = $false
@@ -368,7 +368,7 @@ function Add-RowMenuItem {
     # (Computers tab: On the PC, Look up); -Parent is the menu item they go under.
     param([Parameter(Mandatory)]$Menu, [Parameter(Mandatory)]$Item, $Parent)
     # Not "$into = if (...) { ...Items }": an if statement unrolls a collection, so an empty menu gave $null and the
-    # console stopped at start (2026-12-01, "Impossible d'appeler une methode dans une expression Null").
+    # console stopped at start ("Impossible d'appeler une methode dans une expression Null").
     $into = $Menu.Items
     if ($Parent) { $into = $Parent.Items }
     if ($Item.Separator) { [void]$into.Add((New-Object Windows.Controls.Separator)); return }

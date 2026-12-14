@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Lists what changed between an earlier version of an image and the current one: Windows build, updates, Store apps
-    and installed programs (Patrick, 2026-12-01).
+    and installed programs.
 .DESCRIPTION
     Runs on the admin PC, hidden, from Images > Versions > Compare with current, with its steps in the image's row.
     Each image is mounted read-only once (a few minutes); what it holds is kept as <image>.inventory.json next to it, so

@@ -8,7 +8,7 @@
 
     A FIRSTLOGON task runs after first boot (its apps and FIRSTBOOT tasks), which it may need. It waits for first boot
     at most -WaitSeconds (2 hours); when first boot still has not finished then, the task is NOT run: its log says
-    Failed and why, and it exits 1 (2026-12-13 list, item 12). Running it anyway could act on a PC first boot left
+    Failed and why, and it exits 1. Running it anyway could act on a PC first boot left
     half done.
 #>
 param([Parameter(Mandatory)][int]$Index, [switch]$AfterFirstBoot, [int]$WaitSeconds = 7200)

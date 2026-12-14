@@ -73,7 +73,7 @@ Add-RowJobMenu -DataGrid $ui.GridImages -Grid 'images' -FallbackLog {
     @{ Header = 'Remove lock...'; Click = { Remove-SelectedImageLock }; When = { param($row) [bool]"$($row.LockText)" -and (Test-ImageActionReady $row) } }
 )
 # Right-click a column header to show or hide columns; Editions starts hidden (Updated stays: it turns orange when
-# the image is over 45 days behind). The choice is kept by header, so the shorter headers (2026-12-14) start again
+# the image is over 45 days behind). The choice is kept by header, so the shorter headers start again
 # from the default under a new key.
 Add-ColumnChooser -DataGrid $ui.GridImages -Key 'imageList' -DefaultHidden 'Editions'
 $ui.GridImages.Add_MouseDoubleClick({
@@ -93,7 +93,7 @@ $ui.GridImages.Add_IsVisibleChanged({
     if ($sender.IsVisible) { $sender.Items.Refresh() }
 })
 
-# The image cards (round 4 "top menu" layout, 2026-12-12): each card's buttons act on its image, right-click opens the
+# The image cards: each card's buttons act on its image, right-click opens the
 # image's menu, double-click opens Versions. The cards show GridImages' rows and share its selection.
 function Open-ImageMenu($Target) {
     $m = $ui.GridImages.ContextMenu

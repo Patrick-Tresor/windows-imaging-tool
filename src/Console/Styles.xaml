@@ -76,7 +76,7 @@
             <Trigger Property="IsEnabled" Value="False">
               <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
             </Trigger>
-            <!-- Motion (2026-12-12): the button gives a little while pressed, and springs back. -->
+            <!-- Motion: the button gives a little while pressed, and springs back. -->
             <Trigger Property="IsPressed" Value="True">
               <Trigger.EnterActions>
                 <BeginStoryboard>
@@ -588,7 +588,7 @@
     </Setter>
   </Style>
 
-  <!-- Main window pages: the TabControl only shows the selected page, straight on the window (2026-12-12: no page card, so lists and sections are the only cards); its tab headers are
+  <!-- Main window pages: the TabControl only shows the selected page, straight on the window (no page card, so lists and sections are the only cards); its tab headers are
        hidden (MainWindow's TabItem style) because the side bar's SideNav list picks the page. -->
   <Style x:Key="PageTabs" TargetType="TabControl">
     <Setter Property="Background" Value="Transparent"/>
@@ -610,7 +610,7 @@
     </Setter>
   </Style>
 
-  <!-- The main window's dark top menu (round 4, 2026-12-12): the pages side by side, a thin rule before each group
+  <!-- The main window's dark top menu: the pages side by side, a thin rule before each group
        (its first TabItem's help text: Prepare, Deploy, Settings), the open page lit with an accent line under it. -->
   <Style x:Key="TopNav" TargetType="ListBox">
     <Setter Property="Background" Value="Transparent"/>
@@ -908,7 +908,7 @@
     <Setter Property="Margin" Value="0,0,0,16"/>
   </Style>
   <!-- The small (i) beside a page's title: pointing at it explains the page (ToolTip), so no how-to line sits under the
-       title (2026-12-13 cleanup). -->
+       title. -->
   <Style x:Key="TitleInfo" TargetType="TextBlock">
     <Setter Property="Text" Value="&#xE946;"/>
     <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
@@ -1099,7 +1099,7 @@
     </DataTemplate.Triggers>
   </DataTemplate>
 
-  <!-- 2026-12-12 layout round 3 (Home page, details panels, top bar). -->
+  <!-- Home page, details panels, top bar. -->
   <!-- A text-only accent button: the "Open dashboard" and "Images" links on Home. -->
   <Style x:Key="LinkButton" TargetType="Button">
     <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
@@ -1213,7 +1213,7 @@
     <Setter Property="Margin" Value="16,0,0,0"/>
     <Setter Property="Visibility" Value="Collapsed"/>
   </Style>
-  <!-- A page's title band (round 4 "top menu" layout, 2026-12-12): white, under the top menu, with the page's title,
+  <!-- A page's title band: white, under the top menu, with the page's title,
      its one-line help and its main button; the page itself sits under it on the window colour. -->
   <Style x:Key="PageHeader" TargetType="Border">
     <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>

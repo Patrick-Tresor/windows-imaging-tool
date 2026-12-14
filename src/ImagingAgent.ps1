@@ -25,8 +25,8 @@ $log = "$env:WINDIR\Temp\ImagingAgent.log"
 Import-Module ([IO.Path]::Combine($dir, 'ScriptLog.psm1')) -Force
 # -Once (run by hand) shows each line on the screen too: the agent otherwise only writes its log.
 function Write-Log([string]$Message) { Write-ScriptLog -Path $log -Message $Message; if ($Once) { Write-Host $Message } }
-# An error that stops the script before the main loop is logged too: D2J14HL3's agent started from its task and
-# left no line at all.
+# An error that stops the script before the main loop is logged too: an agent that stopped there used to
+# leave no line at all.
 trap { Write-Log "The agent stopped while starting: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; exit 1 }
 # The log stays small: over 1 MB, the older half goes.
 try {
@@ -60,7 +60,7 @@ if (-not $owned) {
 Write-Log "Agent starting: PowerShell $($PSVersionTable.PSVersion) as $([Security.Principal.WindowsIdentity]::GetCurrent().Name)"
 
 # RemoteReimage.psm1 here too, not only inside ImagingAgent.psm1: a module's own imports stay inside it, so this
-# script could not see Invoke-LocalDiskBoot (GWHZLG3's reimage job: "Invoke-LocalDiskBoot is not recognized").
+# script could not see Invoke-LocalDiskBoot (a reimage job failed with "Invoke-LocalDiskBoot is not recognized").
 # DeployStatus.psm1 the same way, before ImagingAgent.psm1 (which then reuses it): Update-LocalDeployResult.
 # AppPack.psm1: install apps jobs run the same app pack code first boot runs (Invoke-AppReinstall).
 # PcHealth.psm1: the Health column (Get-PcHealth, Get-PatchLevel).
@@ -78,8 +78,7 @@ catch { Write-Log "Could not read ${configPath}: $($_.Exception.Message). The ag
 $statusFolder = "$($config.statusFolder)"
 $keys = @($config.publicKeys | Where-Object { $_ })
 $installId = if ($config.PSObject.Properties['installId']) { "$($config.installId)" }
-# Seconds between check-ins. An agent.json from before (checkInMinutes, 5) is not read: an agent the console
-# updates checks in every 30 s from then on, so the console shows it close to real time.
+# Seconds between check-ins (30 by default), so the console shows the PC close to real time.
 $every = if ($config.PSObject.Properties['checkInSeconds'] -and $config.checkInSeconds) { [Math]::Max(10, [int]$config.checkInSeconds) } else { 30 }
 
 # This install's id: new after every deploy, so a job signed for this PC before it was reimaged is never taken.
@@ -99,13 +98,13 @@ function Get-Identity {
     $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
     $prod = Get-CimInstance Win32_ComputerSystemProduct -ErrorAction SilentlyContinue
     # PEFirmwareType is only there in WinPE: in Windows the loader it started from says it (winload.efi = UEFI).
-    # Reading PEFirmwareType alone made GWHZLG3 (UEFI) report legacy BIOS and refuse the reimage.
-    $fw = 'Unknown'; $from = ''
+    # Reading PEFirmwareType alone made a UEFI laptop report legacy BIOS and refuse the reimage.
+    $fw = 'Unknown'
     $bcd = "$(& bcdedit.exe /enum '{current}' 2>$null)"
-    if ($bcd -match 'winload\.efi') { $fw = 'UEFI'; $from = 'bcdedit' } elseif ($bcd -match 'winload\.exe') { $fw = 'Legacy'; $from = 'bcdedit' }
-    else { try { $null = Confirm-SecureBootUEFI -ErrorAction Stop; $fw = 'UEFI'; $from = 'secureboot' } catch { } }
+    if ($bcd -match 'winload\.efi') { $fw = 'UEFI' } elseif ($bcd -match 'winload\.exe') { $fw = 'Legacy' }
+    else { try { $null = Confirm-SecureBootUEFI -ErrorAction Stop; $fw = 'UEFI' } catch { } }
     [pscustomobject]@{ serial = "$($bios.SerialNumber)".Trim(); uuid = "$($prod.UUID)".Trim(); maker = "$($cs.Manufacturer)".Trim(); model = "$($cs.Model)".Trim()
-        firmware = $fw; firmwareFrom = $from; domain = "$($cs.Domain)"; partOfDomain = [bool]$cs.PartOfDomain; user = "$($cs.UserName)" }
+        firmware = $fw; domain = "$($cs.Domain)"; partOfDomain = [bool]$cs.PartOfDomain; user = "$($cs.UserName)" }
 }
 
 function Get-Network {
@@ -113,7 +112,7 @@ function Get-Network {
     $nics = @(Get-CimInstance Win32_NetworkAdapterConfiguration -Filter 'IPEnabled = True' -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress })
     $nics = @($nics | Sort-Object { if ($_.DefaultIPGateway) { 0 } else { 1 } }, InterfaceIndex)
     # Wired: a cable (or dock) is connected. WinPE has no Wi-Fi, so a reimage of a PC on Wi-Fi only can't reach the
-    # share from WinPE (GWHZLG3: "System error 53" in WinPE). $null when Windows can't say.
+    # share from WinPE ("System error 53" in WinPE). $null when Windows can't say.
     $wired = $null
     try {
         $up = @(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object { "$($_.Status)" -eq 'Up' })
@@ -175,7 +174,7 @@ function Send-CheckIn {
     }
     try {
         Save-AgentCheckIn -StatusFolder $statusFolder -Record $record
-        # The first one is logged: a check-in that works said nothing, so D2J14HL3's log looked like it never did.
+        # The first one is logged: a check-in that works said nothing, so the log looked like it never did.
         if (-not $script:checkedIn) {
             Write-Log "Checked in to $(Get-AgentFolder $statusFolder) as $($record.serial).json"
             $state | Add-Member -NotePropertyName lastCheckIn -NotePropertyValue ([pscustomobject]@{
@@ -213,7 +212,7 @@ function Copy-JobPayload($Job, [string]$JobDir, [string]$Part, [string]$Destinat
 }
 
 function Invoke-RestartJob($Job) {
-    # Computers tab: Restart... and Rename... (Patrick, 2026-12-01). Rename takes the new name now (Windows uses it
+    # Computers tab: Restart... and Rename...; Rename takes the new name now (Windows uses it
     # after the restart); in a domain the computer account renames itself, which the domain may refuse: the job then
     # fails with Windows' reason and nothing changes.
     $delay = [Math]::Max(0, [int]$Job.delaySeconds)

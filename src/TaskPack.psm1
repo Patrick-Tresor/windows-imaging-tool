@@ -223,7 +223,7 @@ function Get-LogonTaskCommand {
     # The FirstLogonCommands line for the FIRSTLOGON task at $Index in logon-tasks.json. Run-LogonTask.ps1
     # runs it with its timeout and success codes and logs it, like FirstBoot.ps1 does for FIRSTBOOT tasks.
     # conhost --headless gives PowerShell a console with no window: -WindowStyle Hidden alone still flashes an empty
-    # "Windows PowerShell" window on the user's desktop until PowerShell has started (Patrick, 2026-11-22).
+    # "Windows PowerShell" window on the user's desktop until PowerShell has started.
     param([Parameter(Mandatory)][int]$Index)
     "conhost.exe --headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script:LogonTaskDir\Run-LogonTask.ps1`" -Index $Index"
 }
@@ -268,8 +268,7 @@ function Invoke-TaskPack {
 
 function Get-TaskTemplates {
     # config\task-templates.json: ready-made scripts for common jobs, to start a new task from.
-    param([string]$Path)
-    Get-PackTemplates -File 'task-templates.json' -Path $Path
+    Get-PackTemplates -File 'task-templates.json'
 }
 
 function New-TaskFromTemplate {

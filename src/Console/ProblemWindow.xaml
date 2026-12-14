@@ -3,7 +3,7 @@
         Title="What happened" Width="760" Height="600" MinWidth="480" MinHeight="320"
         WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" FontSize="13" Background="{DynamicResource WindowBrush}" Foreground="{DynamicResource TextBrush}">
   <!-- What a log says went wrong, in plain words: one card per problem with why and what to do, the log lines
-       folded under it (Patrick, 2026-12-13: show the problem instead of opening the log). Filled by
+       folded under it (show the problem instead of opening the log). Filled by
        Show-ProblemWindow in ProblemWindow.ps1 from Get-LogProblems (src\LogProblems.psm1). -->
   <Window.Resources>
     <DataTemplate x:Key="ProblemTemplate">

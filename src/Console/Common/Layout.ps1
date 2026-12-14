@@ -1,7 +1,7 @@
-# Admin console, the 2026-12-12 layout (dot-sourced into ImagingConsole.ps1 after the tabs, so it shares their scope):
-# the details panel right of a list that shows the selected row. The pages are in a top menu since round 4 (no side bar).
+# Admin console layout (dot-sourced into ImagingConsole.ps1 after the tabs, so it shares their scope): the details
+# panel right of a list that shows the selected row. The pages are in a top menu (no side bar).
 
-#region Motion: a page or a details panel glides into place (2026-12-12, Patrick "more interactive")
+#region Motion: a page or a details panel glides into place
 
 function Start-SlideIn($Element, [double]$FromX = 0, [double]$FromY = 0, [double]$Seconds = 0.2) {
     # Fades the element in from a few pixels away. Its own values stay as they are: the animations stop at the end

@@ -1,5 +1,5 @@
 # What is inside a captured image (Windows build, updates, Store apps, installed programs), and what changed between
-# two versions of it (Patrick, 2026-12-01: Images > Versions > Compare with current). PowerShell 5.1 compatible.
+# two versions of it (Images > Versions > Compare with current). PowerShell 5.1 compatible.
 #
 # Reading an image mounts it read-only (Compare-ImageVersions.ps1); the inventory is then kept next to the image file
 # as <image>.inventory.json, keyed by the file's size and date, so each version is mounted once.

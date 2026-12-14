@@ -1,6 +1,5 @@
-# Reads a log and tells what went wrong in plain words, so nobody has to open the log in Notepad (Patrick,
-# 2026-12-13: "instead of always opening the log, show a GUI version of the problem"). Used by the console's
-# What happened window (src\Console\ProblemWindow.ps1) and by WinPE's What happened button (DeployProgress.psm1).
+# Reads a log and tells what went wrong in plain words, so nobody has to open the log in Notepad. Used by the
+# console's What happened window (src\Console\ProblemWindow.ps1) and by WinPE's What happened button (DeployProgress.psm1).
 # Knows the log formats of this tool: Write-DeployLog ("2026-12-13 10:00:00 [ERROR] ..."), Write-ScriptLog
 # ("2026-12-13 10:00:00 ..." with FAILED / WARNING: in the text) and PowerShell transcripts of the console's jobs
 # ("WARNING: ...", "ERROR: ...", "PS>TerminatingError(...): ..."). PowerShell 5.1 compatible, no WPF.
@@ -214,7 +213,7 @@ function Get-LogProblems {
     #>
     param([string]$Path, [string[]]$Lines, [switch]$Failed, [string]$FailedStep, [string]$ErrorMessage,
         [string]$Noun = 'job', [int]$MaxProblems = 12, [int]$ContextLines = 6,
-        # The job still runs: no "went fine" before it ended (Patrick, 2026-12-13: an update at 96% said it went fine).
+        # The job still runs: no "went fine" before it ended (an update at 96% said it went fine).
         [switch]$Running)
     if (-not $PSBoundParameters.ContainsKey('Lines')) { $Lines = Read-LogLines -Path $Path }
     $all = @($Lines | ForEach-Object { "$_" })

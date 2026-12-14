@@ -23,7 +23,7 @@
     .\New-DeploymentMedia.ps1 -Target Usb -UsbDiskNumber 2 -ContentSource D:\DeployShare -UpdateOnly
     Updates a stick built earlier without erasing it: new WinPE, and only the content files that changed.
 .EXAMPLE
-    .\New-DeploymentMedia.ps1 -Target Usb -UsbDiskNumber 2 -ContentFromShare -SettingsPath \\IMAGER\Imager\config\deploy-settings.json -WinPEPasswordFile C:\Temp\pe.txt
+    .\New-DeploymentMedia.ps1 -Target Usb -UsbDiskNumber 2 -ContentFromShare -SettingsPath \\server\Deploy\config\deploy-settings.json -WinPEPasswordFile C:\Temp\pe.txt
     A WinPE-only stick: no images, drivers or apps on it. At deploy WinPE maps the share in the settings and shows
     every answer file there, like the network boot image. Needs a network cable at deploy; quick to build anywhere.
 .EXAMPLE

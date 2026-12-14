@@ -1,5 +1,5 @@
 # Driver packs as one file each on the USB stick. A model's driver pack is thousands of small files (.inf, .sys,
-# .cat), and a USB stick writes small files far slower than one big file: Patrick's stick copied 12 GB of drivers
+# .cat), and a USB stick writes small files far slower than one big file: one stick copied 12 GB of drivers
 # (4,573 files) at a few MB/s. The build packs each catalog driver folder into one .wim (Windows' own archive
 # format, which DISM in WinPE unpacks without any extra tool), cached on the console PC so it is packed only once;
 # the deploy unpacks the chosen pack onto the new Windows partition and adds the drivers from there.

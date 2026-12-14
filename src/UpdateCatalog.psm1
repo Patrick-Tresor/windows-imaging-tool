@@ -173,13 +173,13 @@ function Select-ManualUpdatePackages {
         catalog's bundle. A Windows cumulative update (windows1x.0-kb...-x64*.msu, checkpoint KB5043080 included) or an
         exact copy of a file the catalog downloaded (same name and same SHA-256) is left out: the catalog's newest update
         replaces it, and DISM refuses a second one (Get-CheckpointPlan). Such a file is usually left over from an earlier
-        update that failed (2026-12-13 review). Name and size alone are not enough: two different files can share both
-        (2026-12-13 list, item 3). Servicing stack, .NET and other packages are kept.
+        update that failed. Name and size alone are not enough: two different files can share both.
+        Servicing stack, .NET and other packages are kept.
     .OUTPUTS
         Keep: the paths to add. Skipped: the file names left out.
     #>
     param([AllowEmptyCollection()][string[]]$Paths = @(), [AllowEmptyCollection()][string[]]$CatalogFiles = @())
-    # A file with a catalog file's name but other content is ambiguous: kept, so the job refuses it (#285).
+    # A file with a catalog file's name but other content is ambiguous: kept, so the job refuses it.
     $catalog = @{}
     foreach ($c in @($CatalogFiles | Where-Object { $_ })) { $catalog[[IO.Path]::GetFileName($c).ToLowerInvariant()] = $c }
     $keep = @(); $skipped = @()
@@ -327,8 +327,8 @@ function Get-SavedUpdatePath {
 function Get-SavedCumulativeUpdate {
     <#
     .SYNOPSIS
-        The cumulative update last downloaded for this build's release, when the catalog can't be read now (Patrick,
-        2026-12-06): { Kb, Title, Saved, Files } with the full paths in apply order, or $null when there is none or a
+        The cumulative update last downloaded for this build's release, when the catalog can't be read now:
+        { Kb, Title, Saved, Files } with the full paths in apply order, or $null when there is none or a
         file is gone from the folder.
     #>
     param([Parameter(Mandatory)][string]$Build, [Parameter(Mandatory)][string]$Folder)
@@ -346,7 +346,7 @@ function Get-SavedCumulativeUpdate {
 function Remove-AppliedUpdateFiles {
     <#
     .SYNOPSIS
-        After an update worked, deletes the update files it added from the Updates folder (Patrick, 2026-12-13: the
+        After an update worked, deletes the update files it added from the Updates folder (the
         4 GB .msu stayed there, and the dialog adds every file in that folder again next time). Files outside -Folder
         are left alone. A latest-<build>.json whose files are now gone is deleted too. Returns the names deleted; a
         file that can't be deleted (open elsewhere) is skipped and listed in Failed.

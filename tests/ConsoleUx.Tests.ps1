@@ -228,6 +228,9 @@ foreach ($f in 'Tabs/Dashboard.ps1', 'Tabs/Media.ps1', 'Common/AgentUpdates.ps1'
     Assert-Equal ($text -match 'Start-ConsoleCall -Runspace \(Get-ConsoleRunspace') $true "$f reuses an open runspace for its timed refresh"
 }
 Assert-Equal ((Get-Content -Raw -LiteralPath (Join-Path $repo 'src/DeployStatus.psm1')) -match "DriveType -in 'Removable', 'Fixed'") $true 'stick lookup never touches network drives'
+# No list ends with an empty row to type a new one in (the Driver Library's looked like a blank line under the packs).
+Assert-Equal ($xamlText -match 'CanUserAddRows="True"') $false 'no list shows an empty new-row line'
+
 # Home (2026-12-14 cleanup): the readiness tiles carry the page names, and the latest deployments don't say the
 # state twice (the tag at the right of the row says it).
 $homeSrc = Get-Content -Raw -LiteralPath (Join-Path $console 'Tabs/Home.ps1')

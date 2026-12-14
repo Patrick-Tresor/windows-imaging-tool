@@ -65,7 +65,7 @@ function Test-ContentRoot {
 #region Images
 
 # An image is old when its last update (or its capture, when it was never updated) is more than this many days ago:
-# Microsoft ships a cumulative update every month (Patrick, 2026-12-01).
+# Microsoft ships a cumulative update every month.
 $script:ImageOldDays = 45
 
 function Get-ImageFreshness {
@@ -180,6 +180,21 @@ function Get-DriverCatalog {
     Get-Content -Raw (Join-ContentPath $ContentRoot 'config\driver-catalog.json') | ConvertFrom-Json
 }
 
+function Repair-DriverCatalogModels {
+    # Rows saved from Dell's catalog before 2026-12-07 have the product line twice ("Latitude Latitude 5531"). That
+    # model matches no PC, so those PCs deployed without their pack. Writes the catalog back once with the model
+    # fixed (its folder keeps its name) and returns the models it fixed.
+    param([Parameter(Mandatory)][string]$ContentRoot)
+    $catalog = Get-DriverCatalog -ContentRoot $ContentRoot
+    $fixed = foreach ($e in @($catalog.entries | Where-Object { $_ -and $_.PSObject.Properties['model'] })) {
+        $model = "$($e.model)".Trim()
+        $clean = $model -replace '^(\S+)\s+\1\s+', '$1 '
+        if ($clean -ne $model) { $e.model = $clean; $clean }
+    }
+    if ($fixed) { Save-JsonFile -Path (Join-ContentPath $ContentRoot 'config\driver-catalog.json') -InputObject $catalog -Depth 5 }
+    @($fixed)
+}
+
 function Test-VirtualMachineModel {
     # True for a virtual machine's maker/model (Hyper-V "Microsoft Corporation Virtual Machine", VMware, VirtualBox,
     # KVM, QEMU): it needs no driver pack.
@@ -189,7 +204,7 @@ function Test-VirtualMachineModel {
 
 function Get-FolderFileCount {
     # Files under a folder that match -Pattern, at any depth. .NET enumeration: on a share it is several times faster
-    # than Get-ChildItem -Recurse, which made the Driver Library slow to open (2026-12-11 performance review).
+    # than Get-ChildItem -Recurse, which made the Driver Library slow to open.
     param([Parameter(Mandatory)][string]$Folder, [string]$Pattern = '*')
     try {
         $n = 0
@@ -204,7 +219,7 @@ function Get-FolderFileCount {
 function Get-DriverCatalogRows {
     # Flattens catalog entries into uniform rows for a grid, with a status column showing whether the folder is populated.
     # A virtual machine row with no folder (the Microsoft Corporation Virtual Machine row older content roots were
-    # created with) is not listed, so the next save drops it: a VM needs no pack (Patrick, 2026-12-05/06).
+    # created with) is not listed, so the next save drops it: a VM needs no pack.
     param([Parameter(Mandatory)][string]$ContentRoot, [switch]$DeferCount)
     $catalog = Get-DriverCatalog -ContentRoot $ContentRoot
     $folderStatus = @{}
@@ -833,7 +848,7 @@ function Get-ListFilterSource {
         collection (an ObservableCollection: rows added later, like a driver download's, show at once), else the
         matching rows. A row whose real object reports its own changes (INotifyPropertyChanged, such as the Driver
         Library's rows) goes in as that object, not wrapped in a PSObject: WPF never sees a wrapped row change, so a
-        download's progress didn't show in its row (Patrick, 2026-12-05).
+        download's progress didn't show in its row.
     #>
     param($Rows, [string]$Text)
     if (-not "$Text".Trim() -and $Rows -is [Collections.Specialized.INotifyCollectionChanged]) { return , $Rows }
@@ -849,7 +864,7 @@ function Get-ListFilterSource {
 foreach ($part in 'ImageUpkeep.ps1', 'DeploySettingsPage.ps1') { . ([IO.Path]::Combine($PSScriptRoot, 'ConsoleData', $part)) }
 
 Export-ModuleMember -Function Format-ImageRelease, Test-VirtualMachineModel, Get-ImageFreshness, Filter-ConsoleRows, Get-ListFilterSource, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot,
-    Get-ImageList, Get-DriverCatalog, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
+    Get-ImageList, Get-DriverCatalog, Repair-DriverCatalogModels, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
     Get-DeploySettings, Save-DeploySettings, Get-WinPEPasswordPath, Save-WinPEPassword, Read-WinPEPassword,
     Get-UncRoot, Test-ExampleShare, ConvertTo-NotifySettings, Get-DeploySettingsView, Get-SharePasswordState, Get-SharePassword, Get-DeploySettingsProblems, Save-DeploySettingsPage, Get-ShareErrorText, Test-ShareConnection,
     Get-DeploymentLogs, Get-DeploymentHistoryRows, Set-DashboardRowDisplay, Get-ImageLogPath,

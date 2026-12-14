@@ -172,9 +172,9 @@ function Test-AgentKeyMismatch {
 $script:JobFields = @('version', 'id', 'action', 'serial', 'uuid', 'agentId', 'computerName', 'createdAt', 'expiresAt', 'bootWimSha256', 'delaySeconds', 'message', 'requestedBy')
 # Fields added later (install apps jobs): signed too, but only when the job has them, so a reimage job reads the same
 # as before and agents installed before them still take it.
-# startAt: a reimage scheduled for later (Patrick, 2026-11-30); an agent from before it can't check the signature
+# startAt: a reimage scheduled for later; an agent from before it can't check the signature
 # of such a job and refuses it, so the console only schedules on agents that report the 'startAt' feature.
-# newName: a rename job (Patrick, 2026-12-01).
+# newName: a rename job.
 $script:OptionalJobFields = @('apps', 'payloadSha256', 'startAt', 'newName', 'task')
 # What this agent knows beyond the first version, in its check-in, so the console only asks for what it can do.
 $script:AgentFeatures = @('startAt', 'userFiles', 'restart', 'rename', 'programs', 'runtask')
@@ -497,7 +497,7 @@ function Get-UserFilesSummary {
     <#
     .SYNOPSIS
         PC (the agent, about hourly): the files people keep only on this PC, in each profile's Desktop, Documents and
-        Downloads, so the console can warn before a reimage erases them (Patrick, 2026-11-30). Nothing is copied.
+        Downloads, so the console can warn before a reimage erases them. Nothing is copied.
         Shortcuts, desktop.ini and folders that are links (OneDrive's known folder move puts the real ones in OneDrive)
         don't count; system and service profiles are skipped. Stops counting after -MaxSeconds.
         Returns { files, mb, users = @('jdoe: 34 files, 120 MB'), checkedAt } or files 0.
@@ -575,7 +575,7 @@ function Sync-AgentBitLockerCheck {
     <#
     .SYNOPSIS
         PC: checks BitLocker again while the deploy result still says it is off. First boot's checks run before the
-        first logon, so a FIRSTLOGON task that turns BitLocker on (GWHZLG3: "Ready, with warnings: BitLocker") was
+        first logon, so a FIRSTLOGON task that turns BitLocker on ("Ready, with warnings: BitLocker") was
         never seen. Once the drive is protected (or encrypting with a protector), the BitLocker check passes in
         deploy-result.json, C:\Windows\Temp\DeployResult.txt
         and this PC's Dashboard row. Returns the new check when it changed, else $null. A share it can't reach is
@@ -590,7 +590,7 @@ function Sync-AgentBitLockerCheck {
         [datetime]$Now = (Get-Date)
     )
     $dataPath = [IO.Path]::Combine($ToolDir, 'deploy-result.json')
-    # Only deploy-result.json: last-check.json (PCs deployed before 2026-11-27) is no longer read (Patrick, 2026-12-06).
+    # Only deploy-result.json: last-check.json (PCs deployed before 2026-11-27) is no longer read.
     $data = Read-LocalDeployResult -Path $dataPath
     if (-not $data) { return $null }
     $old = @(@(if ($data.PSObject.Properties['checks']) { $data.checks }) | Where-Object { $_ -and $_.name -eq 'BitLocker' }) | Select-Object -First 1
@@ -607,7 +607,7 @@ function Sync-AgentFirstBootReport {
     <#
     .SYNOPSIS
         PC: sends first boot's result to this PC's Dashboard row when first boot could not. A PC that has just joined
-        the domain often can't write to the share until it restarts (GWHZLG3, 2026-12-07: "Status folder ...
+        the domain often can't write to the share until it restarts ("Status folder ...
         unreachable; not reporting"), so first boot finished but the row stayed on 'Waiting for first boot in
         Windows'. While the row is still Running and deploy-result.json says first boot finished after the row
         started, the row gets first boot's checks, warnings and finish time, and its live log gets Deploy.log and
@@ -672,8 +672,8 @@ function Sync-AgentFirstBootReport {
 function Sync-AgentDeployChecks {
     <#
     .SYNOPSIS
-        PC: once a day, while a check in the deploy result did not pass, runs every post-deploy check again (Patrick,
-        2026-12-06: replaces running Test-Deployment.ps1 by hand). A driver added later, a domain join fixed or an
+        PC: once a day, while a check in the deploy result did not pass, runs every post-deploy check again (instead
+        of running Test-Deployment.ps1 by hand). A driver added later, a domain join fixed or an
         app installed by hand then shows on the Dashboard without anyone on the PC. Only checks whose result
         changed are written: deploy-result.json, C:\Windows\Temp\DeployResult.txt and this PC's Dashboard row.
         Returns those checks (empty when nothing changed or nothing is left to check). -Run: Start-PostDeployCheck's
@@ -750,7 +750,6 @@ function New-AgentCheckIn {
         maker          = "$(& $get $Identity 'maker')"
         model          = "$(& $get $Identity 'model')"
         firmware       = "$(& $get $Identity 'firmware')"
-        firmwareFrom   = "$(& $get $Identity 'firmwareFrom')"
         account        = $Account
         accountSid     = $AccountSid
         # The OU the PC's computer account is in (Get-AgentComputerOU): a reimage joins it back there.
@@ -761,7 +760,7 @@ function New-AgentCheckIn {
         wired          = $(& $get $Network 'wired')
         os             = $Os
         userSignedIn   = $UserSignedIn
-        # A [Nullable[datetime]] parameter holds a plain date in PowerShell (no .Value): that was GWHZLG3's
+        # A [Nullable[datetime]] parameter holds a plain date in PowerShell (no .Value): that gave
         # "cannot call a method on a null-valued expression" at every start.
         bootTime       = $(if ($BootTime) { ([datetime]$BootTime).ToString('o') } else { '' })
         freeC          = $FreeC
@@ -776,8 +775,6 @@ function New-AgentCheckIn {
         # The console keys it takes jobs from (Get-AgentKeyId): the console sees a PC that would refuse its jobs.
         keyIds         = @($KeyIds | Where-Object { $_ })
         installId      = $InstallId
-        # Minutes too, rounded up: a console from before checkInSeconds reads only that.
-        checkInMinutes = [int][Math]::Max(1, [Math]::Ceiling($CheckInSeconds / 60))
         checkInSeconds = $CheckInSeconds
         lastSeen       = $Now.ToUniversalTime().ToString('o')
         job            = $Job
@@ -822,7 +819,7 @@ function Get-AgentCheckIns {
         plus 30 s for a slow share: about 2 minutes at the 30-second default)
         and LastSeenText. One per computer name: the newest when a PC got a new serial (board swap).
         -Cache (a hashtable the caller keeps): a file whose size and time did not change since the last call is not
-        read again, so a console with hundreds of agents only reads the few that checked in (Patrick, 2026-12-01).
+        read again, so a console with hundreds of agents only reads the few that checked in.
     #>
     param([Parameter(Mandatory)][string]$StatusFolder, [datetime]$Now = (Get-Date), [hashtable]$Cache)
     $dir = Get-AgentFolder $StatusFolder
@@ -833,16 +830,10 @@ function Get-AgentCheckIns {
         $seen = ConvertFrom-AgentTime $r.lastSeen
         if (-not $seen) { continue }
         $seen = $seen.ToLocalTime()
-        # An agent from before checkInSeconds checks in every checkInMinutes.
-        # A check-in with a broken interval is skipped, so it can't hide every other PC's row.
+        # A check-in with a missing or broken interval is skipped, so it can't hide every other PC's row.
         $interval = 0
-        if ($r.checkInSeconds) {
-            if (-not [int]::TryParse("$($r.checkInSeconds)", [ref]$interval)) { continue }
-            $every = [Math]::Max(10, $interval)
-        } elseif ($r.checkInMinutes) {
-            if (-not [int]::TryParse("$($r.checkInMinutes)", [ref]$interval)) { continue }
-            $every = 60 * [Math]::Max(1, $interval)
-        } else { $every = 300 }
+        if (-not [int]::TryParse("$($r.checkInSeconds)", [ref]$interval)) { continue }
+        $every = [Math]::Max(10, $interval)
         $r | Add-Member -NotePropertyName LastSeen -NotePropertyValue $seen -Force
         $r | Add-Member -NotePropertyName ReceivedAt -NotePropertyValue $entry.File.LastWriteTimeUtc -Force
         $r | Add-Member -NotePropertyName CheckInSeconds -NotePropertyValue $every -Force
@@ -915,8 +906,7 @@ function Format-AgentLastSeen {
 function ConvertTo-AgentTargetInfo {
     # A check-in as the preflight record Test-RemoteTarget checks before reimaging.
     param([Parameter(Mandatory)]$CheckIn)
-    # An agent from before firmwareFrom read PEFirmwareType, which Windows does not have: it said Legacy on UEFI PCs.
-    $fw = if ($CheckIn.PSObject.Properties['firmwareFrom'] -and "$($CheckIn.firmwareFrom)") { "$($CheckIn.firmware)" } else { 'Unknown' }
+    $fw = if ("$($CheckIn.firmware)") { "$($CheckIn.firmware)" } else { 'Unknown' }
     [pscustomobject]@{
         ComputerName = "$($CheckIn.computerName)"; Firmware = $fw; Serial = "$($CheckIn.serial)"
         FreeC = if ($CheckIn.freeC) { [int64]$CheckIn.freeC } else { $null }
@@ -937,8 +927,8 @@ function Get-AgentRowView {
     .SYNOPSIS
         Console, Computers tab: what the one Agent column shows for a PC, from its agent's check-in (the tab lists only
         PCs whose agent checks in). A reimage goes through the agent, so the column leads with it: "v1.35",
-        "v1.30 updating", "v1.20 old" (needs Reinstall agent once), "v1.35, off". When it last checked in is in the
-        Last seen column (second cleanup, 2026-12-14) and in the tooltip.
+        "v1.30 updating", "v1.35, off". When it last checked in is in the
+        Last seen column and in the tooltip.
     #>
     param($Agent, [string]$CurrentCode, [string]$KeyId)
     $version = Get-AgentVersionText -Agent $Agent -CurrentCode $CurrentCode
@@ -946,7 +936,7 @@ function Get-AgentRowView {
     $detail = @()
     if ($Agent) {
         $v = if ($Agent.PSObject.Properties['agentVersion'] -and $Agent.agentVersion) { "$($Agent.agentVersion)" -replace '\s*\(.*\)$' } else { 'Agent' }
-        if ($wrongKey) { $v += ' other key' } elseif ($version.Text -eq 'Updating') { $v += ' updating' } elseif ($version.Text -eq 'Old') { $v += ' old' }
+        if ($wrongKey) { $v += ' other key' } elseif ($version.Text -eq 'Updating') { $v += ' updating' }
         $seen = "$($Agent.LastSeenText)"
         if ($seen -notmatch '^\d') { $seen = $seen.Substring(0, 1).ToLowerInvariant() + $seen.Substring(1) }
         $text = if ($Agent.Online) { $v } else { "$v, off" }
@@ -969,28 +959,26 @@ function Get-AgentVersionText {
     <#
     .SYNOPSIS
         Console, Computers tab's Agent column: is a PC's agent the console's (agentCode = Get-AgentCodeHash of
-        the console's src folder)? { Text, Detail }. An old agent that knows update jobs gets the new one by itself
-        (Select-AgentsToUpdate); one from before them needs Reinstall agent once.
+        the console's src folder)? { Text, Detail }. Another agent gets the console's by itself (Select-AgentsToUpdate).
     #>
     param($Agent, [string]$CurrentCode)
     if (-not $Agent) { return [pscustomobject]@{ Text = ''; Detail = $null } }
     $code = if ($Agent.PSObject.Properties['agentCode']) { "$($Agent.agentCode)" } else { '' }
     $from = if ($Agent.PSObject.Properties['agentVersion'] -and $Agent.agentVersion) { " (tool version $($Agent.agentVersion))" } else { '' }
-    if (-not $code) { return [pscustomobject]@{ Text = 'Old'; Detail = "This agent is from before automatic updates$from. Select the PC and click Reinstall agent once; after that the console updates it by itself." } }
     if (-not $CurrentCode -or $code -eq $CurrentCode) { return [pscustomobject]@{ Text = 'Up to date'; Detail = "Agent $code$from" } }
     $job = if ($Agent.PSObject.Properties['job'] -and $Agent.job -and "$($Agent.job.action)" -eq 'update') { " Last update: $($Agent.job.state)$(if ($Agent.job.message) { " ($($Agent.job.message))" })." } else { '' }
-    [pscustomobject]@{ Text = 'Updating'; Detail = "Agent $code, the console has $CurrentCode. The console sends it the new agent while it is on.$job" }
+    [pscustomobject]@{ Text = 'Updating'; Detail = "Agent $(if ($code) { $code } else { 'without a code' }), the console has $CurrentCode. The console sends it the new agent while it is on.$job" }
 }
 
 function Select-AgentsToUpdate {
     <#
     .SYNOPSIS
-        Console: the online agents whose code is not the console's and that know update jobs (they report agentCode),
-        not sent the console's code yet (-Sent: serial -> code, kept by the console while it runs).
+        Console: the online agents whose code is not the console's, not sent the console's code yet (-Sent: serial ->
+        code, kept by the console while it runs).
     #>
     param([object[]]$CheckIns = @(), [Parameter(Mandatory)][string]$CurrentCode, [hashtable]$Sent = @{})
     @($CheckIns | Where-Object {
-        $_ -and $_.Online -and $_.PSObject.Properties['agentCode'] -and "$($_.agentCode)" -and "$($_.agentCode)" -ne $CurrentCode -and
+        $_ -and $_.Online -and "$($_.agentCode)" -ne $CurrentCode -and
         $_.agentId -and $Sent["$($_.serial)"] -ne $CurrentCode
     })
 }
@@ -1021,7 +1009,7 @@ function Get-DomainComputersSid {
 function Resolve-LocalSharePath {
     <#
     .SYNOPSIS
-        \\IMAGER\imager\Status -> C:\imager\Status when the share is on this PC (its name, full name, localhost or
+        \\server\Deploy\Status -> D:\Deploy\Status when the share is on this PC (its name, full name, localhost or
         127.0.0.1), else $null. Shares: name -> local path (Get-SmbShare on Windows; tests pass a hashtable).
     #>
     param([Parameter(Mandatory)][string]$Unc, [hashtable]$Shares, [string[]]$ThisPC = @($env:COMPUTERNAME))
@@ -1095,9 +1083,9 @@ $script:AgentStateScript = {
 function Get-AgentStateScript { $script:AgentStateScript }
 
 function Get-AgentLocalState {
-    # This PC's agent: { Lines; State; Result } (Install-RemoteAgent.ps1 -Here). Over the network: Get-AgentStateScript.
-    param([int]$Tail = 15)
-    & $script:AgentStateScript $Tail
+    # This PC's agent: { Lines; State; Result } with the log's last 15 lines (Install-RemoteAgent.ps1 -Here). Over the
+    # network: Get-AgentStateScript.
+    & $script:AgentStateScript 15
 }
 
 function Get-AgentLogProblem {
@@ -1152,12 +1140,12 @@ function Get-AgentTaskXml {
         Task Scheduler XML for ImagingTool\Agent: SYSTEM, at startup, and every 15 minutes in case it stopped (a second
         start while it runs is ignored). No time limit: it keeps running and checks in on its own.
     #>
-    param([string]$ScriptPath = "$script:AgentDir\ImagingAgent.ps1")
+    $scriptPath = "$script:AgentDir\ImagingAgent.ps1"
     New-TaskXml -Description 'Imaging tool agent: tells the imaging console this PC is on, and takes the jobs the console signed (reimage).' `
         -Triggers ("<BootTrigger><Enabled>true</Enabled><Delay>PT1M</Delay></BootTrigger>`r`n    " +
                    '<TimeTrigger><StartBoundary>2020-01-01T00:00:00</StartBoundary><Repetition><Interval>PT15M</Interval></Repetition><Enabled>true</Enabled></TimeTrigger>') `
         -TimeLimit 'PT0S' -Settings '<StartWhenAvailable>true</StartWhenAvailable>', '<RestartOnFailure><Interval>PT5M</Interval><Count>3</Count></RestartOnFailure>', '<Priority>7</Priority>' `
-        -Command 'powershell.exe' -Arguments "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`""
+        -Command 'powershell.exe' -Arguments "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$scriptPath`""
 }
 
 function Install-AgentOnRemotePC {
@@ -1177,7 +1165,7 @@ function Install-AgentOnRemotePC {
         param($Dir, $AclArgs)
         # An agent already running keeps its old code (one at a time): stop it, -Register starts the new one.
         # try: with no task yet schtasks writes "file not found" to stderr, and under ErrorAction Stop (the Local and
-        # Smb channels) PowerShell 5.1 makes that a terminating error (D2J14HL3: "Le fichier specifie est introuvable").
+        # Smb channels) PowerShell 5.1 makes that a terminating error (French Windows: "Le fichier specifie est introuvable").
         try { & schtasks.exe /End /TN 'ImagingTool\Agent' 2>&1 | Out-Null } catch { }
         New-Item -ItemType Directory -Path $Dir -Force | Out-Null
         # Administrators and SYSTEM only, before the scripts that run as SYSTEM go in.

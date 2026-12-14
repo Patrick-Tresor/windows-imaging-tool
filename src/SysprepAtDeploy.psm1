@@ -85,7 +85,7 @@ function Get-BootEntryRepairArgs {
         bcdedit argument lists that point the Windows boot entry back at the Windows partition after sysprep.
     .DESCRIPTION
         sysprep /generalize turns the boot entry's device and osdevice into 'locate=\Windows\system32\winload.efi'
-        (search every disk at boot). Some firmware never finds it that way: a ThinkPad T14 Gen 6 (2026-11-26) stopped
+        (search every disk at boot). Some firmware never finds it that way: a ThinkPad T14 Gen 6 stopped
         at "winload.efi 0xc000000f" after the sysprep restart. partition=C: is what bcdboot writes in WinPE.
     #>
     param([string]$SystemDrive = 'C:')
@@ -149,8 +149,8 @@ function Get-SysprepWaitMinutes {
 
 function Test-ReservedStorageInUse {
     # Whether reserved storage (ReserveManager ActiveScenario / ShippedWithReserves) would stop sysprep: it refuses
-    # with "Audit mode cannot be turned on if reserved storage is in use" (hr 0x800F0975), which Patrick's 5521 hit
-    # on 2026-11-21 after three restarts had not cleared it. $Values: the key's values (Get-ItemProperty), or $null.
+    # with "Audit mode cannot be turned on if reserved storage is in use" (hr 0x800F0975), which a Latitude 5521 hit
+    # after three restarts had not cleared it. $Values: the key's values (Get-ItemProperty), or $null.
     param($Values)
     if (-not $Values) { return $false }
     foreach ($n in 'ActiveScenario', 'ShippedWithReserves') {

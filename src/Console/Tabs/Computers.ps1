@@ -1,5 +1,5 @@
-# Computers tab of the admin console: the PCs whose agent checks in to the share's Status folder (Patrick,
-# 2026-12-11: no Active Directory). Dot-sourced by ImagingConsole.ps1 at script scope, after the shared helpers and
+# Computers tab of the admin console: the PCs whose agent checks in to the share's Status folder (no
+# Active Directory). Dot-sourced by ImagingConsole.ps1 at script scope, after the shared helpers and
 # loaders, so it uses $ui, $window, $script:root and every function defined there.
 
 $script:computerRows = @()
@@ -91,7 +91,7 @@ function Update-ComputerRowsLive {
 }
 
 # The columns Set-ComputerRowValues writes on each Computers row. They are added once per row, then only set: Add-Member
-# for each value of each row made the tab slow with hundreds of PCs (Patrick, 2026-12-01).
+# for each value of each row made the tab slow with hundreds of PCs.
 $script:computerRowColumns = @('IpAddress', 'Agent', 'AgentDetail', 'HasAgent', 'Health', 'HealthDetail', 'HealthWarn',
     'Serial', 'AgentOtherKey', 'Reimage', 'ReimagePending')
 
@@ -110,7 +110,7 @@ function Set-ComputerRowValues($CheckIns) {
         $row.Agent = $view.Agent
         $row.AgentDetail = $view.AgentDetail
         $row.HasAgent = [bool]($agent -and $agent.Online)
-        # Health column: disk, battery, C: space and updates from the agent's check-in, worst first (Patrick, 2026-12-06).
+        # Health column: disk, battery, C: space and updates from the agent's check-in, worst first.
         $h = Format-PcHealth $(if ($agent -and $agent.PSObject.Properties['health']) { $agent.health }) -FreeC $(if ($agent -and $agent.PSObject.Properties['freeC']) { $agent.freeC })
         $u = Format-PatchLevel $(if ($agent -and $agent.PSObject.Properties['patch']) { $agent.patch })
         $hv = Join-PcHealthView -Health $h -Patch $u

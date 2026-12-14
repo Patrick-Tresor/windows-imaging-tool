@@ -54,7 +54,7 @@ $n = 0
 $used = Connect-DeployShare -LocalName 'Z:' -SharePath '\\IMAGER\imager' -OtherHosts @('10.10.64.10') -Sleep { } -Mount {
     param($Path) $script:n++; if ($Path -ne '\\10.10.64.10\imager') { throw 'System error 53 has occurred.' } }
 Assert-Equal "$used|$n" '\\10.10.64.10\imager|2' 'an error 53 without NetUseCode is still a network error: the next name is tried'
-$text = [IO.File]::ReadAllText((Join-Path $repo 'src/DeployCommon.psm1'))
+$text = [IO.File]::ReadAllText((Join-Path $repo 'src/DeployCommon.Network.ps1'))
 $mount = $text.Substring($text.IndexOf('function Mount-NetworkShare'), 2500)
 Assert-Equal ($mount.IndexOf("`$ErrorActionPreference = 'Continue'") -gt 0 -and $mount.IndexOf("`$ErrorActionPreference = 'Continue'") -lt $mount.IndexOf('& net.exe')) $true 'net use runs with Continue, so its stderr is read, not thrown'
 if ($env:OS -eq 'Windows_NT') {
@@ -71,7 +71,7 @@ Assert-Equal (Get-ShareDomainHost -SharePath '\\imager.borealc.on.ca\imager' -Us
 Assert-Equal (Get-ShareDomainHost -SharePath '\\10.0.0.5\imager' -User 'Borealc.on.ca\image') $null 'an IP is left as is'
 
 # Deploy-Image's Find-ContentRoot uses them.
-$text = [IO.File]::ReadAllText((Join-Path $repo 'src/DeployCommon.psm1'))
+$text = [IO.File]::ReadAllText((Join-Path $repo 'src/DeployCommon.Network.ps1'))
 $find = $text.Substring($text.IndexOf('function Find-ContentRoot'), 7000)
 Assert-Equal ($find -match 'Wait-DeployNetwork' -and $find -match 'Connect-DeployShare' -and $find -match 'share-hosts\.json' -and $find -match 'Get-ShareDomainHost') $true 'Find-ContentRoot waits for an address and tries every name'
 # A WinPE-only stick (network-stick.json, no Images) is not used as content: WinPE maps the share instead.

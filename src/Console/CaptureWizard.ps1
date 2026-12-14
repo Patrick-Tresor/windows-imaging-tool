@@ -257,8 +257,8 @@ function Show-CaptureWizard {
 
     $finish = {
         $c = & $getChoice
-        # Its own process, shown in the new image's row on the Images tab (step, bar, time left; RowProgress.ps1,
-        # Patrick 2026-11-27: in the page, not the Progress window).
+        # Its own process, shown in the new image's row on the Images tab (step, bar, time left; RowProgress.ps1:
+        # in the page, not the Progress window).
         $fileName = "$($c.Name).$(if ($c.Compression -eq 'recovery') { 'esd' } else { 'wim' })"
         if ((& $isDefaultSaveTo $c.SaveTo) -and -not (Test-ImageActionReady -Row ([pscustomobject]@{ Name = $fileName }))) {
             throw "Another job is using $fileName. Wait for it to finish before capturing this image."

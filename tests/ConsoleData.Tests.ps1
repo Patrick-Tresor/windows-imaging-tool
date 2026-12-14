@@ -25,6 +25,17 @@ try {
     Assert-Equal $result.InfCount 1 'import copies the .inf files'
     Assert-Equal $result.Path 'HP\ProBook 450 G10' 'import returns the catalog-relative path'
 
+    # A row saved from Dell's catalog before 2026-12-07 named the product line twice: fixed once, on disk too.
+    $catPath = Join-Path $root 'config/driver-catalog.json'
+    $cat = Get-Content -Raw $catPath | ConvertFrom-Json
+    $cat.entries += [pscustomobject]@{ maker = 'Dell'; model = 'Latitude Latitude 5531'; path = 'Dell\Latitude Latitude 5531' }
+    $cat | ConvertTo-Json -Depth 5 | Set-Content $catPath
+    Assert-Equal (@(Repair-DriverCatalogModels -ContentRoot $root) -join '|') 'Latitude 5531' 'doubled product line: the model is fixed'
+    $saved = @((Get-Content -Raw $catPath | ConvertFrom-Json).entries | Where-Object { $_.path -eq 'Dell\Latitude Latitude 5531' })
+    Assert-Equal "$($saved.model)" 'Latitude 5531' 'doubled product line: saved, the folder keeps its name'
+    Assert-Equal (Find-DriverCatalogMatch -Identity ([pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5531'; Sku = ''; MachineType = '' }) -CatalogPath $catPath).Status 'Matched' 'doubled product line: a Latitude 5531 finds its pack again'
+    Assert-Equal @(Repair-DriverCatalogModels -ContentRoot $root).Count 0 'doubled product line: nothing left to fix the next time'
+
     $rows = @(Get-DriverCatalogRows -ContentRoot $root)
     $hp = $rows | Where-Object Sku -eq '8B41'
     Assert-Equal $hp.Status '1 driver' 'catalog row shows the singular driver count'

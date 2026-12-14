@@ -69,8 +69,8 @@ function Get-PackNames {
 
 function Get-PackTemplates {
     # config\<File> (task-templates.json): its templates list, or nothing when the file is missing.
-    param([Parameter(Mandatory)][string]$File, [string]$Path)
-    if (-not $Path) { $Path = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'config') $File }
+    param([Parameter(Mandatory)][string]$File)
+    $Path = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'config') $File
     if (-not (Test-Path $Path)) { return @() }
     @((Get-Content -Raw $Path | ConvertFrom-Json).templates)
 }
@@ -161,7 +161,7 @@ function Invoke-PackProcess {
     $stderr = $p.StandardError.ReadToEndAsync()
     # The deadline is wall-clock time, checked every few seconds, and the PC is kept awake meanwhile: a laptop at the
     # logon screen goes to sleep during first boot, and a plain WaitForExit(30 min) does not count the time asleep
-    # (Office "still running after 30 minutes" was logged 2 hours later on a Latitude 5521, 2026-11-23).
+    # (Office "still running after 30 minutes" was logged 2 hours later on a Latitude 5521).
     $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
     $timedOut = $false; $stuck = $false
     $lastWork = ''; $idleSince = Get-Date

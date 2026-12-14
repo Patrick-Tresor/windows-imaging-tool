@@ -11,7 +11,10 @@ $repo = Split-Path $PSScriptRoot -Parent
 # Which module defines each function.
 $defs = @{}
 foreach ($m in Get-ChildItem -LiteralPath (Join-Path $repo 'src') -Filter *.psm1 -Recurse) {
-    foreach ($f in [regex]::Matches([IO.File]::ReadAllText($m.FullName), '(?mi)^\s*function\s+([\w-]+)')) {
+    # A module's parts (DeployCommon.Network.ps1 next to DeployCommon.psm1) are dot-sourced into it: their functions are its.
+    $files = @($m) + @(Get-ChildItem -LiteralPath $m.DirectoryName -Filter "$($m.BaseName).*.ps1" -File)
+    $moduleText = ($files | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join [Environment]::NewLine
+    foreach ($f in [regex]::Matches($moduleText, '(?mi)^\s*function\s+([\w-]+)')) {
         $name = $f.Groups[1].Value.ToLowerInvariant()
         if (-not $defs.ContainsKey($name)) { $defs[$name] = [Collections.Generic.List[string]]::new() }
         $defs[$name].Add($m.Name.ToLowerInvariant())
@@ -36,5 +39,12 @@ foreach ($s in Get-ChildItem -LiteralPath (Join-Path $repo 'src') -Filter *.ps1 
     $checked++
 }
 Assert-Equal ($checked -gt 10) $true 'the scripts in src were checked'
+
+# DeployCommon's parts: the module loads each one, and the stick build copies them into WinPE with the scripts.
+$common = [IO.File]::ReadAllText((Join-Path $repo 'src/DeployCommon.psm1'))
+$parts = @(Get-ChildItem -LiteralPath (Join-Path $repo 'src') -Filter 'DeployCommon.*.ps1' -File)
+Assert-Equal ($parts.Count -ge 5) $true 'DeployCommon has its parts'
+foreach ($p in $parts) { Assert-Equal ($common -match "'$($p.BaseName.Split('.')[1])'") $true "DeployCommon.psm1 loads $($p.Name)" }
+Assert-Equal ([IO.File]::ReadAllText((Join-Path $repo 'src/New-DeploymentMedia.ps1')).Contains('"$repo\src\*.ps1"')) $true 'WinPE gets the parts (src\*.ps1)'
 
 Complete-Tests

@@ -100,7 +100,7 @@ function Get-AdkStatus {
 
     # A WinPE older than Windows 10 20H1 (build 19041) can't run a Windows 11 image's bcdboot (0xC0000139) or load
     # current storage drivers (rcbottom.sys 0xc0000098 at boot): HP's WinPE pack needs 20H1 or later. An ADK 1607
-    # (10.1.14393) left on a new console PC gave both on 2026-12-07.
+    # (10.1.14393) left on a console PC gave both.
     $peBuild = Get-AdkBuildNumber "$($Versions.WinPE)"
     $tooOld = $peFound -and $peBuild -and $peBuild -lt $script:MinWinPEBuild
     if ($tooOld) {

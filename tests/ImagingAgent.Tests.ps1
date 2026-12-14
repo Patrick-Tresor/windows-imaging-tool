@@ -29,7 +29,7 @@ try {
 
     # A PC's check-in.
     $now = [datetime]::new(2026, 11, 23, 15, 0, 0, [DateTimeKind]::Local)
-    $identity = [pscustomobject]@{ serial = 'abc123'; uuid = '4C4C4544-0001'; maker = 'Dell Inc.'; model = 'Latitude 5521'; firmware = 'UEFI'; firmwareFrom = 'bcdedit' }
+    $identity = [pscustomobject]@{ serial = 'abc123'; uuid = '4C4C4544-0001'; maker = 'Dell Inc.'; model = 'Latitude 5521'; firmware = 'UEFI' }
     $record = New-AgentCheckIn -Identity $identity -Network ([pscustomobject]@{ ipAddresses = @('10.1.2.34', '192.168.56.1'); macAddress = 'AA-BB' }) `
         -Deploy ([pscustomobject]@{ answerFile = 'Staff-W11'; image = 'Win11.wim'; toolVersion = 'abc1234'; deployedAt = '2026-11-20T10:00:00' }) `
         -AgentId 'agent-1' -ComputerName 'pc01' -Account 'CORP\PC01$' -AccountSid 'S-1-5-21-1-2-3-1104' -FreeC 50GB -Result 'Result: Ready' -CheckInSeconds 120 -Now $now
@@ -65,7 +65,7 @@ try {
     Assert-Equal ((Get-AgentCheckIns -StatusFolder $status -Now $now.AddMinutes(17)) | Where-Object computerName -eq 'PC01').Online $false 'three missed check-ins: not online'
     # Close to real time: every 30 s by default, offline after 3 missed check-ins (+30 s for a slow share).
     $fast = New-AgentCheckIn -Identity ([pscustomobject]@{ serial = 'FAST1'; uuid = 'U3' }) -AgentId 'agent-3' -ComputerName 'PC03' -Now $now
-    Assert-Equal "$($fast.checkInSeconds)|$($fast.checkInMinutes)" '30|1' 'an agent checks in every 30 s (1 min for a console from before)'
+    Assert-Equal "$($fast.checkInSeconds)" '30' 'an agent checks in every 30 s'
     Save-AgentCheckIn -StatusFolder $status -Record $fast
     Assert-Equal ((Get-AgentCheckIns -StatusFolder $status -Now $now.AddSeconds(110)) | Where-Object computerName -eq 'PC03').Online $true 'checked in 110 s ago: online'
     Assert-Equal ((Get-AgentCheckIns -StatusFolder $status -Now $now.AddSeconds(130)) | Where-Object computerName -eq 'PC03').Online $false 'off for about 2 minutes: offline'
@@ -76,9 +76,7 @@ try {
     Assert-Equal "$(@($withBroken | Where-Object computerName -eq 'PC09').Count)|$(@($withBroken | Where-Object computerName -eq 'PC03').Count)" '0|1' 'a check-in with a broken interval is skipped, the others still list'
     Remove-Item -LiteralPath (Join-Path $status 'Agents/BROKEN1.json') -ErrorAction SilentlyContinue
     $older = New-AgentCheckIn -Identity ([pscustomobject]@{ serial = 'SLOW1'; uuid = 'U4' }) -AgentId 'agent-4' -ComputerName 'PC04' -Now $now
-    $older.PSObject.Properties.Remove('checkInSeconds'); $older.checkInMinutes = 5
     Save-AgentCheckIn -StatusFolder $status -Record $older
-    Assert-Equal ((Get-AgentCheckIns -StatusFolder $status -Now $now.AddMinutes(15)) | Where-Object computerName -eq 'PC04').Online $true 'an agent from before (every 5 min): still online after 15 min'
     # -Cache: a check-in file that did not change is not read again; a changed one is, a removed one is dropped.
     $cache = @{}
     $first = @(Get-AgentCheckIns -StatusFolder $status -Now $now.AddMinutes(1) -Cache $cache)
@@ -107,7 +105,7 @@ try {
 
     # The Computers tab's one Agent column (the tab lists only PCs whose agent checks in).
     $view = Get-AgentRowView -Agent $pc1
-    Assert-Equal $view.Agent 'Agent old' 'an agent from before updates: old (Reinstall agent once)'
+    Assert-Equal $view.Agent 'Agent' 'an agent that reports no version: Agent'
     Assert-Equal ($view.AgentDetail -match 'Staff-W11' -and $view.AgentDetail -match 'Result: Ready') $true 'the tooltip has the image and the deploy result'
     $pc1v = $pc1.PSObject.Copy(); $pc1v.agentVersion = 'v1.35'; $pc1v | Add-Member -NotePropertyName agentCode -NotePropertyValue 'c1' -Force
     Assert-Equal (Get-AgentRowView -Agent $pc1v -CurrentCode 'c1').Agent 'v1.35' 'the Agent column: its version (v1.x) only'
@@ -154,10 +152,10 @@ try {
     Assert-Equal ((Get-ChildItem $pub -Recurse | Where-Object Name -match 'agent-key') -eq $null) $true 'never the private key'
     Assert-Equal (Publish-AgentInstaller -Folder $pub -SourceDir (Join-Path $repo 'src') -Config $cfg) $pub 'publishing again changes nothing and does not fail'
 
-    # GWHZLG3: an agent from before the fix read PEFirmwareType (WinPE only) and said Legacy on a UEFI PC.
-    $oldAgent = [pscustomobject]@{ computerName = 'PC01'; firmware = 'Legacy'; serial = 'abc123'; uuid = 'U1'; freeC = 50GB }
-    $info = ConvertTo-AgentTargetInfo $oldAgent
-    Assert-Equal $info.Firmware 'Unknown' 'an old agent firmware value is not trusted'
+    # The firmware the agent read (bcdedit, else Secure Boot); none read is Unknown, which WinPE checks again.
+    Assert-Equal (ConvertTo-AgentTargetInfo ([pscustomobject]@{ computerName = 'PC01'; firmware = 'UEFI'; serial = 'abc123' })).Firmware 'UEFI' 'the firmware the agent reported'
+    $info = ConvertTo-AgentTargetInfo ([pscustomobject]@{ computerName = 'PC01'; firmware = ''; serial = 'abc123'; freeC = 50GB })
+    Assert-Equal $info.Firmware 'Unknown' 'no firmware reported: Unknown'
     Assert-Equal (@(Test-RemoteTarget -Info $info -ExpectedName 'PC01').Count) 0 'so it does not stop the reimage (WinPE checks again)'
 
     # A signed reimage job, with the network boot image next to it.
@@ -319,9 +317,8 @@ try {
     $preUpdate = [pscustomobject]@{ serial = 'S-OLD'; computerName = 'PC-OLD'; agentId = 'a'; Online = $true }
     $sent = @{ 'S-111111111111' = $code }
     $pick = @(Select-AgentsToUpdate -CheckIns @((& $mk $code), (& $mk '111111111111'), (& $mk '222222222222'), (& $mk '333333333333' $false), $preUpdate) -CurrentCode $code -Sent $sent)
-    Assert-Equal (($pick | ForEach-Object computerName) -join ',') 'PC-222222222222' 'only online agents with other code, not sent yet, that know updates'
-    Assert-Equal "$((Get-AgentVersionText -Agent (& $mk $code) -CurrentCode $code).Text)|$((Get-AgentVersionText -Agent (& $mk '222222222222') -CurrentCode $code).Text)|$((Get-AgentVersionText -Agent $preUpdate -CurrentCode $code).Text)" 'Up to date|Updating|Old' 'the Agent version column'
-    Assert-Equal ((Get-AgentVersionText -Agent $preUpdate -CurrentCode $code).Detail -match 'Install agent') $true 'an agent from before updates needs Install agent once'
+    Assert-Equal (($pick | ForEach-Object computerName) -join ',') 'PC-222222222222,PC-OLD' 'only online agents with other code, not sent yet'
+    Assert-Equal "$((Get-AgentVersionText -Agent (& $mk $code) -CurrentCode $code).Text)|$((Get-AgentVersionText -Agent (& $mk '222222222222') -CurrentCode $code).Text)|$((Get-AgentVersionText -Agent $preUpdate -CurrentCode $code).Text)" 'Up to date|Updating|Updating' 'the Agent version column: an agent without a code is updated too'
     $agentPs1Text = Get-Content -Raw (Join-Path $repo 'src/ImagingAgent.ps1')
     Assert-Equal ($agentPs1Text -match "(?s)function Invoke-UpdateJob.*?Copy-JobPayload.*?Get-AgentFileNames.*?schtasks /Run") $true 'the agent checks the new files, puts them in place and starts again'
     # Agents gone quiet for over a day (up to two weeks) show on the Dashboard.
