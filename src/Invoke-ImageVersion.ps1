@@ -16,9 +16,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$ImagePath,
-    [Parameter(DontShow=$true)][ValidateSet('Rollback')][string]$Action = 'Rollback', # accepted for existing scripts
     [Parameter(Mandatory)][string]$Version,   # the version to restore
-    [switch]$NoPrompt,
     [string]$ProgressFile,  # step-by-step progress for the console's Progress window
     [string]$LogPath        # default: Invoke-ImageVersion.log in TEMP
 )
@@ -47,7 +45,6 @@ try {
     $target = Get-ImageVersions -ImagePath $ImagePath | Where-Object Version -eq $Version
     if (-not $target) { throw "Version $Version of $(Split-Path $ImagePath -Leaf) was not found in $imagesDir\Previous." }
     Write-DeployLog "Rolling $(Split-Path $ImagePath -Leaf) back to version $Version ($($target.Reason), $($target.SizeGB) GB)"
-    if (-not $NoPrompt -and (Read-Host 'Type YES to roll back') -ne 'YES') { Write-DeployLog 'Cancelled by operator' -Level WARN; $status = 'CANCELLED'; return }
     if (-not (Test-ImageHardLinks -Path $imagesDir)) { Write-DeployLog "$imagesDir can't make hard links, so the rollback copies $($target.SizeGB) GB." -Level WARN }
     $old = Restore-ImageVersion -ImagePath $ImagePath -Version $Version
     $rolledBack = $true
@@ -73,9 +70,7 @@ catch {
 }
 finally {
     Unlock-Image $imageLock
-    if ($status -ne 'CANCELLED') {
-        Copy-Item $logPath (Join-Path $logDir ("VERSION-{0}_{1:yyyyMMdd-HHmm}_{2}.log" -f $name, (Get-Date), $status)) -ErrorAction SilentlyContinue
-    }
+    Copy-Item $logPath (Join-Path $logDir ("VERSION-{0}_{1:yyyyMMdd-HHmm}_{2}.log" -f $name, (Get-Date), $status)) -ErrorAction SilentlyContinue
 }
 
 if ($status -eq 'FAILED') { exit 1 }

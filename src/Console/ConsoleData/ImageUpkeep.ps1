@@ -73,7 +73,7 @@ function Get-ImageVersionArguments {
     if (-not (Test-ImageVersionName $Version)) { throw 'Select an earlier version to roll back to.' }
     $q = { param($v) '"' + ($v -replace '"', "'") + '"' }
     $cmd = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (& $q $ScriptPath),
-        '-ImagePath', (& $q (Join-ContentPath $ContentRoot "Images\$ImageName")), '-Version', $Version, '-NoPrompt')
+        '-ImagePath', (& $q (Join-ContentPath $ContentRoot "Images\$ImageName")), '-Version', $Version)
     $cmd
 }
 
@@ -279,7 +279,6 @@ function Get-ImageUpdateArguments {
     if ($Reinstall) { $cmd += ' -Reinstall' }
     if ($ProgressFile) { $cmd += " -ProgressFile $(ConvertTo-PsLiteral $ProgressFile)" }
     if ($LogPath) { $cmd += " -LogPath $(ConvertTo-PsLiteral $LogPath)" }
-    $cmd += ' -NoPrompt'   # the console already asked
     ConvertTo-EncodedArguments $cmd
 }
 
@@ -322,7 +321,6 @@ function Get-VMCaptureArguments {
     if ($ReuseConvertedDisk) { $cmd += " -ReuseConvertedDisk $(ConvertTo-PsLiteral $ReuseConvertedDisk)" }
     if ($ProgressFile) { $cmd += " -ProgressFile $(ConvertTo-PsLiteral $ProgressFile)" }
     if ($LogPath) { $cmd += " -LogPath $(ConvertTo-PsLiteral $LogPath)" }
-    $cmd += ' -NoPrompt'   # the console already asked
     ConvertTo-EncodedArguments $cmd
 }
 

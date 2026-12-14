@@ -37,7 +37,6 @@ param(
     [switch]$ResetBase,                               # with -Cleanup: smaller, but the updates can no longer be removed
     [switch]$Reinstall,                               # add updates again even when the image's history says it has them
     [string]$WorkDir = (Join-Path $env:ProgramData 'ImagingConsole\Servicing'), # parent for per-job folders and the update cache
-    [switch]$NoPrompt,
     [string]$ProgressFile,                            # step-by-step progress for the console's Progress window
     [string]$LogPath                                  # default: a job-specific log under -WorkDir
 )
@@ -302,7 +301,6 @@ try {
     if (-not $targets) { throw "Index $($Index -join ', ') is not in $($image.Name)." }
 
     Write-DeployLog ("Updating {0} ({1}) with: {2}" -f $image.Name, (($targets | ForEach-Object { "$($_.ImageIndex): $($_.ImageName)" }) -join '; '), ($packages.Name -join ', '))
-    if (-not $NoPrompt -and (Read-Host 'Type YES to start') -ne 'YES') { Write-DeployLog 'Cancelled by operator' -Level WARN; $status = 'CANCELLED'; return }
 
     Start-BuildStep 'update'
     $done = 0
@@ -460,9 +458,7 @@ finally {
     if ($publishPath) { Remove-Item -LiteralPath $publishPath -Force -ErrorAction SilentlyContinue }
     if ($jobDir -and -not $mounted) { Remove-Item -LiteralPath $jobDir -Recurse -Force -ErrorAction SilentlyContinue }
     if ($mounted) { Write-DeployLog "DISM still has an image mounted at $mountDir. The job directory was kept for recovery." -Level WARN }
-    if ($status -ne 'CANCELLED') {
-        Copy-Item $logPath (Join-Path $logDir ("SERVICE-{0}_{1:yyyyMMdd-HHmm}_{2}.log" -f $name, (Get-Date), $status)) -ErrorAction SilentlyContinue
-    }
+    Copy-Item $logPath (Join-Path $logDir ("SERVICE-{0}_{1:yyyyMMdd-HHmm}_{2}.log" -f $name, (Get-Date), $status)) -ErrorAction SilentlyContinue
 }
 
 if ($status -eq 'FAILED') { exit 1 }
