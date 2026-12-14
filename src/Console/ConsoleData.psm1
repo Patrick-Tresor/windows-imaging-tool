@@ -135,7 +135,6 @@ function Get-ImageList {
     $files = Get-ChildItem -Path $dir -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Extension -in '.wim', '.esd' }
     foreach ($f in $files) {
-        $parts = @(Get-ImageFileItem -ImagePath $f.FullName)
         $editions = @()
         $key = Get-ImageFileKey -ImagePath $f.FullName
         $hit = $script:editionCache[$f.FullName]
@@ -151,7 +150,7 @@ function Get-ImageList {
         $summary = Get-ImageUpdateSummary -File $f -Versions $versions -Now $Now
         [pscustomobject]@{
             Name     = $f.Name
-            SizeGB   = [Math]::Round((($parts | Measure-Object Length -Sum).Sum) / 1GB, 2)
+            SizeGB   = [Math]::Round($f.Length / 1GB, 2)
             Indexes  = $choices -join '; '
             EditionChoices = $choices
             Release  = if ($SkipRelease) { '' } else { Get-ImageReleaseLabel -File $f -Editions $editions }

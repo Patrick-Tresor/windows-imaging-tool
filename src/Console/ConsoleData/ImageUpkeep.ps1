@@ -9,15 +9,15 @@ function Get-ImageVersionRows {
     $path = Join-ContentPath $ContentRoot "Images\$ImageName"
     $usage = Get-ImageVersionUsage -ContentRoot $ContentRoot -ImageName $ImageName
     $pinnedBy = { param($v) if ($usage.ContainsKey($v)) { $usage[$v] -join ', ' } else { '' } }
-    $parts = @(Get-ImageFileItem -ImagePath $path)
-    if ($parts) {
+    $file = Get-ImageFileItem -ImagePath $path
+    if ($file) {
         [pscustomobject]@{
             Version   = ''
             Label     = 'Current'
-            Date      = $parts[0].LastWriteTime
+            Date      = $file.LastWriteTime
             Reason    = 'In use by templates without a version'
             Note      = ''
-            SizeGB    = [Math]::Round((($parts | Measure-Object Length -Sum).Sum) / 1GB, 2)
+            SizeGB    = [Math]::Round($file.Length / 1GB, 2)
             UsedBy    = & $pinnedBy ''
             ImagePath = $path
         }

@@ -93,7 +93,6 @@ $assertUnchanged = {
 }
 $name = $image.BaseName
 $imagesDir = $image.DirectoryName
-if ($image.Extension -eq '.swm') { throw "$($image.Name) is a split image (.swm), which this tool no longer uses. Join it into one .wim first (dism /Export-Image /SWMFile)." }
 # An .esd (Smallest compression) cannot be mounted: it is exported to a .wim to service, and back to .esd at the end.
 $isEsd = $image.Extension -eq '.esd'
 

@@ -105,16 +105,16 @@ function Read-MediaAnswer {
             catch { $problems += "Template $name uses image $image version $($a.ImageVersion): $($_.Exception.Message)" }
             if ($pinned) {
                 $folders += Join-MediaRelative $sp.Dir, 'Previous', "$($sp.Base)_$($a.ImageVersion)"
-                $size = [int64](Get-ImageFileItem -ImagePath $pinned | Measure-Object Length -Sum).Sum
+                $file = Get-ImageFileItem -ImagePath $pinned
+                if ($file) { $size = $file.Length }
             }
         } else {
-            $parts = @(Get-ImageFileItem -ImagePath $current)
-            if (-not $parts) { $problems += "Template $name uses image $image, which is not in $ContentRoot. Capture it or pick another image on the template's Image page." }
-            foreach ($part in $parts) { $files += Join-MediaRelative $sp.Dir, $part.Name }
+            $file = Get-ImageFileItem -ImagePath $current
+            if ($file) { $files += Join-MediaRelative $sp.Dir, $file.Name; $size = $file.Length }
+            else { $problems += "Template $name uses image $image, which is not in $ContentRoot. Capture it or pick another image on the template's Image page." }
             if (Test-Path (Join-Path (Split-Path $current -Parent) "$($sp.Base).updates.json")) {
                 $files += Join-MediaRelative $sp.Dir, "$($sp.Base).updates.json"
             }
-            if ($parts) { $size = [int64]($parts | Measure-Object Length -Sum).Sum }
         }
     }
     $row = [pscustomobject]@{ Name = $name; Image = $image; Version = $a.ImageVersion; Size = $size }
