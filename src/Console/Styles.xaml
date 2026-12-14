@@ -1166,10 +1166,10 @@
   </Style>
   <!-- A big number over its label (Home: library and deployment counts). -->
   <DataTemplate x:Key="CountTemplate">
-    <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,1,0" Padding="16,10">
+    <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,1,0" Padding="10,10">
       <StackPanel>
         <TextBlock x:Name="Num" Text="{Binding Count}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
-        <TextBlock Text="{Binding Label}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
+        <TextBlock Text="{Binding Label}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
       </StackPanel>
     </Border>
     <DataTemplate.Triggers>

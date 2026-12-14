@@ -113,6 +113,7 @@ try {
     Assert-Equal $refreshed[3].Release 'Windows 11 25H2, build 26200.3' 'a changed image refreshes the build metadata'
     $none = & (Get-Module ConsoleData) {
         param($dir)
+        Add-Content -LiteralPath (Join-Path $dir 'Images/Small.esd') -Value 'replaced'
         function Get-WindowsImage { throw 'Cannot read the edition list' }
         Get-ImageList -ContentRoot $dir
     } $root

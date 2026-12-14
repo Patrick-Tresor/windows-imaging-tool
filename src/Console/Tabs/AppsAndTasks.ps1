@@ -24,14 +24,13 @@ function Remove-LibraryRow($Row) {
     if (-not (Confirm-Action "Delete $($t.Folder)\$($Row.Name) and $($t.Files)?")) { return }
     Remove-LibraryItem -Kind $Row.Kind -ContentRoot $script:root -Name $Row.Name
     Update-Library
-    Set-Status "Deleted $($Row.Name)"
 }
 
 function Edit-LibraryItem([string]$Kind, [string]$Name) {
     $argsForEditor = @{ Owner = $window; ContentRoot = $script:root }
     if ($Name) { $argsForEditor.Name = $Name }
     $saved = if ($Kind -eq 'Task') { Show-TaskEditor @argsForEditor } else { Show-AppPackEditor @argsForEditor }
-    if ($saved) { Update-Library; Update-Answers; Set-Status "$Kind $saved saved" }
+    if ($saved) { Update-Library; Update-Answers }
 }
 
 function Edit-LibraryRow($Row) {
@@ -53,7 +52,6 @@ function New-LibraryItem {
     finally { $window.Cursor = $null }
     Update-Library; Update-Answers
     $ui.GridLibrary.SelectedItem = @($ui.GridLibrary.ItemsSource | Where-Object { $_.Kind -eq 'Application' -and $_.Name -eq $d.name })[0]
-    Set-Status "Added $($d.name) $($p.Version): the PC downloads it from the publisher when it installs it"
 }
 $ui.BtnAppNew.Add_Click({ Invoke-Safely { New-LibraryItem } })
 $ui.GridLibrary.Add_MouseDoubleClick({ Invoke-Safely { Edit-LibraryRow $ui.GridLibrary.SelectedItem } })

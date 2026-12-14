@@ -5,7 +5,22 @@ $script:consoleCallTimer.Interval = [timespan]::FromMilliseconds(150)
 $script:consoleCallTimer.Add_Tick({
     foreach ($call in @($script:consoleCalls.ToArray())) {
         # A completion can open a modal window and allow another dispatcher tick.
-        if (-not $script:consoleCalls.Contains($call) -or -not $call.Handle.IsCompleted) { continue }
+        if (-not $script:consoleCalls.Contains($call)) { continue }
+        if (-not $call.Handle.IsCompleted) {
+            if ($call.Cancelled -or -not $call.Timeout -or $call.Clock.Elapsed.TotalSeconds -lt $call.Timeout) { continue }
+            # BeginStop is asynchronous. Retire this runspace so the next refresh can
+            # proceed even when a network operation takes a long time to unwind.
+            Stop-ConsoleCall $call
+            foreach ($name in @($script:consoleRunspaces.Keys)) {
+                if ($script:consoleRunspaces[$name] -eq $call.Runspace) {
+                    $script:consoleRunspaces.Remove($name)
+                    $call.Retired = $true
+                }
+            }
+            try { & $call.Done ([pscustomobject]@{ Output = @(); Error = 'Refresh timed out. Check the connection.' }) $call.Context }
+            catch { Show-RefreshProblem $_.Exception.Message }
+            continue
+        }
         $result = [pscustomobject]@{ Output = @(); Error = '' }
         try {
             $result.Output = @($call.PowerShell.EndInvoke($call.Handle))
@@ -13,11 +28,12 @@ $script:consoleCallTimer.Add_Tick({
         } catch { $result.Error = $_.Exception.Message }
         finally {
             $call.PowerShell.Dispose()
+            if ($call.Retired) { $call.Runspace.Dispose() }
             [void]$script:consoleCalls.Remove($call)
         }
         if (-not $call.Cancelled) {
             try { & $call.Done $result $call.Context }
-            catch { Set-Status $_.Exception.Message }
+            catch { Show-RefreshProblem $_.Exception.Message }
         }
     }
     if (-not $script:consoleCalls.Count) { $script:consoleCallTimer.Stop() }
@@ -42,13 +58,14 @@ function Start-ConsoleCall {
     param([Parameter(Mandatory)][scriptblock]$Work, [object[]]$Arguments = @(),
         [Parameter(Mandatory)][scriptblock]$Done, $Context,
         # A runspace from Get-ConsoleRunspace: kept after the call (PowerShell.Dispose leaves a runspace it did not create).
-        [Management.Automation.Runspaces.Runspace]$Runspace)
+        [Management.Automation.Runspaces.Runspace]$Runspace, [int]$TimeoutSeconds = 0)
     $ps = [powershell]::Create()
     if ($Runspace) { $ps.Runspace = $Runspace }
     try {
         [void]$ps.AddScript($Work.ToString())
         foreach ($argument in $Arguments) { [void]$ps.AddArgument($argument) }
-        $call = @{ PowerShell = $ps; Handle = $ps.BeginInvoke(); Done = $Done; Context = $Context; Cancelled = $false }
+        if ($Runspace -and -not $TimeoutSeconds) { $TimeoutSeconds = 60 }
+        $call = @{ Timeout = $TimeoutSeconds; Clock = [Diagnostics.Stopwatch]::StartNew(); Runspace = $Runspace; PowerShell = $ps; Handle = $ps.BeginInvoke(); Done = $Done; Context = $Context; Cancelled = $false }
         $script:consoleCalls.Add($call)
         $script:consoleCallTimer.Start()
         $call
@@ -71,6 +88,6 @@ function Close-ConsoleCalls {
         if ($call.Handle.IsCompleted) { $call.PowerShell.Dispose() }
     }
     $script:consoleCalls.Clear()
-    foreach ($rs in @($script:consoleRunspaces.Values)) { try { $rs.Dispose() } catch { } }
+    foreach ($rs in @($script:consoleRunspaces.Values)) { try { $rs.CloseAsync() } catch { } }
     $script:consoleRunspaces.Clear()
 }

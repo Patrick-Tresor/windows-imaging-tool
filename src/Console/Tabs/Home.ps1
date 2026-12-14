@@ -30,7 +30,7 @@ function Get-HomeState {
     $driverRows = @($script:drivers | Where-Object { $_ })
     $packs = @($driverRows | Where-Object { -not $_.IsDownloadEntry -and -not $_.UnknownModel })
     $unknown = @($driverRows | Where-Object { $_.UnknownModel })
-    $brokenPacks = @($packs | Where-Object { "$($_.Status)" -in 'Missing folder', 'No .inf files' })
+    $brokenPacks = @($packs | Where-Object { "$($_.Status)" -in 'Missing folder', 'No .inf files', 'Check failed' })
     $live = @($script:dashboardLive | Where-Object { $_ })
     $sum = Get-DeploymentSummary -Rows $live
     $stale = Get-HomeStaleStick
@@ -58,7 +58,6 @@ function Get-HomeState {
     } else { [void]$checks.Add((New-HomeCheck 'Driver packs' "$($packs.Count) model$(if ($packs.Count -ne 1) { 's' }) in the library, none missing." 'Success' 'Driver Library' 'drivers')) }
     [void]$checks.Add($(if ($share) { New-HomeCheck 'Network share' "$share. Deployed PCs report to its Status folder." 'Success' 'Settings' 'settings' }
         else { New-HomeCheck 'Network share' 'Not set: PCs deploy from USB sticks only, and report back through the stick.' 'Success' 'Settings' 'settings' }))
-    if ($stale) { [void]$checks.Add((New-HomeCheck 'USB stick' $stale.Message 'Warning' 'Update' 'stick-update')) }
 
     # The one next step: the first thing that stops a deployment, else the most useful thing to do.
     $next = if (-not (Test-ContentRoot $script:root)) {
@@ -72,7 +71,7 @@ function Get-HomeState {
     } elseif ($sum.Failed) {
         @{ Icon = [char]0xE9D2; Title = "$($sum.Failed) deployment$(if ($sum.Failed -ne 1) { 's' }) need$(if ($sum.Failed -eq 1) { 's' }) attention"; Detail = 'Open the Dashboard to see what failed and its log.'; Button = 'Open dashboard'; Go = 'dashboard-attention' }
     } elseif ($stale) {
-        @{ Icon = [char]0xE88E; Title = 'Next step: update the USB stick'; Detail = 'Updating copies only what changed.'; Button = 'Update the stick'; Go = 'stick-update'; Button2 = 'Media'; Go2 = 'media' }
+        @{ Icon = [char]0xE88E; Title = 'Next step: update the USB stick'; Detail = $stale.Message; Button = 'Update the stick'; Go = 'stick-update'; Button2 = 'Media'; Go2 = 'media' }
     } elseif ($unknown) {
         @{ Icon = [char]0xE950; Title = 'Driver packs are missing'; Detail = "$($unknown.Count) model$(if ($unknown.Count -ne 1) { 's' }) deployed without its pack. The console looks for them by itself."; Button = 'Driver Library'; Go = 'drivers' }
     } elseif ($oldImages) {
@@ -83,7 +82,11 @@ function Get-HomeState {
         @{ Icon = [char]0xE73E; Title = 'Everything is ready to deploy'; Detail = 'Build a USB stick, or reimage a PC over the network from Computers.'; Button = 'Build a USB stick'; Go = 'media'; Button2 = 'Computers'; Go2 = 'computers' }
     }
 
+    if ($stale -and $next.Go -ne 'stick-update') {
+        [void]$checks.Add((New-HomeCheck 'USB stick' $stale.Message 'Warning' 'Update' 'stick-update'))
+    }
     $problems = @($checks | Where-Object Tone -ne 'Success').Count
+    if ($stale -and $next.Go -eq 'stick-update') { $problems++ }
     [pscustomobject]@{
         Summary = $(if (-not (Test-ContentRoot $script:root)) { 'No content root yet.' }
                     elseif ($problems) { "$((Get-Date).ToString('dddd, MMMM d')) - $problems thing$(if ($problems -ne 1) { 's' }) to look at before the next deployment." }

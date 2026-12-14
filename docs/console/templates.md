@@ -18,7 +18,7 @@ template has a problem.
 
 
 The folder was called `AnswerFiles` before 2026-12-13. The console renames it to `Templates` the first time it
-opens the content root (the status line says so), and a stick build does too. A USB stick with its own copy keeps
+opens the content root, and a stick build does too. A USB stick with its own copy keeps
 deploying from its `AnswerFiles` until you update it. A WinPE-only stick or network boot image built before the
 rename looks for `AnswerFiles` on the share, so update it once.
 

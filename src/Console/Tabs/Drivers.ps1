@@ -2,10 +2,11 @@
 # helpers and loaders, so it uses $ui, $window, $script:root and every function defined there.
 
 function Update-Drivers {
+    Stop-ConsoleCall $script:driverCounts
     $script:driversEdited = $false
     $script:drivers.Clear()
     if (Test-ContentRoot $script:root) {
-        foreach ($r in Get-DriverCatalogRows -ContentRoot $script:root) {
+        foreach ($r in Get-DriverCatalogRows -ContentRoot $script:root -DeferCount) {
             $row = New-Object ImagingTool.DriverRow
             foreach ($p in 'Maker', 'Model', 'Sku', 'MachineType', 'ModelPattern', 'Path', 'Status') { $row.$p = $r.$p }
             $script:drivers.Add($row)
@@ -13,6 +14,7 @@ function Update-Drivers {
         # Models PCs were deployed with (or check in with) that have no pack: "Not in library" rows on top, before the
         # downloads, so a download for one of them shows on its row (Patrick, 2026-12-06: no Unknown models panel).
         Add-UnknownModelRows
+        Start-DriverCounts
         Start-DriverUpdateCheck
     }
     # Packs downloading now show in their rows again (a new row on top for a model not in the library yet).
@@ -21,6 +23,28 @@ function Update-Drivers {
     Set-ListFilter -Grid $ui.GridDrivers -Rows $script:rowsDrivers -Box $ui.TxtFilterDrivers
     Show-DriverPackUpdates   # after the download rows: a pack downloading now is not offered again
     Update-MediaPacks
+}
+
+function Start-DriverCounts {
+    # Keep the editable rows in place. A completed scan may only fill an unchanged placeholder.
+    $script:driverCounts = Start-ConsoleCall -Context $script:root -TimeoutSeconds 120 -Arguments @($script:consoleDir, $script:root) -Work {
+        param($dir, $root)
+        Import-Module (Join-Path $dir 'ConsoleData.psm1') -DisableNameChecking -ErrorAction Stop
+        Get-DriverCatalogRows -ContentRoot $root
+    } -Done {
+        param($result, $root)
+        $script:driverCounts = $null
+        if ($root -ne $script:root) { return }
+        $byPath = @{}
+        foreach ($r in $result.Output) { if ($r.Path) { $byPath[$r.Path] = $r.Status } }
+        foreach ($row in $script:drivers) {
+            if ($row.Status -ne 'Checking...' -or $row.Busy) { continue }
+            $row.Status = if ($row.Path -and $byPath[$row.Path]) { $byPath[$row.Path] } else { 'Check failed' }
+            if ($result.Error) { $row.StatusTip = $result.Error }
+        }
+        Show-DriverPackUpdates
+        if ($ui.Tabs.SelectedItem -eq $ui.TabHome) { Update-Home }
+    }
 }
 
 function Add-UnknownModelRows {
@@ -48,7 +72,6 @@ function Set-UnknownRowsInbox {
     if (-not (Confirm-Action ("Deploy these with Windows inbox drivers only, without a warning?`n`n" + (($rows | ForEach-Object { "$($_.Maker) $($_.Model)" }) -join "`n")))) { return }
     foreach ($r in $rows) { Set-UnknownModelInbox -ContentRoot $script:root -Model $r.UnknownModel }
     Update-Drivers
-    Set-Status "$($rows.Count) model(s) set to Windows inbox drivers"
 }
 
 function Remove-DriverRow {
@@ -57,7 +80,7 @@ function Remove-DriverRow {
     # A download's row: the failed download's message goes (a running one stays); the catalog entry is not touched.
     if ($row.DownloadJob) {
         if ($row.Busy) { Show-Error "$($row.Maker) $($row.Model) is still downloading. It can be removed once it ends." }
-        elseif (Clear-RowJobMessage -Grid 'drivers' -Row $row) { Set-Status "Removed the failed download of $($row.Maker) $($row.Model)." }
+        else { [void](Clear-RowJobMessage -Grid 'drivers' -Row $row) }
         return
     }
     if (Confirm-Action "Remove the catalog entry for $($row.Maker) $(@($row.Model, $row.Sku, $row.MachineType, $row.ModelPattern) -ne '' | Select-Object -First 1)? The driver files stay on disk.") {
@@ -72,7 +95,6 @@ function Save-DriverLibrary {
     # Rows that only show a download are not in the catalog yet: the download adds them when it is done.
     Save-DriverCatalog -ContentRoot $script:root -Rows @($script:drivers | Where-Object { -not $_.IsDownloadEntry -and ($_.Maker -or $_.Model -or $_.Sku -or $_.MachineType -or $_.ModelPattern -or $_.Path) })
     $script:driversEdited = $false
-    Set-Status "Driver library saved ($(@($script:drivers | Where-Object { -not $_.IsDownloadEntry }).Count) entries)"
 }
 
 # Right-click a column header to show or hide columns; Model pattern starts hidden.
@@ -130,9 +152,6 @@ function Complete-DriverUpdateCheck($Result, [string]$Root) {
     $script:driverUpdates = $found
     Show-DriverPackUpdates
     if (Start-MissingDriverDownloads -Missing $r.Missing) { return }
-    if ($script:driverUpdates.Count -and $ui.Tabs.SelectedItem -eq $ui.TabDrivers) {
-        Set-Status "$($script:driverUpdates.Count) driver pack(s) have a newer version. Click Update above the library."
-    }
 }
 
 function Start-MissingDriverDownloads {
@@ -150,7 +169,7 @@ function Start-MissingDriverDownloads {
     if (-not $packs) { return $false }
     Start-DriverPackDownload -Packs $packs -ContentRoot $script:root -SrcDir $srcDir -Owner $window | Out-Null
     $names = (@($packs | ForEach-Object { Format-DriverPackName $_ }) -join ', ')
-    Set-Status "Driver files missing: downloading $(if ($packs.Count -eq 1) { 'the pack' } else { "$($packs.Count) packs" }) from the maker by itself ($names). The rows show the progress."
+
     $true
 }
 
@@ -179,7 +198,6 @@ function Start-AllDriverPackUpdates {
     Start-DriverPackDownload -Packs @($pending | ForEach-Object { $_.Pack }) -ContentRoot $script:root -SrcDir $srcDir -Owner $window | Out-Null
     foreach ($u in $pending) { $script:driverUpdates.Remove("$($u.Path)") }
     Show-DriverUpdateBanner
-    Set-Status "Downloading $($pending.Count) newer driver pack(s). Their rows show the progress; the old drivers stay until the new ones are extracted."
 }
 $ui.BtnDriverUpdateAll.Add_Click({ Invoke-Safely { Start-AllDriverPackUpdates } })
 
@@ -214,12 +232,12 @@ $ui.BtnDriverImport.Add_Click({ Invoke-Safely {
         $p = $pick.Pack
         if ($p.Installed -like 'Yes*' -and -not (Confirm-Action "$($p.Maker) $($p.Model) $($p.Version) is already in the library. Download it again?")) { return }
         Start-DriverPackDownload -Packs @($p) -ContentRoot $script:root -SrcDir $srcDir -Owner $window
-        Set-Status "Downloading the $(Format-DriverPackName $p) driver pack ($($p.SizeMB) MB). Its row in the library shows the progress."
+
         return
     }
     $maker = $pick.Maker; $model = $pick.Model
     $window.Cursor = 'Wait'
-    Set-Status "Importing $maker $model..."
+
     try {
         # The SKUs / machine types come from the maker's catalog; without them the pack matches by model name.
         $ids = Find-DriverPackIds -Maker $maker -Model $model
@@ -227,9 +245,6 @@ $ui.BtnDriverImport.Add_Click({ Invoke-Safely {
             -Sku "$($ids.Sku)" -MachineType "$($ids.MachineType)"
     } finally { $window.Cursor = $null }
     Update-Drivers
-    $idText = (@($ids.Sku, $ids.MachineType) | Where-Object { $_ }) -join ', '
-    Set-Status ("Imported $($result.InfCount) drivers to Drivers\$($result.Path)" +
-        $(if ($idText) { " (matches $idText)" } else { ' (not in the maker''s catalog: matches by model name)' }))
     if ($result.InfCount -eq 0) { Show-Error 'No .inf files were found after import. The pack may need extracting first.' }
 } })
 

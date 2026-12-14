@@ -68,7 +68,6 @@ $ui.BtnShareTest.Add_Click({ Invoke-Safely {
         $r = $result.Output | Select-Object -Last 1
         if ($result.Error) { Set-ShareTestText $result.Error 'ErrorBrush'; return }
         Set-ShareTestText $r.Message $(if ($r.Ok) { 'SuccessBrush' } else { 'ErrorBrush' })
-        Set-Status $(if ($r.Ok) { 'Share connection works' } else { 'Share connection failed' })
     }
 } })
 
@@ -77,7 +76,7 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     $notifyPage = Get-NotifyPage
     $problems = @(@(Get-DeploySettingsProblems -SharePath $ui.TxtSharePath.Text -ShareUser $ui.TxtShareUser.Text `
         -PasswordSaved $script:sharePwSaved -NewPassword $ui.PwdShare.Password) + @($notifyPage.Problems) | Where-Object { $_ })
-    if ($problems) { $ui.TxtSettingsProblem.Text = $problems[0]; Set-Status "Not saved: $($problems[0])"; return }
+    if ($problems) { $ui.TxtSettingsProblem.Text = $problems[0]; return }
     $ui.TxtSettingsProblem.Text = ''
     $network = $null
     if ($ui.ChkNetworkSignIn.IsChecked) {
@@ -86,7 +85,7 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
         catch {
             $ui.TxtSettingsProblem.Text = $_.Exception.Message
             $ui.ExpSettingsShare.IsExpanded = $true
-            Set-Status "Not saved: $($ui.TxtSettingsProblem.Text)"
+
             return
         }
         # Both boxes blank: sign in without checking the server (Get-WiredSignInTrust gives $null).
@@ -100,10 +99,10 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
         -NewPassword $ui.PwdShare.Password -Options $options
 
     # The Computers tab uses this account and share: show the change there too.
-    Update-Answers; Update-Settings; Update-Computers; Update-Dashboard
+    Update-Answers; Update-Settings; Update-Dashboard; Update-Computers
     $script:settingsChangedCache = $null
     Update-StickButton
-    Set-Status $(if ($r.MediaOutOfDate) { 'Deploy settings saved. Open Media to update existing USB sticks. Reimage refreshes the network boot image automatically.' } else { 'Deploy settings saved' })
+    $ui.TxtSettingsProblem.Text = $(if ($r.MediaOutOfDate) { 'Deploy settings saved. Open Media to update existing USB sticks. Reimage refreshes the network boot image automatically.' } else { 'Deploy settings saved' })
 } })
 
 $ui.BtnNotifyTest.Add_Click({ Invoke-Safely {

@@ -16,7 +16,6 @@ $ui.BtnCapture.Add_Click({ Invoke-Safely {
     if (-not (Test-RootReady)) { return }
     if (Show-CaptureWizard -Owner $window -ContentRoot $script:root -SrcDir $srcDir) {
         Update-ImageRowJobs
-        Set-Status 'Capture started. It shows on top of the Images list; the list refreshes when it finishes.'
     }
 } })
 function Get-SelectedImage([switch]$AllowLocked) {
@@ -24,7 +23,7 @@ function Get-SelectedImage([switch]$AllowLocked) {
     # -AllowLocked: Versions opens while another console changes the image (to look); a rollback or delete it starts
     # there takes the lock itself and is refused if it is still held.
     $image = $ui.GridImages.SelectedItem
-    if (-not $image) { Set-Status 'Select an image first.'; return }
+    if (-not $image) { return }
     if (-not (Test-ImageActionReady $image)) { Show-Error "Wait for the job on $($image.Name) to finish before starting another."; return }
     # Another console (or a job of this one) is changing it now: Images\<name>.lock (ImageVersions.psm1, Lock-Image).
     $lock = try { Get-ImageLock -ImagePath (Join-Path $script:root "Images\$($image.Name)") } catch { $null }
@@ -37,16 +36,13 @@ function Show-ImageVersions {
     if (-not $image) { return }
     if (Show-ImageVersionsDialog -Owner $window -ContentRoot $script:root -SrcDir $srcDir -Image $image) {
         Update-Images; Update-Answers
-        Set-Status "Versions of $($image.Name) changed. A rollback shows in the image's Status; the list refreshes when it ends."
     }
 }
 function Start-ImageUpdate {
     if (-not (Test-RootReady)) { return }
     $image = Get-SelectedImage
     if (-not $image) { return }
-    if (Show-UpdateImageDialog -Owner $window -ContentRoot $script:root -SrcDir $srcDir -Image $image) {
-        Set-Status "Updating $($image.Name). Its Status on the Images tab shows each step; right-click it for the log."
-    }
+    [void](Show-UpdateImageDialog -Owner $window -ContentRoot $script:root -SrcDir $srcDir -Image $image)
 }
 function Remove-SelectedImageLock {
     # A lock left by a console that crashed or was closed mid-job (Images\<name>.lock): removed after the operator
@@ -55,11 +51,12 @@ function Remove-SelectedImageLock {
     if (-not $image -or -not (Test-RootReady)) { return }
     $path = [IO.Path]::Combine($script:root, 'Images', "$($image.Name)")
     $lock = try { Get-ImageLock -ImagePath $path } catch { $null }
-    if (-not $lock) { Set-Status "$($image.Name) is not locked."; Update-Images; return }
+    if (-not $lock) { Update-Images; return }
     $text = "Remove the lock on $($image.Name)?`n`n$($lock.Text)`n`nOnly do this if that job no longer runs (its console was closed or crashed). Two jobs changing the same image at once can damage it."
     if (-not (Confirm-Action $text)) { return }
-    if (Remove-ImageLock -ImagePath $path -Token $lock.Token) { Set-Status "Lock on $($image.Name) removed." }
-    else { Set-Status "The lock on $($image.Name) changed meanwhile (another job took it): not removed." }
+    if (-not (Remove-ImageLock -ImagePath $path -Token $lock.Token)) {
+        Show-Error "Another job changed the lock on $($image.Name). The lock is still in place."
+    }
     Update-Images
 }
 # Right-click an image: Update image, Versions, then What happened of what runs on it (else its newest capture or

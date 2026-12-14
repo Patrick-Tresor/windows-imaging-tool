@@ -817,9 +817,16 @@ function Move-LegacyTemplateFolder {
     $new = [IO.Path]::Combine($Root, 'Templates')
     if (-not [IO.Directory]::Exists($new)) { [IO.Directory]::Move($old, $new); return $true }
     $moved = $false
+    $conflicts = @()
     foreach ($f in [IO.Directory]::GetFiles($old)) {
         $to = [IO.Path]::Combine($new, [IO.Path]::GetFileName($f))
         if (-not [IO.File]::Exists($to)) { [IO.File]::Move($f, $to); $moved = $true }
+        elseif ($f -like '*.xml' -and [IO.File]::ReadAllText($f) -cne [IO.File]::ReadAllText($to)) {
+            $conflicts += [IO.Path]::GetFileName($f)
+        }
+    }
+    if ($conflicts) {
+        throw "Different templates share a name in $old and $new. Both copies were kept. Templates is active. Rename the older copies to import them on next open. Affected files: $($conflicts -join ', ')"
     }
     if (-not [IO.Directory]::GetFileSystemEntries($old).Count) { [IO.Directory]::Delete($old); $moved = $true }
     $moved

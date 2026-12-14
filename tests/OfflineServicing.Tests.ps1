@@ -159,6 +159,10 @@ function Test-AlreadyInstalled([string]$Case) {
     $Index = @()
     $Cleanup = $false
     $ResetBase = $false
+    if ($Case -in 'catalog','cached') {
+        $PackagePath = @(Join-Path $updates $cp)
+        [IO.File]::WriteAllText($PackagePath[0], 'leftover')
+    }
     $Reinstall = $Case -eq 'reinstall'
     & $worker
     $view = Get-BuildStepView (Read-BuildProgress $ProgressFile)
@@ -185,6 +189,9 @@ function Test-AlreadyInstalled([string]$Case) {
         Assert-Equal ($log -match 'Catalog unreachable, used cached info') $true 'cached - the log says the catalog was unreachable and cached info was used'
         Assert-Equal @($view.Rows | Where-Object { $_.Detail -match 'up to date' }).Count 0 'cached - no step says up to date'
         Assert-Equal @($view.Rows | Where-Object { $_.Detail -eq 'Catalog unreachable, used cached info' }).Count $view.Rows.Count 'cached - every step says the catalog was unreachable'
+    } elseif ($Case -eq 'manual') {
+        Assert-Equal ($log -match 'already up to date') $false 'manual installation makes no claim about catalog freshness'
+        Assert-Equal ($log -match 'Selected packages already installed') $true 'manual result describes the selection'
     } else {
         Assert-Equal ($log -match 'already up to date') $true "$Case - log says the image is up to date"
     }

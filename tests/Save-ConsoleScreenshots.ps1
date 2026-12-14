@@ -25,7 +25,6 @@ $win.Width = $Width; $win.Height = $Height
 
 $c['TxtToolVersion'].Text = 'v1.71 (2026-12-04)'
 $c['TxtRoot'].Text = '\\SERVER01\Deploy'
-$c['TxtStatus'].Text = 'Loaded \\SERVER01\Deploy'
 $c['GridImages'].ItemsSource = @(
     [pscustomobject]@{ Name = 'Win11-24H2-Base.wim'; UsedBy = 'Windows 11 Finance, Windows 11 Lab'; SizeGB = 21.5; Versions = 2; Updated = 'November 2026 update (KB5140001)'; UpdatedDateText = 'November 2026 update'; InstalledKBs = 'KB5140001'; UpdatedWarn = $false; Indexes = '1: Windows 11 Enterprise'; Status = '' }
     [pscustomobject]@{ Name = 'Win10-22H2.wim'; UsedBy = 'Windows 10 Shop floor'; SizeGB = 17.2; Versions = 0; Updated = '2 months old'; UpdatedDateText = '2 months old'; InstalledKBs = ''; UpdatedWarn = $true; Indexes = '1: Windows 10 Pro'; Status = '' })
@@ -52,12 +51,13 @@ $counts = @{ All = 3; Running = 1; Succeeded = 1; Warning = 0; Attention = 1; Hi
 foreach ($tile in $c['LstDashStatus'].Items) { [Windows.Automation.AutomationProperties]::SetItemStatus($tile, [string]$counts[[string]$tile.Tag]) }
 $c['TxtDashRefresh'].Text = 'Updated 10:12:34'
 $c['GridDash'].SelectedIndex = 1
-$c['TxtDashVerdict'].Text = 'ELB-017 (EliteBook 840 G9) - Not ready: VPN client failed'
+$c['TxtDashVerdict'].Text = 'ELB-017 (EliteBook 840 G9)'
 $c['TxtDashInfo'].Text = 'Template Windows 11 Finance    Checked 2026-12-04 09:46'
 $c['PnlDashDetails'].Visibility = 'Visible'
 $c['DashDetailsSplitter'].Visibility = 'Visible'
 $c['DashDetailsRow'].Height = [Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)
 $c['DashDetailsRow'].MinHeight = 90
+$c['DashTableRow'].MaxHeight = 44 + 46 * $c['GridDash'].Items.Count
 $c['BtnDashOpenLog'].IsEnabled = $true
 $c['LstDashChecks'].ItemsSource = @(
     [pscustomobject]@{ Item = 'Applications'; Result = 'Failed'; Detail = 'VPN client returned exit code 1603.' }

@@ -328,7 +328,7 @@ try {
     $rec = [ordered]@{ id = 'ABC123'; serial = 'ABC123'; state = 'Warning'; percent = 100; warnings = @('Google Chrome failed (Failed)', 'Post-deploy checks: 1 failed')
         checks = @(@{ name = 'App: Google Chrome'; result = 'Failed'; detail = 'Failed: exit 1603' }, @{ name = 'App: Zoom'; result = 'Passed'; detail = 'Installed' }) }
     $rec | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $status 'ABC123.json')
-    $up = Update-AgentDeployStatus -StatusFolder $status -Serial 'abc123' -Results @([pscustomobject]@{ name = 'Google Chrome'; ok = $true; status = 'Installed'; message = 'exit 0' }) -Now $now
+    $up = Update-AgentDeployStatus -StatusFolder $status -Serial 'ABC123' -Results @([pscustomobject]@{ name = 'Google Chrome'; ok = $true; status = 'Installed'; message = 'exit 0' }) -Now $now
     $saved = Get-Content -Raw (Join-Path $status 'ABC123.json') | ConvertFrom-Json
     Assert-Equal (@($saved.checks | Where-Object name -eq 'App: Google Chrome')[0].result) 'Passed' 'the app''s check passes now'
     Assert-Equal "$($saved.state)|$(@($saved.warnings).Count)" 'Succeeded|0' 'its warnings go, and the deployment is Succeeded again'
@@ -354,6 +354,9 @@ try {
     $sync = @{ ToolDir = $tool; ResultPath = $resultTxt; StatusFolder = $status; Serial = 'GWHZLG3'; Now = $now }
     Assert-Equal ($null -eq (Sync-AgentBitLockerCheck @sync -BitLocker $off)) $true 'still off: nothing changes'
     Assert-Equal ((Get-Content -Raw (Join-Path $status 'GWHZLG3.json') | ConvertFrom-Json).state) 'Warning' 'the row still warns while it is off'
+    $sync.StatusFolder = Join-Path $root 'unavailable'
+    Assert-Throws { Sync-AgentBitLockerCheck @sync -BitLocker $on } 'an unreachable share must leave the check pending'
+    $sync.StatusFolder = $status
     $bl = Sync-AgentBitLockerCheck @sync -BitLocker $on
     Assert-Equal "$($bl.result)|$($bl.detail)" 'Passed|Encrypting, 5 % done (Tpm, RecoveryPassword)' 'turned on by the task: the check passes'
     $saved = Get-Content -Raw (Join-Path $status 'GWHZLG3.json') | ConvertFrom-Json

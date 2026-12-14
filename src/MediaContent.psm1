@@ -311,14 +311,6 @@ function Get-MediaDriverPacks {
     }
 }
 
-function Test-ToolStickLabels {
-    # A stick this tool built has a WINPE and a DEPLOY partition: the Media tab then updates it in place (only what
-    # changed is copied) instead of erasing it.
-    param([AllowEmptyCollection()][AllowNull()][string[]]$Labels)
-    $l = @($Labels | Where-Object { $_ } | ForEach-Object { $_.ToUpperInvariant() })
-    ($l -contains 'WINPE') -and ($l -contains 'DEPLOY')
-}
-
 function Get-StickContentChoice {
     <#
     .SYNOPSIS
@@ -366,4 +358,4 @@ function Get-NetworkStickProblems {
     }
 }
 
-Export-ModuleMember -Function Get-MediaBuildMode, Get-MediaSecretExcludes, Get-MediaContent, Get-MediaAnswerChoices, Get-MediaDriverPacks, Test-ToolStickLabels, Get-StickContentChoice, Test-NetworkStick, Get-NetworkStickProblems
+Export-ModuleMember -Function Get-MediaBuildMode, Get-MediaSecretExcludes, Get-MediaContent, Get-MediaAnswerChoices, Get-MediaDriverPacks, Get-StickContentChoice, Test-NetworkStick, Get-NetworkStickProblems

@@ -41,7 +41,7 @@ function global:Get-Partition { param([int]$DiskNumber, $Disk)
     if ($f.PartitionError) { throw 'Access denied.' }
     $labels = @($f.Labels)
     for ($i = 0; $i -lt [int]$f.Partitions; $i++) { [pscustomobject]@{ PartitionNumber = $i + 1; Type = 'Basic'; Label = $(if ($i -lt $labels.Count) { $labels[$i] } else { '' }) } } }
-function global:Get-Volume { param([Parameter(ValueFromPipeline)]$Partition) process { [pscustomobject]@{ FileSystemLabel = $Partition.Label } } }
+function global:Get-Volume { param([Parameter(ValueFromPipeline)]$Partition) process { [pscustomobject]@{ FileSystemLabel = $Partition.Label; FileSystem = $(if ($Partition.Label -eq "WINPE") { "FAT32" } else { "NTFS" }) } } }
 
 function Reset-Fake([hashtable]$Changes) {
     $global:FakeDisk = @{ Number = 2; UniqueId = 'selected-stick'; FriendlyName = 'SanDisk Ultra'; BusType = 'USB'; Size = 32GB; PartitionStyle = 'MBR'; Partitions = 2
@@ -107,6 +107,11 @@ Reset-UsbDisk -DiskNumber 2
 Assert-Equal ($global:FakeCalls -join ', ') 'Initialize MBR' 'an empty fixed USB disk (a fast stick after Clean) is used'
 Reset-Fake @{ Removable = $false; Physical = 'Unspecified'; Labels = @('WINPE', 'DEPLOY') }
 Assert-Equal (Get-UsbTargetDisk -DiskNumber 2).Number 2 'a fixed USB disk this tool built stays usable (update and rebuild)'
+foreach ($type in 'HDD','SSD','Unspecified') {
+    Reset-Fake @{ Removable = $false; Physical = $type; Partitions = 3; Labels = @('WINPE','DEPLOY','ARCHIVE') }
+    Assert-Throws { Reset-UsbDisk -DiskNumber 2 } '*Not erased*' "extra partition on fixed $type is protected"
+    Assert-Equal $global:FakeCalls.Count 0 'no disk writes'
+}
 Reset-Fake @{ Removable = $false; Physical = 'Unspecified'; PartitionError = $true }
 Assert-Equal ((Get-Error { Get-UsbTargetDisk -DiskNumber 2 }) -like '*external USB drive*') $true 'a fixed disk whose partitions cannot be read is never taken for empty'
 Reset-Fake @{ Size = 0 }

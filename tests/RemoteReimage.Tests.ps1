@@ -89,7 +89,7 @@ try {
     Assert-Equal (Get-NetworkBootImage -ContentRoot $root).WinpeSettingsChangedAt '2026-11-11 10:00:21.0000000' 'network boot metadata records the exact settings revision included in boot.wim'
     New-Item -ItemType File -Path (Join-Path $root 'Boot/.boot-publish.lock') | Out-Null
     Assert-Equal ((Get-NetworkBootRebuildReason -Settings $settings -Boot (Get-NetworkBootImage -ContentRoot $root)) -like '*publication*') $true 'incomplete boot publication prevents reimaging with stale metadata'
-    Remove-Item -LiteralPath (Join-Path $root 'Boot/.boot-publish.lock')
+    Remove-Item -Force -LiteralPath (Join-Path $root 'Boot/.boot-publish.lock')
     Assert-Equal (Get-NetworkBootRebuildReason -Settings $settings -Boot (Get-NetworkBootImage -ContentRoot $root) -Stale 'older') 'it was built with an older version of the tool' 'an older boot image is rebuilt first'
     Assert-Equal (Get-NetworkBootRebuildReason -Settings $settings -Boot (Get-NetworkBootImage -ContentRoot $root) -SettingsNewer) 'the deploy settings changed since it was built' 'settings saved after the build: rebuilt first'
 } finally {
