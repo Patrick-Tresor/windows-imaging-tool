@@ -13,7 +13,7 @@
     <StackPanel DockPanel.Dock="Top">
       <TextBlock x:Name="TxtTitle" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,6"/>
       <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,12"
-                 Text="Earlier versions are kept in Images\Previous automatically when you capture over an image, update it offline or roll back. Roll back makes the selected version current again for every answer file without a version; the image you roll away from is kept as a version too. To keep one answer file on a version, pick it in the answer file's Image page."/>
+                 Text="Earlier versions are kept in Images\Previous automatically when you capture over an image, update it offline or roll back. Roll back makes the selected version current again for every template without a version; the image you roll away from is kept as a version too. To keep one template on a version, pick it in the template's Image page."/>
     </StackPanel>
 
     <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">

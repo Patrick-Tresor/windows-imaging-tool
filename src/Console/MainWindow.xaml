@@ -153,7 +153,7 @@
             </ItemsControl>
 
             <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <StackPanel>
                 <Border Style="{StaticResource ListCard}">
                     <StackPanel>
@@ -230,7 +230,7 @@
         </DockPanel>
       </TabItem>
 
-      <!-- Tabs in the order of the work: images, drivers, apps, answer files, media, then reimage and watch. -->
+      <!-- Tabs in the order of the work: images, drivers, apps, templates, media, then reimage and watch. -->
       <!-- Images -->
       <TabItem x:Name="TabImages" Header="Images" Tag="&#xEDA2;" AutomationProperties.HelpText="Prepare">
         <DockPanel>
@@ -243,7 +243,7 @@
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Style="{StaticResource SectionTitle}" Text="Images"/>
                   <TextBlock Style="{StaticResource TitleInfo}" AutomationProperties.Name="About this page"
-                         ToolTip="Images in the content root's Images folder. Capture an image prepares a reference machine (ideally a VM) and captures it. Right-click an image: Update image adds the latest Windows updates without capturing it again, Versions keeps a copy, rolls back or deletes old ones (double-click opens it too), What happened shows its last capture or update. Answer files choose which image a PC gets."/>
+                         ToolTip="Images in the content root's Images folder. Capture an image prepares a reference machine (ideally a VM) and captures it. Right-click an image: Update image adds the latest Windows updates without capturing it again, Versions keeps a copy, rolls back or deletes old ones (double-click opens it too), What happened shows its last capture or update. Templates choose which image a PC gets."/>
                 </StackPanel>
               </DockPanel>
             </StackPanel>
@@ -364,7 +364,7 @@
                       <DataTrigger Binding="{Binding UpdatedWarn}" Value="True"><Setter TargetName="Updated" Property="Foreground" Value="{DynamicResource WarningBrush}"/></DataTrigger>
                       <DataTrigger Binding="{Binding Release}" Value=""><Setter TargetName="ReleaseLabel" Property="Visibility" Value="Collapsed"/><Setter TargetName="Release" Property="Visibility" Value="Collapsed"/></DataTrigger>
                       <DataTrigger Binding="{Binding Release}" Value="{x:Null}"><Setter TargetName="ReleaseLabel" Property="Visibility" Value="Collapsed"/><Setter TargetName="Release" Property="Visibility" Value="Collapsed"/></DataTrigger>
-                      <DataTrigger Binding="{Binding UsedBy}" Value=""><Setter TargetName="UsedBy" Property="Text" Value="Not used by an answer file"/><Setter TargetName="UsedBy" Property="Foreground" Value="{DynamicResource MutedBrush}"/></DataTrigger>
+                      <DataTrigger Binding="{Binding UsedBy}" Value=""><Setter TargetName="UsedBy" Property="Text" Value="Not used by a template"/><Setter TargetName="UsedBy" Property="Foreground" Value="{DynamicResource MutedBrush}"/></DataTrigger>
                       <DataTrigger Binding="{Binding Progress.Active}" Value="True"><Setter TargetName="Work" Property="Visibility" Value="Visible"/><Setter TargetName="BtnUpdate" Property="IsEnabled" Value="False"/><Setter TargetName="BtnVersions" Property="IsEnabled" Value="False"/></DataTrigger>
                       <DataTrigger Binding="{Binding Progress.StepText}" Value=""><Setter TargetName="WorkStep" Property="Visibility" Value="Collapsed"/></DataTrigger>
                       <DataTrigger Binding="{Binding Progress.Failed}" Value="True"><Setter TargetName="WorkFailed" Property="Visibility" Value="Visible"/></DataTrigger>
@@ -470,7 +470,7 @@
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Style="{StaticResource SectionTitle}" Text="Apps and Tasks"/>
                   <TextBlock Style="{StaticResource TitleInfo}" AutomationProperties.Name="About this page"
-                         ToolTip="Installers and scripts the answer files pick from. Double-click a row to edit it; right-click to edit or delete. Applications: an installer with its silent command, detection rules and the PCs it is for, installed at first boot. Tasks: scripts to run during or after a deployment (PowerShell, batch or a program) with arguments, timeout and success exit codes; POSTIMAGE and FIRSTBOOT runs are logged in C:\Windows\Temp\Task-&lt;name&gt;.log on the PC. Answer files pick which ones each PC gets. New app or task... adds an application (from installer files you have, or found in Microsoft's winget catalog: the PC then downloads it from the publisher at install) or a task."/>
+                         ToolTip="Installers and scripts the templates pick from. Double-click a row to edit it; right-click to edit or delete. Applications: an installer with its silent command, detection rules and the PCs it is for, installed at first boot. Tasks: scripts to run during or after a deployment (PowerShell, batch or a program) with arguments, timeout and success exit codes; POSTIMAGE and FIRSTBOOT runs are logged in C:\Windows\Temp\Task-&lt;name&gt;.log on the PC. Templates pick which ones each PC gets. New app or task... adds an application (from installer files you have, or found in Microsoft's winget catalog: the PC then downloads it from the publisher at install) or a task."/>
                 </StackPanel>
               </DockPanel>
             </StackPanel>
@@ -496,23 +496,23 @@
         </DockPanel>
       </TabItem>
 
-      <!-- Answer files -->
-      <TabItem x:Name="TabAnswers" Header="Answer Files" Tag="&#xE8A5;">
+      <!-- Templates -->
+      <TabItem x:Name="TabAnswers" Header="Templates" Tag="&#xE8A5;">
         <DockPanel>
           <Border DockPanel.Dock="Top" Style="{StaticResource PageHeader}">
             <StackPanel>
               <DockPanel>
-                <Button x:Name="BtnAnswerNew" DockPanel.Dock="Right" Content="New answer file..." Style="{StaticResource HeaderAction}"/>
+                <Button x:Name="BtnAnswerNew" DockPanel.Dock="Right" Content="New template..." Style="{StaticResource HeaderAction}"/>
                 <StackPanel Orientation="Horizontal">
-                  <TextBlock Style="{StaticResource SectionTitle}" Text="Answer Files"/>
+                  <TextBlock Style="{StaticResource SectionTitle}" Text="Templates"/>
                   <TextBlock Style="{StaticResource TitleInfo}" AutomationProperties.Name="About this page"
-                         ToolTip="An answer file is one deployment profile: image, applications, regional settings, computer naming, domain join, tasks and BitLocker. The PC picks one at boot, and the Computers tab picks one for each reimage. Passwords are saved in the answer file, encrypted; the key stays in config\secrets. Double-click a row to edit it. Delete (right-click or the Delete key) asks first; its image and applications stay."/>
+                         ToolTip="A template is one deployment profile: image, applications, regional settings, computer naming, domain join, tasks and BitLocker. The PC picks one at boot, and the Computers tab picks one for each reimage. Passwords are saved in the template, encrypted; the key stays in config\secrets. Double-click a row to edit it. Delete (right-click or the Delete key) asks first; its image and applications stay."/>
                 </StackPanel>
               </DockPanel>
             </StackPanel>
           </Border>
           <DockPanel Margin="32,18,32,8">
-            <!-- Shown only while the selected answer file has a problem. -->
+            <!-- Shown only while the selected template has a problem. -->
             <TextBox x:Name="TxtAnswerIssues" DockPanel.Dock="Bottom" MaxHeight="90" Margin="0,10,0,0" IsReadOnly="True" Visibility="Collapsed"
                      TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" Foreground="{DynamicResource ErrorBrush}"/>
             <!-- The selected row: its details and actions (Common\Layout.ps1). -->
@@ -544,7 +544,7 @@
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource SectionTitle}" Text="Media"/>
               <TextBlock Style="{StaticResource TitleInfo}" AutomationProperties.Name="About this page"
-                   ToolTip="Builds a USB stick (for network boot without a stick, use Computers). Builds WinPE with the deploy tool inside, using the settings from this content root. Needs the Windows ADK and the WinPE add-on on this PC. The build shows in the Progress window and takes several minutes. A full USB stick deploys offline: WinPE plus the answer files, their images and drivers. A WinPE-only stick is quick to build on any PC and loads all of that from the share at deploy. For a VM or a PC without a stick, Reimage on the Computers tab builds the network boot image, which also makes Boot\Deploy-WinPE.iso: it loads everything from the share."/>
+                   ToolTip="Builds a USB stick (for network boot without a stick, use Computers). Builds WinPE with the deploy tool inside, using the settings from this content root. Needs the Windows ADK and the WinPE add-on on this PC. The build shows in the Progress window and takes several minutes. A full USB stick deploys offline: WinPE plus the templates, their images and drivers. A WinPE-only stick is quick to build on any PC and loads all of that from the share at deploy. For a VM or a PC without a stick, Reimage on the Computers tab builds the network boot image, which also makes Boot\Deploy-WinPE.iso: it loads everything from the share."/>
             </StackPanel>
           </DockPanel>
         </Border>
@@ -595,13 +595,13 @@
                   <TextBlock Text="2" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
                 <TextBlock Text="Choose what goes on it" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                <TextBlock Text="Answer files bring their images; packs are for the models you will image." Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="10,1,0,0" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="Templates bring their images; packs are for the models you will image." Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="10,1,0,0" TextTrimming="CharacterEllipsis"/>
               </DockPanel>
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="10"/><RowDefinition/></Grid.RowDefinitions>
-                <Label x:Name="LblMediaAnswers" Grid.Row="0" Content="Answer files" VerticalAlignment="Top" Target="{Binding ElementName=LstMediaAnswers}"
-                       ToolTip="The stick gets the answer files checked below, the image each one deploys, drivers, applications and config. An answer file names the image it deploys (Answer Files tab, Image page)."/>
+                <Label x:Name="LblMediaAnswers" Grid.Row="0" Content="Templates" VerticalAlignment="Top" Target="{Binding ElementName=LstMediaAnswers}"
+                       ToolTip="The stick gets the templates checked below, the image each one deploys, drivers, applications and config. A template names the image it deploys (Templates tab, Image page)."/>
                 <DockPanel x:Name="PnlMediaAnswers" Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2">
                   <ListBox x:Name="LstMediaAnswers" SelectionMode="Multiple" MaxHeight="160" ItemTemplate="{DynamicResource CheckItemTemplate}"/>
                 </DockPanel>
@@ -851,7 +851,7 @@
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource SectionTitle}" Text="Deploy Settings"/>
               <TextBlock Style="{StaticResource TitleInfo}" AutomationProperties.Name="About this page"
-                         ToolTip="How PCs reach the deployment, where they report, and what they check at the end. Everything else about a deployment is in the answer files."/>
+                         ToolTip="How PCs reach the deployment, where they report, and what they check at the end. Everything else about a deployment is in the templates."/>
             </StackPanel>
           </DockPanel>
         </Border>
@@ -878,7 +878,7 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
                 <StackPanel>
                   <TextBlock FontWeight="SemiBold" Text="Folder this console works on"/>
-                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Where the images, drivers, apps, tasks and answer files live. Change... applies at once, without Save."/>
+                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Where the images, drivers, apps, tasks and templates live. Change... applies at once, without Save."/>
                 </StackPanel>
                 <Grid Grid.Column="2" VerticalAlignment="Top">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -924,7 +924,7 @@
                 <StackPanel Grid.Row="2">
                   <TextBlock FontWeight="SemiBold" Text="Account"/>
                   <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Reads the share and writes to its Status folder. Leave it empty if the share allows guests. The password is saved encrypted."
-                             ToolTip="The password is saved encrypted (AES-256) in deploy-settings.json, like the answer files' passwords: there is no password file."/>
+                             ToolTip="The password is saved encrypted (AES-256) in deploy-settings.json, like the templates' passwords: there is no password file."/>
                 </StackPanel>
                 <StackPanel x:Name="PnlShareAccount" Grid.Row="2" Grid.Column="2">
                   <Grid>
@@ -934,7 +934,7 @@
                     <TextBox x:Name="TxtShareUser" Grid.Column="1" ToolTip="CORP\svc-deploy or svc-deploy@corp.example.com"/>
                     <Label Grid.Row="2" Content="Password"/>
                     <DockPanel Grid.Row="2" Grid.Column="1">
-                      <TextBlock x:Name="TxtSharePwState" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource MutedBrush}"/>
+                      <TextBlock x:Name="TxtSharePwState" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0" Foreground="{DynamicResource MutedBrush}"/>
                       <PasswordBox x:Name="PwdShare" Padding="4,3" VerticalContentAlignment="Center"/>
                     </DockPanel>
                     <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal">

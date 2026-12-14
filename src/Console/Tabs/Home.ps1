@@ -47,9 +47,9 @@ function Get-HomeState {
         [void]$checks.Add((New-HomeCheck 'Golden image' "$(@($names | Select-Object -First 2) -join ', ')$(if ($names.Count -gt 2) { ' and more' }), up to date." 'Success' 'Images' 'images'))
     }
     $badAnswers = @($answers | Where-Object { "$($_.Status)" -ne 'Ready' })
-    if (-not $answers) { [void]$checks.Add((New-HomeCheck 'Answer files' 'None yet: an answer file picks the image, apps and settings of a PC.' 'Error' 'New answer file...' 'answer-new')) }
-    elseif ($badAnswers) { [void]$checks.Add((New-HomeCheck 'Answer files' "$(($badAnswers | ForEach-Object Name) -join ', '): $(if ($badAnswers.Count -eq 1) { "$($badAnswers[0].Status)" } else { 'problems to fix' })." 'Error' 'Answer files' 'answers')) }
-    else { [void]$checks.Add((New-HomeCheck 'Answer files' "$($answers.Count) answer file$(if ($answers.Count -ne 1) { 's' }), all ready." 'Success' 'Answer files' 'answers')) }
+    if (-not $answers) { [void]$checks.Add((New-HomeCheck 'Templates' 'None yet: a template picks the image, apps and settings of a PC.' 'Error' 'New template...' 'answer-new')) }
+    elseif ($badAnswers) { [void]$checks.Add((New-HomeCheck 'Templates' "$(($badAnswers | ForEach-Object Name) -join ', '): $(if ($badAnswers.Count -eq 1) { "$($badAnswers[0].Status)" } else { 'problems to fix' })." 'Error' 'Templates' 'answers')) }
+    else { [void]$checks.Add((New-HomeCheck 'Templates' "$($answers.Count) template$(if ($answers.Count -ne 1) { 's' }), all ready." 'Success' 'Templates' 'answers')) }
     if ($unknown -or $brokenPacks) {
         $bits = @()
         if ($unknown) { $bits += "$($unknown.Count) model$(if ($unknown.Count -ne 1) { 's' }) seen on the network $(if ($unknown.Count -ne 1) { 'have' } else { 'has' }) no pack" }
@@ -62,13 +62,13 @@ function Get-HomeState {
 
     # The one next step: the first thing that stops a deployment, else the most useful thing to do.
     $next = if (-not (Test-ContentRoot $script:root)) {
-        @{ Icon = [char]0xE8B7; Title = 'Choose a content root'; Detail = 'The folder (or share) that holds the images, drivers, apps and answer files.'; Button = 'Choose...'; Go = 'root' }
+        @{ Icon = [char]0xE8B7; Title = 'Choose a content root'; Detail = 'The folder (or share) that holds the images, drivers, apps and templates.'; Button = 'Choose...'; Go = 'root' }
     } elseif (-not $images) {
         @{ Icon = [char]0xEDA2; Title = 'Next step: capture a golden image'; Detail = 'Prepare a reference PC or VM, then capture it. The wizard walks you through it.'; Button = 'Capture an image...'; Go = 'capture' }
     } elseif (-not $answers) {
-        @{ Icon = [char]0xE8A5; Title = 'Next step: make an answer file'; Detail = 'It picks the image, apps, regional settings, name and domain of a PC.'; Button = 'New answer file...'; Go = 'answer-new' }
+        @{ Icon = [char]0xE8A5; Title = 'Next step: make a template'; Detail = 'It picks the image, apps, regional settings, name and domain of a PC.'; Button = 'New template...'; Go = 'answer-new' }
     } elseif ($badAnswers) {
-        @{ Icon = [char]0xE8A5; Title = "Fix $($badAnswers[0].Name)"; Detail = "$($badAnswers[0].Status). Open the answer file to see what is wrong."; Button = 'Answer files'; Go = 'answers' }
+        @{ Icon = [char]0xE8A5; Title = "Fix $($badAnswers[0].Name)"; Detail = "$($badAnswers[0].Status). Open the template to see what is wrong."; Button = 'Templates'; Go = 'answers' }
     } elseif ($sum.Failed) {
         @{ Icon = [char]0xE9D2; Title = "$($sum.Failed) deployment$(if ($sum.Failed -ne 1) { 's' }) need$(if ($sum.Failed -eq 1) { 's' }) attention"; Detail = 'Open the Dashboard to see what failed and its log.'; Button = 'Open dashboard'; Go = 'dashboard-attention' }
     } elseif ($stale) {
@@ -95,7 +95,7 @@ function Get-HomeState {
             New-HomeCount 'Driver packs' $packs.Count
             New-HomeCount 'Apps' @($library | Where-Object Kind -eq 'Application').Count
             New-HomeCount 'Tasks' @($library | Where-Object Kind -eq 'Task').Count
-            New-HomeCount 'Answer files' $answers.Count
+            New-HomeCount 'Templates' $answers.Count
         )
         DeployCounts = @(
             New-HomeCount 'Deploying' $sum.Running $(if ($sum.Running) { 'Accent' })

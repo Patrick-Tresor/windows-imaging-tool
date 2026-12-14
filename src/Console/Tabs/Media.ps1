@@ -45,7 +45,7 @@ function Update-MediaKind {
     $share = if ($fromShare) { try { Get-ConfiguredShare } catch { '' } }
     $ui.TxtMediaShare.Visibility = if ($fromShare) { 'Visible' } else { 'Collapsed' }
     $ui.TxtMediaShare.Text = if (-not $share) { 'No network share yet: set it on the Deploy Settings tab first.' }
-        else { "At deploy, WinPE maps $share and shows every answer file there, with the images, drivers and apps on that share. Build it on any PC; only the WinPE password and the Deploy Settings go on the stick." }
+        else { "At deploy, WinPE maps $share and shows every template there, with the images, drivers and apps on that share. Build it on any PC; only the WinPE password and the Deploy Settings go on the stick." }
 }
 
 function Get-UsbDiskChoices {
@@ -223,12 +223,13 @@ function Invoke-StickCheckOrUpdate {
 function Show-StickCheck {
     param([Parameter(Mandatory)]$Disk, [Parameter(Mandatory)][string]$Stick)
     if (Test-NetworkStick -StickRoot $stick) {
-        Set-Status "$stick is a WinPE-only stick: it loads the answer files, images, drivers and apps from the share at deploy, so there is nothing on it to compare."
+        Set-Status "$stick is a WinPE-only stick: it loads the templates, images, drivers and apps from the share at deploy, so there is nothing on it to compare."
         return
     }
     $on = Get-StickContentChoice -StickRoot $stick
-    $names = @($on.AnswerFiles | Where-Object { [IO.File]::Exists([IO.Path]::Combine($script:root, 'AnswerFiles', "$_.xml")) })
-    if (-not $names) { Show-Error "None of the answer files on $stick ($(@($on.AnswerFiles) -join ', ')) is in $script:root\AnswerFiles, so there is nothing to compare it with."; return }
+    $templates = Get-TemplateFolder -Root $script:root
+    $names = @($on.AnswerFiles | Where-Object { [IO.File]::Exists([IO.Path]::Combine($templates, "$_.xml")) })
+    if (-not $names) { Show-Error "None of the templates on $stick ($(@($on.AnswerFiles) -join ', ')) is in $templates, so there is nothing to compare it with."; return }
     Set-Status "Checking $stick against $script:root..."
     $ui.BtnStickCheck.IsEnabled = $false
     $context = @{ Root = $script:root; Stick = $Stick; Disk = $Disk; Gone = @($on.AnswerFiles | Where-Object { $names -notcontains $_ }) }
@@ -253,7 +254,7 @@ function Show-StickCheck {
         $check = $result.Output | Select-Object -Last 1
         $stick = $context.Stick
         $text = Format-StickCheck -Check $check -StickRoot $stick -ContentRoot $context.Root
-        if ($context.Gone) { $text += [Environment]::NewLine + "Answer files on the stick missing from the content root: $($context.Gone -join ', ')" }
+        if ($context.Gone) { $text += [Environment]::NewLine + "Templates on the stick missing from the content root: $($context.Gone -join ', ')" }
         $verdict = if ($check.UpToDate) { "$stick matches the content root." }
             else { "$stick needs updating: $(@($check.Missing).Count) missing, $(@($check.Changed).Count) changed." }
         Set-Status $verdict
@@ -294,7 +295,7 @@ function Start-UsbMediaBuild {
         if ($share) {
             try {
                 if ([IO.Directory]::Exists($share)) {
-                    $af = [IO.Path]::Combine($share, 'AnswerFiles')
+                    $af = Get-TemplateFolder -Root $share
                     if ([IO.Directory]::Exists($af)) { $shareNames = @([IO.Directory]::GetFiles($af, '*.xml') | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) }) }
                 } else { $unreachable = $true }
             } catch { $unreachable = $true }
@@ -304,7 +305,7 @@ function Start-UsbMediaBuild {
         $text = if ($disk.Ours) { "USB disk $($disk.Label) becomes a WinPE-only stick: WinPE is replaced and any images, drivers and apps on it are deleted (its Logs folder is kept)." }
             else { "Everything on USB disk $($disk.Label) will be erased." }
         $text += "`n`nAt deploy it loads everything from $share, so the PC needs a network cable."
-        if ($unreachable) { $text += " This PC can't open $share right now, so its answer files were not checked." }
+        if ($unreachable) { $text += " This PC can't open $share right now, so its templates were not checked." }
         if (-not (Confirm-Action "$text`n`nContinue?")) { return }
     } else {
         # Check the answer files and their images before erasing the stick: without them it boots but can't deploy.
@@ -320,7 +321,7 @@ function Start-UsbMediaBuild {
             $packs = @($ui.LstMediaPacks.SelectedItems | ForEach-Object Path)
             if ($allPacks -and $packs.Count -lt $allPacks.Count) { $packArgs.DriverPacks = $packs }
         }
-        if (-not $names) { Set-Status 'Choose at least one answer file for the stick in Build media.'; return }
+        if (-not $names) { Set-Status 'Choose at least one template for the stick in Build media.'; return }
         $content = Get-MediaContent -ContentRoot $script:root -AnswerFiles $names @packArgs
         if ($content.Problems) { Show-Error ("The USB stick would not deploy:`n`n" + ($content.Problems -join "`n`n")); return }
         $text = if ($disk.Ours) { "Update USB disk $($disk.Label) in place? WinPE is replaced, changed files are copied, and files no longer needed are deleted. Logs are kept." }

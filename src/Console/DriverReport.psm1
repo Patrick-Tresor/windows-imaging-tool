@@ -264,7 +264,7 @@ function Get-DeployPreview {
     )
     $a = $Answer
     $exists = { param([string]$Rel) $p = [IO.Path]::Combine($ContentRoot, ($Rel -replace '[\\/]', [IO.Path]::DirectorySeparatorChar)); [IO.Directory]::Exists($p) -or [IO.File]::Exists($p) }
-    $lines = @("Answer file $($a.Name) on a $($Identity.Maker) $($Identity.Model)", '')
+    $lines = @("Template $($a.Name) on a $($Identity.Maker) $($Identity.Model)", '')
 
     $img = "Image: $($a.ImageFile)$(if ($a.ImageIndex -gt 1) { " (index $($a.ImageIndex))" })$(if ($a.ImageVersion) { ", version $($a.ImageVersion)" } else { ', the current version' })"
     $lines += $img

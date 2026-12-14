@@ -217,7 +217,7 @@ $rep = @(ConvertTo-DeploymentReportRows -Rows @(
     [pscustomobject]@{ ComputerName = 'PC1'; Serial = 'S1'; Model = 'Dell Latitude 5521'; State = 'Succeeded'; Result = 'Ready'; Started = [datetime]'2026-11-01T09:05:00'; LogPath = 'C:\x\S1.log' },
     [pscustomobject]@{ ComputerName = 'PC2'; Serial = 'S2'; State = 'Failed'; Started = [datetime]'2026-11-20T14:00:00'; IsHistory = $true }))
 Assert-Equal "$($rep.Count)|$($rep[0].Computer)|$($rep[1].Started)|$($rep[1].Log)|$($rep[0].Model)" '2|PC2|2026-11-01 09:05|S1.log|' 'export: newest first, dates and log names'
-Assert-Equal (($rep[0].PSObject.Properties | ForEach-Object Name) -join ',') 'Computer,Serial,Model,State,Result,Answer file,Image,Driver pack,Started,Duration,IP address,MAC address,Tool version,Log' 'export: the columns'
+Assert-Equal (($rep[0].PSObject.Properties | ForEach-Object Name) -join ',') 'Computer,Serial,Model,State,Result,Template,Image,Driver pack,Started,Duration,IP address,MAC address,Tool version,Log' 'export: the columns'
 
 # A PC's deploy history (Patrick, 2026-12-01).
 $now = [datetime]'2026-11-30T08:00:00'

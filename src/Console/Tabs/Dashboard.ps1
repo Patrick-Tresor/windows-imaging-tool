@@ -219,7 +219,7 @@ function Update-DashboardDetail {
         $ui.TxtDashVerdict.Text = (@($name, $(if ($r.Result) { $r.Result } else { $r.StatusText })) | Where-Object { $_ }) -join ' - '
         $info = @()
         if ($r.Serial)     { $info += "Serial $($r.Serial)" }
-        if ($r.AnswerFile) { $info += "Answer file $($r.AnswerFile)" }
+        if ($r.AnswerFile) { $info += "Template $($r.AnswerFile)" }
         if ($r.MacAddress) { $info += "MAC $($r.MacAddress)" }
         if ($r.Phase)      { $info += "Phase $($r.Phase)" }
         if ($r.Updated)    { $info += "Updated $($r.Updated.ToString('yyyy-MM-dd HH:mm'))" }
@@ -377,9 +377,9 @@ $dashLive = { param($r) [bool]($r -and -not $r.PSObject.Properties['IsHistory'])
 [void](Add-RowMenu -DataGrid $ui.GridDash -Items @(
     @{ Header = 'What happened'; Click = { Open-DashLog }; When = { param($r) [bool]($r -and $r.LogPath) } }
     @{ Header = 'Deploy history'; Click = { Show-DashDeployHistory }; When = { param($r) [bool]($r -and ($r.Serial -or $r.ComputerName)) }
-       ToolTip = 'Every deployment of this PC: date, result, answer file, image and time. The same window as Look up > Deploy history on the Computers tab.' }
+       ToolTip = 'Every deployment of this PC: date, result, template, image and time. The same window as Look up > Deploy history on the Computers tab.' }
     @{ Header = 'Open in Computers'; Click = { Show-DashPcOnComputers }; Data = $dashLive
-       ToolTip = 'Opens this PC on the Computers tab, where you choose the answer file and reimage it.'
+       ToolTip = 'Opens this PC on the Computers tab, where you choose the template and reimage it.'
        When = { param($r, $live) [bool]((& $live $r) -and $r.ComputerName -and $r.State -ne 'Running') } }
     @{ Separator = $true }
     @{ Header = 'Remove from the Dashboard'; Click = { Remove-DashRow }; Data = $dashLive; When = { param($r, $live) & $live $r } }

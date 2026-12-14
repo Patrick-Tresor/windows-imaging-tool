@@ -107,7 +107,7 @@ Add-RowJobMenu -DataGrid $ui.GridComputers -Grid 'computers' -Items @(
            ToolTip = 'Renames this PC through its agent, then restarts it. In a domain the PC renames its own computer account, which the domain may refuse: the Agent column then says why.' }
     ) }
     @{ Header = 'Look up'; Items = @(
-        @{ Header = 'Deploy history'; Click = { Show-ComputerDeployHistory }; ToolTip = 'Every deployment of this PC: date, result, answer file, image and time.' }
+        @{ Header = 'Deploy history'; Click = { Show-ComputerDeployHistory }; ToolTip = 'Every deployment of this PC: date, result, template, image and time.' }
         @{ Header = 'Installed apps'; Click = { Show-ComputerInstalledApps }; ToolTip = 'Every app installed on this PC, with a search box. Double-clicking the PC opens it too.' }
     ) }
     @{ Header = 'Reinstall agent'; Click = { Install-AgentOnSelected }
@@ -299,14 +299,14 @@ function Start-ComputerReimage {
         $notes += "FILES ONLY ON THESE PCS (Desktop, Documents, Downloads, not in OneDrive). They are erased; copy them first if they are needed:`n" +
             ((@($userFiles | Select-Object -First 8) + $(if ($userFiles.Count -gt 8) { "... and $($userFiles.Count - 8) more PC(s)" })) -join "`n")
     }
-    $answers = @(Get-ChildItem (Join-Path $script:root 'AnswerFiles') -Filter *.xml -File -ErrorAction SilentlyContinue | ForEach-Object BaseName)
+    $answers = @(Get-AnswerFileNames -ContentRoot $script:root)
     $pick = Show-ReimageDialog -Owner $window -Names @($rows | ForEach-Object { "$($_.Name)" }) -Answers $answers -Answer "$script:reimageLastAnswer" `
         -When $(if ($script:reimageLastWhen) { $script:reimageLastWhen } else { 'Now' }) -Notes $notes
     if (-not $pick) { return }
     $script:reimageLastAnswer = $pick.Answer; $script:reimageLastWhen = $pick.When
     $answer = $pick.Answer; $startAt = $pick.StartAt
-    if (-not (Test-Path -LiteralPath (Join-Path $share "AnswerFiles\$answer.xml"))) {
-        Show-Error "Answer file $answer is not on $share, where the PCs read it. Use the share as the content root, or copy the answer file and its image there."; return
+    if (-not (Test-Path -LiteralPath ([IO.Path]::Combine((Get-TemplateFolder -Root $share), "$answer.xml")))) {
+        Show-Error "Template $answer is not on $share, where the PCs read it. Use the share as the content root, or copy the template and its image there."; return
     }
 
     $script:pendingReimage = [pscustomobject]@{ Rows = $rows; Answer = "$answer"; Share = $share; WaitingAgent = [bool]$noAgent; StartAt = $startAt }

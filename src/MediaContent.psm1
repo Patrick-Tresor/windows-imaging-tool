@@ -80,18 +80,21 @@ function Read-MediaAnswer {
     $packs = @($Packs | Where-Object { $_ })
     $folders = @(); $files = @(); $problems = @(); $notes = @(); $driverRoots = @(); $packsCopied = @(); $row = $null
     $out = { [pscustomobject]@{ Row = $row; Folders = $folders; Files = $files; Problems = $problems; Notes = $notes; DriverRoots = $driverRoots; PacksCopied = $packsCopied } }
-    $path = Join-ContentPath $ContentRoot "AnswerFiles\$name.xml"
-    if (-not (Test-Path $path)) { $problems += "Answer file $name is not in $ContentRoot\AnswerFiles."; return (& $out) }
-    $files += "AnswerFiles\$name.xml"
+    # Relative to the content root: the stick gets the same folder name (Templates, or AnswerFiles on a content root
+    # not moved yet), and WinPE reads either.
+    $folder = Get-TemplateFolderName -Root $ContentRoot
+    $path = Join-ContentPath $ContentRoot "$folder\$name.xml"
+    if (-not (Test-Path $path)) { $problems += "Template $name is not in $ContentRoot\$folder."; return (& $out) }
+    $files += "$folder\$name.xml"
     $a = $null
-    try { $a = Read-AnswerFile -Path $path -SkipValidation } catch { $problems += "Answer file $name can't be read: $($_.Exception.Message)" }
+    try { $a = Read-AnswerFile -Path $path -SkipValidation } catch { $problems += "Template $name can't be read: $($_.Exception.Message)" }
     if (-not $a) { return (& $out) }
 
     $image = "$($a.ImageFile)"
     $size = [int64]0
-    if (-not $image) { $problems += "Answer file $name names no image. Choose one on its Image page." }
+    if (-not $image) { $problems += "Template $name names no image. Choose one on its Image page." }
     elseif (Test-MediaRooted $image) {
-        $notes += "Answer file $name reads its image from $image, which is not copied: the PC needs that path at deploy time."
+        $notes += "Template $name reads its image from $image, which is not copied: the PC needs that path at deploy time."
     } else {
         $current = Join-ContentPath $ContentRoot $image
         $sp = Split-MediaPath $image
@@ -99,14 +102,14 @@ function Read-MediaAnswer {
             # A pinned answer file deploys the copy in Images\Previous\<name>_<version>; copy that whole folder.
             $pinned = $null
             try { $pinned = Get-ImageVersionPath -ImagePath $current -Version $a.ImageVersion }
-            catch { $problems += "Answer file $name uses image $image version $($a.ImageVersion): $($_.Exception.Message)" }
+            catch { $problems += "Template $name uses image $image version $($a.ImageVersion): $($_.Exception.Message)" }
             if ($pinned) {
                 $folders += Join-MediaRelative $sp.Dir, 'Previous', "$($sp.Base)_$($a.ImageVersion)"
                 $size = [int64](Get-ImageFileItem -ImagePath $pinned | Measure-Object Length -Sum).Sum
             }
         } else {
             $parts = @(Get-ImageFileItem -ImagePath $current)
-            if (-not $parts) { $problems += "Answer file $name uses image $image, which is not in $ContentRoot. Capture it or pick another image on the answer file's Image page." }
+            if (-not $parts) { $problems += "Template $name uses image $image, which is not in $ContentRoot. Capture it or pick another image on the template's Image page." }
             foreach ($part in $parts) { $files += Join-MediaRelative $sp.Dir, $part.Name }
             if (Test-Path (Join-Path (Split-Path $current -Parent) "$($sp.Base).updates.json")) {
                 $files += Join-MediaRelative $sp.Dir, "$($sp.Base).updates.json"
@@ -119,7 +122,7 @@ function Read-MediaAnswer {
     foreach ($lang in @($(if ($a.PSObject.Properties['LanguagePacks']) { $a.LanguagePacks }) | Where-Object { $_ })) {
         $lpDir = "LanguagePacks\$lang"
         if (Test-Path (Join-ContentPath $ContentRoot $lpDir)) { $folders += $lpDir }
-        else { $notes += "Answer file $name adds language $lang, but $ContentRoot\$lpDir is not there: put that language's .cab files in it." }
+        else { $notes += "Template $name adds language $lang, but $ContentRoot\$lpDir is not there: put that language's .cab files in it." }
     }
 
     # The deploy wizard offers every application in the library, so copy the whole folder, not only this file's.
@@ -127,7 +130,7 @@ function Read-MediaAnswer {
     $taskDir = if ($a.PSObject.Properties['TaskLocation']) { $a.TaskLocation } else { 'Tasks' }
     foreach ($dir in @($a.DriverRoot, $a.AppLocation, $taskDir)) {
         if (-not $dir) { continue }
-        if (Test-MediaRooted $dir) { $notes += "Answer file $name reads $dir at deploy time; it is not copied."; continue }
+        if (Test-MediaRooted $dir) { $notes += "Template $name reads $dir at deploy time; it is not copied."; continue }
         if ($dir -eq $a.DriverRoot) { $driverRoots += ConvertTo-MediaRelative $dir }
         if ($pickPacks -and $dir -eq $a.DriverRoot) {
             # Only the chosen packs; PCs whose pack is left off get the maker fallback if it is on, else inbox drivers.
@@ -163,8 +166,8 @@ function Get-MediaContent {
     # Plain arrays: everything is added with +=, and paths are deduplicated at the end.
     $folders = @(); $files = @(); $problems = @(); $notes = @(); $rows = @(); $driverRoots = @()
 
-    if (-not $all) { $problems += "There are no answer files in $ContentRoot\AnswerFiles. Create one on the Answer Files tab: it says which image the stick deploys." }
-    elseif (-not $names) { $problems += 'Choose at least one answer file to put on the USB stick.' }
+    if (-not $all) { $problems += "There are no templates in $(Get-TemplateFolder -Root $ContentRoot). Create one on the Templates tab: it says which image the stick deploys." }
+    elseif (-not $names) { $problems += 'Choose at least one template to put on the USB stick.' }
 
     # Always: settings, driver catalog and the tools (never the password files).
     # Drivers\_WinPE: drivers WinPE itself loads at start (drvload), whichever driver packs are picked.
@@ -193,7 +196,7 @@ function Get-MediaContent {
     # stick: a lost stick would give them away. WinPE uses the passwords encrypted in the answer files instead.
     $exclude = @(Get-MediaSecretExcludes -ContentRoot $ContentRoot)
     if ($names -and (Test-Path (Join-ContentPath $ContentRoot 'config\secrets'))) {
-        $notes += 'Password files (config\secrets) are not copied to the stick. The answer files carry their passwords encrypted, and WinPE decrypts them with the key the build puts in boot.wim.'
+        $notes += 'Password files (config\secrets) are not copied to the stick. The templates carry their passwords encrypted, and WinPE decrypts them with the key the build puts in boot.wim.'
     }
     [pscustomobject]@{
         AnswerFiles = $rows
@@ -319,12 +322,12 @@ function Test-ToolStickLabels {
 function Get-StickContentChoice {
     <#
     .SYNOPSIS
-        What a stick this tool built holds, to update it with the same content: the answer file names in its
-        AnswerFiles folder, and the driver pack paths (Maker\Model) in its Drivers folder, as a folder or as the
+        What a stick this tool built holds, to update it with the same content: the template names in its
+        Templates folder (AnswerFiles on a stick built before 2026-12-13), and the driver pack paths (Maker\Model) in its Drivers folder, as a folder or as the
         one-file <Model>.wim. $null for a list that can't be read.
     #>
     param([Parameter(Mandatory)][string]$StickRoot)
-    $answers = [IO.Path]::Combine($StickRoot, 'AnswerFiles')
+    $answers = Get-TemplateFolder -Root $StickRoot
     $names = @(if ([IO.Directory]::Exists($answers)) {
         [IO.Directory]::GetFiles($answers, '*.xml') | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) } | Sort-Object
     })
@@ -359,7 +362,7 @@ function Get-NetworkStickProblems {
     if ($problems) { $problems; return }
     $share = "$($Settings.share.path)".Trim()
     if (-not $ShareUnreachable -and -not @($ShareAnswerFiles | Where-Object { $_ }).Count) {
-        "$share has no answer file (AnswerFiles\*.xml), so the stick would have nothing to deploy."
+        "$share has no template (Templates\*.xml), so the stick would have nothing to deploy."
     }
 }
 

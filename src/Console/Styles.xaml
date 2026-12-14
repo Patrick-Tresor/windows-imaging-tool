@@ -1204,7 +1204,7 @@
       <DataTrigger Binding="{Binding Tone}" Value="Accent"><Setter Property="Foreground" Value="{StaticResource AccentBrush}"/></DataTrigger>
     </Style.Triggers>
   </Style>
-  <!-- The selected row's details, right of a list (Images, Driver Library, Apps and Tasks, Answer Files, Computers):
+  <!-- The selected row's details, right of a list (Images, Driver Library, Apps and Tasks, Templates, Computers):
        hidden until a row is selected, filled by Show-RowDetails (Common\Layout.ps1). -->
   <Style x:Key="DetailsPanel" TargetType="Border">
     <Setter Property="DockPanel.Dock" Value="Right"/>

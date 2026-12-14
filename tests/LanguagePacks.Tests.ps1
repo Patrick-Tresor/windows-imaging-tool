@@ -27,8 +27,8 @@ try {
     # The answer file keeps the list, and the stick gets each language's folder.
     $a = Read-AnswerFile -Path (Join-Path $repo 'config/answer-files/Default.xml')
     $a | Add-Member -NotePropertyName LanguagePacks -NotePropertyValue @('fr-CA', 'de-DE') -Force
-    [void][IO.Directory]::CreateDirectory((Join-Path $root 'AnswerFiles'))
-    $xmlPath = Join-Path $root 'AnswerFiles/Lang.xml'
+    [void][IO.Directory]::CreateDirectory((Join-Path $root 'Templates'))
+    $xmlPath = Join-Path $root 'Templates/Lang.xml'
     Export-AnswerFile -Answer $a -Path $xmlPath
     Assert-Equal ((Read-AnswerFile -Path $xmlPath -SkipValidation).LanguagePacks -join ',') 'fr-CA,de-DE' 'answer file: languagePacks saved and read back'
     $bad = Read-AnswerFile -Path $xmlPath -SkipValidation

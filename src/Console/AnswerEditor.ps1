@@ -26,7 +26,7 @@ function Show-AnswerEditor {
     $form = New-ConsoleWindow 'AnswerEditor.xaml' -Owner $Owner
     $win = $form.Window
     $e = $form.Controls
-    $win.Title = if ($isNew) { 'New answer file' } else { "Answer file: $($a.Name)" }
+    $win.Title = if ($isNew) { 'New template' } else { "Template: $($a.Name)" }
     $state = @{ Saved = $false }
 
     # --- Choices -------------------------------------------------------------------------------------------
@@ -114,7 +114,7 @@ function Show-AnswerEditor {
     $e.CmbFallback.Text = $a.UILanguageFallback
     $e.TxtLanguagePacks.Text = @($(if ($a.PSObject.Properties['LanguagePacks']) { $a.LanguagePacks })) -join '; '
     $e.ChkAdmin.IsChecked = $a.EnableAdministrator
-    $pwState = { param($enc) if ((Test-SavedPassword -Encrypted $enc)) { 'A password is saved (encrypted in the answer file). Leave empty to keep it.' } else { 'No password saved yet.' } }
+    $pwState = { param($enc) if ((Test-SavedPassword -Encrypted $enc)) { 'A password is saved (encrypted in the template). Leave empty to keep it.' } else { 'No password saved yet.' } }
     $e.TxtAdminPwState.Text = & $pwState $a.AdminPasswordEncrypted
 
     $e.RbNameWmi.IsChecked = $a.NamingMode -eq 'WMI'

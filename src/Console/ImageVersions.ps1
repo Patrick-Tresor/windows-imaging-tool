@@ -52,7 +52,7 @@ function Show-ImageVersionsDialog {
         if ($rows.Count -ne 1 -or -not $rows[0].Version) { & $say 'Select one earlier version (not Current).' 'Warning'; return }
         $r = $rows[0]
         $text = "Roll $($Image.Name) back to version $($r.Version)?`n`nThe current image is kept as a new version, then version $($r.Version) becomes the current image again. " +
-                "Every answer file without a version deploys it from then on. PCs being deployed right now should finish first."
+                "Every template without a version deploys it from then on. PCs being deployed right now should finish first."
         if (-not (Test-ImageHardLinks -Path (Split-Path $imagePath -Parent))) { $text += "`n`nThis folder can't make hard links, so the rollback copies $($r.SizeGB) GB." }
         if (-not (& $ask $text)) { return }
         & $run $r.Version

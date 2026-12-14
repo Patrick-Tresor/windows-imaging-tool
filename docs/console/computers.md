@@ -9,7 +9,7 @@ share is set gets the agent; for an older PC, run `Install-Agent.cmd` from the s
 administrator (see [The agent on imaged PCs](#the-agent-on-imaged-pcs)).
 Right-click PCs for **Reimage...**, **Cancel reimage**,
 **On the PC** (**Install an app...**, **Run a task...**, **Restart...**, **Rename...**, through the PC's agent, see
-below), **Look up** (**Deploy history**: every deployment of that PC with date, result, answer file, image and
+below), **Look up** (**Deploy history**: every deployment of that PC with date, result, template, image and
 time; **Installed apps**), **Reinstall agent**,
 **What happened** and **Clear the message**. Lookups open in a Details window whose text you can select, with
 **Copy all**. Right-click a column header to hide or show columns (remembered).
@@ -39,15 +39,15 @@ on the ones you pick, with nobody at the PCs.
    It is WinPE with the deploy tool in `Boot\` on the content root, without a
    WinPE password (nobody is there to type it).
 3. Select the PCs (Ctrl+click, Shift+click), right-click and choose **Reimage...**. One window
-   shows the PCs, the **Answer file** and **When** (both remembered for the next time), and what will
-   happen to them; **Erase and reimage** starts it. Each PC is named by the answer file (for example its serial) and,
-   in a domain, joins back into the OU its agent reported (the answer file's OU when it is in the default Computers
+   shows the PCs, the **Template** and **When** (both remembered for the next time), and what will
+   happen to them; **Erase and reimage** starts it. Each PC is named by the template (for example its serial) and,
+   in a domain, joins back into the OU its agent reported (the template's OU when it is in the default Computers
    container or its agent is from before this). Reimage goes through each PC's agent only. A PC whose agent is not
    checking in now (off) is left out; one whose agent trusts another console's key gets the agent again first
    (as with **Reinstall agent**, while the network boot image builds if it needs to) and is reimaged once it checks in.
    **When** is **Now**, or a time of day (18:00 to 06:00 in the list, or type one such as 21:30): the next
    time the clock shows it, today or tomorrow. Each PC's agent gets the signed job right away, says
-   **Scheduled** in its check-in (the Reimage column shows **Scheduled 20:00: <answer file>**) and
+   **Scheduled** in its check-in (the Reimage column shows **Scheduled 20:00: <template>**) and
    restarts the PC at that time by itself, so the console PC need not stay on; the PCs must. A job
    whose PC was off at that time expires an hour later. **Cancel reimage** removes a scheduled one too.
    An agent from before scheduled reimages is refused (it updates itself within minutes while the
@@ -65,15 +65,15 @@ copies the network boot image to `C:\_ImagingBoot`, adds a one-time
 boot entry for it (no PXE or WDS needed), suspends BitLocker for that one
 restart and restarts the PC after a 60 second warning (a window with a countdown,
 **Reboot now** and **Close** for whoever is signed in). WinPE maps the share,
-takes the job for its serial (and UUID), and deploys that answer file with the
+takes the job for its serial (and UUID), and deploys that template with the
 PC's name and OU after a 15 second countdown (a key there opens the wizard).
 At the end it restarts into Windows. The progress window lists each PC until
 its deploy starts; from there it is on the Dashboard.
 
 Needs:
 - The agent on the PCs (deploys put it there; `Install-Agent.cmd` for older PCs).
-- The answer file and its image on the network share; the console checks.
-- An answer file whose passwords are encrypted in it, or on the share: a
+- The template and its image on the network share; the console checks.
+- A template whose passwords are encrypted in it, or on the share: a
   reimaged PC never waits for someone to type one.
 - Domain join of a computer account that already exists: since the October 2022
   Windows updates the join account must be the one that created it, a Domain
@@ -93,7 +93,7 @@ Windows and keeps running. It opens no port: everything goes through files on
 the share, written as the computer account, like first boot's status.
 
 - **Check-in**: every 30 seconds by default it writes `Status\Agents\<serial>.json`: name,
-  serial, IP addresses, model, image and answer file, deploy result, who is
+  serial, IP addresses, model, image and template, deploy result, who is
   signed in, free space on C:, and about every 6 hours the disk and battery health and the last Windows
   update (the **Health** column), plus its installed programs in
   `Status\Agents\Programs\<serial>.json` (for **Installed apps**). The Computers tab's **Agent** column says its
@@ -139,7 +139,7 @@ build; it never goes on a stick). The public key goes into every boot.wim and
 on each PC. A job names the PC's serial, UUID and agent id (new at every
 deploy, so an old job can't reimage it again), expires after an hour, and runs
 once. The job's folder is readable only by administrators, the console's
-account and that PC's computer account, since boot.wim holds the answer file key.
+account and that PC's computer account, since boot.wim holds the template key.
 
 A reimage needs a network cable (or dock) on the PC: WinPE has no Wi-Fi. A PC
 whose agent says it is on Wi-Fi only is not restarted. In WinPE the deploy waits

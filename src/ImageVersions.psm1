@@ -411,7 +411,7 @@ function Publish-CapturedImage {
     }
     if ($Existing) {
         if ($Existing | Where-Object { (Split-Path $_ -Leaf) -ne $newLeaf }) {
-            Write-DeployLog "The new version is $newLeaf but the old one was $(($Existing | ForEach-Object { Split-Path $_ -Leaf }) -join ', '). Point answer files at Images\$newLeaf." -Level WARN
+            Write-DeployLog "The new version is $newLeaf but the old one was $(($Existing | ForEach-Object { Split-Path $_ -Leaf }) -join ', '). Point templates at Images\$newLeaf." -Level WARN
         }
         if ($ContentRoot) {
             try {

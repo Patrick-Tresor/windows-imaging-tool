@@ -66,7 +66,7 @@ function Get-ProgressView {
         'Running' {
             if ($countdown -gt 0) {
                 $title = "Starting in $countdown s"
-                $detail = 'The deployment starts on its own. Click Change settings to pick the answer file, name or disk yourself.'
+                $detail = 'The deployment starts on its own. Click Change settings to pick the template, name or disk yourself.'
             }
             elseif ($step -like 'Waiting for the operator*') { $title = 'Waiting for your choices' }
             elseif ($step -eq 'Starting' -or $percent -lt 5) { $title = 'Getting ready' }
@@ -117,7 +117,7 @@ function Get-ProgressView {
     }
     $facts = @(if ($Record) {
         if ($Record.computerName) { "Computer name:  $($Record.computerName)" }
-        if ($Record.answerFile)   { "Answer file:    $($Record.answerFile)" }
+        if ($Record.answerFile)   { "Template:       $($Record.answerFile)" }
         if ($Record.image)        { "Image:          $($Record.image)" }
         if ($Record.answerFile)   { "Drivers:        $(if ($Record.driverPack) { $Record.driverPack } else { 'checking' })" }
     })

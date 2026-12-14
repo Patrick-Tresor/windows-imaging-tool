@@ -4,7 +4,7 @@
 # plan (map shares, find the image, driver pack and applications), so all deploy logic stays there.
 
 # Steps listed down the left of the wizard and of the progress window (DeployProgress.psm1).
-$script:DeploySteps = 'Answer file', 'Passwords', 'Name and disk', 'Applications', 'Confirm', 'Install Windows', 'Finish'
+$script:DeploySteps = 'Template', 'Passwords', 'Name and disk', 'Applications', 'Confirm', 'Install Windows', 'Finish'
 
 function Get-DeploySteps { $script:DeploySteps }
 
@@ -510,7 +510,7 @@ function Get-DeploySummary {
         $as = if (Get-Command Resolve-JoinAccount -ErrorAction SilentlyContinue) { (Resolve-JoinAccount -Answer $Answer).Account }
         "domain $($Answer.Domain)$(if ($Answer.OrganizationalUnit) { " ($($Answer.OrganizationalUnit))" })$(if ($as) { " as $as" })"
     } else { "workgroup $($Answer.Workgroup)" }
-    "Answer file:  $($Answer.Name)"
+    "Template:     $($Answer.Name)"
     "Image:        $($Plan.ImagePath) (index $($Answer.ImageIndex))"
     "Drivers:      $(if ($Plan.DriverPack) { $Plan.DriverPack } else { 'inbox only' })"
     "Applications: $(if ($Applications) { $Applications -join ', ' } else { 'none' })"
@@ -620,7 +620,7 @@ function Show-DeployWizard {
     }
 
     # Page 0: answer file.
-    $w.ListLabel = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 22)); Text = 'Answer file' }
+    $w.ListLabel = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 22)); Text = 'Template' }
     $pages[0].Controls.Add($w.ListLabel)
     $w.List = New-Object Windows.Forms.ListBox -Property @{ Location = (New-Object Drawing.Point(0, 24)); Size = (New-Object Drawing.Size(300, 290)); IntegralHeight = $false }
     $w.List.Items.AddRange([object[]]$AnswerFiles)
@@ -688,7 +688,7 @@ function Show-DeployWizard {
     $w.Show = {
         $w = $script:wiz
         for ($i = 0; $i -lt $w.Pages.Count; $i++) { $w.Pages[$i].Visible = $i -eq $w.Page }
-        $w.Title.Text = @('Choose an answer file', 'Type the passwords', $(if ($w.OneDisk) { 'Name this computer' } else { 'Name this computer and pick the disk' }), 'Choose applications', 'Ready to deploy', 'Erase this PC')[$w.Page]
+        $w.Title.Text = @('Choose a template', 'Type the passwords', $(if ($w.OneDisk) { 'Name this computer' } else { 'Name this computer and pick the disk' }), 'Choose applications', 'Ready to deploy', 'Erase this PC')[$w.Page]
         & $w.UpdateSteps
         $w.Back.Enabled = $w.Page -gt 0
         $w.Next.Text = if ($w.Page -eq 4) { 'Deploy' } elseif ($w.Page -eq 5) { 'Erase' } else { 'Next' }
@@ -795,7 +795,7 @@ function Show-DeployWizard {
         try {
             switch ($w.Page) {
                 0 {
-                    if (-not $w.Answer) { throw 'Pick an answer file that has no problems.' }
+                    if (-not $w.Answer) { throw 'Pick a template that has no problems.' }
                     # Passwords that are not on the media: asked for on the next page, all at once.
                     $w.Secrets = @(& $w.MissingSecrets $w.Answer)
                     Set-SecretRows -Wiz $w -Secrets $w.Secrets

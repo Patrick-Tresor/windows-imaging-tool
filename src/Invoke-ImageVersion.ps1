@@ -52,7 +52,7 @@ try {
     $old = Restore-ImageVersion -ImagePath $ImagePath -Version $Version
     $rolledBack = $true
     if ($old) { Write-DeployLog "The image that was current is kept as version $($old.Version)" }
-    Write-DeployLog "Rolled back. Answer files without a version deploy $Version from now on."
+    Write-DeployLog "Rolled back. Templates without a version deploy $Version from now on."
     Complete-BuildStep 'run'
     Start-BuildStep 'prune'
     try {

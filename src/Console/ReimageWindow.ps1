@@ -27,7 +27,7 @@ function Show-ReimageDialog {
     $check = {
         $problem = ''
         $startAt = $null
-        if (-not $r.CmbReimageAnswer.SelectedItem) { $problem = $(if ($Answers.Count) { 'Choose the answer file to deploy.' } else { 'There is no answer file: make one on the Answer Files tab.' }) }
+        if (-not $r.CmbReimageAnswer.SelectedItem) { $problem = $(if ($Answers.Count) { 'Choose the template to deploy.' } else { 'There is no template: make one on the Templates tab.' }) }
         else { try { $startAt = Get-ReimageStartTime -At $r.CmbReimageWhen.Text } catch { $problem = $_.Exception.Message } }
         $r.TxtReimageProblem.Text = $problem
         $r.BtnReimageGo.IsEnabled = -not $problem

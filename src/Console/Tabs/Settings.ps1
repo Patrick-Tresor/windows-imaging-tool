@@ -36,6 +36,8 @@ function Update-SettingsState {
                                elseif ($script:sharePwOtherKey) { 'Saved with the old content root''s key: type it again and Save.' }
                                elseif ($ui.TxtShareUser.Text.Trim()) { 'No password saved yet.' }
                                else { '' }
+    # No gap right of the password box when there is nothing to say, so it lines up with the boxes above it.
+    $ui.TxtSharePwState.Margin = [Windows.Thickness]::new($(if ($ui.TxtSharePwState.Text) { 10 } else { 0 }), 0, 0, 0)
 }
 
 function Set-ShareTestText([string]$Text, [string]$Brush) {

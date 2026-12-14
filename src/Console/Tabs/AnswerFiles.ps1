@@ -13,7 +13,7 @@ function Update-Answers {
 function Edit-AnswerFile([string]$Path, [string]$NewName) {
     $saved = if ($Path) { Show-AnswerEditor -Owner $window -ContentRoot $script:root -Path $Path }
              else { Show-AnswerEditor -Owner $window -ContentRoot $script:root -NewName $NewName }
-    if ($saved) { Update-Answers; Update-Images; Update-Library; Set-Status 'Answer file saved' }
+    if ($saved) { Update-Answers; Update-Images; Update-Library; Set-Status 'Template saved' }
 }
 
 
@@ -28,7 +28,7 @@ $ui.GridAnswers.Add_MouseDoubleClick({ Invoke-Safely { $row = $ui.GridAnswers.Se
 
 $ui.BtnAnswerNew.Add_Click({ Invoke-Safely {
     if (-not (Test-RootReady)) { return }
-    $existing = @(Get-ChildItem (Join-Path $script:root 'AnswerFiles') -Filter *.xml | ForEach-Object BaseName)
+    $existing = @(Get-AnswerFileNames -ContentRoot $script:root)
     $name = 'Win11-Standard'; $i = 2
     while ($existing -contains $name) { $name = "Win11-Standard-$i"; $i++ }
     Edit-AnswerFile -NewName $name
@@ -59,7 +59,7 @@ function Show-DeployPreview {
 # Right-click an answer file: Edit, Preview a deploy, Delete (also the Delete key). Double-click edits.
 [void](Add-RowMenu -DataGrid $ui.GridAnswers -Items @(
     @{ Header = 'Edit...'; Click = { param($g) Edit-AnswerFile -Path $g.SelectedItem.FullName } }
-    @{ Header = 'Preview a deploy...'; Click = { Show-DeployPreview }; ToolTip = 'Pick a model to see the driver pack, applications, tasks and computer name this answer file gives it.' }
+    @{ Header = 'Preview a deploy...'; Click = { Show-DeployPreview }; ToolTip = 'Pick a model to see the driver pack, applications, tasks and computer name this template gives it.' }
     @{ Separator = $true }
     @{ Header = 'Delete'; Click = { Remove-SelectedAnswerFile } }
 ))

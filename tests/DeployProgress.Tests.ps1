@@ -70,7 +70,7 @@ $v = Get-ProgressView -Record (New-Record @{}) -Now $now
 Assert-Equal "$($v.Title)|$($v.Detail)|$($v.Percent)|$($v.SidebarStep)|$($v.Busy)" 'Installing Windows|Applying the image (50 %)|40|5|True' 'running deploy shows the step and percent'
 Assert-Equal $v.PercentText 'Overall 40 %    Elapsed 5m 30s' 'running deploy shows elapsed time'
 Assert-Equal $v.Hardware 'Dell Inc. Latitude 7440   Serial ABC123' 'hardware line'
-Assert-Equal ($v.Facts -join '|') 'Computer name:  LAB-01|Answer file:    W11-Office|Image:          Win11.wim|Drivers:        Dell\Latitude 7440' 'facts list what is deployed'
+Assert-Equal ($v.Facts -join '|') 'Computer name:  LAB-01|Template:       W11-Office|Image:          Win11.wim|Drivers:        Dell\Latitude 7440' 'facts list what is deployed'
 
 $v = Get-ProgressView -Record (New-Record @{ countdown = 9; step = 'Counting down'; percent = 5 })
 Assert-Equal "$($v.Title)|$($v.ShowChange)|$($v.SidebarStep)|$($v.Busy)" 'Starting in 9 s|True|0|False' 'countdown offers Change settings'

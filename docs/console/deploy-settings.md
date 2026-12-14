@@ -21,7 +21,7 @@ One card for the server, the account and the wired network:
   network boot image need it; with a share, every PC, USB ones too, reports to its `Status` folder for the
   Dashboard.
 - **Account** and **Password**: the account WinPE signs in with (Reinstall agent on the Computers tab uses it
-  too): type its password in the console (saved encrypted in `deploy-settings.json`, like the answer files'
+  too): type its password in the console (saved encrypted in `deploy-settings.json`, like the templates'
   passwords, no password file) and click **Test connection** to check the sign-in and that the Dashboard's
   `Status` folder can be written.
 - **Wired network sign-in (802.1X)**: for switch ports that only let a PC through once it signs in (Windows
@@ -60,11 +60,11 @@ Content root (USB `DEPLOY` partition or `\\server\Deploy`):
 Images\        Win11-24H2-Enterprise.wim or .esd (+ .updates.json history)
                Previous\Win11-24H2-Enterprise_20261015-1430\  (earlier versions)
 Updates\       .msu / .cab packages from the Microsoft Update Catalog
-LanguagePacks\ fr-CA\*.cab, ...: language packs an answer file adds at deploy (Regional page)
+LanguagePacks\ fr-CA\*.cab, ...: language packs a template adds at deploy (Regional page)
 Drivers\       Dell\Latitude 5440\...  HP\EliteBook 840 G9\...  Lenovo\ThinkPad T14 Gen 4\...
-AnswerFiles\   Default.xml, W11-Office-FR.xml, ...
+Templates\     Default.xml, W11-Office-FR.xml, ... (AnswerFiles\ before 2026-12-13)
 Applications\  Zoom\app.json + installer, Teams\app.json + installer, ...
-Tasks\         Set-Wallpaper\task.json + script.ps1, ... (scripts answer files run)
+Tasks\         Set-Wallpaper\task.json + script.ps1, ... (scripts templates run)
 config\        deploy-settings.json, driver-catalog.json, secrets\ (answer-key.txt)
 Logs\          one log per deployed PC or capture; Erase\ the erase reports
 Reports\       Drivers\<serial>.json: which drivers each deployed PC got (for the Driver Library)

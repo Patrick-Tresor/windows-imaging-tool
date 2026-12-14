@@ -17,7 +17,7 @@ foreach ($n in $xaml.SelectNodes('//*[@*[local-name()="Name"]]')) { $byName[$n.G
 
 # Tabs follow the work.
 $tabs = @($xaml.SelectNodes('//*[local-name()="TabItem"]') | ForEach-Object { $_.GetAttribute('Header') })
-Assert-Equal ($tabs -join ', ') 'Home, Images, Driver Library, Apps and Tasks, Answer Files, Media, Computers, Dashboard, Deploy Settings' 'tabs in the order of the work'
+Assert-Equal ($tabs -join ', ') 'Home, Images, Driver Library, Apps and Tasks, Templates, Media, Computers, Dashboard, Deploy Settings' 'tabs in the order of the work'
 
 # Row actions: in right-click menus, no buttons for them.
 foreach ($b in 'BtnImageVersions', 'BtnImageUpdate', 'BtnAnswerEdit', 'BtnAnswerDelete', 'BtnLibEdit', 'BtnLibDelete',
@@ -99,7 +99,7 @@ foreach ($tab in $pages) {
 foreach ($pair in @(@('BtnCapture', 'BtnHomeCapture'), @('BtnDriverImport', 'BtnHomeDrivers'), @('BtnAppNew', 'BtnHomeApp'))) {
     Assert-Equal $byName[$pair[0]].GetAttribute('Content') $byName[$pair[1]].GetAttribute('Content') "$($pair[0]) and $($pair[1]) say the same"
 }
-Assert-Equal $byName['BtnAnswerNew'].GetAttribute('Content') 'New answer file...' 'Answer Files: New answer file...'
+Assert-Equal $byName['BtnAnswerNew'].GetAttribute('Content') 'New template...' 'Templates: New template...'
 $styles = Get-Content -Raw -LiteralPath (Join-Path $console 'Styles.xaml')
 Assert-Equal ($styles -match '<Style TargetType="ToolTip">' -and $styles -match 'TextWrapping="Wrap"') $true 'long tooltips wrap'
 

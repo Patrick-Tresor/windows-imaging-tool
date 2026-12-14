@@ -14,13 +14,13 @@ Esc in the search box clears it (as on every tab). **Status folder** opens the s
 lists the final log of each deployment cleared from the Dashboard; capture and
 image update logs open from an image's right-click **What happened** on the Images tab.
 **Export CSV...** saves every deployment, on the Dashboard and in History, to a CSV file that opens in
-Excel (computer, serial, model, state, result, answer file, image, driver pack, date, duration,
+Excel (computer, serial, model, state, result, template, image, driver pack, date, duration,
 addresses, tool version, log), for an inventory or an audit.
 
 ### Deployment states
 
 Each PC writes `Status\<serial>.json` (and a live copy of its log) at every step:
-checking the answer file, partitioning, applying the image (with DISM's
+checking the template, partitioning, applying the image (with DISM's
 percentage, updated every 15 seconds), drivers, settings, applications, boot
 files. The console reads the folder and shows (the window refreshes every 10 seconds):
 
@@ -63,8 +63,8 @@ with every check listed under the PC's details):
 
 | Check | Passes when |
 |---|---|
-| Computer name | Windows has the name the answer file gave it. |
-| Domain join | The PC is in the answer file's domain and a domain controller answers (secure channel). Workgroup answer files check the PC stayed in a workgroup. |
+| Computer name | Windows has the name the template gave it. |
+| Domain join | The PC is in the template's domain and a domain controller answers (secure channel). Workgroup templates check the PC stayed in a workgroup. |
 | Device drivers | No device in Device Manager has an error (no driver, cannot start). Disabled devices are ignored. |
 | App: *name* | The app pack installed (or was already there): a success exit code and, when the pack has detection rules, the app is really there. |
 | BitLocker | The Windows drive is encrypted with protection on (or encrypting with a protector in place). |

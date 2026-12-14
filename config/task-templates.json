@@ -1,5 +1,5 @@
 {
-  "_comment": "Starting points for the console task editor (Tasks tab, Template). text is the script, one line per entry. Entries with verify=true: test them on a VM before deploying.",
+  "_comment": "Starting points for the console task editor (New app or task... > A task, Ready-made). text is the script, one line per entry. Entries with verify=true: test them on a VM before deploying.",
   "templates": [
     {
       "name": "Sync-Clock",
@@ -121,7 +121,7 @@
         "models": []
       },
       "verify": false,
-      "notes": "Put it last in the answer file so the other tasks are in the logs. Replace REPLACE_SHARE in the arguments.",
+      "notes": "Put it last in the template so the other tasks are in the logs. Replace REPLACE_SHARE in the arguments.",
       "text": [
         "param([string]$Share = 'REPLACE_SHARE')",
         "# Runs as SYSTEM, so the share sees the computer account: give Domain Computers write access to it.",
@@ -191,7 +191,7 @@
         "models": []
       },
       "verify": true,
-      "notes": "Needs the Dell Command Update application pack in the same answer file; it installs first. Dell Command Update pauses BitLocker itself for a BIOS update.",
+      "notes": "Needs the Dell Command Update application pack in the same template; it installs first. Dell Command Update pauses BitLocker itself for a BIOS update.",
       "text": [
         "@echo off",
         "set DCU=\"%ProgramFiles%\\Dell\\CommandUpdate\\dcu-cli.exe\"",

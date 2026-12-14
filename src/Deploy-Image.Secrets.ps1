@@ -12,7 +12,7 @@ $script:CanAskSecrets = $false
 $script:DecryptShare = {
     param([string]$Value)
     if (-not $script:AnswerKey) { $script:AnswerKey = Find-AnswerKey -Vault $script:Vault -ScriptRoot $PSScriptRoot }
-    if (-not $script:AnswerKey) { throw 'this boot image has no answer file key' }
+    if (-not $script:AnswerKey) { throw 'this boot image has no template key' }
     Unprotect-AnswerPassword -Value $Value -Key $script:AnswerKey
 }
 
@@ -26,14 +26,14 @@ function Add-AnswerPasswords([string]$Root, $Answer) {
     if (-not $encrypted) { return }
     if (-not $script:AnswerKey) { $script:AnswerKey = Find-AnswerKey -Vault $script:Vault -ScriptRoot $PSScriptRoot -ContentRoot $Root }
     if (-not $script:AnswerKey) {
-        Write-DeployLog "Answer file $($Answer.Name) has encrypted passwords but this media has no answer file key: rebuild the stick or boot image from the console" -Level WARN
+        Write-DeployLog "Template $($Answer.Name) has encrypted passwords but this media has no template key: rebuild the stick or boot image from the console" -Level WARN
         return
     }
     foreach ($s in $encrypted) {
         try { $map[$s.Key] = Unprotect-AnswerPassword -Value $s.Encrypted -Key $script:AnswerKey }
-        catch { Write-DeployLog "$($s.Label) in answer file $($Answer.Name) not usable: $($_.Exception.Message)" -Level WARN }
+        catch { Write-DeployLog "$($s.Label) in template $($Answer.Name) not usable: $($_.Exception.Message)" -Level WARN }
     }
-    if ($map.Count) { Write-DeployLog "Answer file $($Answer.Name): $($map.Count) encrypted password(s) decrypted" }
+    if ($map.Count) { Write-DeployLog "Template $($Answer.Name): $($map.Count) encrypted password(s) decrypted" }
 }
 
 function Unlock-DeployMedia {
@@ -63,14 +63,14 @@ function Unlock-DeployMedia {
 function Get-DeploySecret([string]$RelativePath, $Answer, [string]$Label) {
     # A password the answer file needs (named by its passwordFile path): decrypted from the answer file, or typed on
     # the wizard's Passwords page. Throws when it is neither, before anything is erased.
-    if (-not $RelativePath) { throw "No password file is set for $Label in the answer file." }
+    if (-not $RelativePath) { throw "No password file is set for $Label in the template." }
     $key = ConvertTo-SecretKey $RelativePath
     if ($Answer -and $Answer.PSObject.Properties['Passwords'] -and $Answer.Passwords.ContainsKey($key)) { return $Answer.Passwords[$key] }
     if ($script:Vault.ContainsKey($key)) { return $script:Vault[$key] }
     if ($script:TypedSecrets.ContainsKey($key)) { return $script:TypedSecrets[$key] }
     # The wizard's Passwords page asks for every password Get-AnswerSecrets lists, so this is a password nobody was
     # asked for (no wizard: -NoPrompt or a reimage job), or one the answer file names in a way it does not know.
-    throw "The $Label ($RelativePath) is not on this media. Type it in the answer file editor and rebuild the stick (it is saved encrypted in the answer file)."
+    throw "The $Label ($RelativePath) is not on this media. Type it in the template editor and rebuild the stick (it is saved encrypted in the template)."
 }
 
 function Test-DeploySecretKnown([string]$RelativePath, $Answer) {

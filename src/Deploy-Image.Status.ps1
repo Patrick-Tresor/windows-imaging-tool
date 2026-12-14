@@ -122,7 +122,7 @@ function Complete-DeployRun([string]$Status, [string]$Failure, [string]$Root, $H
             $notify = Get-DeployNotifySettings $settings
             if ($notify) {
                 $who = @($(if ($ComputerName) { $ComputerName }), $(if ($Hardware) { "($($Hardware.Maker) $($Hardware.Model), serial $($Hardware.Serial))" })) -join ' '
-                $body = @("Error: $failure", $(if ($answer) { "Answer file: $($answer.Name)" }), $(if ($logName) { "Log: $(Join-Path $root "Logs\$logName")" })) | Where-Object { $_ }
+                $body = @("Error: $failure", $(if ($answer) { "Template: $($answer.Name)" }), $(if ($logName) { "Log: $(Join-Path $root "Logs\$logName")" })) | Where-Object { $_ }
                 foreach ($e in @(Send-DeployNotice -Notify $notify -Subject "$("$who".Trim()) - Deployment failed in WinPE" -Body ($body -join [Environment]::NewLine))) { Write-DeployLog $e -Level WARN }
             }
         } catch { Write-DeployLog "Deployment message not sent: $($_.Exception.Message)" -Level WARN }

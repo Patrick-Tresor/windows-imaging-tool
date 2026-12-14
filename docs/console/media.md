@@ -9,9 +9,9 @@ wizard refuse to start until both are there. There are no Refresh or Check again
 at the ADK and the USB sticks each time it opens, and the stick list updates by itself within 5 seconds
 when a stick with a drive letter is plugged in or pulled out (a blank stick with no drive letter shows
 the next time you open the tab).
-A USB stick gets the answer files you check in the list, the image each one
+A USB stick gets the templates you check in the list, the image each one
 names (its pinned version when it has one), drivers, applications and config.
-The build stops before erasing the stick when an answer file's image is missing.
+The build stops before erasing the stick when a template's image is missing.
 Pick the **USB disk** (only USB sticks are listed, never an internal disk or an external hard drive or
 SSD with files on it, and the build refuses those even from the command line. A stick is told apart by
 what the device reports, removable media, not by its size; a fast stick that reports itself as a fixed
@@ -21,17 +21,17 @@ models you have, from the Dashboard and the agents' check-ins, start checked), t
 **WinPE password** (twice the first time; the console remembers it for your Windows
 account on this PC, encrypted). The title band names what happens to the selected disk and holds **Update USB** or **Erase and build...** at its right. The ADK line shows only when the ADK or its WinPE add-on is missing or needs a look.
 Choose **Offline USB** to copy images, drivers, and apps. **Network USB** contains WinPE and loads deployment content from the share. At deploy
-WinPE maps the share from Deploy Settings and shows every answer file there, like the network boot
+WinPE maps the share from Deploy Settings and shows every template there, like the network boot
 image, so the PC needs a network cable. To build sticks on another PC from your server, run the console
 there with the server's share (`\\SERVER\Share`, never a mapped letter) as the content root: either
 kind of stick then takes everything from the server. **Check selected stick** compares the selected
-stick this tool built with the content root, for the answer files and driver packs it holds,
+stick this tool built with the content root, for the templates and driver packs it holds,
 and shows the list in a Details window (select or **Copy all**): files missing on the stick, older or different there, and left over (a driver
 pack on the stick as one `.wim` counts as there, but only for the folders a build packs; its contents are not compared;
 parts of the content root that could not be read are listed and the stick is never called up to date), then offers to update it.
 When the selected stick was built with an older version of the tool or before the last change to a setting WinPE
 reads (share, account, password, wired sign-in), the button becomes **Update selected stick** and its tooltip
-explains why. The update keeps the stick's existing selection of answer files and driver packs.
+explains why. The update keeps the stick's existing selection of templates and driver packs.
 
 ## Building from the command line
 
@@ -40,13 +40,13 @@ Use the console's Media tab on a PC with the ADK and WinPE add-on, or build from
 (`-Target Wim -OutputPath <root>\Boot` builds the network boot image;
 `-ContentFromShare` instead of `-ContentSource` builds a WinPE-only stick that loads everything from the share in
 `-SettingsPath`, and turns a full stick into one with `-UpdateOnly`, deleting its old content).
-Add `-AnswerFiles Staff-W11,Lab` to put only those answer files and their images on the stick.
+Add `-AnswerFiles Staff-W11,Lab` to put only those templates and their images on the stick.
 On the Media tab, uncheck the driver packs for models the stick won't image to keep it small
 (`-DriverPacks 'Dell\Latitude 5440|Dell\_Generic WinPE-Storage-Net'`, or `-NoDriverPacks`). A PC whose
 pack is left off gets its maker's fallback pack if that is on the stick, otherwise Windows inbox drivers.
 A stick you built before (it has WINPE and DEPLOY partitions) is refreshed without erasing it
 (`-UpdateOnly`); to start one fresh, format it in File Explorer first. WinPE is replaced, only files whose size or date changed are copied, and
-files the new content no longer has are deleted from `AnswerFiles`, `Images`, `Drivers`,
+files the new content no longer has are deleted from `Templates` (and `AnswerFiles` on a stick built before the rename), `Images`, `Drivers`,
 `Applications`, `Tasks`, `Tools` and `config` (the stick's `Logs` folder is kept). When part of the content root
 could not be read (access denied, a path too long, a share that dropped), the build warns and deletes nothing
 from the stick that time; a folder the content root lacks keeps its copy on the stick. Each changed file is

@@ -17,15 +17,15 @@ function Resolve-ContentPath([string]$Root, [string]$Path) {
 }
 
 function Read-DeployAnswer([string]$Root, [string]$Name, [string]$JobOU) {
-    # Reads an answer file; a reimage job's OU (the OU the PC was in) replaces the answer file's (domain joins only).
-    $dir = [IO.Path]::Combine($Root, 'AnswerFiles')
+    # Reads a template; a reimage job's OU (the OU the PC was in) replaces the template's (domain joins only).
+    $dir = Get-TemplateFolder -Root $Root
     $path = [IO.Path]::Combine($dir, "$Name.xml")
-    if (-not [IO.File]::Exists($path)) { throw "Answer file $Name not found in $dir." }
+    if (-not [IO.File]::Exists($path)) { throw "Template $Name not found in $dir." }
     $a = Read-AnswerFile -Path $path
     Add-AnswerPasswords -Root $Root -Answer $a
     if ($JobOU) {
         if ($a.Membership -eq 'Domain') { $a.OrganizationalUnit = $JobOU }
-        else { Write-DeployLog "Reimage OU $JobOU ignored: answer file $($a.Name) joins a workgroup" -Level WARN }
+        else { Write-DeployLog "Reimage OU $JobOU ignored: template $($a.Name) joins a workgroup" -Level WARN }
     }
     $a
 }
@@ -81,13 +81,13 @@ function Assert-JoinAccount($Answer) {
         switch ($check.Result) {
             'Passed'     { Write-DeployLog "Join account $account signed in to $($Answer.Domain)" }
             'NotChecked' { Write-DeployLog "Join account $account not checked: $($check.Reason)" -Level WARN }
-            default      { Write-DeployLog "The domain $($Answer.Domain) refused the join account $($account): $($check.Reason) (error $($check.Code)). Fix the account or its password in the answer file, then copy it to the media." -Level ERROR }
+            default      { Write-DeployLog "The domain $($Answer.Domain) refused the join account $($account): $($check.Reason) (error $($check.Code)). Fix the account or its password in the template, then copy it to the media." -Level ERROR }
         }
     }
     if ($check.Result -eq 'Refused') {
         # A typed password is asked again on the next try (the wizard's Next), not reused.
         Clear-TypedSecret $Answer.JoinPasswordFile
-        throw "The domain refused the join account $account ($($check.Reason)). Fix it in the answer file." }
+        throw "The domain refused the join account $account ($($check.Reason)). Fix it in the template." }
 }
 
 function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
@@ -193,7 +193,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
         AvailableApps = $available
         WmiValue      = $wmiValue
         DefaultName   = Resolve-ComputerName -Answer $Answer -WmiValue $wmiValue -Serial $namingSerial
-        NameSource    = "answer file, $($Answer.NamingMode)"
+        NameSource    = "template, $($Answer.NamingMode)"
         Details       = $details
     }
 }

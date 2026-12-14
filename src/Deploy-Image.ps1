@@ -4,7 +4,7 @@
 .DESCRIPTION
     Launched by startnet.cmd. Finds content on a USB volume labelled DEPLOY, or on the network share in
     deploy-settings.json (ISO or network boot). Reads an answer file
-    from <content root>\AnswerFiles: image, applications, disk, regional settings, naming,
+    from <content root>\Templates (AnswerFiles on older media): image, applications, disk, regional settings, naming,
     domain join, tasks and BitLocker.
     A reimage started from the console's Computers tab left a job for this PC's BIOS serial in Reimage\ on the
     share (RemoteReimage.psm1): its answer file and OU (and its computer name when the job keeps it) are used without asking, after a countdown.
@@ -17,7 +17,7 @@
 [CmdletBinding()]
 param(
     [string]$SettingsPath = 'X:\Deploy\config\deploy-settings.json',
-    [string]$AnswerFile,        # name in AnswerFiles\ without .xml; otherwise a reimage job's, the only one, or the wizard asks
+    [string]$AnswerFile,        # name in Templates\ without .xml; otherwise a reimage job's, the only one, or the wizard asks
     [string]$ComputerName,      # overrides the answer file's naming (the wizard still lets the operator change it)
     [switch]$NoPrompt           # no wizard, countdown or confirmation, whatever the answer file's mode
 )
@@ -84,7 +84,7 @@ try {
     $root = Find-ContentRoot -SettingsPath $SettingsPath -Decrypt $script:DecryptShare
     # Which WinPE drivers this boot image was built with, so "no internal disk" can be explained from the log.
     Write-WinPEDriverReport -Path (Join-Path $PSScriptRoot 'config\winpe-drivers.json')
-    Set-DeployStatus -LocalOnly -Step 'Reading the answer files' -Percent 3
+    Set-DeployStatus -LocalOnly -Step 'Reading the templates' -Percent 3
 
     # Settings on the content root (edited in the console) win over the copy baked into the media.
     $rootSettings = Join-Path $root 'config\deploy-settings.json'
@@ -115,7 +115,7 @@ try {
         } catch { Write-DeployLog "Could not check the share for a reimage job: $($_.Exception.Message)" -Level WARN }
     }
     if ($job) {
-        Write-DeployLog ("Reimage requested by {0} at {1}: answer file {2}, name '{3}', OU '{4}'" -f $job.requestedBy, $job.requestedAt, $job.answerFile, $job.computerName, $job.ou)
+        Write-DeployLog ("Reimage requested by {0} at {1}: template {2}, name '{3}', OU '{4}'" -f $job.requestedBy, $job.requestedAt, $job.answerFile, $job.computerName, $job.ou)
         $AnswerFile = $job.answerFile   # the answer file names the PC
     }
     $givenName = $ComputerName
@@ -128,7 +128,7 @@ try {
     $names = @(Get-AnswerFileNames -ContentRoot $root -Required)
     if (-not $AnswerFile) {
         if ($names.Count -eq 1) { $AnswerFile = $names[0] }
-        elseif ($NoPrompt) { throw "There are $($names.Count) answer files ($($names -join ', ')): pass -AnswerFile to choose one." }
+        elseif ($NoPrompt) { throw "There are $($names.Count) templates ($($names -join ', ')): pass -AnswerFile to choose one." }
     }
     $readAnswer  = { param($Name) Read-DeployAnswer -Root $root -Name $Name -JobOU $jobOU }
     $missingSecrets = { param($Answer) Get-MissingDeploySecrets -Answer $Answer }
@@ -156,7 +156,7 @@ try {
         # wizard instead of counting down.
         $needsPasswords = $answer.Mode -eq 'Unattended' -and -not $NoPrompt -and -not $job -and @(& $missingSecrets $answer).Count
         if ($needsPasswords) {
-            Write-DeployLog 'The answer file needs passwords that are not on this media: opening the wizard instead of the countdown' -Level WARN
+            Write-DeployLog 'The template needs passwords that are not on this media: opening the wizard instead of the countdown' -Level WARN
             if (-not $wizardNotice) { $wizardNotice = 'Some passwords are not on this USB stick: type them on the Passwords page.' }
         }
         if ($NoPrompt) { $confirmed = $true }
@@ -203,8 +203,8 @@ try {
     if (-not $ComputerName) { $ComputerName = $deployPlan.DefaultName }
     $nameSource = if ($givenName -and $ComputerName -eq $givenName) { 'parameter' }
                   elseif ($ComputerName -eq $deployPlan.DefaultName) { $deployPlan.NameSource } else { 'typed by the operator' }
-    Write-DeployLog "Answer file: $($answer.Name) ($($answer.Mode)), name $ComputerName ($nameSource), disk $($answer.DiskNumber)"
-    Set-DeployStatus -Step 'Checking the answer file' -Percent 6 -Fields @{ answerFile = $answer.Name; image = $answer.ImageFile; computerName = $ComputerName; toolVersion = $toolVersion.Text }
+    Write-DeployLog "Template: $($answer.Name) ($($answer.Mode)), name $ComputerName ($nameSource), disk $($answer.DiskNumber)"
+    Set-DeployStatus -Step 'Checking the template' -Percent 6 -Fields @{ answerFile = $answer.Name; image = $answer.ImageFile; computerName = $ComputerName; toolVersion = $toolVersion.Text }
 
     $content = Get-DeployContent -Root $root -Answer $answer -DeployPlan $deployPlan -Hardware $hw -ComputerName $ComputerName
     $summary = @(Get-DeploySummary -Answer $answer -Plan $deployPlan -ComputerName $ComputerName -Disk $deployPlan.TargetDisk -Applications @($content.Apps | ForEach-Object name))

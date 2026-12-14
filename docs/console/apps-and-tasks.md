@@ -12,7 +12,7 @@ the task editor. Double-click a row (or right-click, **Edit...**) to change it, 
 
 **Applications** are packs: a folder under `Applications\` with the installer
 (and any files it needs) and an `app.json`. Build them on the **Apps and Tasks**
-tab (**New app or task...** > **Installer files I have**), or with **New application...** in the answer file editor:
+tab (**New app or task...** > **Installer files I have**), or with **New application...** in the template editor:
 
 1. Pick the installer file, or a folder when it needs files next to it.
    The editor reads its type at once (MSI, MSIX, NSIS, Inno Setup, InstallShield, WiX
@@ -21,7 +21,7 @@ tab (**New app or task...** > **Installer files I have**), or with **New applica
    Changing the installer type changes the silent command too, unless you typed it.
    There is one **Name** box (the folder under `Applications` is made from it);
    version and publisher come from the installer and are shown, not typed.
-2. There are no application templates (removed 2026-12-11): for an application you don't have the
+2. There are no ready-made applications (removed 2026-12-11): for an application you don't have the
    installer of (Teams, Zoom, Chrome, Firefox, the .NET 8 Desktop Runtime...), use **New app or task...** >
    **Find an app online** instead.
 3. Check the **install command**, success exit codes and timeout (3010 and 1641
@@ -71,7 +71,7 @@ One installer needs more than a silent switch:
 
 - **Dell Command | Update 5** needs the .NET 8 Desktop Runtime and exits 4
   without it. Add the .NET 8 Desktop Runtime (**Find an app online**) and list it
-  before Dell Command | Update in the answer file.
+  before Dell Command | Update in the template.
 
 Some applications download with nothing to get first: every application added with **Find an app
 online** keeps the publisher's address, and the builder's **Download from** box takes one by hand.
@@ -110,9 +110,9 @@ output); when winget itself fails, the status line says why instead of
 
 **Tasks** are scripts kept in the task library: a folder under `Tasks\` with the
 script (and any files it needs) and a `task.json`. Make them on the **Apps and Tasks** tab (**New app or task...** > **A task (script)**),
-or with **New task...** on the answer file editor's Tasks page:
+or with **New task...** on the template editor's Tasks page:
 
-1. Start from a **template** (`config\task-templates.json`): sync the clock,
+1. Start from a **Ready-made** script (`config\task-templates.json`): sync the clock,
    turn on Remote Desktop, no sleep on mains power, remove consumer Store apps,
    copy the deployment logs to a share, set the wallpaper (Enterprise/Education),
    Dell Command | Update, HP Image Assistant updates and Lenovo Thin Installer updates (extract the tool
@@ -137,13 +137,13 @@ or with **New task...** on the answer file editor's Tasks page:
 }
 ```
 
-In the answer file editor's **Tasks** page, pick a task under **Available** and
+In the template editor's **Tasks** page, pick a task under **Available** and
 **Add >** (or double-click it): it goes in the **Run order**, where you set when it
 runs, its order (**Up**/**Down**) and, in **Arguments**, extra arguments for that
-answer file. A plain command saved by an older version no longer runs: it shows as
-**Command**, and the answer file is refused until you replace it with a task. A missing or broken task stops the
+template. A plain command saved by an older version no longer runs: it shows as
+**Command**, and the template is refused until you replace it with a task. A missing or broken task stops the
 deployment in WinPE before the disk is erased. USB sticks get the whole `Tasks`
-folder with the answer files. The deploy summary (wizard and `Deploy.log`) lists
+folder with the templates. The deploy summary (wizard and `Deploy.log`) lists
 the tasks. POSTIMAGE and FIRSTBOOT runs are logged to
 `C:\Windows\Temp\Task-<name>.log` on the PC (and `Deploy.log` or
 `FirstBoot.log`), first boot results go to `C:\Windows\Temp\DeployResult.txt`,

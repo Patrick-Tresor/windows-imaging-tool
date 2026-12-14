@@ -101,7 +101,7 @@ if (-not $plan -or -not $plan.answerFile) {
     Write-Log 'Could not read the deployment plan; the startup task will retry.'
     exit 1
 }
-Write-Log "First boot for answer file $($plan.answerFile)"
+Write-Log "First boot for template $($plan.answerFile)"
 # A PC that ran sysprep at its first start (image captured without sysprep): its scripts are done. The answer file
 # copy in there is normally gone already; the log stays in C:\Windows\Temp\SysprepAtDeploy.log.
 Remove-Item -LiteralPath (Join-Path $env:ProgramData 'ImagingTool\Sysprep') -Recurse -Force -ErrorAction SilentlyContinue

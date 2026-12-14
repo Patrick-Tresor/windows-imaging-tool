@@ -1,4 +1,4 @@
-<!-- Form styles for the editor windows (answer file, application, task): spacing between fields, labels at the top
+<!-- Form styles for the editor windows (template, application, task): spacing between fields, labels at the top
      of their row. A window takes them with <ResourceDictionary Source="FormStyles.xaml"/> in its resources;
      Read-ConsoleXaml (XamlWindow.psm1) copies these styles in its place. -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"

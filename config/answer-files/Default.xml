@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Answer file: everything one deployment needs.
+  Template: everything one deployment needs.
   Paths are relative to the content root unless absolute (Y:\..., \\server\share\...).
-  Passwords: type them in the console's answer file editor. They are saved here encrypted
+  Passwords: type them in the console's template editor. They are saved here encrypted
   (encryptedPassword, administratorEncryptedPassword) with the key in
   config\secrets\answer-key.txt, which the media build puts in boot.wim. Each *PasswordFile only names the
   password (no file is read or written there). Use a join account that can only join computers to one OU.
 -->
 <deployment version="1.0">
-  <!-- Interactive: pick the answer file and type YES. Unattended: start after 10 seconds unless a key is pressed. -->
+  <!-- Interactive: pick the template and type YES. Unattended: start after 10 seconds unless a key is pressed. -->
   <mode>Interactive</mode>
 
   <image>
     <file>Images\Win11-Enterprise.wim</file>
     <index>1</index>
-    <!-- Empty: the current image. A version (e.g. 20261022-1530) pins this answer file to an earlier copy
+    <!-- Empty: the current image. A version (e.g. 20261022-1530) pins this template to an earlier copy
          kept in Images\Previous\, which the console's Images > Versions... lists. -->
     <version></version>
   </image>

@@ -93,7 +93,7 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
         $ui.Controls.ChkCompactImages.IsChecked = $true
         foreach ($size in @(@{ W = 1100; H = 720; Name = 'restored' }, @{ W = 1920; H = 1040; Name = 'maximized' })) {
             $win.Width = $size.W; $win.Height = $size.H
-            foreach ($tab in 'Computers', 'Dashboard', 'Images', 'Driver Library', 'Answer Files', 'Apps and Tasks') {
+            foreach ($tab in 'Computers', 'Dashboard', 'Images', 'Driver Library', 'Templates', 'Apps and Tasks') {
                 $item = @($ui.Controls['Tabs'].Items | Where-Object { $_.Header -eq $tab })[0]
                 $ui.Controls['Tabs'].SelectedItem = $item
                 $win.UpdateLayout()

@@ -70,7 +70,7 @@ try {
     Assert-Equal (Get-TaskCommandLine -Definition $exe -Folder 'C:\Program Data\T') '"C:\Program Data\T\tool.exe" /s' 'an .exe path with spaces is quoted in a command line'
 
     # Answer files: script tasks round-trip in order (an older file's plain command still reads, and is refused).
-    $path = Join-Path $root 'AnswerFiles/Default.xml'
+    $path = Join-Path $root 'Templates/Default.xml'
     $a = Read-AnswerFile -Path $path -SkipValidation
     Assert-Equal $a.TaskLocation 'Tasks' 'answer files read the task library location'
     $a.Tasks = @(
@@ -96,7 +96,7 @@ try {
     Assert-Equal (($rows | ForEach-Object Name) -join ',') 'Cleanup,Rename,Wallpaper' 'the Tasks tab lists every task'
     $cleanup = $rows | Where-Object Name -eq 'Cleanup'
     Assert-Equal "$($cleanup.Phase)|$($cleanup.For)|$($cleanup.UsedBy)|$($cleanup.Status)" 'POSTIMAGE|Dell|Default|Ready' 'a row shows when it runs, which PCs and who uses it'
-    Assert-Throws { Remove-LibraryItem -Kind Task -ContentRoot $root -Name 'Cleanup' } '*still in these answer files: Default*' 'a task in use cannot be deleted'
+    Assert-Throws { Remove-LibraryItem -Kind Task -ContentRoot $root -Name 'Cleanup' } '*still in these templates: Default*' 'a task in use cannot be deleted'
     Assert-Equal @(Get-AnswerFileIssues -ContentRoot $root -Answer $b | Where-Object { $_ -like 'Task *' }).Count 0 'existing tasks raise no answer file issue'
 
     # What the deploy runs: library tasks read, other makers' tasks left out, missing ones stop before the erase.
