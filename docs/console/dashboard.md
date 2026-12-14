@@ -57,7 +57,7 @@ be reached; the console reads the stick's records when it is plugged in.
 
 #### Post-deploy checks
 
-At the end of first boot, after the applications and FIRSTBOOT tasks, the PC
+At the end of first boot, after the applications and First boot tasks, the PC
 checks itself and reports each result to the dashboard (the **Checks** column,
 with every check listed under the PC's details):
 

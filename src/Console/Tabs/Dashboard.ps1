@@ -182,27 +182,42 @@ function Get-DashboardFilterStates([string]$Filter) {
     }
 }
 
+function Set-DashDetailsShown([bool]$Shown) {
+    # With a PC selected, its details sit right under the list's last row: the list takes what its rows need, up to
+    # two thirds of the page (Update-DashListMaxHeight), and the details the rest. With none, the list has the page.
+    # Dragging the bar between them sets the list's height until the details close.
+    $ui.PnlDashDetails.Visibility = $(if ($Shown) { 'Visible' } else { 'Collapsed' })
+    $ui.DashDetailsSplitter.Visibility = $ui.PnlDashDetails.Visibility
+    if ($Shown) {
+        $ui.DashListRow.Height = [Windows.GridLength]::Auto
+        $ui.DashDetailsRow.MinHeight = 90
+        $ui.DashDetailsRow.Height = [Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)
+        Update-DashListMaxHeight
+    } else {
+        $ui.DashListRow.Height = [Windows.GridLength]::new(2, [Windows.GridUnitType]::Star)
+        $ui.DashDetailsRow.MinHeight = 0
+        $ui.DashDetailsRow.Height = [Windows.GridLength]::new(0)
+        $ui.GridDash.MaxHeight = [double]::PositiveInfinity
+    }
+}
+
+function Update-DashListMaxHeight {
+    # A long list stops at two thirds of the page while the details show, and scrolls.
+    if (-not $ui.DashListRow.Height.IsAuto) { return }
+    $h = $ui.DashListHost.ActualHeight
+    if ($h -gt 0) { $ui.GridDash.MaxHeight = [Math]::Max(120, [Math]::Floor($h * 2 / 3)) }
+}
+
 function Update-DashboardDetail {
     $r = $ui.GridDash.SelectedItem
     $history = $r -and $r.PSObject.Properties['IsHistory']
     $ui.BtnDashOpenLog.IsEnabled = [bool]($r -and $r.LogPath)
     if (-not $r) {
-        $ui.PnlDashDetails.Visibility = 'Collapsed'
-        $ui.DashDetailsSplitter.Visibility = 'Collapsed'
-        $ui.DashTableRow.MaxHeight = [double]::PositiveInfinity
-        $ui.DashDetailsRow.MinHeight = 0
-        $ui.DashDetailsRow.Height = [Windows.GridLength]::new(0)
+        Set-DashDetailsShown $false
         $ui.TxtDashVerdict.Text = 'Select a PC to see its details.'; $ui.TxtDashInfo.Text = ''
         $ui.LstDashChecks.ItemsSource = $null; return
     }
-    if ($ui.PnlDashDetails.Visibility -ne 'Visible') {
-        $ui.PnlDashDetails.Visibility = 'Visible'
-        $ui.DashDetailsSplitter.Visibility = 'Visible'
-        $ui.DashDetailsRow.MinHeight = 90
-        $ui.DashDetailsRow.Height = [Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)
-    }
-    # Keep the splitter for long lists. Short lists need only the rendered table height.
-    $ui.DashTableRow.MaxHeight = if ($ui.GridDash.Items.Count -le 5) { 36 + 36 * $ui.GridDash.Items.Count } else { [double]::PositiveInfinity }
+    if ($ui.PnlDashDetails.Visibility -ne 'Visible') { Set-DashDetailsShown $true }
     if ($history) {
         # A finished deployment: what its final log says went wrong, not the log itself (What happened has more).
         $ui.TxtDashVerdict.Text = "$($r.Serial), $($r.State), $($r.Started.ToString('yyyy-MM-dd HH:mm'))"
@@ -354,6 +369,8 @@ $ui.GridDash.Add_SelectionChanged({
     Invoke-Safely { Update-DashboardDetail }
 })
 $ui.BtnDashOpenLog.Add_Click({ Invoke-Safely { Open-DashLog } })
+$ui.DashListHost.Add_SizeChanged({ Update-DashListMaxHeight })
+$ui.DashDetailsSplitter.Add_DragStarted({ $ui.GridDash.MaxHeight = [double]::PositiveInfinity })
 
 function Remove-DashRow {
     $r = $ui.GridDash.SelectedItem

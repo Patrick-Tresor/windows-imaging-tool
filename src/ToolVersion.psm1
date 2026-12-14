@@ -158,14 +158,24 @@ function Test-StickStale {
 
 function Get-StaleStickMessage {
     # One line for the console's banner, or $null when every plugged-in stick is up to date: older version of the
-    # tool, or built with different Deploy Settings (-SettingsChanged, see Test-StickStale).
-    param([Parameter(Mandatory)]$Console, [string[]]$StickRoots, [string]$SettingsChanged)
+    # tool, or built with different Deploy Settings (-SettingsChanged, see Test-StickStale). -Short: the few words for
+    # Home's USB stick tile, which sits next to its own Update link (no drive letter, no how-to sentence).
+    param([Parameter(Mandatory)]$Console, [string[]]$StickRoots, [string]$SettingsChanged, [switch]$Short)
     $options = @{ Console = $Console }
     if ($PSBoundParameters.ContainsKey('SettingsChanged')) { $options.SettingsChanged = $SettingsChanged }
     $lines = foreach ($root in @($StickRoots | Where-Object { $_ })) {
         $s = Get-StickToolVersion -StickRoot $root
         if (-not (Test-StickStale @options -Stick $s)) { continue }
         $drive = $root.TrimEnd('\')
+        if ($Short) {
+            if ((Compare-ToolVersion -Console $Console -Stick $s) -ne 'Older') {
+                if ($SettingsChanged -match '^\d{4}-\d\d-\d\d \d\d:\d\d') { "Built on $($s.Built), before the Deploy Settings changed on $($Matches[0])." }
+                else { 'Built with different Deploy Settings.' }
+            }
+            elseif ($s) { "Built with $($s.Text)$(if ($s.Built) { " on $($s.Built)" }). This console is $($Console.Text)." }
+            else { "Built before versions were stamped. This console is $($Console.Text)." }
+            continue
+        }
         if ((Compare-ToolVersion -Console $Console -Stick $s) -ne 'Older') {
             if ($SettingsChanged -match '^\d{4}-\d\d-\d\d \d\d:\d\d') {
                 "The USB stick in $drive was built on $($s.Built), and the current Deploy Settings changed on $($Matches[0])."
@@ -175,6 +185,7 @@ function Get-StaleStickMessage {
         else { "The USB stick in $drive was built before this console stamped versions; this console is $($Console.Text)." }
     }
     if (-not $lines) { return $null }
+    if ($Short) { return (@($lines) -join ' ') }
     (@($lines) -join ' ') + ' Click Update the stick to bring it up to date.'
 }
 

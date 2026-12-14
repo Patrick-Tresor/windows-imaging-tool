@@ -198,10 +198,10 @@ function Send-ComputerAgentJob {
             $taskRoot = Join-Path $script:root 'Tasks'
             $tasks = @(Get-TaskPackNames -TaskRoot $taskRoot)
             if (-not $tasks) { Show-Error "There is no task in $taskRoot. Add one on the Applications and Tasks tab."; return }
-            $task = Show-PickList -Title "Run a task on $($row.Name)" -Prompt 'Pick the task to run. The agent runs it now as SYSTEM, with its timeout and success codes, as first boot does (a FIRSTLOGON task too, so not as the user).' -Items $tasks
+            $task = Show-PickList -Title "Run a task on $($row.Name)" -Prompt 'Pick the task to run. The agent runs it now as SYSTEM, with its timeout and success codes, as first boot does (a First sign-in task too, so not as the user).' -Items $tasks
             if (-not $task) { return }
             $def = Read-TaskPack -TaskRoot $taskRoot -Name $task
-            if ($def.phase -eq 'POSTIMAGE' -and -not (Confirm-Action "$task is a POSTIMAGE task: it was made to run in WinPE on the new Windows partition (W:). Run it on $($row.Name)'s Windows anyway?")) { return }
+            if ($def.phase -eq 'POSTIMAGE' -and -not (Confirm-Action "$task is an After the image task: it was made to run in WinPE on the new Windows partition (W:). Run it on $($row.Name)'s Windows anyway?")) { return }
             $job = New-AgentJob -StatusFolder $statusFolder -PrivateKey $key -CheckIn $agent -Action runtask -Task $task -TaskRoot $taskRoot -Message "IT is running $task on this PC."
         }
         'restart' {

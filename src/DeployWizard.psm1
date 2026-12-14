@@ -158,7 +158,8 @@ function Set-ModernLook {
             if ($isPrimary -and -not $hooked) { $c.add_EnabledChanged({ Set-ThemeButton -Button $this -Primary }) }
         }
         elseif ($c -is [Windows.Forms.TextBoxBase] -or $c -is [Windows.Forms.ListBox]) {
-            $c.BorderStyle = 'FixedSingle'
+            # A list in an edge panel (Tag 'Edge', the templates) gets its border from the panel, in the theme colour.
+            $c.BorderStyle = $(if ($c.Parent -and "$($c.Parent.Tag)" -eq 'Edge') { 'None' } else { 'FixedSingle' })
             # A plain list (the answer files) shows its choice in the accent colours, not Windows' blue highlight.
             if ($c -is [Windows.Forms.ListBox] -and -not ($c -is [Windows.Forms.CheckedListBox]) -and "$($c.DrawMode)" -eq 'Normal') { Set-ThemeListBox -List $c }
         }
@@ -619,13 +620,15 @@ function Show-DeployWizard {
         $form.Controls.Add($p); $p.BringToFront(); $p
     }
 
-    # Page 0: answer file.
-    $w.ListLabel = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 22)); Text = 'Template' }
-    $pages[0].Controls.Add($w.ListLabel)
-    $w.List = New-Object Windows.Forms.ListBox -Property @{ Location = (New-Object Drawing.Point(0, 24)); Size = (New-Object Drawing.Size(300, 290)); IntegralHeight = $false }
+    # Page 0: the templates (the title says "Choose a template", so the list has no label of its own). The list sits
+    # in a 1-pixel panel in the theme's border colour: its own border was Windows blue.
+    $w.ListEdge = New-Object Windows.Forms.Panel -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(300, 314))
+        Padding = (New-Object Windows.Forms.Padding(1)); BackColor = (Get-ThemeColor 'ControlBorder'); Tag = 'Edge' }
+    $w.List = New-Object Windows.Forms.ListBox -Property @{ Dock = 'Fill'; BorderStyle = 'None'; IntegralHeight = $false }
     $w.List.Items.AddRange([object[]]$AnswerFiles)
-    $w.About = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(316, 24)); Size = (New-Object Drawing.Size(356, 290)) }
-    $pages[0].Controls.AddRange(@($w.List, $w.About))
+    $w.ListEdge.Controls.Add($w.List)
+    $w.About = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(316, 0)); Size = (New-Object Drawing.Size(356, 314)) }
+    $pages[0].Controls.AddRange(@($w.ListEdge, $w.About))
 
     # Page 1: the passwords that are not on the media, one box each (filled in by Set-SecretRows). Skipped when
     # none is missing, such as with a WinPE password or from the network share.
@@ -928,11 +931,9 @@ function Update-DeployWizardLayout {
     }
     foreach ($p in $w.Pages) { $p.SetBounds($left, $pageTop, $width, $pageHeight) }
 
-    # Page 0: label, then the list and what the answer file does side by side.
-    $w.ListLabel.Width = $width; Set-FittedHeight -Control $w.ListLabel -MaxLines 1
-    $top = $w.ListLabel.Bottom + 2
-    $w.List.SetBounds(0, $top, [int]($width * 0.45), $pageHeight - $top)
-    $w.About.SetBounds($w.List.Right + 16, $top, $width - $w.List.Right - 16, $pageHeight - $top)
+    # Page 0: the list and what the template does side by side.
+    $w.ListEdge.SetBounds(0, 0, [int]($width * 0.45), $pageHeight)
+    $w.About.SetBounds($w.ListEdge.Right + 16, 0, $width - $w.ListEdge.Right - 16, $pageHeight)
 
     # Page 1 (Passwords): the note, then a label and a box per password.
     if ($w.SecretIntro) {

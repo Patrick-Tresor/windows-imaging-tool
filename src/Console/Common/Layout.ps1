@@ -41,13 +41,13 @@ function Add-RowDetails {
         label/value lines, and the grid's right-click menu entries as buttons (the first one filled), so a row's
         actions are one click away. -Extra: a script block given the row that returns more sections,
         @{ Title; Lines = @('...') }. -Keep: the column headers the list keeps while the panel is open (the panel
-        shows the others), so its rows stay on one line. The panel hides while no row is selected; its close
-        button clears the selection.
+        shows the others), so its rows stay on one line. -Skip: column headers left out of the panel's lines because
+        -Title already says them. The panel hides while no row is selected; its close button clears the selection.
     #>
     param([Parameter(Mandatory)]$DataGrid, [Parameter(Mandatory)]$Panel, [scriptblock]$Extra, [int]$Buttons = 2, [string[]]$Keep = @(),
-        [scriptblock]$Title)
+        [scriptblock]$Title, [string[]]$Skip = @())
     # -Title: a script block given the row that returns the panel's heading (default: the first column).
-    $script:RowDetails[$DataGrid.Name] = @{ Panel = $Panel; Extra = $Extra; Buttons = $Buttons; Keep = $Keep; Hidden = $null; Title = $Title }
+    $script:RowDetails[$DataGrid.Name] = @{ Panel = $Panel; Extra = $Extra; Buttons = $Buttons; Keep = $Keep; Hidden = $null; Title = $Title; Skip = $Skip }
     $DataGrid.Add_SelectionChanged({
         param($sender, $e)
         if ($e.OriginalSource -ne $sender) { return }   # a combo box in a cell
@@ -183,6 +183,7 @@ function Show-RowDetails($Grid) {
     [void]$lines.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition))
     $n = 0
     foreach ($c in @($cols | Select-Object -Skip 1)) {
+        if ("$($c.Header)" -in $t.Skip) { continue }
         $v = Get-RowDetailValue $row $c
         if (-not $v) { continue }
         [void]$lines.RowDefinitions.Add((New-Object Windows.Controls.RowDefinition -Property @{ Height = [Windows.GridLength]::Auto }))
@@ -227,7 +228,7 @@ function Show-RowDetails($Grid) {
 
 # The lists with a details panel. Their right-click menus were made by their tabs, loaded before this file.
 # Images show as cards with their own buttons (Tabs\Images.ps1), no details panel.
-Add-RowDetails -DataGrid $ui.GridDrivers -Panel $ui.PnlDriverDetails -Keep 'Maker', 'Model', 'Status' -Title { param($r) "$($r.Maker) $($r.Model)".Trim() }
+Add-RowDetails -DataGrid $ui.GridDrivers -Panel $ui.PnlDriverDetails -Keep 'Maker', 'Model', 'Status' -Title { param($r) "$($r.Maker) $($r.Model)".Trim() } -Skip 'Model'   # the title says the model
 Add-RowDetails -DataGrid $ui.GridLibrary -Panel $ui.PnlLibraryDetails -Keep 'Kind', 'Status'
 Add-RowDetails -DataGrid $ui.GridAnswers -Panel $ui.PnlAnswerDetails -Keep 'Image', 'Status' -Extra {
     param($row)

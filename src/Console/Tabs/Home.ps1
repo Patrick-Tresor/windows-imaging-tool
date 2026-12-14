@@ -16,7 +16,7 @@ function Get-HomeStaleStick {
     foreach ($disk in @($ui.CmbUsb.ItemsSource | Where-Object { $_ -and $_.PSObject.Properties['Ours'] -and $_.Ours })) {
         $stick = "$($disk.DeployRoot)"
         if (-not $stick) { continue }
-        $msg = "$(try { Get-StaleStickMessage -Console $script:toolVersion -StickRoots @($stick) -SettingsChanged (Get-SettingsChangedAt) } catch { '' })"
+        $msg = "$(try { Get-StaleStickMessage -Console $script:toolVersion -StickRoots @($stick) -SettingsChanged (Get-SettingsChangedAt) -Short } catch { '' })"
         if ($msg) { return [pscustomobject]@{ Disk = $disk; Message = $msg } }
     }
     $null
@@ -41,12 +41,12 @@ function Get-HomeState {
     $checks = New-Object Collections.ArrayList
     $oldImages = @($images | Where-Object { $_.UpdatedWarn })
     $usedImages = @($answers | ForEach-Object { "$($_.Image)" -replace ' \(version .*$', '' } | Where-Object { $_ } | Select-Object -Unique)
-    if (-not $images) { [void]$checks.Add((New-HomeCheck 'Golden image' 'No image yet: capture one from a reference PC or VM.' 'Error' 'Capture an image...' 'capture')) }
-    elseif ($oldImages) { [void]$checks.Add((New-HomeCheck 'Golden image' "$(($oldImages | ForEach-Object Name) -join ', ') missed a month or more of Windows updates." 'Warning' 'Images' 'images')) }
+    if (-not $images) { [void]$checks.Add((New-HomeCheck 'Images' 'No image yet: capture one from a reference PC or VM.' 'Error' 'Capture an image...' 'capture')) }
+    elseif ($oldImages) { [void]$checks.Add((New-HomeCheck 'Images' "$(($oldImages | ForEach-Object Name) -join ', ') missed a month or more of Windows updates." 'Warning' 'Images' 'images')) }
     else {
         $names = @($images | Where-Object { $usedImages -contains $_.Name } | ForEach-Object Name)
         if (-not $names) { $names = @($images | ForEach-Object Name) }
-        [void]$checks.Add((New-HomeCheck 'Golden image' "$(@($names | Select-Object -First 2) -join ', ')$(if ($names.Count -gt 2) { ' and more' }), up to date." 'Success' 'Images' 'images'))
+        [void]$checks.Add((New-HomeCheck 'Images' "$(@($names | Select-Object -First 2) -join ', ')$(if ($names.Count -gt 2) { ' and more' }), up to date." 'Success' 'Images' 'images'))
     }
     $badAnswers = @($answers | Where-Object { "$($_.Status)" -ne 'Ready' })
     if (-not $answers) { [void]$checks.Add((New-HomeCheck 'Templates' 'None yet: a template picks the image, apps and settings of a PC.' 'Error' 'New template...' 'answer-new')) }
@@ -56,8 +56,8 @@ function Get-HomeState {
         $bits = @()
         if ($unknown) { $bits += "$($unknown.Count) model$(if ($unknown.Count -ne 1) { 's' }) seen on the network $(if ($unknown.Count -ne 1) { 'have' } else { 'has' }) no pack" }
         if ($brokenPacks) { $bits += "$($brokenPacks.Count) pack$(if ($brokenPacks.Count -ne 1) { 's' }) without drivers" }
-        [void]$checks.Add((New-HomeCheck 'Driver packs' (($bits -join ', ') + '.') 'Warning' 'Driver Library' 'drivers'))
-    } else { [void]$checks.Add((New-HomeCheck 'Driver packs' "$($packs.Count) model$(if ($packs.Count -ne 1) { 's' }) in the library, none missing." 'Success' 'Driver Library' 'drivers')) }
+        [void]$checks.Add((New-HomeCheck 'Driver Library' (($bits -join ', ') + '.') 'Warning' 'Driver Library' 'drivers'))
+    } else { [void]$checks.Add((New-HomeCheck 'Driver Library' "$($packs.Count) model$(if ($packs.Count -ne 1) { 's' }) in the library, none missing." 'Success' 'Driver Library' 'drivers')) }
     [void]$checks.Add($(if ($share) { New-HomeCheck 'Network share' "$share. Deployed PCs report to its Status folder." 'Success' 'Deploy Settings' 'settings' }
         else { New-HomeCheck 'Network share' 'Not set: PCs deploy from USB sticks only, and report back through the stick.' 'Success' 'Deploy Settings' 'settings' }))
 
@@ -97,7 +97,7 @@ function Get-HomeState {
         Next    = [pscustomobject]$next
         Counts  = @(
             New-HomeCount 'Images' $images.Count
-            New-HomeCount 'Driver packs' $packs.Count
+            New-HomeCount 'Drivers' $packs.Count
             New-HomeCount 'Apps' @($library | Where-Object Kind -eq 'Application').Count
             New-HomeCount 'Tasks' @($library | Where-Object Kind -eq 'Task').Count
             New-HomeCount 'Templates' $answers.Count
@@ -118,7 +118,11 @@ function Get-HomeDeployRows([object[]]$Live) {
         $state = "$($r.State)"
         $tone = switch ($state) { 'Running' { 'Accent' } 'Succeeded' { 'Success' } 'Warning' { 'Warning' } { $_ -in 'Failed', 'Stalled', 'Not ready' } { 'Error' } default { '' } }
         $step = "$(if ($r.PSObject.Properties['Step']) { $r.Step })"
-        $what = if ($state -eq 'Running') { $step } elseif ("$($r.Result)") { "$($r.Result)" } elseif ("$($r.Duration)") { "$($r.Duration)" } else { $state }
+        # The tag at the right already says the state, so the line leaves out the words that repeat it
+        # (Not ready: Chrome failed -> Chrome failed) and shows the time it took when the verdict is only the state.
+        $result = "$($r.Result)" -replace '^(Not ready|Deployment failed):\s*', ''
+        if ($result -in 'Ready', 'Deployment failed', 'Deployment cancelled') { $result = '' }
+        $what = if ($state -eq 'Running') { $step } elseif ($result) { $result } else { "$($r.Duration)" }
         [pscustomobject]@{
             Name      = "$($r.ComputerName)"
             Detail    = (@("$($r.Model)", $what) | Where-Object { $_ }) -join ' - '

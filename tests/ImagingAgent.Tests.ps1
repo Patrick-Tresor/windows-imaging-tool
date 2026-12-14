@@ -107,11 +107,15 @@ try {
 
     # The Computers tab's one Agent column (the tab lists only PCs whose agent checks in).
     $view = Get-AgentRowView -Agent $pc1
-    Assert-Equal $view.Agent 'Agent old, seen 4 min ago' 'an agent from before updates: old (Reinstall agent once), and when it last checked in'
+    Assert-Equal $view.Agent 'Agent old' 'an agent from before updates: old (Reinstall agent once)'
     Assert-Equal ($view.AgentDetail -match 'Staff-W11' -and $view.AgentDetail -match 'Result: Ready') $true 'the tooltip has the image and the deploy result'
     $pc1v = $pc1.PSObject.Copy(); $pc1v.agentVersion = 'v1.35'; $pc1v | Add-Member -NotePropertyName agentCode -NotePropertyValue 'c1' -Force
-    Assert-Equal (Get-AgentRowView -Agent $pc1v -CurrentCode 'c1').Agent 'v1.35, seen 4 min ago' 'the Agent column: its version (v1.x) and when it last checked in'
-    Assert-Equal (Get-AgentRowView -Agent $pc1v -CurrentCode 'c2').Agent 'v1.35 updating, seen 4 min ago' 'an agent the console is updating'
+    Assert-Equal (Get-AgentRowView -Agent $pc1v -CurrentCode 'c1').Agent 'v1.35' 'the Agent column: its version (v1.x) only'
+    Assert-Equal (Get-AgentRowView -Agent $pc1v -CurrentCode 'c2').Agent 'v1.35 updating' 'an agent the console is updating'
+    # The Operating system column in a few words (the tooltip has the agent's full text).
+    Assert-Equal (ConvertTo-ShortOsName 'Microsoft Windows 11 Enterprise 10.0.26100') 'Win 11 Enterprise' 'short OS name: Windows 11'
+    Assert-Equal (ConvertTo-ShortOsName 'Microsoft Windows 10 Pro 10.0.19045') 'Win 10 Pro' 'short OS name: Windows 10'
+    Assert-Equal (ConvertTo-ShortOsName 'Microsoft Windows Server 2022 Standard 10.0.20348') 'Windows Server 2022 Standard' 'short OS name: a server keeps its name'
     # TES: an agent that trusts another console key refuses every job from this one.
     $keyed = New-AgentCheckIn -Identity $identity -AgentId 'agent-1' -KeyIds @('aaaaaaaaaaaa') -Now $now
     Assert-Equal (@($keyed.keyIds) -join ',') 'aaaaaaaaaaaa' 'a check-in says which console keys the agent trusts'
@@ -125,17 +129,17 @@ try {
     Assert-Equal (Test-AgentKeyMismatch -Agent $oldRefused -KeyId 'bbbbbbbbbbbb') $false 'an old agent that refused a job for another reason'
     $pcKey = $pc1v.PSObject.Copy(); $pcKey | Add-Member -NotePropertyName keyIds -NotePropertyValue @('aaaaaaaaaaaa') -Force
     $view = Get-AgentRowView -Agent $pcKey -CurrentCode 'c2' -KeyId 'bbbbbbbbbbbb'
-    Assert-Equal $view.Agent 'v1.35 other key, seen 4 min ago' 'the Agent column says the agent has another console key'
+    Assert-Equal $view.Agent 'v1.35 other key' 'the Agent column says the agent has another console key'
     Assert-Equal ($view.AgentDetail -match 'another console key') $true 'and the tooltip says what to do'
-    Assert-Equal (Get-AgentRowView -Agent $pcKey -CurrentCode 'c1' -KeyId 'aaaaaaaaaaaa').Agent 'v1.35, seen 4 min ago' 'an agent with this console key'
+    Assert-Equal (Get-AgentRowView -Agent $pcKey -CurrentCode 'c1' -KeyId 'aaaaaaaaaaaa').Agent 'v1.35' 'an agent with this console key'
     $consoleText = (Get-ConsoleCode)
     Assert-Equal ($consoleText -match '\$noAgent = \$otherKey') $true 'Reimage installs the agent again first on a PC with another console key'
     Assert-Equal ($console -match 'Test-AgentKeyMismatch -Agent \$agent') $true 'the reimage stops with a clear reason on a PC with another console key'
     $pc1v.agentVersion = 'abc1234 (2026-11-26 10:00)'
-    Assert-Equal (Get-AgentRowView -Agent $pc1v -CurrentCode 'c1').Agent 'abc1234, seen 4 min ago' 'a commit shows without its date'
+    Assert-Equal (Get-AgentRowView -Agent $pc1v -CurrentCode 'c1').Agent 'abc1234' 'a commit shows without its date'
     Assert-Equal (Get-AgentRowView -Agent $null).Agent 'None' 'no check-in: None'
     $view = Get-AgentRowView -Agent (Find-AgentCheckIn -CheckIns $rows -ComputerName 'PC02')
-    Assert-Equal ($view.Agent -like '*, off (seen *)') $true 'an agent that stopped checking in shows as off'
+    Assert-Equal ($view.Agent -like '*, off') $true 'an agent that stopped checking in shows as off'
     $info = ConvertTo-AgentTargetInfo $pc1
     Assert-Equal "$($info.Firmware)|$($info.Serial)|$($info.FreeC)" "UEFI|abc123|$(50GB)" 'a check-in reads like the network check of a PC'
     Import-Module (Join-Path $repo 'src/RemoteReimage.psm1') -Force

@@ -122,7 +122,11 @@ Assert-Equal ($code -match 'Show-DriverImportDialog -Owner \$window') $true 'Imp
 Assert-Equal ($rowSrc -match 'if \(\$Item\.Items\)' -and $rowSrc -match 'Add-RowMenuItem -Menu \$Menu -Item \$c -Parent \$m') $true 'right-click menus can have submenus'
 Assert-Equal ($code -match "Header = 'On the PC'; When = \`$computerHasAgent" -and $code -match "Header = 'Look up'; Items = @\(") $true 'computers: agent jobs under On the PC, lookups under Look up'
 Assert-Equal ($rowSrc -match 'function Add-ColumnChooser' -and $rowSrc -match 'hiddenColumns') $true 'a column chooser keeps hidden columns in console.json'
-Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridImages -Key 'images' -DefaultHidden 'Editions \(index: name\)'") $true 'images: Editions starts hidden'
+Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridImages -Key 'imageList' -DefaultHidden 'Editions'") $true 'images: Editions starts hidden'
+# Short Images list headers (third cleanup, 2026-12-14): a header never wraps, so a long one held room for a 1-digit value.
+Assert-Equal (@('Size (GB)', 'Earlier versions', 'Last updated', 'Editions (index: name)' | Where-Object { $xamlText.Contains("Header=`"$_`"") }).Count) 0 'images: short list headers (Size, Versions, Updated, Editions)'
+# The right details panels and the Dashboard's checks end after their content instead of filling the page.
+Assert-Equal ([bool]((Get-Content -Raw -LiteralPath (Join-Path $console 'Styles.xaml')) -match '(?s)x:Key="DetailsPanel".{0,400}?Property="VerticalAlignment" Value="Top"')) $true 'details panels end after their content'
 Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridDrivers -Key 'drivers' -DefaultHidden 'Model pattern'") $true 'drivers: Model pattern starts hidden'
 Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridComputers -Key 'ad'") $true 'computers: right-click a column header to hide or show columns'
 foreach ($f in 'Show-DeployPreview', 'Show-PcDeployHistory') {
@@ -224,4 +228,19 @@ foreach ($f in 'Tabs/Dashboard.ps1', 'Tabs/Media.ps1', 'Common/AgentUpdates.ps1'
     Assert-Equal ($text -match 'Start-ConsoleCall -Runspace \(Get-ConsoleRunspace') $true "$f reuses an open runspace for its timed refresh"
 }
 Assert-Equal ((Get-Content -Raw -LiteralPath (Join-Path $repo 'src/DeployStatus.psm1')) -match "DriveType -in 'Removable', 'Fixed'") $true 'stick lookup never touches network drives'
+# Home (2026-12-14 cleanup): the readiness tiles carry the page names, and the latest deployments don't say the
+# state twice (the tag at the right of the row says it).
+$homeSrc = Get-Content -Raw -LiteralPath (Join-Path $console 'Tabs/Home.ps1')
+Assert-Equal ($homeSrc -match "New-HomeCheck '(Golden image|Driver packs)'") $false 'home: tiles named after their pages (Images, Driver Library)'
+Assert-Equal ($homeSrc -match "'Success' 'Settings' 'settings'") $false 'home: the share tile links to Deploy Settings by its name'
+Assert-Equal ($homeSrc -match 'Get-StaleStickMessage .* -Short') $true 'home: the USB stick tile uses the short stale-stick text'
+$homeAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $console 'Tabs/Home.ps1'), [ref]$null, [ref]$null)
+. ([scriptblock]::Create($homeAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-HomeDeployRows' }, $true).Extent.Text))
+$homeRows = @(Get-HomeDeployRows @(
+    [pscustomobject]@{ ComputerName = 'A'; Model = 'HP EliteBook 840 G9'; State = 'Not ready'; Result = 'Not ready: VPN client failed'; Duration = '36 min'; Updated = [datetime]'2026-12-04 10:00' }
+    [pscustomobject]@{ ComputerName = 'B'; Model = 'Dell OptiPlex 7010'; State = 'Succeeded'; Result = 'Ready'; Duration = '38 min'; Updated = [datetime]'2026-12-04 09:00' }
+    [pscustomobject]@{ ComputerName = 'C'; Model = 'Lenovo ThinkPad T14'; State = 'Failed'; Result = 'Deployment failed: no disk found'; Duration = '4 min'; Updated = [datetime]'2026-12-04 08:00' }
+    [pscustomobject]@{ ComputerName = 'D'; Model = 'Dell Latitude 5521'; State = 'Running'; Step = 'Applying the image'; Percent = 40; Result = 'Still deploying'; Updated = [datetime]'2026-12-04 11:00' }))
+Assert-Equal (@($homeRows | ForEach-Object Detail) -join '|') 'Dell Latitude 5521 - Applying the image|HP EliteBook 840 G9 - VPN client failed|Dell OptiPlex 7010 - 38 min|Lenovo ThinkPad T14 - no disk found' 'home: latest deployments say what happened, not the state again'
+Assert-Equal (@($homeRows | ForEach-Object StateText) -join '|') '40%|Not ready|Ready|Failed' 'home: the state stays in the tag'
 Complete-Tests 'All console page tests passed.'

@@ -13,6 +13,22 @@ $script:LogonTaskDir = 'C:\ProgramData\ImagingTool\Tasks'
 
 #region Definition
 
+function Get-TaskPhaseText {
+    # The console's words for when a task runs; task.json and templates keep the codes.
+    param([string]$Phase)
+    switch ("$Phase".ToUpperInvariant()) {
+        'POSTIMAGE'  { 'After the image' }
+        'FIRSTBOOT'  { 'First boot' }
+        'FIRSTLOGON' { 'First sign-in' }
+        default      { "$Phase" }
+    }
+}
+
+function Get-TaskPhaseChoices {
+    # The When lists of the task editor and the template editor, in run order: { Code; Text }.
+    foreach ($p in $script:TaskPhases) { [pscustomobject]@{ Code = $p; Text = (Get-TaskPhaseText $p) } }
+}
+
 function Get-TaskTypeFromFile([string]$FileName) {
     # The way a script file runs, from its extension; $null for files that can't run on their own.
     switch -Regex ([IO.Path]::GetExtension("$FileName").ToLowerInvariant()) {
@@ -270,7 +286,7 @@ function New-TaskFromTemplate {
 
 #endregion
 
-Export-ModuleMember -Function Get-TaskTypeFromFile, ConvertTo-TaskDefinition, ConvertTo-TaskJson, Read-TaskPack, Get-TaskPackNames, Test-TaskPack, Get-TaskLogName,
+Export-ModuleMember -Function Get-TaskTypeFromFile, Get-TaskPhaseText, Get-TaskPhaseChoices, ConvertTo-TaskDefinition, ConvertTo-TaskJson, Read-TaskPack, Get-TaskPackNames, Test-TaskPack, Get-TaskLogName,
     Write-TaskScriptText, Save-TaskPack, Get-TaskScriptText, Get-TaskLaunch, Get-TaskCommandLine,
     Resolve-DeployTasks, Get-LogonTaskCommand, New-LogonTaskPlan, Invoke-TaskPack,
     Get-TaskTemplates, New-TaskFromTemplate

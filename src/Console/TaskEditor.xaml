@@ -72,7 +72,7 @@
           <Label Grid.Row="2" Content="Timeout (minutes)"/>
           <TextBox x:Name="TxtTimeout" Grid.Row="2" Grid.Column="1" Width="80" HorizontalAlignment="Left" ToolTip="The script is stopped and marked failed after this long."/>
           <CheckBox x:Name="ChkStop" Grid.Row="3" Grid.Column="1">
-            <TextBlock TextWrapping="Wrap" Text="Stop the deployment when it fails (POSTIMAGE only; at first boot or logon a failure is logged and shown as a warning)"/>
+            <TextBlock TextWrapping="Wrap" Text="Stop the deployment when it fails (After the image only; at first boot or first sign-in a failure is logged and shown as a warning)"/>
           </CheckBox>
           <TextBlock x:Name="TxtCommandLine" Grid.Row="4" Grid.Column="1" Style="{StaticResource Hint}" FontFamily="Consolas" Margin="0,0,0,8"/>
         </Grid>

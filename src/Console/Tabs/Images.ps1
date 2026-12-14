@@ -72,9 +72,10 @@ Add-RowJobMenu -DataGrid $ui.GridImages -Grid 'images' -FallbackLog {
     # Only for a lock this console's own jobs don't hold (their row is busy then).
     @{ Header = 'Remove lock...'; Click = { Remove-SelectedImageLock }; When = { param($row) [bool]"$($row.LockText)" -and (Test-ImageActionReady $row) } }
 )
-# Right-click a column header to show or hide columns; Editions starts hidden (Last updated stays: it turns
-# orange when the image is over 45 days behind).
-Add-ColumnChooser -DataGrid $ui.GridImages -Key 'images' -DefaultHidden 'Editions (index: name)'
+# Right-click a column header to show or hide columns; Editions starts hidden (Updated stays: it turns orange when
+# the image is over 45 days behind). The choice is kept by header, so the shorter headers (2026-12-14) start again
+# from the default under a new key.
+Add-ColumnChooser -DataGrid $ui.GridImages -Key 'imageList' -DefaultHidden 'Editions'
 $ui.GridImages.Add_MouseDoubleClick({
     param($sender, $e)
     if ($e.OriginalSource -is [Windows.DependencyObject] -and [Windows.Controls.ItemsControl]::ContainerFromElement($sender, $e.OriginalSource) -is [Windows.Controls.DataGridRow]) {

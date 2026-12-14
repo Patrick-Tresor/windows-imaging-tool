@@ -206,7 +206,7 @@ try {
     $text = (Get-DeployPreview -Answer $ans -Identity $models[0].Identity -Catalog $pcat -ContentRoot $pv -Serial 'GWHZLG3') -join "`n"
     Assert-Equal ($text -match 'Driver pack: Drivers\\Dell\\Latitude 5521 \(matched by sku\)') $true 'preview: the driver pack the deploy would pick'
     Assert-Equal ($text -match '(?m)^  Zoom$' -and $text -match 'Gone App  Problem: not in the application library') $true 'preview: applications, a missing one flagged'
-    Assert-Equal ($text -match 'POSTIMAGE  cmd /c echo hi' -and $text -match 'FIRSTBOOT  SetWallpaper') $true 'preview: tasks by phase'
+    Assert-Equal ($text -match 'After the image: cmd /c echo hi' -and $text -match 'First boot: SetWallpaper') $true 'preview: tasks by phase'
     Assert-Equal ($text -match 'LanguagePacks\\fr-CA is not there') $true 'preview: a missing language pack folder'
     Assert-Equal ($text -match 'Computer name: DGWHZLG3') $true 'preview: the name from the prefix and serial'
     Assert-Equal ($text -match 'Joins corp\.local in OU=Laptops' -and $text -match 'BitLocker: turned on') $true 'preview: join and BitLocker'

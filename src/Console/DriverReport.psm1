@@ -5,9 +5,10 @@
 Import-Module (Join-Path $PSScriptRoot 'ConsoleData.psm1')
 Import-Module (Join-Path $PSScriptRoot 'DriverPacks.psm1')
 # Same matching as the deploy, so a model drops off the report as soon as the catalog covers it.
-Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployCommon.psm1') -Function Find-DriverCatalogMatch
+Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployCommon.psm1') -Function Find-DriverCatalogMatch, ConvertTo-MakerName
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployStatus.psm1') -Function Get-StatusFolder
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'AnswerFile.psm1') -Function Get-ComputerNameExample
+Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'TaskPack.psm1') -Function Get-TaskPhaseText
 
 function Get-DriverReportDir {
     # Where the deployment records are: the dashboard's status folder.
@@ -21,8 +22,7 @@ function ConvertFrom-AgentCheckInIdentity {
     # way the deploy reads them (Get-HardwareIdentity): Dell Inc. -> Dell, Hewlett-Packard -> HP, and a Lenovo's
     # model is its machine type (the first 4 letters of 21HDS0AB00). $null when the maker is not known.
     param([Parameter(Mandatory)]$CheckIn)
-    $raw = "$($CheckIn.maker)".Trim()
-    $maker = switch -Wildcard ($raw) { 'Dell*' { 'Dell' } 'HP' { 'HP' } 'Hewlett*' { 'HP' } 'LENOVO' { 'Lenovo' } default { $raw } }
+    $maker = ConvertTo-MakerName "$($CheckIn.maker)"
     if (-not $maker) { return $null }
     $model = "$($CheckIn.model)".Trim()
     $type = ''
@@ -304,7 +304,7 @@ function Get-DeployPreview {
     foreach ($phase in 'POSTIMAGE', 'FIRSTBOOT', 'FIRSTLOGON') {
         foreach ($t in @($tasks | Where-Object { $_.Phase -eq $phase })) {
             $what = if ($t.Script) { "$($t.Script)$(if ($t.Command) { " $($t.Command)" })" } else { $t.Command }
-            $lines += "  $phase  $what$(if (-not $t.Script) { '  Problem: a plain command, which no longer runs' } elseif (-not (& $exists "$taskRoot\$($t.Script)")) { '  Problem: not in the task library' })"
+            $lines += "  $(Get-TaskPhaseText $phase): $what$(if (-not $t.Script) { '  Problem: a plain command, which no longer runs' } elseif (-not (& $exists "$taskRoot\$($t.Script)")) { '  Problem: not in the task library' })"
         }
     }
 
