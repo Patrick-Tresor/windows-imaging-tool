@@ -464,89 +464,6 @@ function Get-MediaUpdatePlan {
     }
 }
 
-function Compare-StickContent {
-    <#
-    .SYNOPSIS
-        Media tab, Check the stick: what a stick this tool built lacks compared with the content root. Plan is
-        Get-MediaCopyPlan for the stick's answer files and driver packs. Missing: files not on the stick; Changed:
-        a different size or date (an older copy); Extra: files the content no longer has (Applications is left out:
-        a build downloads installers there). A driver pack the stick holds as one <folder>.wim (DriverPackFile.psm1)
-        counts as present: its files are inside it (Packed). Only real driver pack folders count: PackFolders
-        (Get-DriverPackFolders) when given, else folders under Drivers\ (not Drivers\_WinPE), so a stray .wim next
-        to an image or app folder can't hide its missing files.
-    #>
-    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][string]$StickRoot, [string[]]$PackFolders)
-    $ci = [StringComparer]::OrdinalIgnoreCase
-    $packList = $null
-    if ($PSBoundParameters.ContainsKey('PackFolders')) {
-        $packList = New-Object 'Collections.Generic.HashSet[string]' -ArgumentList $ci
-        foreach ($p in @($PackFolders | Where-Object { $_ })) { [void]$packList.Add(("$p" -replace '/', '\').Trim('\')) }
-    }
-    $isPackFolder = {
-        param([string]$Key)
-        if ($null -ne $packList) { return $packList.Contains($Key) }
-        $Key.StartsWith('Drivers\', [StringComparison]::OrdinalIgnoreCase) -and
-            -not ($Key -ieq 'Drivers\_WinPE' -or $Key.StartsWith('Drivers\_WinPE\', [StringComparison]::OrdinalIgnoreCase))
-    }
-    $packedDirs = @{}
-    $isPacked = {
-        param([string]$Rel)
-        $dir = [IO.Path]::GetDirectoryName($Rel.Replace('\', [IO.Path]::DirectorySeparatorChar))
-        while ($dir) {
-            $key = $dir.Replace([IO.Path]::DirectorySeparatorChar, '\')
-            if (-not $packedDirs.ContainsKey($key)) {
-                $packedDirs[$key] = (& $isPackFolder $key) -and [IO.File]::Exists([IO.Path]::Combine($StickRoot, "$dir.wim"))
-            }
-            if ($packedDirs[$key]) { return $key }
-            $dir = [IO.Path]::GetDirectoryName($dir)
-        }
-        $null
-    }
-    $packed = @{}
-    $items = @(foreach ($i in @($Plan.Items)) {
-        $folder = & $isPacked $i.Relative
-        if ($folder) { $packed[$folder] = $true } else { $i }
-    })
-    $sub = [pscustomobject]@{ Items = $items; Directories = @($Plan.Directories); TotalBytes = [int64]0; FileCount = $items.Count; Missing = @($Plan.Missing); ScanErrors = @($Plan.ScanErrors | Where-Object { $_ }) }
-    $u = Get-MediaUpdatePlan -Plan $sub -Destination $StickRoot
-    $missing = @(); $changed = @()
-    foreach ($c in @($u.Copy.Items)) {
-        if ([IO.File]::Exists((Join-ContentPath $StickRoot $c.Relative))) { $changed += $c.Relative } else { $missing += $c.Relative }
-    }
-    $wims = @($packed.Keys | ForEach-Object { "$_.wim".ToLowerInvariant() })
-    $extra = @($u.Stale | Where-Object { $wims -notcontains $_.Relative.ToLowerInvariant() -and -not $_.Relative.StartsWith('Applications\', [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object Relative)
-    [pscustomobject]@{
-        Missing   = $missing
-        Changed   = $changed
-        Extra     = $extra
-        Packed    = @($packed.Keys | Sort-Object)
-        Unchanged = $u.Unchanged
-        # Files the content root itself lacks (an answer file's image deleted): the stick can't be made complete.
-        NotInRoot = @($Plan.Missing)
-        # Parts of the content root that could not be read: the comparison is incomplete.
-        Unreadable = @($u.ScanErrors)
-        UpToDate  = -not $missing -and -not $changed -and -not @($Plan.Missing).Count -and -not @($u.ScanErrors).Count
-    }
-}
-
-function Format-StickCheck {
-    # Compare-StickContent as text for the console's Details window: a verdict first, then up to 50 paths per list.
-    param([Parameter(Mandatory)]$Check, [string]$StickRoot = 'the stick', [string]$ContentRoot = 'the content root')
-    $lines = @()
-    $lines += if ($Check.UpToDate) { "$StickRoot matches $ContentRoot." }
-              else { "$StickRoot is not up to date with $ContentRoot. Media tab > Build media updates it (only what changed is copied)." }
-    $lines += "Files that match: $($Check.Unchanged)$(if (@($Check.Packed).Count) { "; driver packs as one file: $(@($Check.Packed).Count) (their contents are not compared)" })"
-    foreach ($k in @(@('Missing', 'Missing on the stick'), @('Changed', 'Older or different on the stick'), @('Extra', 'On the stick but no longer in the content (deleted at the next update)'), @('NotInRoot', 'Missing in the content root too'), @('Unreadable', 'Could not be read in the content root (the check is incomplete)'))) {
-        $list = @($Check.($k[0]))
-        if (-not $list.Count) { continue }
-        $lines += ''
-        $lines += "$($k[1]) ($($list.Count)):"
-        foreach ($p in @($list | Select-Object -First 50)) { $lines += "  $p" }
-        if ($list.Count -gt 50) { $lines += "  ...and $($list.Count - 50) more" }
-    }
-    $lines -join [Environment]::NewLine
-}
-
 function Remove-StaleMediaFiles {
     # Deletes Get-MediaUpdatePlan's Stale files, then the folders they leave empty.
     param([Parameter(Mandatory)]$UpdatePlan, [Parameter(Mandatory)][string]$Destination)
@@ -581,4 +498,4 @@ function Clear-StickContent {
     $freed
 }
 
-Export-ModuleMember -Function Publish-NetworkBootMedia, Get-MediaCopyPlan, Copy-MediaContent, Test-NativeCopy, Get-MediaUpdatePlan, Compare-StickContent, Format-StickCheck, Remove-StaleMediaFiles, Clear-StickContent
+Export-ModuleMember -Function Publish-NetworkBootMedia, Get-MediaCopyPlan, Copy-MediaContent, Test-NativeCopy, Get-MediaUpdatePlan, Remove-StaleMediaFiles, Clear-StickContent

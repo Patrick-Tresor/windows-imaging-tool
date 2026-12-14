@@ -89,7 +89,7 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     # The Computers tab uses this account and share: show the change there too.
     Update-Answers; Update-Settings; Update-Dashboard; Update-Computers
     $script:settingsChangedCache = $null
-    Update-StickButton
+    Update-StaleStickNote
     if ($r.MediaOutOfDate) { $ui.TxtSettingsProblem.Text = 'Open Media to update existing USB sticks.' }
 } })
 

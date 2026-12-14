@@ -1,5 +1,4 @@
-# One window for what a lookup found (Computers tab: Deploy history;
-# Media: Check the stick). The text can be selected and copied, and a long list scrolls instead of being cut
+# One window for what a lookup found (Computers tab and Dashboard: Deploy history). The text can be selected and copied, and a long list scrolls instead of being cut
 # off as in a message box.
 
 function Show-DetailsWindow {

@@ -8,8 +8,8 @@ the details go to `%LOCALAPPDATA%\ImagingConsole\console-error.log`.
 The top menu shows the tool's version (under **Imaging Console**, beside the logo), `v1.NN`, where NN counts the pull requests merged since v1.00
 (from `src\version.txt` in a downloaded zip, or git in a clone). The same number is written on every
 stick and network boot image, in WinPE and at the top of `Deploy.log`. When a plugged-in stick is older than
-the console, or was built before Deploy Settings last changed something WinPE reads, the Media tab's
-**Check selected stick** button turns blue as **Update selected stick** and its tooltip says why (an older network boot image is
+the console, or was built before Deploy Settings last changed something WinPE reads, the Media tab's title band
+says why and **Update USB** updates it (an older network boot image is
 rebuilt by **Reimage...** itself). USB stick and network boot image builds show as cards in
 one **Progress** window; captures, image updates and rollbacks show in the image's row on the Images
 tab, driver downloads in the model's row on the Driver Library, and Reinstall agent and reimages in each

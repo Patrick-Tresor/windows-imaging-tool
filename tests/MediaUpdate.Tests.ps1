@@ -154,40 +154,6 @@ try {
     Assert-Equal ($first -ne $second -and (Split-Path -Parent $first) -eq $transaction -and (Split-Path -Parent $second) -eq $transaction) $true 'both engine jobs get distinct owned directories under their parent'
 } finally { Remove-Item -LiteralPath $transaction -Recurse -Force -ErrorAction SilentlyContinue }
 
-# Check the stick (Media tab): what a stick lacks compared with the content root. A driver pack the stick holds as
-# one <folder>.wim counts as there; downloaded installers in Applications are not "extra".
-$cb = Join-Path ([IO.Path]::GetTempPath()) ("imaging-check-" + [guid]::NewGuid())
-$csrc = Join-Path $cb 'src'; $cst = Join-Path $cb 'stick'
-try {
-    New-File (Join-Path $csrc 'Images/Win11.wim') 'image-v1'
-    New-File (Join-Path $csrc 'AnswerFiles/Staff.xml') '<a/>'
-    New-File (Join-Path $csrc 'Drivers/Dell/5521/a.inf') 'drv'
-    New-File (Join-Path $csrc 'config/deploy-settings.json') '{}'
-    New-File (Join-Path $csrc 'Applications/Zoom/app.json') '{}'
-    $cplan = Get-MediaCopyPlan -ContentRoot $csrc -Folders 'Drivers', 'config', 'Applications' -Files 'AnswerFiles\Staff.xml', 'Images\Win11.wim'
-    New-Item -ItemType Directory -Path $cst -Force | Out-Null
-    $c = Compare-StickContent -Plan $cplan -StickRoot $cst
-    Assert-Equal "$(@($c.Missing).Count)|$(@($c.Changed).Count)|$($c.UpToDate)" '5|0|False' 'check: an empty stick misses every file'
-    [void](Copy-MediaContent -Plan $cplan -Destination $cst -Quiet)
-    # As the build leaves it: the Dell pack as one file, a downloaded installer next to an app.
-    Remove-Item -LiteralPath (Join-Path $cst 'Drivers/Dell/5521') -Recurse -Force
-    New-File (Join-Path $cst 'Drivers/Dell/5521.wim') 'packed'
-    New-File (Join-Path $cst 'Applications/Zoom/ZoomInstaller.msi') 'msi'
-    $c = Compare-StickContent -Plan $cplan -StickRoot $cst
-    Assert-Equal "$(@($c.Missing).Count)|$(@($c.Changed).Count)|$(@($c.Extra).Count)|$($c.UpToDate)" '0|0|0|True' 'check: a built stick is up to date (packed driver pack, downloaded installer)'
-    Assert-Equal (@($c.Packed) -join '|') 'Drivers\Dell\5521' 'check: the packed driver pack is named'
-    Assert-Equal ((Format-StickCheck -Check $c -StickRoot 'E:\' -ContentRoot 'D:\Content') -match '^E:\\ matches D:\\Content') $true 'check: the text says it matches'
-    # A new image, an old file left on the stick, a missing answer file.
-    New-File (Join-Path $csrc 'Images/Win11.wim') 'image-v2-longer'
-    New-File (Join-Path $cst 'Images/Old.wim') 'old'
-    Remove-Item -LiteralPath (Join-Path $cst 'AnswerFiles/Staff.xml') -Force
-    $cplan = Get-MediaCopyPlan -ContentRoot $csrc -Folders 'Drivers', 'config', 'Applications' -Files 'AnswerFiles\Staff.xml', 'Images\Win11.wim'
-    $c = Compare-StickContent -Plan $cplan -StickRoot $cst
-    Assert-Equal "$($c.Missing -join ',')|$($c.Changed -join ',')|$($c.Extra -join ',')|$($c.UpToDate)" 'AnswerFiles\Staff.xml|Images\Win11.wim|Images\Old.wim|False' 'check: missing, changed and extra files'
-    $text = Format-StickCheck -Check $c
-    Assert-Equal ($text -match 'not up to date' -and $text -match 'Missing on the stick \(1\)' -and $text -match 'Older or different on the stick \(1\)') $true 'check: the text lists each kind'
-} finally { Remove-Item -LiteralPath $cb -Recurse -Force -ErrorAction SilentlyContinue }
-
 # An incomplete scan of the content root must never delete from the stick: files it could not read look like
 # content that was removed. A Missing folder (unreachable) keeps its copy on the stick too.
 $sb = Join-Path ([IO.Path]::GetTempPath()) ("imaging-scan-" + [guid]::NewGuid())
@@ -237,40 +203,11 @@ try {
             Assert-Equal (@($plan.Items | Where-Object { $_.Relative -like 'Drivers\HP\*' }).Count) 0 'scan: its files are not in the plan'
             $u = Get-MediaUpdatePlan -Plan $plan -Destination $sst
             Assert-Equal "$(@($u.Stale).Count)|$([bool]$u.DeletionSkipped)" '0|True' 'scan: an update after a failed scan deletes nothing'
-            $c = Compare-StickContent -Plan $plan -StickRoot $sst
-            Assert-Equal "$($c.UpToDate)|$(@($c.Unreadable).Count -ge 1)" 'False|True' 'check the stick: an unreadable content root is not "up to date"'
-            Assert-Equal ((Format-StickCheck -Check $c) -match 'Could not be read') $true 'check the stick: the text names the unreadable part'
         } finally {
             if ($IsLinux -or $IsMacOS) { & chmod 755 $locked }
             else { $acl = Get-Acl -LiteralPath $locked; [void]$acl.RemoveAccessRule($deny); Set-Acl -LiteralPath $locked -AclObject $acl }
         }
     } else { Write-Host 'Skipped the unreadable-folder check: running as root, which reads every folder.' }
 } finally { Remove-Item -LiteralPath $sb -Recurse -Force -ErrorAction SilentlyContinue }
-
-# Packed driver packs: only real driver pack folders count, so a stray .wim next to another folder can't hide its files.
-$pb = Join-Path ([IO.Path]::GetTempPath()) ("imaging-packed-" + [guid]::NewGuid())
-$psrc = Join-Path $pb 'src'; $pst = Join-Path $pb 'stick'
-try {
-    New-File (Join-Path $psrc 'Drivers/Dell/5521/a.inf') 'drv'
-    New-File (Join-Path $psrc 'Drivers/HP/840/b.inf') 'hp'
-    New-File (Join-Path $psrc 'Applications/Zoom/app.json') '{}'
-    $plan = Get-MediaCopyPlan -ContentRoot $psrc -Folders 'Drivers', 'Applications'
-    New-File (Join-Path $pst 'Drivers/Dell/5521.wim') 'packed'
-    New-File (Join-Path $pst 'Drivers/HP/840.wim') 'stray'
-    New-File (Join-Path $pst 'Applications/Zoom.wim') 'stray'
-    $c = Compare-StickContent -Plan $plan -StickRoot $pst
-    Assert-Equal "$(@($c.Packed) -join ',')|$($c.Missing -join ',')" 'Drivers\Dell\5521,Drivers\HP\840|Applications\Zoom\app.json' 'packed: a .wim outside Drivers does not hide missing files'
-    $c = Compare-StickContent -Plan $plan -StickRoot $pst -PackFolders 'Drivers\Dell\5521'
-    Assert-Equal "$(@($c.Packed) -join ',')|$(@($c.Missing | Sort-Object) -join ',')|$($c.UpToDate)" 'Drivers\Dell\5521|Applications\Zoom\app.json,Drivers\HP\840\b.inf|False' 'packed: only the listed pack folders count'
-    Assert-Equal ($c.Extra -contains 'Drivers\HP\840.wim') $true 'packed: a .wim of a folder that is not packed is extra'
-    New-File (Join-Path $pst 'Drivers/_WinPE.wim') 'stray'
-    New-File (Join-Path $psrc 'Drivers/_WinPE/x.inf') 'pe'
-    $plan = Get-MediaCopyPlan -ContentRoot $psrc -Folders 'Drivers'
-    $c = Compare-StickContent -Plan $plan -StickRoot $pst
-    Assert-Equal ($c.Missing -contains 'Drivers\_WinPE\x.inf') $true 'packed: Drivers\_WinPE always stays plain files'
-    # The console passes the build's pack folders.
-    $media = Get-ConsoleCode
-    Assert-Equal ($media -match 'Compare-StickContent -Plan \$plan -StickRoot \$stick -PackFolders \$packFolders') $true 'console: Check the stick passes the pack folders'
-} finally { Remove-Item -LiteralPath $pb -Recurse -Force -ErrorAction SilentlyContinue }
 
 Complete-Tests 'All media update checks passed'

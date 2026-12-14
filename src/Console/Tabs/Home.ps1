@@ -186,7 +186,12 @@ function Invoke-HomeGo([string]$Go) {
         'stick-update' {
             $stale = Get-HomeStaleStick
             $ui.Tabs.SelectedItem = $ui.TabMedia
-            if ($stale) { $ui.CmbUsb.SelectedItem = $stale.Disk; Invoke-StickCheckOrUpdate }
+            if ($stale -and (Test-RootReady)) {
+                $ui.CmbUsb.SelectedItem = $stale.Disk
+                # Updated with the templates and driver packs already on it.
+                $stick = Get-SelectedDeployStickRoot $stale.Disk
+                if ($stick) { Start-UsbMediaBuild -Disk $stale.Disk -ExistingStickRoot $stick }
+            }
         }
     }
 }

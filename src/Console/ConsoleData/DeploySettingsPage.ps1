@@ -134,7 +134,7 @@ function Save-DeploySettingsPage {
         else { $s.PSObject.Properties.Remove('network') }
     }
     $outOfDate = [bool]$NewPassword -or (& $winpe $s) -ne $oldWinpe
-    # When it changed something WinPE reads: a stick built before then turns the Media tab's Check / Update the stick button blue.
+    # When it changed something WinPE reads: the Media tab names a stick built before then.
     if ($outOfDate) { & $set $s 'winpeChangedAt' (Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fffffff', [Globalization.CultureInfo]::InvariantCulture) }
     if ($before -ne ($s | ConvertTo-Json -Depth 5 -Compress)) { Save-DeploySettings -ContentRoot $ContentRoot -Settings $s }
     [pscustomobject]@{ MediaOutOfDate = $outOfDate }

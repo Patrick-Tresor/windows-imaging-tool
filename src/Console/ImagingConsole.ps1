@@ -151,10 +151,9 @@ $window.Add_SourceInitialized({
     } catch { }
 })
 
-# This copy's version in the header; a stick built with an older one turns the Media tab's stick button into Update (Update-StickButton).
+# This copy's version in the header; the Media tab says when a stick was built with an older one (Update-StaleStickNote).
 $script:toolVersion = Get-ToolVersion -SourceRoot $srcDir
 $ui.TxtToolVersion.Text = if ($script:toolVersion.Release) { $script:toolVersion.Release } else { "version $($script:toolVersion.Text)" }
-$script:stickOld = ''   # why the selected stick needs updating
 
 $config = Get-ConsoleConfig
 $script:root = $config.contentRoot

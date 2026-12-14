@@ -581,11 +581,7 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="10"/><RowDefinition/></Grid.RowDefinitions>
                 <Label Content="_USB disk" Target="{Binding ElementName=CmbUsb}"/>
-                <ComboBox x:Name="CmbUsb" Grid.Column="1" DisplayMemberPath="Label" AutomationProperties.Name="USB destination"/>
-                <StackPanel Grid.Column="2" Orientation="Horizontal">
-                  <Button x:Name="BtnStickCheck" Content="Check selected stick" Margin="8,0,0,0"
-                          ToolTip="Compares a plugged-in stick built by this tool with the content root (files missing, older or no longer needed), and offers to update it. Blue when a plugged-in stick is out of date: a click updates it."/>
-                </StackPanel>
+                <ComboBox x:Name="CmbUsb" Grid.Column="1" Grid.ColumnSpan="2" DisplayMemberPath="Label" AutomationProperties.Name="USB destination"/>
                 <Label Grid.Row="2" Content="Deployment mode" VerticalAlignment="Top"/>
                 <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2">
                   <RadioButton x:Name="RdoMediaFull" GroupName="MediaKind" IsChecked="True" Content="Offline USB (images, drivers and apps)"/>
