@@ -1,14 +1,40 @@
 # Media tab of the admin console. Dot-sourced by ImagingConsole.ps1 at script scope, after the shared
 # helpers and loaders, so it uses $ui, $window, $script:root and every function defined there.
 
+$script:mediaPackCall = $null
 function Update-MediaPacks {
-    # The Media tab's driver pack list: keeps what was checked or unchecked by hand; a pack that is new since last
-    # time is checked when a PC you have uses it (the Dashboard's deployments and the agents' check-ins,
-    # Get-FleetDriverPackPaths), or always when no PC is known yet.
+    # The Media tab's driver pack list, read in the background: its sizes walk every driver file on the content root
+    # (often a share), which froze the console for seconds each time the Driver Library opened.
+    Stop-ConsoleCall $script:mediaPackCall
+    $script:mediaPackCall = $null
+    if (-not (Test-ContentRoot $script:root)) { Show-MediaPacks @() @(); return }
+    $status = try { Get-DashboardFolder } catch { $null }
+    if (-not @($ui.LstMediaPacks.Items).Count) { $ui.TxtMediaPacks.Text = 'Reading the driver packs...' }
+    $script:mediaPackCall = Start-ConsoleCall -Context $script:root -TimeoutSeconds 300 -Arguments @($srcDir, $script:consoleDir, $script:root, $status) -Work {
+        param($srcDir, $consoleDir, $root, $status)
+        Import-Module ([IO.Path]::Combine($srcDir, 'MediaContent.psm1')) -DisableNameChecking -ErrorAction Stop
+        Import-Module ([IO.Path]::Combine($consoleDir, 'DriverReport.psm1')) -DisableNameChecking -ErrorAction Stop
+        $packs = @(Get-MediaDriverPacks -ContentRoot $root)
+        $fleet = @(if ($packs) { try { Get-FleetDriverPackPaths -ContentRoot $root -StatusFolder $status } catch { } })
+        [pscustomobject]@{ Packs = $packs; Fleet = $fleet }
+    } -Done {
+        param($result, $root)
+        $script:mediaPackCall = $null
+        if ($root -ne $script:root) { return }
+        if ($result.Error) { $ui.TxtMediaPacks.Text = "The driver packs could not be read: $($result.Error)"; return }
+        $data = $result.Output | Select-Object -Last 1
+        Show-MediaPacks @($data.Packs) @($data.Fleet)
+    }
+}
+
+function Show-MediaPacks([object[]]$Packs, [object[]]$Fleet) {
+    # Keeps what was checked or unchecked by hand; a pack that is new since last time is checked when a PC you have
+    # uses it (the Dashboard's deployments and the agents' check-ins, Get-FleetDriverPackPaths), or always when no PC
+    # is known yet.
     $old = @{}
     foreach ($i in @($ui.LstMediaPacks.Items)) { $old[$i.Path] = $ui.LstMediaPacks.SelectedItems.Contains($i) }
-    $packs = @(if (Test-ContentRoot $script:root) { Get-MediaDriverPacks -ContentRoot $script:root })
-    $fleet = @(if ($packs) { try { Get-FleetDriverPackPaths -ContentRoot $script:root -StatusFolder (Get-DashboardFolder) } catch { } })
+    $packs = @($Packs | Where-Object { $_ })
+    $fleet = @($Fleet | Where-Object { $_ })
     $ui.LstMediaPacks.ItemsSource = $packs
     foreach ($p in $packs) {
         $want = if ($old.ContainsKey($p.Path)) { $old[$p.Path] } else { -not $fleet -or $p.Path -in $fleet }
@@ -48,22 +74,6 @@ function Update-MediaKind {
         else { "At deploy, WinPE maps $share and shows every template there, with the images, drivers and apps on that share. Build it on any PC; only the WinPE password and the Deploy Settings go on the stick." }
 }
 
-function Get-UsbDiskChoices {
-    # Only USB sticks (Get-UsbDiskProblem: never an external hard drive with files on it) are ever offered for writing.
-    Get-Disk -ErrorAction Stop | Where-Object { -not (Get-UsbDiskProblem -Disk $_) } | ForEach-Object {
-        $disk = $_
-        $volumes = @(Get-Partition -Disk $disk -ErrorAction SilentlyContinue | Get-Volume -ErrorAction SilentlyContinue)
-        $deploy = @($volumes | Where-Object { $_.FileSystemLabel -eq 'DEPLOY' -and $_.DriveLetter })[0]
-        [pscustomobject]@{
-            Number = $disk.Number
-            UniqueId = "$($disk.UniqueId)".Trim()
-            Ours = Test-ToolStickLabels @($volumes | ForEach-Object FileSystemLabel)
-            DeployRoot = if ($deploy) { "$($deploy.DriveLetter):\" } else { '' }
-            Label = "$($disk.Number): $($disk.FriendlyName) ($(Format-ByteSize $disk.Size))"
-        }
-    }
-}
-
 function Get-SelectedDeployStickRoot($Disk) {
     if (-not $Disk -or -not $Disk.Ours -or -not $Disk.DeployRoot) { return '' }
     $target = Get-UsbTargetDisk -DiskNumber $Disk.Number -ExpectedUniqueId $Disk.UniqueId
@@ -72,22 +82,32 @@ function Get-SelectedDeployStickRoot($Disk) {
     if ($deploy.Count -eq 1 -and $Disk.DeployRoot -in @(Get-DeployStickRoots)) { $Disk.DeployRoot }
 }
 
-function Update-UsbDisks {
-    if ($script:selfTest) { return }
-    Show-UsbDisks @(Get-UsbDiskChoices)
-}
-
 $script:pendingUsbRefresh = $null
 function Start-UsbDiskRefresh {
-    # The Media tab's timed look at the sticks (every 5 s), in the background: Get-Disk and its volumes take a moment,
-    # longer while a stick is busy, and froze the console each time. Opening the tab still looks at once.
+    # The Media tab's look at the sticks, when the tab opens and every 5 s while it is open, in the background:
+    # Get-Disk, Get-PhysicalDisk and the volumes take seconds, longer while a stick is busy, and froze the console.
     if ($script:selfTest -or $script:pendingUsbRefresh) { return }
-    $script:pendingUsbRefresh = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'usb') -Arguments @($srcDir, ${function:Get-UsbDiskChoices}.ToString()) -Work {
-        param($srcDir, $choices)
+    $script:pendingUsbRefresh = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'usb') -Arguments @($srcDir) -Work {
+        param($srcDir)
         if (-not (Get-Module UsbDisk)) { Import-Module ([IO.Path]::Combine($srcDir, 'UsbDisk.psm1')) -DisableNameChecking -ErrorAction Stop }
         if (-not (Get-Module MediaContent)) { Import-Module ([IO.Path]::Combine($srcDir, 'MediaContent.psm1')) -DisableNameChecking -ErrorAction Stop }
-        # The same Get-UsbDiskChoices the tab uses when it opens.
-        , @(& ([scriptblock]::Create($choices)))
+        # Format-ByteSize for the disk labels: MediaContent imports it for itself only, not for this runspace.
+        Import-Module ([IO.Path]::Combine($srcDir, 'Format.psm1')) -DisableNameChecking -ErrorAction Stop
+        , @(
+            # Only USB sticks (Get-UsbDiskProblem: never an external hard drive with files on it) are ever offered for writing.
+            Get-Disk -ErrorAction Stop | Where-Object { -not (Get-UsbDiskProblem -Disk $_) } | ForEach-Object {
+                $disk = $_
+                $volumes = @(Get-Partition -Disk $disk -ErrorAction SilentlyContinue | Get-Volume -ErrorAction SilentlyContinue)
+                $deploy = @($volumes | Where-Object { $_.FileSystemLabel -eq 'DEPLOY' -and $_.DriveLetter })[0]
+                [pscustomobject]@{
+                    Number = $disk.Number
+                    UniqueId = "$($disk.UniqueId)".Trim()
+                    Ours = Test-ToolStickLabels @($volumes | ForEach-Object FileSystemLabel)
+                    DeployRoot = if ($deploy) { "$($deploy.DriveLetter):\" } else { '' }
+                    Label = "$($disk.Number): $($disk.FriendlyName) ($(Format-ByteSize $disk.Size))"
+                }
+            }
+        )
     } -Done {
         param($result)
         $script:pendingUsbRefresh = $null
@@ -254,6 +274,8 @@ function Start-UsbMediaBuild {
             $packs = @($existing.DriverPacks)
             $packArgs.DriverPacks = $packs
         } else {
+            # The pack list is still being read: an empty list would copy every pack.
+            if ($script:mediaPackCall) { $ui.TxtUsbMode.Text = 'Still reading the driver packs. Try again in a moment.'; return }
             $names = @($ui.LstMediaAnswers.SelectedItems | ForEach-Object Name)
             $allPacks = @($ui.LstMediaPacks.Items)
             $packs = @($ui.LstMediaPacks.SelectedItems | ForEach-Object Path)

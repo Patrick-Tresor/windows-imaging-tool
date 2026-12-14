@@ -434,8 +434,15 @@ $ui.Tabs.Add_SelectionChanged({
         } catch { Show-Error "Refresh failed: $($_.Exception.Message)" }
     }
     if ($e.OriginalSource -eq $ui.Tabs -and $ui.Tabs.SelectedItem -eq $ui.TabMedia) {
-        # No Refresh or Check again buttons: the sticks and the ADK are looked at each time the tab opens.
-        try { Update-UsbDisks; Update-AdkStatus | Out-Null } catch { $ui.TxtUsbMode.Text = "Refresh failed: $($_.Exception.Message)" }
+        # No Refresh or Check again buttons: the sticks are looked at each time the tab opens, in the background (the
+        # list shown last stays until then). The ADK is checked again only while it is not ready: it was checked at
+        # start, and a build checks it again.
+        try {
+            if (-not $ui.CmbUsb.Items.Count) { $ui.TxtUsbMode.Text = 'Looking for USB sticks...' }
+            $script:nextConsoleRefresh.Usb = (Get-Date).AddSeconds(5)
+            Start-UsbDiskRefresh
+            if ($script:usbBuildReady -ne $true) { Update-AdkStatus | Out-Null }
+        } catch { $ui.TxtUsbMode.Text = "Refresh failed: $($_.Exception.Message)" }
     }
     if ($e.OriginalSource -eq $ui.Tabs -and $ui.Tabs.SelectedItem -eq $ui.TabComputers) {
         # The PCs whose agent checks in, read again each time the tab opens (no Active Directory).
