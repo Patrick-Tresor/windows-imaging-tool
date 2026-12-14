@@ -76,6 +76,25 @@ Assert-Throws { Find-LatestCumulativeUpdate -Build '10.0.26100.1' -Request { par
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('UpdateCatalog-' + [guid]::NewGuid().ToString('N'))
 try {
     New-Item -ItemType Directory -Path $tmp | Out-Null
+    # Simulate both download transports in module scope. Neither should touch the network.
+    $existing = Join-Path $tmp 'existing.msu'
+    [IO.File]::WriteAllText($existing, 'complete')
+    [IO.File]::WriteAllText("$existing.part", 'other writer')
+    Assert-Throws {
+        & (Get-Module UpdateCatalog) {
+            param($path)
+            function Start-BitsTransfer { throw 'BITS offline' }
+            function Invoke-WebRequest {
+                param($Uri, $OutFile, [switch]$UseBasicParsing)
+                [IO.File]::WriteAllText($OutFile, 'partial')
+                throw 'interrupted download'
+            }
+            Save-CatalogFile -Url 'https://example.invalid/test.msu' -Destination $path
+        } $existing
+    } '*interrupted download*' 'a download failure is reported'
+    Assert-Equal ([IO.File]::ReadAllText($existing)) 'complete' 'interruption preserves the prior package'
+    Assert-Equal ([IO.File]::ReadAllText("$existing.part")) 'other writer' 'each transfer owns its staging file'
+    Assert-Equal @([IO.Directory]::GetFiles($tmp, '*.part')).Count 1 'the failed transfer cleaned its own staging file'
     Set-Content -LiteralPath (Join-Path $tmp 'windows11.0-kb5043080-x64_def.msu') -Value 'old'
     $got = [Collections.Generic.List[string]]::new()
     $saved = Save-LatestCumulativeUpdate -Build '10.0.26100.1' -Folder $tmp -Find { param($Build) [pscustomobject]@{ Kb = 'KB5066835'; Urls = $urls } }.GetNewClosure() `

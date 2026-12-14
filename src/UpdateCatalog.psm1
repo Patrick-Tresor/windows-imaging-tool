@@ -5,6 +5,8 @@
 # changes those pages the search fails with a clear message, and the operator downloads the .msu by hand into the
 # content root's Updates folder (the Update image window lists it).
 
+Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
+
 $script:CatalogUrl = 'https://www.catalog.update.microsoft.com'
 
 function Get-WindowsReleaseName {
@@ -254,18 +256,24 @@ function Save-CatalogFile {
     # BITS for big files, Invoke-WebRequest where BITS is not available. Downloads to .part and renames, so an
     # interrupted download is never taken for a finished one.
     param([Parameter(Mandatory)][string]$Url, [Parameter(Mandatory)][string]$Destination)
-    $part = "$Destination.part"
-    Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
-    $done = $false
-    if (Get-Command Start-BitsTransfer -ErrorAction SilentlyContinue) {
-        try { Start-BitsTransfer -Source $Url -Destination $part -DisplayName ([IO.Path]::GetFileName($Destination)); $done = $true } catch { }
+    $part = [IO.Path]::Combine([IO.Path]::GetDirectoryName($Destination), ([IO.Path]::GetRandomFileName() + '.part'))
+    try {
+        $done = $false
+        if (Get-Command Start-BitsTransfer -ErrorAction SilentlyContinue) {
+            try {
+                Start-BitsTransfer -Source $Url -Destination $part -DisplayName ([IO.Path]::GetFileName($Destination)) -ErrorAction Stop
+                $done = $true
+            } catch { }
+        }
+        if (-not $done) {
+            $ProgressPreference = 'SilentlyContinue'
+            Invoke-WebRequest -Uri $Url -OutFile $part -UseBasicParsing -ErrorAction Stop
+        }
+        if (-not [IO.File]::Exists($part) -or [IO.FileInfo]::new($part).Length -eq 0) { throw "Empty or missing download for $Destination." }
+        Move-Item -LiteralPath $part -Destination $Destination -Force -ErrorAction Stop
+    } finally {
+        Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
     }
-    if (-not $done) {
-        $old = $ProgressPreference
-        $ProgressPreference = 'SilentlyContinue'
-        try { Invoke-WebRequest -Uri $Url -OutFile $part -UseBasicParsing } finally { $ProgressPreference = $old }
-    }
-    Move-Item -LiteralPath $part -Destination $Destination -Force
 }
 
 function Save-LatestCumulativeUpdate {
@@ -304,7 +312,8 @@ function Save-LatestCumulativeUpdate {
     }
     # What was downloaded for this release, for the day the catalog can't be read (Get-SavedCumulativeUpdate).
     $record = [pscustomobject]@{ kb = "$($update.Kb)"; title = "$(if ($update.PSObject.Properties['Title']) { $update.Title })"; files = @($names); saved = (Get-Date).ToString('yyyy-MM-dd') }
-    try { [IO.File]::WriteAllText((Get-SavedUpdatePath -Build $Build -Folder $Folder), (ConvertTo-Json -InputObject $record -Depth 3), (New-Object Text.UTF8Encoding $false)) } catch { }
+    try { Save-JsonFile -Path (Get-SavedUpdatePath -Build $Build -Folder $Folder) -InputObject $record -Depth 3 -NoBom }
+    catch { Write-Warning "Could not save the update list for $Build. $($_.Exception.Message)" }
     $update | Add-Member -NotePropertyName Files -NotePropertyValue $files -PassThru
 }
 

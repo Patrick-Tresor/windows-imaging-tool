@@ -31,6 +31,7 @@ function Get-HomeState {
     $packs = @($driverRows | Where-Object { -not $_.IsDownloadEntry -and -not $_.UnknownModel })
     $unknown = @($driverRows | Where-Object { $_.UnknownModel })
     $brokenPacks = @($packs | Where-Object { "$($_.Status)" -in 'Missing folder', 'No .inf files', 'Check failed' })
+    $checkingPacks = $packs.Status -contains 'Checking...'
     $live = @($script:dashboardLive | Where-Object { $_ })
     $sum = Get-DeploymentSummary -Rows $live
     $stale = Get-HomeStaleStick
@@ -55,8 +56,10 @@ function Get-HomeState {
     if ($unknown -or $brokenPacks) {
         $bits = @()
         if ($unknown) { $bits += "$($unknown.Count) model$(if ($unknown.Count -ne 1) { 's' }) seen on the network $(if ($unknown.Count -ne 1) { 'have' } else { 'has' }) no pack" }
-        if ($brokenPacks) { $bits += "$($brokenPacks.Count) pack$(if ($brokenPacks.Count -ne 1) { 's' }) without drivers" }
+        if ($brokenPacks) { $bits += "$($brokenPacks.Count) pack$(if ($brokenPacks.Count -ne 1) { 's' }) to review" }
         [void]$checks.Add((New-HomeCheck 'Driver Library' (($bits -join ', ') + '.') 'Warning' 'Driver Library' 'drivers'))
+    } elseif ($checkingPacks) {
+        [void]$checks.Add((New-HomeCheck 'Driver Library' 'Checking driver folders...' 'Pending' 'Driver Library' 'drivers'))
     } else { [void]$checks.Add((New-HomeCheck 'Driver Library' "$($packs.Count) model$(if ($packs.Count -ne 1) { 's' }) in the library, none missing." 'Success' 'Driver Library' 'drivers')) }
     [void]$checks.Add($(if ($share) { New-HomeCheck 'Network share' "$share. Deployed PCs report to its Status folder." 'Success' 'Deploy Settings' 'settings' }
         else { New-HomeCheck 'Network share' 'Not set: PCs deploy from USB sticks only, and report back through the stick.' 'Success' 'Deploy Settings' 'settings' }))
@@ -76,10 +79,14 @@ function Get-HomeState {
         @{ Icon = [char]0xE88E; Title = 'Next step: update the USB stick'; Detail = $stale.Message; Button = 'Update the stick'; Go = 'stick-update'; Button2 = 'Media'; Go2 = 'media' }
     } elseif ($unknown) {
         @{ Icon = [char]0xE950; Title = 'Driver packs are missing'; Detail = "$($unknown.Count) model$(if ($unknown.Count -ne 1) { 's' }) deployed without its pack. The console looks for them by itself."; Button = 'Driver Library'; Go = 'drivers' }
+    } elseif ($brokenPacks) {
+        @{ Icon = [char]0xE950; Title = 'Review driver packs'; Detail = 'Some driver folders are missing, empty or could not be checked.'; Button = 'Driver Library'; Go = 'drivers' }
     } elseif ($oldImages) {
         @{ Icon = [char]0xEDA2; Title = "Update $($oldImages[0].Name)"; Detail = 'It missed a month or more of Windows updates. Updating adds them without capturing again.'; Button = 'Images'; Go = 'images' }
     } elseif ($sum.Running) {
         @{ Icon = [char]0xE9D2; Title = "$($sum.Running) PC$(if ($sum.Running -ne 1) { 's are' } else { ' is' }) deploying"; Detail = 'Follow each step on the Dashboard.'; Button = 'Open dashboard'; Go = 'dashboard' }
+    } elseif ($checkingPacks) {
+        @{ Icon = [char]0xE895; Title = 'Checking driver packs'; Detail = 'The library is checking the contents of each driver folder.'; Button = 'Driver Library'; Go = 'drivers' }
     } else {
         @{ Icon = [char]0xE73E; Title = 'Everything is ready to deploy'; Detail = 'Build a USB stick, or reimage a PC over the network from Computers.'; Button = 'Build a USB stick'; Go = 'media'; Button2 = 'Computers'; Go2 = 'computers' }
     }
@@ -87,11 +94,13 @@ function Get-HomeState {
     if ($stale -and $next.Go -ne 'stick-update') {
         [void]$checks.Add((New-HomeCheck 'USB stick' $stale.Message 'Warning' 'Update' 'stick-update'))
     }
-    $problems = @($checks | Where-Object Tone -ne 'Success').Count
+    $problems = @($checks | Where-Object Tone -in 'Warning', 'Error').Count
     if ($stale -and $next.Go -eq 'stick-update') { $problems++ }
     [pscustomobject]@{
         Summary = $(if (-not $ready) { 'No content root yet.' }
                     elseif ($problems) { "$((Get-Date).ToString('dddd, MMMM d')) - $problems thing$(if ($problems -ne 1) { 's' }) to look at before the next deployment." }
+                    elseif ($checkingPacks) { 'Checking driver packs...' }
+                    elseif ($sum.Failed) { 'Review the deployments that need attention.' }
                     else { "$((Get-Date).ToString('dddd, MMMM d')) - ready for the next deployment." })
         Checks  = @($checks)
         Next    = [pscustomobject]$next
@@ -116,7 +125,6 @@ function Get-HomeDeployRows([object[]]$Live) {
     $rows = @($Live | Where-Object { $_ } | Sort-Object { if ($_.Updated) { $_.Updated } elseif ($_.Started) { $_.Started } else { [datetime]::MinValue } } -Descending | Select-Object -First 7)
     foreach ($r in $rows) {
         $state = "$($r.State)"
-        $tone = switch ($state) { 'Running' { 'Accent' } 'Succeeded' { 'Success' } 'Warning' { 'Warning' } { $_ -in 'Failed', 'Stalled', 'Not ready' } { 'Error' } default { '' } }
         $step = "$(if ($r.PSObject.Properties['Step']) { $r.Step })"
         # The tag at the right already says the state, so the line leaves out the words that repeat it
         # (Not ready: Chrome failed -> Chrome failed) and shows the time it took when the verdict is only the state.
@@ -127,7 +135,7 @@ function Get-HomeDeployRows([object[]]$Live) {
             Name      = "$($r.ComputerName)"
             Detail    = (@("$($r.Model)", $what) | Where-Object { $_ }) -join ' - '
             StateText = $(if ($state -eq 'Running') { "$($r.Percent)%" } elseif ($state -eq 'Succeeded') { 'Ready' } else { $state })
-            Tone      = $tone
+            Tone      = $r.Tone
             Running   = ($state -eq 'Running')
             Percent   = [double]$(if ("$($r.Percent)" -match '^\d+(\.\d+)?$') { $r.Percent } else { 0 })
         }

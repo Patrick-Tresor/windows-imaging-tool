@@ -17,24 +17,26 @@ PC's row on the Computers tab (right-click a row for **What happened** and **Cle
 by itself once nothing is left; a failed job, or one with a failed row (such as an application not downloaded), stays, with its log. **Show progress** at the right of the top menu opens
 it again after you close it.
 
-The window has a dark menu across the top: the logo and version on the left, then the pages in the
-order of the work (Home, then Prepare, Deploy and Settings, with a short rule between the groups) and
-**Show progress** on the right while a job runs. Each page starts with a white title band that holds its name
-(the same as its name in the top menu), an (i) to point at for what the page is for, and its main button at the
-right (such as **Capture an image...** on Images, **Erase and build...** on Media, **Save** on Deploy Settings); there is
-no status line at the bottom of the window. Images
-show as cards, each with its own **Update image...**, **Versions...** and **...** (more) buttons. Pick the **content root** (a local folder,
-the USB `DEPLOY` volume, or the share) on **Deploy Settings** > **Content root** with **Change...**; a new folder
-gets the content folders right away. Each tab
-reloads when you open it, so there are no Refresh buttons.
-The long lists (drivers, apps and tasks, computers, the dashboard) have a **Filter rows**
-search box beside the page title: type to keep only the rows that contain the text (any column, case-insensitive); empty (or Esc in the box) shows all again.
-Right-click a column header on Images, Driver Library or Computers to show or hide columns; Images
-**Editions** and Driver Library **Model pattern** start hidden.
-Lists stay one line a row: text too long for its column ends with "..." and shows in full when you point at it, and
-a list ends after its last row. A column that is empty in every row (Driver Library **Status**, Computers **Reimage**)
-hides until a row has something in it. Row actions are in each list's right-click
-menu (the buttons under a list add something new or run the page's main action). The pages follow the work, top to bottom; each has its own page of documentation (see the README).
+## Getting around
+
+The top menu groups pages by task. **Home** summarizes the library and recent deployments.
+While the console checks driver folders, Home shows **Checking driver packs**. If a folder is missing,
+empty or unreadable, open **Driver Library** to see which pack needs attention.
+
+To change where the console stores content, open **Deploy Settings** > **Content root** > **Change...**.
+Choose a local folder, the USB `DEPLOY` volume or a network share. The console creates the content folders
+when you choose a new location. Each tab reloads when you open it.
+
+## Working with lists
+
+- Search in the header of **Driver Library**, **Apps and Tasks**, **Computers** or **Dashboard**.
+  Search ignores capitalization. Press **Esc** in the box to clear it. Lists keep your sort order when
+  you search or refresh.
+- Right-click a column header on **Images**, **Driver Library** or **Computers** to choose columns.
+  **Editions** and **Model pattern** start hidden. The driver **Status** and computer **Reimage**
+  columns hide when they have no values.
+- Point at truncated text to read it in full. Right-click a row for its actions.
+  In the **Images** card view, use **Update image...**, **Versions...** or **...** on the card.
 
 ## What happened
 

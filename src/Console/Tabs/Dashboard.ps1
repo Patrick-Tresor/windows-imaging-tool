@@ -49,6 +49,7 @@ $script:deploymentQuery = {
         }
         if ($mode -ne 'Notices') { $history = @(Get-DeploymentHistoryRows -ContentRoot $root -DashboardLogFiles @($live | ForEach-Object LogFile)) }
     } elseif ($root) { throw "Cannot access $root" }
+    if ($mode -eq 'Refresh') { Set-DashboardRowDisplay -Rows ($live + $history) }
     [pscustomobject]@{ Live = $live; History = $history; Cache = $cache; Problems = $problems; Location = $location }
 }
 
@@ -128,18 +129,9 @@ function Update-DashboardAgentRows([object[]]$CheckIns) {
         $a = if ($r.Serial) { Find-AgentCheckIn -Index $index -Serial "$($r.Serial)" } else { $null }
         $seen = if ($a -and $a.LastSeen -and (-not $r.Updated -or $a.LastSeen -gt $r.Updated)) { $a.LastSeenText }
                 elseif ($r.Updated) { Format-AgentLastSeen -LastSeen $r.Updated } else { '' }
-        $r | Add-Member -NotePropertyName LastSeenText -NotePropertyValue $seen -Force
-        if (-not $r.PSObject.Properties['ReportedIpAddress']) { $r | Add-Member -NotePropertyName ReportedIpAddress -NotePropertyValue "$($r.IpAddress)" }
-        $address = if ($a -and $a.Online -and $a.ipAddress) { "$($a.ipAddress)" } else { $r.ReportedIpAddress }
-        $r | Add-Member -NotePropertyName IpAddress -NotePropertyValue $address -Force
-        $r | Add-Member -NotePropertyName Agent -NotePropertyValue $a -Force
-        # The Status column: the step while it deploys, the state once it ends; the tooltip has both and the percent.
-        $step = "$(if ($r.PSObject.Properties['Step']) { $r.Step })"
-        $text = switch ("$($r.State)") { 'Running' { $step } 'Stalled' { "Stalled: $step" } default { "$($r.State)" } }
-        if ($r.Result -and $r.State -notin 'Running','Stalled') { $text = $r.Result }
-        $r | Add-Member -NotePropertyName StatusText -NotePropertyValue $text -Force
-        $r | Add-Member -NotePropertyName StatusTip -NotePropertyValue ("$($r.State): $step ($($r.Percent) %)".Replace(':  (', ': (')) -Force
-        $r | Add-Member -NotePropertyName ProgressValue -NotePropertyValue ([double]$r.Percent) -Force
+        $r.LastSeenText = $seen
+        $r.IpAddress = if ($a -and $a.Online -and $a.ipAddress) { "$($a.ipAddress)" } else { $r.ReportedIpAddress }
+        $r.Agent = $a
     }
 
     Show-DashboardRows
@@ -224,10 +216,9 @@ function Update-DashboardDetail {
         $ui.TxtDashInfo.Text = ''
         $ui.LstDashChecks.ItemsSource = @(Get-DashLogRows -Row $r)
     } else {
-        $name = (@($r.ComputerName, $(if ($r.Model) { "($($r.Model))" })) | Where-Object { $_ }) -join ' '
-        $ui.TxtDashVerdict.Text = if ($name) { $name } else { $r.Serial }
+        $ui.TxtDashVerdict.Text = "$($r.ComputerLabel)$(if ($r.Model) { " ($($r.Model))" })".Trim()
         $info = @()
-        if ($r.Serial)     { $info += "Serial $($r.Serial)" }
+        if ($r.Serial -and $r.Serial -ne $r.ComputerLabel) { $info += "Serial $($r.Serial)" }
         if ($r.AnswerFile) { $info += "Template $($r.AnswerFile)" }
         if ($r.MacAddress) { $info += "MAC $($r.MacAddress)" }
         if ($r.Phase)      { $info += "Phase $($r.Phase)" }

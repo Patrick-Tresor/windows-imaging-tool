@@ -207,15 +207,21 @@ function Get-DriverCatalogRows {
     # created with) is not listed, so the next save drops it: a VM needs no pack (Patrick, 2026-12-05/06).
     param([Parameter(Mandatory)][string]$ContentRoot, [switch]$DeferCount)
     $catalog = Get-DriverCatalog -ContentRoot $ContentRoot
+    $folderStatus = @{}
     foreach ($e in $catalog.entries) {
         if (-not "$($e.path)".Trim() -and (Test-VirtualMachineModel -Maker $e.maker -Model "$($e.model) $($e.modelPattern)")) { continue }
         $status = 'Inbox drivers only'
         if ($e.path -and $DeferCount) { $status = 'Checking...' }
+        elseif ($e.path -and $folderStatus.ContainsKey($e.path)) { $status = $folderStatus[$e.path] }
         elseif ($e.path) {
             $full = Join-ContentPath $ContentRoot "Drivers\$($e.path)"
             $there = [IO.Directory]::Exists($full)
             $infs = if ($there) { Get-FolderFileCount -Folder $full -Pattern '*.inf' } else { 0 }
-            $status = if (-not $there) { 'Missing folder' } elseif ($infs -eq 0) { 'No .inf files' } else { "$infs drivers" }
+            $status = if (-not $there) { 'Missing folder' }
+                      elseif ($infs -eq 0) { 'No .inf files' }
+                      elseif ($infs -eq 1) { '1 driver' }
+                      else { "$infs drivers" }
+            $folderStatus[$e.path] = $status
         }
         [pscustomobject]@{
             Maker        = $e.maker
@@ -705,6 +711,43 @@ function Get-DeploymentLogs {
         }
 }
 
+function Set-DashboardRowDisplay {
+    # Prepare presentation fields once in the refresh worker. Agent check-ins only change the last three fields.
+    param([object[]]$Rows)
+    foreach ($row in $Rows) {
+        $state = "$($row.State)"
+        $step = "$($row.Step)".Trim()
+        $active = $state -in 'Running', 'Stalled'
+        $text = if ($state -eq 'Running' -and $step) { $step }
+                elseif ($state -eq 'Stalled' -and $step) { "Stalled: $step" }
+                elseif (-not $active -and $row.Result) { $row.Result }
+                else { $state }
+        $tip = if (-not $active -and $row.ResultText) { $row.ResultText }
+               elseif ($active) { (@($state, $step) -ne '' -join ': ') + " ($($row.Percent)%)" }
+               elseif ($row.IsHistory) { "$state - $step" }
+               else { $text }
+        $tone = switch ($state) {
+            'Running'   { 'Accent' }
+            'Succeeded' { 'Success' }
+            'Warning'   { 'Warning' }
+            { $_ -in 'Failed', 'Stalled', 'Not ready' } { 'Error' }
+            default { '' }
+        }
+        $row | Add-Member -NotePropertyMembers @{
+            # Archived logs identify the PC by serial. Keep ComputerName unchanged for actions and exports.
+            ComputerLabel = if ("$($row.ComputerName)".Trim()) { $row.ComputerName } else { $row.Serial }
+            StatusText = $text
+            StatusTip = $tip
+            Tone = $tone
+            ProgressValue = [double]$row.Percent
+            ReportedIpAddress = "$($row.IpAddress)"
+            IpAddress = "$($row.IpAddress)"
+            LastSeenText = ''
+            Agent = $null
+        } -Force
+    }
+}
+
 function Get-DeploymentHistoryRows {
     # The Dashboard's History view: deployments no longer on the Dashboard (removed or cleared), from their final log
     # in Logs\, shaped like Dashboard rows so the same grid and log pane show them. Newest first.
@@ -772,17 +815,15 @@ function Read-WinPEPassword {
 
 function Filter-ConsoleRows {
     # The rows whose text contains -Text, for the console's "Filter rows" boxes: every property of the row joined,
-    # case-insensitive. Empty or whitespace -Text keeps every row. Always returns an array (a lone match must not
-    # unroll when it goes to ItemsSource), and $null rows give an empty list.
+    # case-insensitive. Get-ListFilterSource keeps a single match in a collection for WPF.
     param($Rows, [string]$Text)
-    $rows = @($Rows | Where-Object { $_ })
-    $t = "$Text".Trim()
-    if (-not $t) { return $rows }
-    $t = $t.ToLowerInvariant()
-    @($rows | Where-Object {
-        $text = @($_.PSObject.Properties | ForEach-Object { "$($_.Value)" }) -join ' '
-        $text.ToLowerInvariant().Contains($t)
-    })
+    $term = "$Text".Trim()
+    foreach ($row in $Rows) {
+        if (-not $row) { continue }
+        if (-not $term) { $row; continue }
+        $values = foreach ($property in $row.PSObject.Properties) { "$($property.Value)" }
+        if (($values -join ' ').IndexOf($term, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $row }
+    }
 }
 
 function Get-ListFilterSource {
@@ -811,7 +852,7 @@ Export-ModuleMember -Function Format-ImageRelease, Test-VirtualMachineModel, Get
     Get-ImageList, Get-DriverCatalog, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
     Get-DeploySettings, Save-DeploySettings, Get-WinPEPasswordPath, Save-WinPEPassword, Read-WinPEPassword,
     Get-UncRoot, Test-ExampleShare, ConvertTo-NotifySettings, Get-DeploySettingsView, Get-SharePasswordState, Get-SharePassword, Get-DeploySettingsProblems, Save-DeploySettingsPage, Get-ShareErrorText, Test-ShareConnection,
-    Get-DeploymentLogs, Get-DeploymentHistoryRows, Get-ImageLogPath,
+    Get-DeploymentLogs, Get-DeploymentHistoryRows, Set-DashboardRowDisplay, Get-ImageLogPath,
     Update-ContentTools, Test-ImageName,
     Get-AnswerFilePath, Get-AnswerFileIssues, Get-AnswerFileRows, Get-ImageUsage,
     Get-NewAnswer, Test-SavedPassword, Save-AnswerFromEditor, Split-JoinAccount, Get-DomainJoinProblem, Get-ApplicationList, New-Application,
