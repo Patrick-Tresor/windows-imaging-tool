@@ -89,9 +89,9 @@ each install, and the check reports what it found.
 
 The checks stay on the PC in `C:\ProgramData\ImagingTool`. While one did not pass, the
 PC's agent runs them all again once a day (the first time an hour after it starts),
-so after fixing something (adding a missing driver, re-joining the domain) the
-Dashboard row updates by itself within a day, and the warning clears when everything
-passes. BitLocker is checked every 5 minutes while it is off. A PC that ended
+so after fixing something (adding a missing driver, re-joining the domain, BitLocker
+turned on by a first-logon task) the Dashboard row updates by itself within a day, and
+the warning clears when everything passes. A PC that ended
 **Not ready** keeps that verdict; its checks still update.
 
 **Remove** takes one PC off the dashboard; succeeded, warning and cancelled PCs

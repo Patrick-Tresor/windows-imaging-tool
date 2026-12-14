@@ -283,26 +283,27 @@ try {
     Assert-Equal "$(@($saved.checks | Where-Object name -eq 'App: Zoom')[0].result)|$($saved.state)" 'Failed|Succeeded' 'a failed retry marks the app failed (the Dashboard shows Not ready from it)'
     Assert-Equal ($null -eq (Update-DeployAppResults -StatusFolder $status -Id 'NOPE' -By 'the agent' -Results @())) $true 'no status for the PC, nothing to update'
 
-    # BitLocker turned on by a FIRSTLOGON task after first boot's checks (GWHZLG3): the agent checks again and the
-    # result, the Dashboard row and deploy-result.json say it is on.
+    # BitLocker turned on by a FIRSTLOGON task after first boot's checks (GWHZLG3): the agent's daily checks see it
+    # and the result, the Dashboard row and deploy-result.json say it is on.
     $tool = Join-Path $root 'ToolDir'; New-Item -ItemType Directory -Path $tool -Force | Out-Null
     $resultTxt = Join-Path $root 'DeployResult.txt'
     $blChecks = @(@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, @{ name = 'BitLocker'; result = 'Warning'; detail = 'Off (FullyDecrypted)' })
     Import-Module (Join-Path $repo 'src/DeployStatus.psm1')
+    Import-Module (Join-Path $repo 'src/PostDeployChecks.psm1')
     $dep1 = [pscustomobject]@{ computerName = 'GWHZLG3'; maker = 'Dell Inc.'; model = 'Latitude 5521'; driverPack = 'Dell\Latitude 5521'; state = 'Succeeded' }
     Save-LocalDeployResult -Deploy $dep1 -Checks $blChecks -Fields @{ plan = @{ bitLocker = 'Report' } } -Path (Join-Path $tool 'deploy-result.json')
     [ordered]@{ id = 'GWHZLG3'; serial = 'GWHZLG3'; driverPack = 'Dell\Latitude 5521'; state = 'Warning'; warnings = @('Post-deploy checks: Warning 1/2: BitLocker'); checks = $blChecks } |
         ConvertTo-Json -Depth 5 | Set-Content (Join-Path $status 'GWHZLG3.json')
     Set-Content $resultTxt ("GWHZLG3 (Dell Inc. Latitude 5521) - Ready, with warnings: BitLocker`r`n" + ('  {0,-8} {1,-13} {2}' -f 'OK', 'Domain join', 'Joined') + "`r`n" + ('  {0,-8} {1,-13} {2}' -f 'WARNING', 'BitLocker', 'Off (FullyDecrypted)'))
-    $off = [pscustomobject]@{ VolumeStatus = 'FullyDecrypted'; ProtectionStatus = 'Off'; EncryptionPercentage = 0; Protectors = @() }
-    $on = [pscustomobject]@{ VolumeStatus = 'EncryptionInProgress'; ProtectionStatus = 'Off'; EncryptionPercentage = 5; Protectors = @('Tpm', 'RecoveryPassword') }
+    $off = [pscustomobject]@{ Results = @([pscustomobject]@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, (Get-BitLockerCheck -BitLocker ([pscustomobject]@{ VolumeStatus = 'FullyDecrypted'; ProtectionStatus = 'Off'; EncryptionPercentage = 0; Protectors = @() }))) }
+    $on = [pscustomobject]@{ Results = @([pscustomobject]@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, (Get-BitLockerCheck -BitLocker ([pscustomobject]@{ VolumeStatus = 'EncryptionInProgress'; ProtectionStatus = 'Off'; EncryptionPercentage = 5; Protectors = @('Tpm', 'RecoveryPassword') }))) }
     $sync = @{ ToolDir = $tool; ResultPath = $resultTxt; StatusFolder = $status; Serial = 'GWHZLG3'; Now = $now }
-    Assert-Equal ($null -eq (Sync-AgentBitLockerCheck @sync -BitLocker $off)) $true 'still off: nothing changes'
+    Assert-Equal @(Sync-AgentDeployChecks @sync -Run $off).Count 0 'still off: nothing changes'
     Assert-Equal ((Get-Content -Raw (Join-Path $status 'GWHZLG3.json') | ConvertFrom-Json).state) 'Warning' 'the row still warns while it is off'
     $sync.StatusFolder = Join-Path $root 'unavailable'
-    Assert-Throws { Sync-AgentBitLockerCheck @sync -BitLocker $on } 'an unreachable share must leave the check pending'
+    Assert-Throws { Sync-AgentDeployChecks @sync -Run $on } 'an unreachable share must leave the check pending'
     $sync.StatusFolder = $status
-    $bl = Sync-AgentBitLockerCheck @sync -BitLocker $on
+    $bl = @(Sync-AgentDeployChecks @sync -Run $on)[0]
     Assert-Equal "$($bl.result)|$($bl.detail)" 'Passed|Encrypting, 5 % done (Tpm, RecoveryPassword)' 'turned on by the task: the check passes'
     $saved = Get-Content -Raw (Join-Path $status 'GWHZLG3.json') | ConvertFrom-Json
     Assert-Equal "$(@($saved.checks | Where-Object name -eq 'BitLocker')[0].result)|$($saved.state)|$(@($saved.warnings).Count)" 'Passed|Succeeded|0' 'the Dashboard row is Ready again'
@@ -312,8 +313,8 @@ try {
     $txt = Get-Content -Raw $resultTxt
     Assert-Equal ($txt -like 'GWHZLG3 (Dell Inc. Latitude 5521) - Ready*') $true 'DeployResult.txt says Ready (the agent''s check-in result)'
     Assert-Equal (@((Get-Content -Raw (Join-Path $tool 'deploy-result.json') | ConvertFrom-Json).checks | Where-Object name -eq 'BitLocker')[0].result) 'Passed' 'deploy-result.json passes'
-    Assert-Equal ($null -eq (Sync-AgentBitLockerCheck -ToolDir (Join-Path $root 'NoResult') -ResultPath $resultTxt -BitLocker $on)) $true 'no deploy-result.json (a PC deployed before 2026-11-27): nothing to update'
-    Assert-Equal ($null -eq (Sync-AgentBitLockerCheck @sync -BitLocker $on)) $true 'once it passed, it is not checked again'
+    Assert-Equal @(Sync-AgentDeployChecks -ToolDir (Join-Path $root 'NoResult') -ResultPath $resultTxt -Run $on).Count 0 'no deploy-result.json (a PC deployed before 2026-11-27): nothing to update'
+    Assert-Equal @(Sync-AgentDeployChecks @sync -Run $on).Count 0 'once it passed, it is not checked again'
 
     # First boot could not reach the share (GWHZLG3, 2026-12-07: just joined to the domain, rights only after a
     # restart): the row stayed 'Waiting for first boot in Windows'. The agent sends first boot's result.
@@ -340,19 +341,10 @@ try {
     $agentScript = [IO.File]::ReadAllText((Join-Path $repo 'src/ImagingAgent.ps1'))
     Assert-Equal ($agentScript -match 'Send-FirstBootReport\s*\r?\n\s*Invoke-SlowRound' -or $agentScript -match '\{ Send-FirstBootReport \}') $true 'the agent sends it once it has checked in'
 
-    # The same with this version's one result file (deploy-result.json): no last-check.json, the whole result made again.
-    $tool2 = Join-Path $root 'ToolDir2'; New-Item -ItemType Directory -Path $tool2 -Force | Out-Null
-    $txt2 = Join-Path $root 'DeployResult2.txt'
-    $dep2 = [pscustomobject]@{ computerName = 'GWHZLG3'; maker = 'Dell Inc.'; model = 'Latitude 5521'; driverPack = 'Dell\Latitude 5521'; state = 'Succeeded' }
-    Save-LocalDeployResult -Deploy $dep2 -Checks $blChecks -Fields @{ plan = @{ bitLocker = 'Report' } } -Path (Join-Path $tool2 'deploy-result.json')
-    $bl = Sync-AgentBitLockerCheck -ToolDir $tool2 -ResultPath $txt2 -BitLocker $on -Now $now
-    Assert-Equal "$($bl.result)|$(Test-Path (Join-Path $tool2 'last-check.json'))" 'Passed|False' 'deploy-result.json is the one file: no last-check.json'
-    Assert-Equal ((Get-Content -Raw $txt2) -like 'GWHZLG3 (Dell Inc. Latitude 5521) - Ready*') $true 'DeployResult.txt made again: Ready'
-    Assert-Equal ($null -eq (Sync-AgentBitLockerCheck -ToolDir $tool2 -ResultPath $txt2 -BitLocker $on -Now $now)) $true 'passed in deploy-result.json: not checked again'
-
     # Every check again once a day while one did not pass (Test-Deployment.ps1 by hand before 2026-12-06).
     $tool3 = Join-Path $root 'ToolDir3'; New-Item -ItemType Directory -Path $tool3 -Force | Out-Null
     $txt3 = Join-Path $root 'DeployResult3.txt'
+    $dep2 = [pscustomobject]@{ computerName = 'GWHZLG3'; maker = 'Dell Inc.'; model = 'Latitude 5521'; driverPack = 'Dell\Latitude 5521'; state = 'Succeeded' }
     $drvChecks = @(@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, @{ name = 'Device drivers'; result = 'Warning'; detail = '1 device without a driver' })
     Save-LocalDeployResult -Deploy $dep2 -Checks $drvChecks -Fields @{ plan = @{ drivers = $true } } -Path (Join-Path $tool3 'deploy-result.json')
     [ordered]@{ id = 'GWHZLG3'; serial = 'GWHZLG3'; state = 'Warning'; warnings = @('Post-deploy checks: Warning 1/2: Device drivers'); checks = $drvChecks } |

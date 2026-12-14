@@ -24,7 +24,7 @@
 Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'RemoteReimage.psm1')   # ConvertTo-SerialKey, Invoke-LocalDiskBoot
 Import-Module (Join-Path $PSScriptRoot 'DeployStatus.psm1')     # Update-DeployAppResults, Update-DeployCheckResults, Update-LocalDeployResult
-Import-Module (Join-Path $PSScriptRoot 'PostDeployChecks.psm1') # Get-BitLockerCheck (BitLocker checked again)
+Import-Module (Join-Path $PSScriptRoot 'PostDeployChecks.psm1') # Start-PostDeployCheck (the checks run again daily)
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')       # Test-UsableSerial, Join-ContentPath
 
 $script:AgentDir = 'C:\ProgramData\ImagingTool\Agent'
@@ -442,45 +442,13 @@ function Test-AgentFeature {
 
 function Save-AgentCheckResults {
     # Commit to the Dashboard first. If the share is unavailable the old local
-    # result remains eligible for the next BitLocker or daily check.
+    # result remains eligible for the next daily check.
     param([string]$StatusFolder, [string]$Serial, [object[]]$Results, [datetime]$Now, [string]$DataPath, [string]$ResultPath)
     if ($StatusFolder -and $Serial) {
         $null = Update-DeployCheckResults -StatusFolder $StatusFolder -Id (Get-StatusId -Serial $Serial) -Results $Results -By 'the agent' -Now $Now `
             -CheckWarning { param($all) ConvertTo-CheckWarning (Get-PostDeployCheckSummary -Results @($all)) }
     }
     $null = Update-LocalDeployResult -Results $Results -DataPath $DataPath -ResultPath $ResultPath
-}
-
-function Sync-AgentBitLockerCheck {
-    <#
-    .SYNOPSIS
-        PC: checks BitLocker again while the deploy result still says it is off. First boot's checks run before the
-        first logon, so a FIRSTLOGON task that turns BitLocker on ("Ready, with warnings: BitLocker") was
-        never seen. Once the drive is protected (or encrypting with a protector), the BitLocker check passes in
-        deploy-result.json, C:\Windows\Temp\DeployResult.txt
-        and this PC's Dashboard row. Returns the new check when it changed, else $null. A share it can't reach is
-        tried again next time (the PC's own file is saved last).
-    #>
-    param(
-        [string]$ToolDir = "$env:ProgramData\ImagingTool",
-        [string]$ResultPath = "$env:WINDIR\Temp\DeployResult.txt",
-        [string]$StatusFolder,
-        [string]$Serial,
-        $BitLocker,                  # Get-BitLockerFacts' answer; read from the PC when not given (tests give it)
-        [datetime]$Now = (Get-Date)
-    )
-    $dataPath = [IO.Path]::Combine($ToolDir, 'deploy-result.json')
-    # Only deploy-result.json: last-check.json (PCs deployed before 2026-11-27) is no longer read.
-    $data = Read-LocalDeployResult -Path $dataPath
-    if (-not $data) { return $null }
-    $old = @(@(if ($data.PSObject.Properties['checks']) { $data.checks }) | Where-Object { $_ -and $_.name -eq 'BitLocker' }) | Select-Object -First 1
-    if (-not $old -or "$($old.result)" -eq 'Passed') { return $null }
-    if (-not $PSBoundParameters.ContainsKey('BitLocker')) { $BitLocker = Get-BitLockerFacts }
-    $check = Get-BitLockerCheck -BitLocker $BitLocker -Outcome "$($old.result)"
-    if ($check.result -ne 'Passed') { return $null }
-
-    Save-AgentCheckResults -StatusFolder $StatusFolder -Serial $Serial -Results @($check) -Now $Now -DataPath $dataPath -ResultPath $ResultPath
-    $check
 }
 
 function Sync-AgentFirstBootReport {
@@ -553,8 +521,8 @@ function Sync-AgentDeployChecks {
     <#
     .SYNOPSIS
         PC: once a day, while a check in the deploy result did not pass, runs every post-deploy check again (instead
-        of running Test-Deployment.ps1 by hand). A driver added later, a domain join fixed or an
-        app installed by hand then shows on the Dashboard without anyone on the PC. Only checks whose result
+        of running Test-Deployment.ps1 by hand). A driver added later, a domain join fixed, an app installed by hand
+        or BitLocker turned on by a FIRSTLOGON task then shows on the Dashboard without anyone on the PC. Only checks whose result
         changed are written: deploy-result.json, C:\Windows\Temp\DeployResult.txt and this PC's Dashboard row.
         Returns those checks (empty when nothing changed or nothing is left to check). -Run: Start-PostDeployCheck's
         answer, read from the PC when not given (tests give it).
@@ -1087,6 +1055,6 @@ function Publish-AgentInstaller {
 
 Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
-    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Sync-AgentFirstBootReport, Sync-AgentBitLockerCheck, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature,
+    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Sync-AgentFirstBootReport, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature,
     New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Get-AgentCheckInIndex, Find-AgentCheckIn, ConvertTo-ComputerOU, Get-AgentComputerOU, Test-AgentInstallCheckIn, Get-LocalAgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, ConvertTo-ShortOsName, Get-AgentRowView,
     New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem

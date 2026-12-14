@@ -254,18 +254,9 @@ $script:lastSlowRound = [datetime]::MinValue
 # boot runs them itself), then every 24 hours.
 $script:nextRecheck = (Get-Date).AddHours(1)
 function Invoke-SlowRound {
-    # Every 5 minutes, not at each check-in (every 30 s): the BitLocker check and the failed apps.
+    # Every 5 minutes, not at each check-in (every 30 s): the failed apps, and the checks once a day.
     if (((Get-Date) - $script:lastSlowRound).TotalMinutes -lt 5) { return }
     $script:lastSlowRound = Get-Date
-    # BitLocker again while the result says it is off: a FIRSTLOGON task may have turned it on after first boot.
-    try {
-        $bl = Sync-AgentBitLockerCheck -StatusFolder $statusFolder -Serial $identity.serial
-        if ($bl) { Write-Log "BitLocker is on now ($($bl.detail)): deploy result and Dashboard updated"; Send-CheckIn }
-    } catch {
-        $m = "Could not update the BitLocker result: $($_.Exception.Message)"
-        if ($script:lastBitLockerError -ne $m) { Write-Log $m }
-        $script:lastBitLockerError = $m
-    }
     Invoke-FailedAppsRetry
     if ((Get-Date) -ge $script:nextRecheck) {
         $script:nextRecheck = (Get-Date).AddHours(24)
