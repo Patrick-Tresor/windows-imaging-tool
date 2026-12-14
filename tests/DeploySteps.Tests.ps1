@@ -324,11 +324,10 @@ try {
     $script:bootNext = [pscustomobject]@{ Ok = $false; Message = 'BootNext not set: no Windows Boot Manager entry' }
     function Invoke-Native { param([string]$FilePath, [string[]]$ArgumentList, [switch]$NoThrow) $script:native.Add($FilePath); if ($NoThrow) { -1073741511 } }
     function Set-WindowsBootNext { $script:bootNext }
-    function New-DeployedMarker { [pscustomobject]@{} }
     function Save-JsonFile { }
     function Protect-StagedItem { }
     Reset-Records; $script:native.Clear()
-    Write-DeployBootFiles -Hardware $hw -Answer $workgroup -ComputerName 'PC1'
+    Write-DeployBootFiles
     Assert-Equal ($script:native -join ',') ('W:\Windows\System32\bcdboot.exe,' + (Join-Path $env:SystemRoot 'System32\bcdboot.exe')) 'boot files: the image''s bcdboot too new for this WinPE falls back to WinPE''s own'
     Assert-Equal (@(Get-LoggedAt 'WARN') -join "`n") "[WARN] The image's bcdboot failed (exit -1073741511: this WinPE is too old for it, rebuild the boot image with the current ADK); trying WinPE's own bcdboot`n[WARN] BootNext not set: no Windows Boot Manager entry" 'boot files: both problems are warnings with the fix'
 
