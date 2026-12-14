@@ -721,7 +721,6 @@
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                   <TextBox x:Name="TxtFilterDash" Style="{StaticResource FilterBox}" Width="240" Margin="0,0,22,0" Tag="Filter deployments"
                            AutomationProperties.Name="Filter the shown deployments" ToolTip="Filter by computer, model, status or other row text. Press Esc to clear."/>
-                  <Button x:Name="BtnDashExport" Style="{StaticResource LinkButton}" Content="Export CSV" Margin="0,0,20,0" ToolTip="Export current and historical deployments."/>
                   <Button x:Name="BtnDashActions" Style="{StaticResource LinkButton}" Content="Status folder" Margin="0" ToolTip="Open the deployment status folder in File Explorer."/>
                 </StackPanel>
                 <TextBlock Style="{StaticResource SectionTitle}" Text="Dashboard" VerticalAlignment="Center"/>

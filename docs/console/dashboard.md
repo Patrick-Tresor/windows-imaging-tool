@@ -22,9 +22,7 @@ below the list. Select **What happened** to review the log and troubleshooting g
 Right-click a PC to open **Deploy history**, **Open in Computers** or **Remove from the Dashboard**.
 The Delete key also removes a record from the dashboard. Its final log stays in **History** when available.
 
-**Status folder** opens the reporting folder in File Explorer. **Export CSV** includes current and
-historical deployments, even when the list is filtered. The file includes computer and network details,
-deployment state and result, template, image, driver pack, dates, duration, tool version and log.
+**Status folder** opens the reporting folder in File Explorer.
 
 ## Deployment states
 

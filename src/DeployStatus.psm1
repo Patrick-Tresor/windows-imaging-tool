@@ -334,35 +334,6 @@ function Get-DeploymentStatus {
     @($rows) | Sort-Object Started -Descending
 }
 
-function ConvertTo-DeploymentReportRows {
-    <#
-    .SYNOPSIS
-        The Dashboard's Export: one flat row per deployment (Dashboard and History rows) for Excel, for an inventory
-        or an audit. Newest first, dates as yyyy-MM-dd HH:mm.
-    #>
-    param([object[]]$Rows = @())
-    $get = { param($r, $n) if ($r -and $r.PSObject.Properties[$n] -and $null -ne $r.$n) { $r.$n } else { '' } }
-    $date = { param($d) if ($d -is [datetime]) { $d.ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) } else { "$d" } }
-    @($Rows | Where-Object { $_ } | Sort-Object { if ($_.Started -is [datetime]) { $_.Started } else { [datetime]::MinValue } } -Descending | ForEach-Object {
-        [pscustomobject][ordered]@{
-            Computer     = & $get $_ 'ComputerName'
-            Serial       = & $get $_ 'Serial'
-            Model        = & $get $_ 'Model'
-            State        = & $get $_ 'State'
-            Result       = & $get $_ 'Result'
-            'Template' = & $get $_ 'AnswerFile'
-            Image        = & $get $_ 'Image'
-            'Driver pack' = & $get $_ 'DriverPack'
-            Started      = & $date (& $get $_ 'Started')
-            Duration     = & $get $_ 'Duration'
-            'IP address' = & $get $_ 'IpAddress'
-            'MAC address' = & $get $_ 'MacAddress'
-            'Tool version' = & $get $_ 'ToolVersion'
-            Log          = $(if (& $get $_ 'LogPath') { [IO.Path]::GetFileName("$(& $get $_ 'LogPath')") } else { '' })
-        }
-    })
-}
-
 function Get-DeploymentSummary {
     param([object[]]$Rows = @())
     $summary = [pscustomobject]@{ Total = 0; Running = 0; Succeeded = 0; Warning = 0; Failed = 0 }
@@ -973,4 +944,4 @@ Export-ModuleMember -Function Get-PcDeployHistory, Get-StatusId, Resolve-StatusT
     Get-DeployChecklist, Get-DeployNotices, Update-DeployAppResults, Update-DeployCheckResults, Update-DeployResultText,
     Merge-CheckResults, ConvertTo-AppChecks, Get-LocalDeployResultPath, Read-LocalDeployResult, Save-LocalDeployResult, Update-LocalDeployResult, Publish-AppRetryResults,
     Remove-DeploymentStatus, Get-ExpiredDeployments, Import-StickDeployStatus, Get-DeployStickRoots, Format-Duration, Get-DeployResultSummary,
-    ConvertTo-DeploymentReportRows, Get-DeployNotifySettings, Test-DeployNotifyWanted, New-DeployNotice, ConvertTo-TeamsMessage, Send-DeployNotice
+    Get-DeployNotifySettings, Test-DeployNotifyWanted, New-DeployNotice, ConvertTo-TeamsMessage, Send-DeployNotice

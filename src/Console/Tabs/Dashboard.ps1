@@ -322,19 +322,6 @@ $ui.LstDashStatus.Add_SelectionChanged({
         Show-DashboardRows
     }
 })
-$ui.BtnDashExport.Add_Click({ Invoke-Safely {
-    # Every deployment, on the Dashboard and in History, to a CSV for Excel (its list separator: ; on a French PC).
-    if (-not (Test-RootReady)) { return }
-    $deployments = Get-ConsoleDeploymentRows
-    $report = @(ConvertTo-DeploymentReportRows -Rows (@($deployments.Live) + @($deployments.History)))
-    if (-not $report) { Show-Error 'There is no deployment to export yet.'; return }
-    $dlg = New-Object Microsoft.Win32.SaveFileDialog
-    $dlg.Filter = 'CSV file (*.csv)|*.csv'
-    $dlg.FileName = 'Deployments-{0:yyyy-MM-dd}.csv' -f (Get-Date)
-    if (-not $dlg.ShowDialog($window)) { return }
-    $report | Export-Csv -LiteralPath $dlg.FileName -NoTypeInformation -UseCulture -Encoding UTF8
-} })
-
 function Open-DashLog {
     # What happened: the PC's log read for problems, with why and what to do (ProblemWindow.ps1), not Notepad.
     $r = $ui.GridDash.SelectedItem
