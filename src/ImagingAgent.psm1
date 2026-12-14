@@ -26,12 +26,12 @@ Import-Module (Join-Path $PSScriptRoot 'RemoteReimage.psm1')   # ConvertTo-Seria
 Import-Module (Join-Path $PSScriptRoot 'DeployStatus.psm1')     # Update-DeployAppResults, Update-DeployCheckResults, Update-LocalDeployResult
 Import-Module (Join-Path $PSScriptRoot 'PostDeployChecks.psm1') # Get-BitLockerCheck (BitLocker checked again)
 Import-Module (Join-Path $PSScriptRoot 'PcHealth.psm1')         # Get-PcHealth, Get-PatchLevel (Health column)
-Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')       # Test-UnattendComputerName (rename jobs)
+Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')       # Test-UsableSerial, Join-ContentPath
 
 $script:AgentDir = 'C:\ProgramData\ImagingTool\Agent'
 # The files the agent runs from (copied into C:\ProgramData\ImagingTool\Agent, administrators and SYSTEM only).
 $script:AgentFiles = @('ImagingAgent.ps1', 'ImagingAgent.psm1', 'RemoteReimage.psm1', 'JsonFile.psm1', 'AnswerFile.psm1', 'AppPack.psm1',
-    'LibraryPack.psm1', 'ScriptLog.psm1', 'DeployStatus.psm1', 'PostDeployChecks.psm1', 'PcHealth.psm1', 'TaskPack.psm1')
+    'LibraryPack.psm1', 'ScriptLog.psm1', 'DeployStatus.psm1', 'PostDeployChecks.psm1', 'PcHealth.psm1')
 # What a PC needs to install the agent by itself (Publish-AgentInstaller puts them in <share>\Agent).
 $script:AgentInstallerFiles = @('Install-RemoteAgent.ps1', 'Install-Agent.cmd')
 $script:KeyFile = 'config\secrets\agent-key.xml'
@@ -170,14 +170,13 @@ function Test-AgentKeyMismatch {
 # The fields a signature covers, in this order. A job is signed as these lines (name=value), so nothing in it can be
 # changed or added without breaking the signature.
 $script:JobFields = @('version', 'id', 'action', 'serial', 'uuid', 'agentId', 'computerName', 'createdAt', 'expiresAt', 'bootWimSha256', 'delaySeconds', 'message', 'requestedBy')
-# Fields added later (install apps jobs): signed too, but only when the job has them, so a reimage job reads the same
-# as before and agents installed before them still take it.
-# startAt: a reimage scheduled for later; an agent from before it can't check the signature
-# of such a job and refuses it, so the console only schedules on agents that report the 'startAt' feature.
-# newName: a rename job.
-$script:OptionalJobFields = @('apps', 'payloadSha256', 'startAt', 'newName', 'task')
+# Fields added later: signed too, but only when the job has them, so a reimage job reads the same as before.
+# payloadSha256: the agent files of an update job. startAt: a reimage scheduled for later; an agent from before it
+# can't check the signature of such a job and refuses it, so the console only schedules on agents that report the
+# 'startAt' feature.
+$script:OptionalJobFields = @('payloadSha256', 'startAt')
 # What this agent knows beyond the first version, in its check-in, so the console only asks for what it can do.
-$script:AgentFeatures = @('startAt', 'userFiles', 'restart', 'rename', 'programs', 'runtask')
+$script:AgentFeatures = @('startAt', 'userFiles', 'programs')
 
 function Get-AgentJobText {
     param([Parameter(Mandatory)]$Job)
@@ -271,14 +270,9 @@ function New-AgentJob {
         [Parameter(Mandatory)][string]$StatusFolder,
         [Parameter(Mandatory)][string]$PrivateKey,
         [Parameter(Mandatory)]$CheckIn,                  # the PC's check-in (Get-AgentCheckIns row or the raw record)
-        [ValidateSet('reimage', 'installapps', 'update', 'restart', 'rename', 'runtask')][string]$Action = 'reimage',
-        [string]$NewName,                                # rename: the PC's new name (it restarts to take it)
-        [string]$Task,                                   # runtask: the task library's task; its folder is in -TaskRoot
-        [string]$TaskRoot,
+        [ValidateSet('reimage', 'update')][string]$Action = 'reimage',
         [string]$SourceDir,                              # update: the console's src folder (the agent's new files)
         [string]$BootWim,
-        [string[]]$Apps,                                 # installapps: the app names; their packs are in -AppRoot
-        [string]$AppRoot,
         [string]$BootWimSha256,                          # when known already (several PCs, one image)
         [int]$DelaySeconds = 60,
         [string]$Message = 'IT is reinstalling Windows on this PC. Save your work: it restarts shortly.',
@@ -312,32 +306,6 @@ function New-AgentJob {
             [void][IO.Directory]::CreateDirectory($agentDir)
             foreach ($f in $script:AgentFiles) { [IO.File]::Copy((Join-ContentPath $SourceDir $f), (Join-ContentPath $agentDir $f), $true) }
             $payload = Get-AgentPayloadHash $agentDir
-        } elseif ($Action -eq 'runtask') {
-            # The task's folder goes next to the job, and its hash into the signed job, like an app pack.
-            $Task = "$Task".Trim()
-            if (-not $Task) { throw 'No task to run.' }
-            if ($Task -match '[\\/:*?"<>|]|\.\.') { throw "'$Task' is not a task folder name." }
-            $src = Join-ContentPath $TaskRoot $Task
-            if (-not [IO.Directory]::Exists($src)) { throw "The task $Task is not in $TaskRoot." }
-            $taskDir = Join-ContentPath $dir 'Task'
-            Copy-AgentFolder -Source $src -Destination $taskDir
-            $payload = Get-AgentPayloadHash $taskDir
-        } elseif ($Action -in 'restart', 'rename') {
-            if ($Action -eq 'rename') {
-                $why = Test-UnattendComputerName $NewName
-                if ($why) { throw $why }
-            }
-        } else {
-            # The app packs go next to the job (that PC's account only), and one hash of them all into the signed job.
-            $Apps = @($Apps | Where-Object { $_ } | Select-Object -Unique)
-            if (-not $Apps) { throw 'No application to install.' }
-            $appsDir = Join-ContentPath $dir 'Apps'
-            foreach ($a in $Apps) {
-                $src = Join-ContentPath $AppRoot $a
-                if (-not [IO.Directory]::Exists($src)) { throw "The application pack $a is not in $AppRoot." }
-                Copy-AgentFolder -Source $src -Destination (Join-ContentPath $appsDir $a)
-            }
-            $payload = Get-AgentPayloadHash $appsDir
         }
         $job = [pscustomobject][ordered]@{
             version       = 1
@@ -354,10 +322,7 @@ function New-AgentJob {
             message       = $Message
             requestedBy   = "$env:USERDOMAIN\$env:USERNAME".Trim('\')
         }
-        if ($Action -eq 'installapps') { $job | Add-Member -NotePropertyName apps -NotePropertyValue ($Apps -join ', ') }
-        if ($Action -eq 'runtask') { $job | Add-Member -NotePropertyName task -NotePropertyValue $Task }
-        if ($Action -in 'installapps', 'update', 'runtask') { $job | Add-Member -NotePropertyName payloadSha256 -NotePropertyValue $payload }
-        if ($Action -eq 'rename') { $job | Add-Member -NotePropertyName newName -NotePropertyValue $NewName.Trim().ToUpperInvariant() }
+        if ($Action -eq 'update') { $job | Add-Member -NotePropertyName payloadSha256 -NotePropertyValue $payload }
         if ($StartAt -and $Action -eq 'reimage' -and ([datetime]$StartAt) -gt $Now) {
             $at = ([datetime]$StartAt).ToUniversalTime()
             $job | Add-Member -NotePropertyName startAt -NotePropertyValue $at.ToString('o')
@@ -385,12 +350,6 @@ function Copy-AgentFolder {
     foreach ($f in [IO.Directory]::GetFiles($base, '*', [IO.SearchOption]::AllDirectories)) {
         [IO.File]::Copy($f, (Join-ContentPath $Destination $f.Substring($base.Length + 1)), $true)
     }
-}
-
-function Get-AgentJobApps {
-    # The app names of an install apps job.
-    param([Parameter(Mandatory)]$Job)
-    @("$(if ($Job.PSObject.Properties['apps']) { $Job.apps })" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 }
 
 function Set-AgentJobFolderAccess {
@@ -449,7 +408,7 @@ function Test-AgentJob {
         return "it is not signed by the console (this PC trusts key $($mine -join ', ')$(if ($problem) { "; check failed: $problem" }))"
     }
     if ("$($Job.version)" -ne '1') { return "job version $($Job.version) is not known to this agent" }
-    if ($Job.action -notin 'reimage', 'installapps', 'update', 'restart', 'rename', 'runtask') { return "action '$($Job.action)' is not known to this agent" }
+    if ($Job.action -notin 'reimage', 'update') { return "action '$($Job.action)' is not known to this agent" }
     if ("$($Job.serial)".Trim().ToUpperInvariant() -ne "$($Identity.serial)".Trim().ToUpperInvariant()) { return "it is for serial $($Job.serial)" }
     if ($Job.uuid -and $Identity.uuid -and "$($Job.uuid)".Trim() -ne "$($Identity.uuid)".Trim()) { return "it is for UUID $($Job.uuid)" }
     # The agent id is new after each deploy, so a job signed for this PC before it was reimaged never runs again.
@@ -464,23 +423,6 @@ function Test-AgentJob {
     if ($Job.action -eq 'reimage' -and "$($Job.bootWimSha256)" -notmatch '^[0-9A-Fa-f]{64}$') { return 'it has no boot image checksum' }
     if ($Job.PSObject.Properties['startAt'] -and "$($Job.startAt)" -and -not (ConvertFrom-AgentTime $Job.startAt)) { return 'its start time can''t be read' }
     if ($Job.action -eq 'update' -and "$(if ($Job.PSObject.Properties['payloadSha256']) { $Job.payloadSha256 })" -notmatch '^[0-9A-Fa-f]{64}$') { return 'it has no checksum for the agent files' }
-    if ($Job.action -eq 'rename') {
-        $n = if ($Job.PSObject.Properties['newName']) { "$($Job.newName)" } else { '' }
-        $bad = Test-UnattendComputerName $n
-        if ($bad) { return $bad }
-    }
-    if ($Job.action -eq 'runtask') {
-        $t = if ($Job.PSObject.Properties['task']) { "$($Job.task)" } else { '' }
-        if (-not $t) { return 'it names no task' }
-        if ($t -match '[\\/:*?"<>|]|\.\.') { return 'the task name is not a folder name' }
-        if ("$(if ($Job.PSObject.Properties['payloadSha256']) { $Job.payloadSha256 })" -notmatch '^[0-9A-Fa-f]{64}$') { return 'it has no checksum for the task' }
-    }
-    if ($Job.action -eq 'installapps') {
-        if (-not (Get-AgentJobApps $Job)) { return 'it names no application' }
-        if ("$(if ($Job.PSObject.Properties['payloadSha256']) { $Job.payloadSha256 })" -notmatch '^[0-9A-Fa-f]{64}$') { return 'it has no checksum for the application packs' }
-        # App names become folder names here.
-        if (@(Get-AgentJobApps $Job | Where-Object { $_ -match '[\\/:*?"<>|]|\.\.' })) { return 'an application name is not a folder name' }
-    }
     $null
 }
 
@@ -552,12 +494,6 @@ function Test-AgentFeature {
     # Console: does this agent (its check-in) know -Feature ('startAt', 'userFiles')?
     param($Agent, [Parameter(Mandatory)][string]$Feature)
     [bool]($Agent -and $Agent.PSObject.Properties['features'] -and @($Agent.features) -contains $Feature)
-}
-
-function Update-AgentDeployStatus {
-    # PC: after an install apps job, each app's new result on this PC's Dashboard row (Update-DeployAppResults).
-    param([Parameter(Mandatory)][string]$StatusFolder, [Parameter(Mandatory)][string]$Serial, [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Results, [datetime]$Now = (Get-Date))
-    Update-DeployAppResults -StatusFolder $StatusFolder -Id (Get-StatusId -Serial $Serial) -Results $Results -By 'the agent' -Now $Now
 }
 
 function Save-AgentCheckResults {
@@ -1215,6 +1151,6 @@ function Publish-AgentInstaller {
 
 Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
-    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentFirstBootReport, Sync-AgentBitLockerCheck, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature, Get-UserFilesSummary, Get-UserFilesWarning,
+    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Sync-AgentFirstBootReport, Sync-AgentBitLockerCheck, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature, Get-UserFilesSummary, Get-UserFilesWarning,
     New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Get-AgentCheckInIndex, Find-AgentCheckIn, ConvertTo-ComputerOU, Get-AgentComputerOU, Test-AgentInstallCheckIn, Get-LocalAgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, ConvertTo-ShortOsName, Get-AgentRowView,
     New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem

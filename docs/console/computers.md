@@ -7,14 +7,12 @@ The PCs whose agent checks in, to reimage them over the network (see
 agents' check-ins on the share. A PC shows up once its agent has checked in: every PC deployed while a network
 share is set gets the agent; for an older PC, run `Install-Agent.cmd` from the share's `Agent` folder on it as
 administrator (see [The agent on imaged PCs](#the-agent-on-imaged-pcs)).
-Right-click PCs for **Reimage...**, **Cancel reimage**,
-**On the PC** (**Install an app...**, **Run a task...**, **Restart...**, **Rename...**, through the PC's agent, see
-below), **Look up** (**Deploy history**: every deployment of that PC with date, result, template, image and
+Right-click PCs for **Reimage...**, **Cancel reimage**, **Look up** (**Deploy history**: every deployment of that PC with date, result, template, image and
 time; **Installed apps**), **Reinstall agent**,
 **What happened** and **Clear the message**. Lookups open in a Details window whose text you can select, with
 **Copy all**. Right-click a column header to hide or show columns (remembered).
 **Installed apps** (double-click a PC, or right-click > **Look up**) lists every app installed on that
-PC with its version and publisher, a search box, **Copy list** and **Install an app...** (through its agent): from the list its agent sends every 6 hours.
+PC with its version and publisher, a search box and **Copy list**: from the list its agent sends every 6 hours.
 A click with no PC selected does nothing (no pop-up). From the PC's agent, a **Health**
 column (point at it for the details; orange when it needs a look) names the worst problem: a disk Windows calls
 unhealthy or 80% worn, a battery under 60%, less than 10 GB free on C:, or **Updates behind** when the last
@@ -108,13 +106,6 @@ the share, written as the computer account, like first boot's status.
   starts again.
 - **Failed apps**: an hour after first boot, then hourly (up to 3 tries), the
   agent installs again the applications that failed at first boot.
-- **Install an app, run a task, restart, rename**: right-click a PC whose agent is checking in, **On the PC**. **Install an app...**
-  sends the pack you pick as a signed job, installed as first boot does. **Run a task...** sends a task from the
-  task library the same way; the agent runs it now as SYSTEM with its timeout and success codes (a First sign-in
-  task too, so not as the user; an After the image task asks first, as it was made for WinPE). Its output goes to
-  `C:\ProgramData\ImagingTool\Agent\Logs\Task-<name>.log` and the result to the Agent column. **Restart...** restarts it after
-  2 minutes, with a notice to whoever is signed in. **Rename...** (the serial number is suggested) renames it
-  and restarts it. A domain may refuse a rename made by the PC itself: the row then says why.
 - **Reimage through the agent**: **Reimage...** needs an agent that checked in
   recently, and no WinRM or file sharing. The console writes
   the usual `Reimage\<serial>.json` job for WinPE, then puts a job it signed and

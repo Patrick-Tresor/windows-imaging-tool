@@ -171,7 +171,7 @@ try {
     Assert-Equal (Get-StatusFolder -ContentRoot $root -Settings ([pscustomobject]@{ share = @{} })) (Join-Path $root 'Status') 'console defaults to the content root Status folder'
     Assert-Equal (Get-StatusFolder -ContentRoot $root -Settings ([pscustomobject]@{ share = [pscustomobject]@{ path = '\\srv\Deploy\' } })) '\\srv\Deploy\Status' 'console reads the share Status folder when a share is set'
 
-    # The result on the PC after first boot: the logon retry, the agent's install apps jobs and its BitLocker check
+    # The result on the PC after first boot: the logon retry and the agent's BitLocker check
     # each change deploy-result.json, and DeployResult.txt is made again whole, so none undoes another.
     $data = Join-Path $root 'deploy-result.json'
     $txt = Join-Path $root 'DeployResult.txt'

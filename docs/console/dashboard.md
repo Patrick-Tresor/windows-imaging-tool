@@ -49,8 +49,7 @@ BitLocker, total time and tool version. The Dashboard's Status column and the
 PC's details show it, and the PC keeps it in `C:\Windows\Temp\DeployResult.txt`
 (and `FirstBoot.log`). An application that failed at first boot is installed again silently by the
 PC's agent an hour later, then hourly (up to 3 tries); a PC without the agent (deployed with no network
-share) is not retried. To install one again at once, right-click the PC on the Computers
-tab, **On the PC** > **Install an app...**. Either way, and when a first-logon task turns
+share) is not retried. When a retry works, and when a first-logon task turns
 BitLocker on, the result, the Dashboard and the Computers tab are updated together.
 
 After WinPE the PC restarts into Windows, and `FirstBoot.ps1` carries on from

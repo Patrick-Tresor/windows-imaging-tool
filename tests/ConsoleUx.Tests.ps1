@@ -120,7 +120,8 @@ Assert-Equal ($code -match 'Show-DriverImportDialog -Owner \$window') $true 'Imp
 # Second round (Patrick, 2026-12-01): grouped Computers menu, a column chooser, one Details window for lookups,
 # folding Deploy Settings sections, hints on the status line, Erase this PC set apart in red.
 Assert-Equal ($rowSrc -match 'if \(\$Item\.Items\)' -and $rowSrc -match 'Add-RowMenuItem -Menu \$Menu -Item \$c -Parent \$m') $true 'right-click menus can have submenus'
-Assert-Equal ($code -match "Header = 'On the PC'; When = \`$computerHasAgent" -and $code -match "Header = 'Look up'; Items = @\(") $true 'computers: agent jobs under On the PC, lookups under Look up'
+Assert-Equal ($code -match "Header = 'On the PC'") $false 'computers: no On the PC jobs (removed 2026-12-14)'
+Assert-Equal ($code -match "Header = 'Look up'; Items = @\(") $true 'computers: lookups under Look up'
 Assert-Equal ($rowSrc -match 'function Add-ColumnChooser' -and $rowSrc -match 'hiddenColumns') $true 'a column chooser keeps hidden columns in console.json'
 Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridImages -Key 'imageList' -DefaultHidden 'Editions'") $true 'images: Editions starts hidden'
 # Short Images list headers (third cleanup, 2026-12-14): a header never wraps, so a long one held room for a 1-digit value.
@@ -162,12 +163,8 @@ Assert-Equal ($code -match "Show-Error '(Select |Choose the )") $false 'no pop-u
 $wizSrc = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/DeployWizard.psm1')
 Assert-Equal ($wizSrc -match "\bTroubleshooting\b" -and $wizSrc -match '\$maintenance\.DropDownItems\.Add\(\$eraseItem\)' -and $wizSrc -match '\$w\.EraseConfirm\.Checked') $true 'WinPE: Erase this PC is behind Troubleshooting and Maintenance and still requires confirmation'
 
-# Rename asks in a console-style box that checks the name as it is typed, not the plain Visual Basic input box.
+# No plain Visual Basic input box.
 Assert-Equal ($code -match 'Microsoft\.VisualBasic|InputBox\(') $false 'no Visual Basic input box in the console'
-$rename = [regex]::Match($code, "(?s)'rename' \{.*?\n        \}").Value
-Assert-Equal ($rename -match 'Show-NamePrompt') $true 'Rename asks in the name box'
-$prompt = [regex]::Match($code, "(?s)function Show-NamePrompt \{.*?\n\}").Value
-Assert-Equal ($prompt -match 'Add_TextChanged' -and $prompt -match 'Test-UnattendComputerName' -and $prompt -match 'MaxLength = 15') $true 'the name box checks the name as it is typed (15 at most, answer file rules)'
 
 # Installed apps: double-click a PC or right-click > Look up; no button of its own beside Search.
 Assert-Equal $byName.ContainsKey('BtnAdInstalledApps') $false 'Computers tab: no Installed apps button (double-click or Look up)'

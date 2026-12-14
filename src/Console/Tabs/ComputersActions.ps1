@@ -86,26 +86,15 @@ function Start-AgentInstall {
     $true
 }
 
-# Right-click a PC: Reimage, Cancel reimage, then two submenus (On the PC: jobs through its agent; Look up: history
-# and installed apps), Reinstall agent, then What happened and Clear the message.
+# Right-click a PC: Reimage, Cancel reimage, then Look up (history and installed apps), Reinstall agent, then What
+# happened and Clear the message.
 # Right-click a column header: tick the columns to show (kept in console.json).
 # Key 'ad': the name console.json has kept the hidden columns under since the Active Directory list.
 Add-ColumnChooser -DataGrid $ui.GridComputers -Key 'ad' -DefaultHidden @('OU', 'Last seen', 'Model')
-$computerHasAgent = { param($r) [bool]($r -and $r.HasAgent) }
 Add-RowJobMenu -DataGrid $ui.GridComputers -Grid 'computers' -Items @(
     @{ Header = 'Reimage...'; Click = { Start-ComputerReimage } }
     @{ Header = 'Cancel reimage'; Click = { Stop-ComputerReimage }; VisibleWhen = { param($grid) [bool](@($grid.SelectedItems | Where-Object ReimagePending).Count) } }
     @{ Separator = $true }
-    @{ Header = 'On the PC'; When = $computerHasAgent; VisibleWhen = { param($grid, $r) [bool]($r -and $r.HasAgent) }; ToolTip = 'Jobs the PC''s agent runs without a reimage. Needs the agent checking in.'; Items = @(
-        @{ Header = 'Install an app...'; Click = { Send-ComputerAgentJob -Action installapps }; When = $computerHasAgent
-           ToolTip = 'Installs an application pack on this PC through its agent, without reimaging. Whoever is signed in can keep working.' }
-        @{ Header = 'Run a task...'; Click = { Send-ComputerAgentJob -Action runtask }; When = $computerHasAgent
-           ToolTip = 'Runs a script from the task library on this PC now, through its agent, as SYSTEM.' }
-        @{ Header = 'Restart...'; Click = { Send-ComputerAgentJob -Action restart }; When = $computerHasAgent
-           ToolTip = 'Restarts this PC through its agent, after a 2-minute notice to whoever is signed in.' }
-        @{ Header = 'Rename...'; Click = { Send-ComputerAgentJob -Action rename }; When = $computerHasAgent
-           ToolTip = 'Renames this PC through its agent, then restarts it. In a domain the PC renames its own computer account, which the domain may refuse: the Agent column then says why.' }
-    ) }
     @{ Header = 'Look up'; Items = @(
         @{ Header = 'Deploy history'; Click = { Show-ComputerDeployHistory }; ToolTip = 'Every deployment of this PC: date, result, template, image and time.' }
         @{ Header = 'Installed apps'; Click = { Show-ComputerInstalledApps }; ToolTip = 'Every app installed on this PC, with a search box. Double-clicking the PC opens it too.' }
@@ -113,121 +102,13 @@ Add-RowJobMenu -DataGrid $ui.GridComputers -Grid 'computers' -Items @(
     @{ Header = 'Reinstall agent'; Click = { Install-AgentOnSelected }
        ToolTip = 'Puts the agent on the selected PCs again over PowerShell remoting or file sharing (an agent that stopped checking in, or trusts another console key). A PC is listed here once its agent checks in: newly deployed PCs get it at deploy; for an older PC, run Install-Agent.cmd from the share''s Agent folder on it as administrator.' }
 )
-function Show-PickList {
-    # A small list to pick one item from (Install an app...); $null when cancelled.
-    param([string]$Title, [string]$Prompt, [string[]]$Items)
-    $w = New-Object Windows.Window
-    $w.Title = $Title; $w.Owner = $window; $w.Width = 420; $w.Height = 460; $w.WindowStartupLocation = 'CenterOwner'; $w.ResizeMode = 'CanResizeWithGrip'
-    try { $w.Resources.MergedDictionaries.Add($window.Resources) } catch { }
-    $dock = New-Object Windows.Controls.DockPanel; $dock.Margin = '14'
-    $label = New-Object Windows.Controls.TextBlock; $label.Text = $Prompt; $label.TextWrapping = 'Wrap'; $label.Margin = '0,0,0,8'
-    [Windows.Controls.DockPanel]::SetDock($label, 'Top'); [void]$dock.Children.Add($label)
-    $buttons = New-Object Windows.Controls.StackPanel; $buttons.Orientation = 'Horizontal'; $buttons.HorizontalAlignment = 'Right'; $buttons.Margin = '0,10,0,0'
-    $ok = New-Object Windows.Controls.Button; $ok.Content = 'OK'; $ok.MinWidth = 90; $ok.IsDefault = $true; $ok.Margin = '0,0,8,0'
-    $cancel = New-Object Windows.Controls.Button; $cancel.Content = 'Cancel'; $cancel.MinWidth = 90; $cancel.IsCancel = $true
-    [void]$buttons.Children.Add($ok); [void]$buttons.Children.Add($cancel)
-    [Windows.Controls.DockPanel]::SetDock($buttons, 'Bottom'); [void]$dock.Children.Add($buttons)
-    $list = New-Object Windows.Controls.ListBox; $list.ItemsSource = @($Items); [void]$dock.Children.Add($list)
-    $w.Content = $dock
-    $pick = @{ Value = $null }
-    $ok.Add_Click({ if ($list.SelectedItem) { $pick.Value = "$($list.SelectedItem)"; $w.DialogResult = $true } })
-    $list.Add_MouseDoubleClick({ if ($list.SelectedItem) { $pick.Value = "$($list.SelectedItem)"; $w.DialogResult = $true } })
-    [void]$w.ShowDialog()
-    $pick.Value
-}
-
-function Show-NamePrompt {
-    # A small box to type a new computer name (Rename...), checked as it is typed with the answer file's rules
-    # (Test-UnattendComputerName): OK only for a valid name that differs from the current one; $null when cancelled.
-    param([string]$Title, [string]$Prompt, [string]$Current, [string]$Suggested)
-    $w = New-Object Windows.Window
-    $w.Title = $Title; $w.Owner = $window; $w.Width = 440; $w.SizeToContent = 'Height'; $w.ResizeMode = 'NoResize'; $w.WindowStartupLocation = 'CenterOwner'
-    try { $w.Resources.MergedDictionaries.Add($window.Resources) } catch { }
-    $panel = New-Object Windows.Controls.StackPanel; $panel.Margin = '16'
-    $label = New-Object Windows.Controls.TextBlock; $label.Text = $Prompt; $label.TextWrapping = 'Wrap'; $label.Margin = '0,0,0,10'
-    [void]$panel.Children.Add($label)
-    $box = New-Object Windows.Controls.TextBox; $box.MaxLength = 15; $box.CharacterCasing = 'Upper'; $box.Text = "$Suggested".ToUpperInvariant()
-    [void]$panel.Children.Add($box)
-    $why = New-Object Windows.Controls.TextBlock; $why.TextWrapping = 'Wrap'; $why.Margin = '0,6,0,0'; $why.MinHeight = 18
-    try { $why.Foreground = $window.FindResource('WarningBrush') } catch { }
-    [void]$panel.Children.Add($why)
-    $buttons = New-Object Windows.Controls.StackPanel; $buttons.Orientation = 'Horizontal'; $buttons.HorizontalAlignment = 'Right'; $buttons.Margin = '0,10,0,0'
-    $ok = New-Object Windows.Controls.Button; $ok.Content = 'Rename'; $ok.MinWidth = 90; $ok.IsDefault = $true; $ok.Margin = '0,0,8,0'
-    $cancel = New-Object Windows.Controls.Button; $cancel.Content = 'Cancel'; $cancel.MinWidth = 90; $cancel.IsCancel = $true
-    [void]$buttons.Children.Add($ok); [void]$buttons.Children.Add($cancel)
-    [void]$panel.Children.Add($buttons)
-    $w.Content = $panel
-    $check = {
-        $name = $box.Text.Trim()
-        $problem = if (-not $name) { '' } elseif ($name -eq "$Current".ToUpperInvariant()) { 'That is its name now.' } else { "$(Test-UnattendComputerName $name)" }
-        $why.Text = $problem
-        $ok.IsEnabled = [bool]($name -and -not $problem)
-    }
-    $box.Add_TextChanged($check)
-    & $check
-    $pick = @{ Value = $null }
-    $ok.Add_Click({ $pick.Value = $box.Text.Trim(); $w.DialogResult = $true })
-    $w.Add_ContentRendered({ $box.Focus(); $box.SelectAll() })
-    [void]$w.ShowDialog()
-    $pick.Value
-}
-
-function Send-ComputerAgentJob {
-    # Computers tab right-click: Install an app..., Run a task..., Restart..., Rename... through the PC's agent.
-    param([ValidateSet('installapps', 'runtask', 'restart', 'rename')][string]$Action)
-    if (-not (Test-RootReady)) { return }
-    $row = $ui.GridComputers.SelectedItem
-    if (-not $row) { return }
-    $agent = Find-AgentCheckIn -CheckIns (Get-ConsoleAgentCheckIns) -ComputerName $row.Name
-    if (-not $agent -or -not $agent.Online) { Show-Error "$($row.Name) has no agent checking in now: turn it on (and connect it to the network), or Reinstall agent."; return }
-    if ($Action -ne 'installapps' -and -not (Test-AgentFeature -Agent $agent -Feature $Action)) { Show-Error "$($row.Name)'s agent is too old for this. It updates itself while this tab is open; try again in a few minutes."; return }
-    $statusFolder = Get-DashboardFolder
-    $key = Get-AgentSigningKey -ContentRoot $script:root
-    if (-not $key) { Show-Error 'This content root has no agent key (config\secrets\agent-key.xml): the PCs would not trust the job.'; return }
-    $who = if ($agent.userSignedIn) { " $($agent.userSignedIn) is signed in." } else { ' Nobody is signed in.' }
-    switch ($Action) {
-        'installapps' {
-            $appRoot = Join-Path $script:root 'Applications'
-            $apps = @(Get-AppPackNames -AppRoot $appRoot)
-            if (-not $apps) { Show-Error "There is no application pack in $appRoot."; return }
-            $app = Show-PickList -Title "Install an app on $($row.Name)" -Prompt 'Pick the application to install. The agent installs it in the background, as first boot does.' -Items $apps
-            if (-not $app) { return }
-            $job = New-AgentJob -StatusFolder $statusFolder -PrivateKey $key -CheckIn $agent -Action installapps -Apps @($app) -AppRoot $appRoot -Message "IT is installing $app on this PC."
-        }
-        'runtask' {
-            $taskRoot = Join-Path $script:root 'Tasks'
-            $tasks = @(Get-TaskPackNames -TaskRoot $taskRoot)
-            if (-not $tasks) { Show-Error "There is no task in $taskRoot. Add one on the Applications and Tasks tab."; return }
-            $task = Show-PickList -Title "Run a task on $($row.Name)" -Prompt 'Pick the task to run. The agent runs it now as SYSTEM, with its timeout and success codes, as first boot does (a First sign-in task too, so not as the user).' -Items $tasks
-            if (-not $task) { return }
-            $def = Read-TaskPack -TaskRoot $taskRoot -Name $task
-            if ($def.phase -eq 'POSTIMAGE' -and -not (Confirm-Action "$task is an After the image task: it was made to run in WinPE on the new Windows partition (W:). Run it on $($row.Name)'s Windows anyway?")) { return }
-            $job = New-AgentJob -StatusFolder $statusFolder -PrivateKey $key -CheckIn $agent -Action runtask -Task $task -TaskRoot $taskRoot -Message "IT is running $task on this PC."
-        }
-        'restart' {
-            if (-not (Confirm-Action "Restart $($row.Name) in 2 minutes?$who They get a notice to save their work.")) { return }
-            $job = New-AgentJob -StatusFolder $statusFolder -PrivateKey $key -CheckIn $agent -Action restart -DelaySeconds 120 -Message 'IT is restarting this PC in 2 minutes. Save your work.'
-        }
-        'rename' {
-            $new = Show-NamePrompt -Title "Rename $($row.Name)" -Current $row.Name -Suggested $(if ($agent.serial) { "$($agent.serial)" } else { $row.Name }) `
-                -Prompt "New name for $($row.Name): letters, digits and dashes, 15 at most. The PC restarts 2 minutes later to take it.$who"
-            if (-not $new) { return }
-            $job = New-AgentJob -StatusFolder $statusFolder -PrivateKey $key -CheckIn $agent -Action rename -NewName $new -DelaySeconds 120 -Message "IT is renaming this PC $new. It restarts in 2 minutes: save your work."
-        }
-    }
-    $script:agentCache = $null
-}
-
-
-
 function Show-ComputerInstalledApps {
     # Every app installed on the selected PC (InstalledApps.ps1), from the list its agent sends every 6 hours.
     $row = $ui.GridComputers.SelectedItem
     if (-not $row -or -not $row.Name) { return }
     $folder = $(if (Test-ContentRoot $script:root) { Get-DashboardFolder })
-    $next = Show-InstalledAppsDialog -Owner $window -ComputerName "$($row.Name)" -Serial "$($row.Serial)" -StatusFolder "$folder" `
+    Show-InstalledAppsDialog -Owner $window -ComputerName "$($row.Name)" -Serial "$($row.Serial)" -StatusFolder "$folder" `
         -HasAgent:([bool]$row.HasAgent)
-    if ($next -eq 'installapps') { Send-ComputerAgentJob -Action installapps }
 }
 # Double-click a PC (or right-click > Look up > Installed apps): its installed apps.
 $ui.GridComputers.Add_MouseDoubleClick({

@@ -365,7 +365,7 @@ function Add-RowMenu {
 function Add-RowMenuItem {
     # One entry of an Add-RowMenu menu (see there for -Item). Item.Data goes to When, Text and Click as their last
     # argument (no closures: they would not see the console's functions). Item.Items makes a submenu of those entries
-    # (Computers tab: On the PC, Look up); -Parent is the menu item they go under.
+    # (Computers tab: Look up); -Parent is the menu item they go under.
     param([Parameter(Mandatory)]$Menu, [Parameter(Mandatory)]$Item, $Parent)
     # Not "$into = if (...) { ...Items }": an if statement unrolls a collection, so an empty menu gave $null and the
     # console stopped at start ("Impossible d'appeler une methode dans une expression Null").
