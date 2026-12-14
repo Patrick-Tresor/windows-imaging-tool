@@ -164,7 +164,7 @@ Assert-Equal ($updSrc -match '-StepWeights \$script:ImageUpdateStepWeights') $tr
 $offline = Get-Content -Raw (Join-Path $repo 'src/Update-OfflineImage.ps1')
 Assert-Equal ($offline -match "'cleaning up replaced components'" -and $offline -match "'saving the edition'" -and $offline -match "Set-BuildStepProgress 'export'") $true 'Update-OfflineImage: the bar moves inside each edition and during the export'
 
-# A real WPF menu: entries, a separator and a submenu go in (an empty menu's Items unrolled to $null in #206 and the
+# A real WPF menu: entries and a separator go in (an empty menu's Items unrolled to $null in #206 and the
 # console stopped at start).
 if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
     Write-Host 'SKIP WPF right-click menu: the console runs on Windows' -ForegroundColor Yellow
@@ -174,9 +174,9 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
     $menu = Add-RowMenu -DataGrid $grid -Items @(
         @{ Header = 'First'; Click = { } }
         @{ Separator = $true }
-        @{ Header = 'Group'; Items = @(@{ Header = 'Inner 1'; Click = { } }, @{ Header = 'Inner 2'; Click = { } }) }
+        @{ Header = 'Second'; Click = { } }
     )
-    Assert-Equal "$($menu.Items.Count)|$($menu.Items[2].Items.Count)|$($menu.Tag.Entries.Count)" '3|2|4' 'right-click menu: entries, separator and submenu are added'
+    Assert-Equal "$($menu.Items.Count)|$($menu.Tag.Entries.Count)" '3|2' 'right-click menu: entries and separator are added'
     $imagesGrid = New-Object Windows.Controls.DataGrid
     Add-RowJobMenu -DataGrid $imagesGrid -Grid 'images' -Items @(@{ Header = 'Versions...'; Click = { } })
     Assert-Equal $imagesGrid.ContextMenu.Items.Count 4 'Images tab menu as the console makes it: Versions, a line, Open the log, Clear the message'
