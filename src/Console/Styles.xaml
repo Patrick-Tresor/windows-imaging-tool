@@ -39,7 +39,6 @@
   <SolidColorBrush x:Key="WarningSoftBrush" Color="#FDF5E7"/>
   <SolidColorBrush x:Key="ErrorSoftBrush" Color="#FCEFEE"/>
   <SolidColorBrush x:Key="InfoSoftBrush" Color="#E9F3F0"/>
-  <SolidColorBrush x:Key="SuccessLineBrush" Color="#B6DEC2"/>
   <SolidColorBrush x:Key="WarningLineBrush" Color="#EFCB8A"/>
   <SolidColorBrush x:Key="ErrorLineBrush" Color="#F3C2BD"/>
   <SolidColorBrush x:Key="InfoLineBrush" Color="#9FCFC2"/>

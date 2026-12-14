@@ -46,7 +46,6 @@ function ConvertTo-BatteryHealth {
 
 function Get-PcHealth {
     # PC: { disks = ConvertTo-DiskHealth, battery = percent or $null, checkedAt }. Nothing that fails stops the agent.
-    param([datetime]$Now = (Get-Date))
     $disks = @(try { Get-PhysicalDisk -ErrorAction Stop } catch { })
     $counters = @{}
     foreach ($d in $disks) {
@@ -55,7 +54,7 @@ function Get-PcHealth {
     $full = @(try { Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity -ErrorAction Stop } catch { })
     $static = @(try { Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData -ErrorAction Stop } catch { })
     $battery = if ($full -and $static) { ConvertTo-BatteryHealth ($full[0].FullChargedCapacity) ($static[0].DesignedCapacity) } else { $null }
-    [pscustomobject][ordered]@{ disks = @(ConvertTo-DiskHealth -Disks $disks -Counters $counters); battery = $battery; checkedAt = $Now.ToUniversalTime().ToString('o') }
+    [pscustomobject][ordered]@{ disks = @(ConvertTo-DiskHealth -Disks $disks -Counters $counters); battery = $battery; checkedAt = (Get-Date).ToUniversalTime().ToString('o') }
 }
 
 function Format-PcHealth {

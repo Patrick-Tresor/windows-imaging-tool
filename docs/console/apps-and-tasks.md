@@ -103,7 +103,7 @@ the hashes and the signer are in the log. Add the application again to save
 the new SHA256. A downloaded MSI is detected by its own product code, so a newer Chrome MSI is not reported as "not installed". Packs whose catalog entry gives no silent switch say so in their
 notes; test those on a VM first. Every search is written to
 `%LOCALAPPDATA%\ImagingConsole\winget-search.log` (winget's exit code and full
-output); when winget itself fails, the status line says why instead of
+output); when winget itself fails, the window says why under the search box instead of
 "Nothing found".
 
 ## Tasks

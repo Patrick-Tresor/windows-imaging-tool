@@ -181,7 +181,7 @@ function Save-HpWinPEDriverPack {
         HP's WinPE 10/11 driver pack (storage and network for HP business PCs), downloaded once into the cache.
         Same result shape as Save-WinPEDriverPack.
     #>
-    param([string]$CacheDir = (Get-DriverPackCacheDir))
+    $CacheDir = Get-DriverPackCacheDir
     $pack = $null; $why = $null
     try {
         $old = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
@@ -208,11 +208,11 @@ function Save-WinPEDriverPack {
         every build, so WinPE sees SSDs behind Intel RST/VMD (the default on many 11th gen and later laptops).
         Falls back to a known pack when the catalog lists none or can't be read.
     #>
-    param([string]$CacheDir = (Get-DriverPackCacheDir), [string]$CatalogPath, [switch]$Refresh)
+    $CacheDir = Get-DriverPackCacheDir
     $pack = $null; $why = $null
     try {
-        if (-not $CatalogPath) { $CatalogPath = Update-VendorCatalog -Maker Dell -CacheDir $CacheDir -Force:$Refresh }
-        $pack = ConvertFrom-DellWinPEDriverPacks -Path $CatalogPath | Select-Object -First 1
+        $catalogPath = Update-VendorCatalog -Maker Dell -CacheDir $CacheDir
+        $pack = ConvertFrom-DellWinPEDriverPacks -Path $catalogPath | Select-Object -First 1
         if (-not $pack) { $why = 'the Dell catalog lists no WinPE pack' }
     } catch { $why = "the Dell catalog could not be read ($($_.Exception.Message))" }
     $fallback = -not $pack

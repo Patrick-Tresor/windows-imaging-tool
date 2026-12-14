@@ -194,9 +194,8 @@ function Get-ProgressCancelPath([string]$Path) { "$Path.cancel" }
 
 function Receive-ProgressCancel {
     # True once when the progress window asked to stop the countdown (its "Change settings" button writes the file).
-    param([string]$Path = $script:LocalPath)
-    if (-not $Path) { return $false }
-    $flag = Get-ProgressCancelPath $Path
+    if (-not $script:LocalPath) { return $false }
+    $flag = Get-ProgressCancelPath $script:LocalPath
     if (-not (Test-Path -LiteralPath $flag)) { return $false }
     Remove-Item -LiteralPath $flag -Force -ErrorAction SilentlyContinue
     $true

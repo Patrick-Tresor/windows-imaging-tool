@@ -69,8 +69,8 @@ function Get-PackNames {
 
 function Get-PackTemplates {
     # config\<File> (task-templates.json): its templates list, or nothing when the file is missing.
-    param([Parameter(Mandatory)][string]$File, [string]$Path)
-    if (-not $Path) { $Path = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'config') $File }
+    param([Parameter(Mandatory)][string]$File)
+    $Path = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'config') $File
     if (-not (Test-Path $Path)) { return @() }
     @((Get-Content -Raw $Path | ConvertFrom-Json).templates)
 }

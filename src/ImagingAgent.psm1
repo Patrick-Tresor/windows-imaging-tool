@@ -1095,9 +1095,9 @@ $script:AgentStateScript = {
 function Get-AgentStateScript { $script:AgentStateScript }
 
 function Get-AgentLocalState {
-    # This PC's agent: { Lines; State; Result } (Install-RemoteAgent.ps1 -Here). Over the network: Get-AgentStateScript.
-    param([int]$Tail = 15)
-    & $script:AgentStateScript $Tail
+    # This PC's agent: { Lines; State; Result } with the log's last 15 lines (Install-RemoteAgent.ps1 -Here). Over the
+    # network: Get-AgentStateScript.
+    & $script:AgentStateScript 15
 }
 
 function Get-AgentLogProblem {
@@ -1152,12 +1152,12 @@ function Get-AgentTaskXml {
         Task Scheduler XML for ImagingTool\Agent: SYSTEM, at startup, and every 15 minutes in case it stopped (a second
         start while it runs is ignored). No time limit: it keeps running and checks in on its own.
     #>
-    param([string]$ScriptPath = "$script:AgentDir\ImagingAgent.ps1")
+    $scriptPath = "$script:AgentDir\ImagingAgent.ps1"
     New-TaskXml -Description 'Imaging tool agent: tells the imaging console this PC is on, and takes the jobs the console signed (reimage).' `
         -Triggers ("<BootTrigger><Enabled>true</Enabled><Delay>PT1M</Delay></BootTrigger>`r`n    " +
                    '<TimeTrigger><StartBoundary>2020-01-01T00:00:00</StartBoundary><Repetition><Interval>PT15M</Interval></Repetition><Enabled>true</Enabled></TimeTrigger>') `
         -TimeLimit 'PT0S' -Settings '<StartWhenAvailable>true</StartWhenAvailable>', '<RestartOnFailure><Interval>PT5M</Interval><Count>3</Count></RestartOnFailure>', '<Priority>7</Priority>' `
-        -Command 'powershell.exe' -Arguments "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`""
+        -Command 'powershell.exe' -Arguments "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$scriptPath`""
 }
 
 function Install-AgentOnRemotePC {

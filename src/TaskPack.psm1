@@ -268,8 +268,7 @@ function Invoke-TaskPack {
 
 function Get-TaskTemplates {
     # config\task-templates.json: ready-made scripts for common jobs, to start a new task from.
-    param([string]$Path)
-    Get-PackTemplates -File 'task-templates.json' -Path $Path
+    Get-PackTemplates -File 'task-templates.json'
 }
 
 function New-TaskFromTemplate {
