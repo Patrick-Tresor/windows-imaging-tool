@@ -77,7 +77,7 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
         Agent = 'v1.35 updating'; AgentDetail = ''; Reimage = 'Waiting for the PC to restart into WinPE'; Model = 'Dell Latitude 5521'
     })
     $ui.Controls['GridDash'].ItemsSource = @([pscustomobject]@{
-        ComputerName = 'GWHZLG3'; Model = 'Latitude 5521'; Serial = 'GWHZLG3'; IpAddress = '10.10.64.51'; LastSeenText = '1 min ago'
+        ComputerLabel = 'GWHZLG3'; Tone = 'Accent'; Model = 'Latitude 5521'; Serial = 'GWHZLG3'; IpAddress = '10.10.64.51'; LastSeenText = '1 min ago'
         AnswerFile = 'Windows 11 Finance'; State = 'Running'; Percent = 40; ProgressValue = [double]40; Step = 'Applying the image'; StatusText = 'Applying the image'; StatusTip = 'Running: Applying the image (40 %)'; Result = ''; ResultText = ''
         ResultState = ''; Started = [datetime]'2026-11-25 10:00'; Duration = '12 min'
     })

@@ -755,7 +755,7 @@
                 </Grid.RowDefinitions>
                 <DataGrid x:Name="GridDash" IsReadOnly="True" VerticalAlignment="Top">
                   <DataGrid.Columns>
-                    <DataGridTextColumn Header="Computer" Binding="{Binding ComputerName}" Width="120" ElementStyle="{StaticResource KeyCell}"/>
+                    <DataGridTextColumn Header="Computer" Binding="{Binding ComputerLabel}" Width="120" ElementStyle="{StaticResource KeyCell}"/>
                     <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="2*"/>
                     <DataGridTextColumn Header="IP" Binding="{Binding IpAddress}" Width="100"/>
                     <DataGridTextColumn Header="Last seen" Binding="{Binding LastSeenText}" Width="100"/>

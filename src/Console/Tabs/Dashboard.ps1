@@ -216,10 +216,9 @@ function Update-DashboardDetail {
         $ui.TxtDashInfo.Text = ''
         $ui.LstDashChecks.ItemsSource = @(Get-DashLogRows -Row $r)
     } else {
-        $name = (@($r.ComputerName, $(if ($r.Model) { "($($r.Model))" })) | Where-Object { $_ }) -join ' '
-        $ui.TxtDashVerdict.Text = if ($name) { $name } else { $r.Serial }
+        $ui.TxtDashVerdict.Text = "$($r.ComputerLabel)$(if ($r.Model) { " ($($r.Model))" })".Trim()
         $info = @()
-        if ($r.Serial)     { $info += "Serial $($r.Serial)" }
+        if ($r.Serial -and $r.Serial -ne $r.ComputerLabel) { $info += "Serial $($r.Serial)" }
         if ($r.AnswerFile) { $info += "Template $($r.AnswerFile)" }
         if ($r.MacAddress) { $info += "MAC $($r.MacAddress)" }
         if ($r.Phase)      { $info += "Phase $($r.Phase)" }
