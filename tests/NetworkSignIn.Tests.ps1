@@ -124,7 +124,7 @@ try {
 # Wiring: the boot image gets Dot3Svc, Find-ContentRoot signs in before it looks for the share.
 Import-Module (Join-Path $repo 'src/AdkCheck.psm1') -Force
 Assert-Equal ((Get-WinPEComponentNames) -contains 'WinPE-Dot3Svc') $true 'boot image has Wired AutoConfig'
-$common = [IO.File]::ReadAllText((Join-Path $repo 'src/DeployCommon.psm1'))
+$common = [IO.File]::ReadAllText((Join-Path $repo 'src/DeployCommon.Network.ps1'))
 $find = $common.Substring($common.IndexOf('function Find-ContentRoot'))
 Assert-Equal ($find -match "Network sign-in \(802\.1X\) is off in Deploy Settings") $true 'the log says when the sign-in is off'
 Assert-Equal ($find -match "tick 'Sign in to the wired network with this account \(802\.1X\)'") $true 'error 53 with the sign-in off points to the tick box'

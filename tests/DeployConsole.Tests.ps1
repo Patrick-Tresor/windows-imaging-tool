@@ -99,7 +99,7 @@ Assert-Equal (Test-ProgressRaise -Previous $done -Current $done) $false 'not rai
 $deploy = Get-DeployImageCode
 Assert-Equal ($deploy -match "Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList \(Get-AddDriverArgs") $true 'driver injection reports progress'
 Assert-Equal ($deploy -match 'Set-DeployConsole') $true 'deploy sets up the console'
-$common = Get-Content -Raw (Join-Path $repo 'src/DeployCommon.psm1')
+$common = (Get-ChildItem -LiteralPath (Join-Path $repo 'src') -Filter 'DeployCommon*.ps*1' | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join [Environment]::NewLine
 Assert-Equal ($common -match 'ReadAllText\(\$out\)') $false 'DISM output is read with FileShare.ReadWrite'
 
 # A reimage never keeps the PC's old name: the answer file names it.

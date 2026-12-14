@@ -1,0 +1,283 @@
+# Part of DeployCommon.psm1: reaching the content from WinPE: the stick or the share, the network and the join
+# account. Dot-sourced into the module, so it shares its scope; its functions are exported there. Runs in WinPE
+# (PowerShell 5.1).
+
+function Find-ContentRoot {
+    # USB first: any volume labelled DEPLOY that holds an Images folder. Otherwise map the share from settings.
+    # Decrypt: turns the share password the console encrypted in the settings into text (Get-ShareCredential).
+    param([string]$SettingsPath, [scriptblock]$Decrypt)
+    $networkStick = $null
+    foreach ($vol in Get-Volume | Where-Object { $_.DriveLetter -and $_.FileSystemLabel -eq 'DEPLOY' }) {
+        $root = "$($vol.DriveLetter):\"
+        # .NET, not Test-Path/Join-Path: a volume PowerShell has no drive for makes those fail in WinPE.
+        if ([IO.Directory]::Exists([IO.Path]::Combine($root, 'Images'))) { Write-DeployLog "Using USB content at $root"; return $root }
+        # A WinPE-only stick (built with "Content from the share"): everything comes from the share below.
+        if ([IO.File]::Exists([IO.Path]::Combine($root, 'network-stick.json'))) { $networkStick = $root }
+    }
+    if ($networkStick) { Write-DeployLog "The USB stick at $networkStick is WinPE only: loading the templates, images, drivers and apps from the network" }
+
+    if (-not $SettingsPath -or -not (Test-Path $SettingsPath)) { throw 'No DEPLOY volume found and no settings file to locate a network share.' }
+    $settings = Get-Content -Raw $SettingsPath | ConvertFrom-Json
+    if (-not $settings.share.path) { throw 'No DEPLOY volume found and no share configured.' }
+
+    Write-DeployLog "Waiting for network to reach $($settings.share.path)"
+    Invoke-Native -FilePath 'wpeutil.exe' -ArgumentList @('WaitForNetwork')
+    # WaitForNetwork returns at once even with no cable (a laptop on Wi-Fi in Windows: "System error 53" 20 s later).
+    $net = Wait-DeployNetwork
+    Write-DeployLog "Network: $($net.Text)"
+    if (-not $net.Ok) { throw ($(if ($networkStick) { 'This stick loads the images from the network. ' }) + (Get-NoNetworkMessage -Adapters $net.Adapters)) }
+
+    $cred = Get-ShareCredential -SettingsPath $SettingsPath -Decrypt $Decrypt
+    # Networks where a switch port only lets a PC through once it signs in (802.1X): WinPE signs in with the share
+    # account, as Windows does, then waits for the address the normal network gives it.
+    if (Test-WiredSignInEnabled $settings) {
+        if (-not $cred.User -or -not $cred.Password) {
+            Write-DeployLog 'Network sign-in is on in Deploy Settings, but there is no share account and password to sign in with' -Level WARN
+        } elseif (Connect-WiredSignIn -Account $cred.User -Password $cred.Password -WorkDir $env:TEMP `
+            -ServerNames @($settings.network.serverNames) -TrustedRootThumbprint $settings.network.trustedRootThumbprint `
+            -RootCertificatePath (Join-Path (Split-Path $SettingsPath -Parent) 'wired-root.cer')) {
+            $net = Wait-DeployNetwork
+            Write-DeployLog "Network after sign-in: $($net.Text)"
+        }
+    } else {
+        Write-DeployLog 'Network sign-in (802.1X) is off in Deploy Settings'
+    }
+    # The server's full name and IP addresses, written when the boot image was built: WinPE may not resolve the short name.
+    $hostsPath = [IO.Path]::Combine((Split-Path $SettingsPath -Parent), 'share-hosts.json')
+    $hosts = @(try { if ([IO.File]::Exists($hostsPath)) { $h = [IO.File]::ReadAllText($hostsPath) | ConvertFrom-Json; @($h.fqdn) + @($h.ips) } } catch { })
+    # The short name with the share account's domain (borealc.on.ca\image: imager.borealc.on.ca), for a boot image built
+    # where the server's full name was not known.
+    if ($settings.share.path) { $hosts += @(Get-ShareDomainHost -SharePath $settings.share.path -User $cred.User) }
+
+    try {
+        $used = Connect-DeployShare -LocalName 'Z:' -SharePath $settings.share.path -OtherHosts $hosts -User $cred.User -Password $cred.Password
+    } catch {
+        # A switch port that only lets signed-in PCs through gives WinPE an address and then drops everything: say
+        # what fixes it when the sign-in is off.
+        if (-not (Test-WiredSignInEnabled $settings) -and $_.Exception.Message -match 'System error 53') {
+            throw "$($_.Exception.Message) If PCs reach the share in Windows but not in WinPE, tick 'Sign in to the wired network with this account (802.1X)' in Deploy Settings and rebuild the stick."
+        }
+        throw
+    }
+    Write-DeployLog "Using network content at Z:\ ($used)"
+    'Z:\'
+}
+
+function Get-ShareDomainHost {
+    # The share's short server name plus the DNS domain of the share account (DOMAIN.TLD\user or user@domain.tld).
+    # $null when the server is already a full name or an IP, or the account has no dotted domain.
+    param([string]$SharePath, [string]$User)
+    if ("$SharePath" -notmatch '^\\\\([^\\.]+)(\\|$)') { return $null }
+    $server = $Matches[1]
+    if ($server -match '^\d+$') { return $null }
+    $domain = if ("$User" -match '^([^\\]+)\\') { $Matches[1] } elseif ("$User" -match '@([^@]+)$') { $Matches[1] } else { '' }
+    if ($domain -notmatch '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$') { return $null }
+    "$server.$domain"
+}
+
+function Get-ShareHosts {
+    <#
+    .SYNOPSIS
+        Build time: the share server's full DNS name and IPv4 addresses, for config\share-hosts.json in boot.wim. WinPE
+        tries them when the short name in the share path does not resolve there (no DNS suffix). $null when unknown.
+    #>
+    param([string]$SharePath, [scriptblock]$Resolve = { param($n) [Net.Dns]::GetHostEntry($n) })
+    if ("$SharePath" -notmatch '^\\\\([^\\]+)') { return $null }
+    $server = $Matches[1]
+    if ($server -match '^\d+(\.\d+){3}$') { return $null }
+    try { $e = & $Resolve $server } catch { return $null }
+    if (-not $e) { return $null }
+    $ips = @($e.AddressList | Where-Object { "$($_.AddressFamily)" -eq 'InterNetwork' } | ForEach-Object { "$_" } |
+        Where-Object { $_ -notlike '127.*' -and $_ -notlike '169.254.*' } | Select-Object -Unique -First 3)
+    [pscustomobject][ordered]@{ server = $server; fqdn = $(if ("$($e.HostName)" -match '\.') { "$($e.HostName)" } else { '' }); ips = @($ips) }
+}
+
+function Get-DeployNetworkState {
+    # The adapters WinPE sees and their IPv4 addresses (not 169.254: no DHCP answer). .NET, since WinPE has no NetTCPIP cmdlets.
+    @(foreach ($n in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+        if ("$($n.NetworkInterfaceType)" -in 'Loopback', 'Tunnel') { continue }
+        $ips = @($n.GetIPProperties().UnicastAddresses | Where-Object { "$($_.Address.AddressFamily)" -eq 'InterNetwork' } |
+            ForEach-Object { "$($_.Address)" } | Where-Object { $_ -notlike '169.254.*' })
+        [pscustomobject]@{ Name = "$($n.Description)"; Up = ("$($n.OperationalStatus)" -eq 'Up'); Ips = $ips }
+    })
+}
+
+function Format-DeployNetwork($Adapters) {
+    $a = @($Adapters | Where-Object { $_ })
+    if (-not $a) { return 'no network adapter' }
+    (@($a | ForEach-Object { "$($_.Name): $(if ($_.Ips) { $_.Ips -join ', ' } elseif ($_.Up) { 'no address' } else { 'no cable' })" })) -join '; '
+}
+
+function Wait-DeployNetwork {
+    # Until an adapter has an IPv4 address (DHCP can take a while after the cable or the driver comes up), at most TimeoutSeconds.
+    param([int]$TimeoutSeconds = 90, [scriptblock]$GetState = { Get-DeployNetworkState }, [scriptblock]$Sleep = { Start-Sleep -Seconds 3 })
+    $start = Get-Date
+    while ($true) {
+        $state = @(& $GetState)
+        if (@($state | Where-Object { $_.Ips }).Count) { return [pscustomobject]@{ Ok = $true; Adapters = $state; Text = (Format-DeployNetwork $state) } }
+        if (((Get-Date) - $start).TotalSeconds -ge $TimeoutSeconds) { return [pscustomobject]@{ Ok = $false; Adapters = $state; Text = (Format-DeployNetwork $state) } }
+        & $Sleep
+    }
+}
+
+function Get-NoNetworkMessage($Adapters) {
+    $a = @($Adapters | Where-Object { $_ })
+    if (-not $a) { return 'WinPE found no network adapter it has a driver for. Connect a network cable to a port or dock WinPE knows (Drivers\_WinPE), then restart the PC.' }
+    "WinPE has no network ($(Format-DeployNetwork $a)). WinPE has no Wi-Fi: connect a network cable or dock, then restart the PC."
+}
+
+function Get-ShareCandidates {
+    # The share path, then the same share on each other name or address of its server (full name, IP addresses).
+    param([Parameter(Mandatory)][string]$SharePath, [string[]]$OtherHosts)
+    $out = [Collections.Generic.List[string]]::new()
+    $out.Add($SharePath)
+    if ($SharePath -match '^\\\\([^\\]+)(\\.*)?$') {
+        $server = $Matches[1]; $rest = "$($Matches[2])"
+        foreach ($h in @($OtherHosts | Where-Object { "$_".Trim() })) {
+            $p = "\\$("$h".Trim())$rest"
+            if ("$h".Trim() -ne $server -and -not $out.Contains($p)) { $out.Add($p) }
+        }
+    }
+    @($out)
+}
+
+function Connect-DeployShare {
+    <#
+    .SYNOPSIS
+        Maps the share, trying its other names and addresses (Get-ShareCandidates) and again for RetrySeconds while the
+        error is a network one (53 network path not found, 64, 67, 121, 1231, 1232: the name does not resolve yet, or
+        the network is still coming up). A sign-in error stops at once. Returns the path it mapped.
+    #>
+    param([Parameter(Mandatory)][string]$LocalName, [Parameter(Mandatory)][string]$SharePath, [string[]]$OtherHosts,
+        [string]$User, [string]$Password, [int]$RetrySeconds = 60, [scriptblock]$Mount, [scriptblock]$Sleep = { Start-Sleep -Seconds 5 })
+    if (-not $Mount) { $Mount = { param($Path) Mount-NetworkShare -LocalName $LocalName -RemoteName $Path -User $User -Password $Password } }
+    $paths = Get-ShareCandidates -SharePath $SharePath -OtherHosts $OtherHosts
+    $start = Get-Date
+    $last = $null
+    while ($true) {
+        foreach ($p in $paths) {
+            try { & $Mount $p | Out-Null; return $p }
+            catch {
+                $last = $_.Exception
+                $code = if ($last.Data.Contains('NetUseCode')) { [int]$last.Data['NetUseCode'] }
+                        elseif ("$($last.Message)" -match 'System error (\d+)') { [int]$Matches[1] } else { -1 }
+                Write-DeployLog "Could not map ${p}: $($last.Message)" -Level WARN
+                if ($code -notin 53, 64, 67, 121, 1231, 1232, 1222) { throw }
+            }
+        }
+        if (((Get-Date) - $start).TotalSeconds -ge $RetrySeconds) { break }
+        & $Sleep
+    }
+    throw "Could not reach $SharePath from WinPE ($($last.Message)). Network: $(Format-DeployNetwork (Get-DeployNetworkState)). Check that this PC's network reaches the server."
+}
+
+function Mount-NetworkShare {
+    # Maps a share with net use. With a user but no password, net use prompts for it on the console.
+    param(
+        [Parameter(Mandatory)][string]$LocalName,
+        [Parameter(Mandatory)][string]$RemoteName,
+        [string]$User,
+        [string]$Password
+    )
+    $netArgs = @('use', $LocalName, $RemoteName)
+    if ($User) { $netArgs += @("/user:$User", $(if ($Password) { $Password } else { '*' })) }
+    # Log the command without the password.
+    Write-DeployLog "Mapping $LocalName to $RemoteName$(if ($User) { " as $User" })"
+    $out = @()
+    # Continue, not the caller's Stop: with Stop, Windows PowerShell 5.1 turns net use's first stderr line ("System error
+    # 53 has occurred.") into an exception of its own, without NetUseCode, so Connect-DeployShare gave up at once
+    # instead of retrying and trying the server's full name and IP (seen on an HP Pavilion).
+    $ErrorActionPreference = 'Continue'
+    if ($User -and -not $Password) { & net.exe @netArgs }   # leave the console attached so the prompt shows
+    else { $out = @(& net.exe @netArgs 2>&1) }
+    if ($LASTEXITCODE -ne 0) {
+        # The Windows error (System error 53 ...) in the message and in Data, for Connect-DeployShare's retries.
+        $code = Get-NetUseErrorCode -Output $out
+        $text = (@($out | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) | Select-Object -First 1)
+        $e = New-Object Exception "Could not map $RemoteName$(if ($text) { ": $text" } else { " (net use exit code $LASTEXITCODE)" })"
+        $e.Data['NetUseCode'] = $code
+        throw $e
+    }
+}
+
+# Join account checks already made while WinPE runs (Test-JoinAccount), by domain, account and password hash.
+$script:JoinChecks = @{}
+
+function Get-NetUseErrorCode {
+    # The Windows error number in net use's output: "System error 1326 has occurred." In another language, the first number.
+    param([object[]]$Output = @())
+    $text = (@($Output) | ForEach-Object { "$_" }) -join "`n"
+    if ($text -match 'System error (\d+)') { return [int]$Matches[1] }
+    if ($text -match '\b(\d{1,5})\b') { return [int]$Matches[1] }
+    -1
+}
+
+function Get-JoinCheckResult {
+    # What signing in with the join account returned (Test-JoinAccount). Refused only when the domain answered and
+    # turned the account down; anything else (no network, DNS, NTLM blocked from WinPE) is NotChecked.
+    param([int]$Code)
+    $refused = @{
+        1326 = 'wrong user name or password'
+        1327 = 'the account may not sign in (account restriction)'
+        1330 = 'its password has expired'
+        1331 = 'the account is disabled'
+        1793 = 'the account has expired'
+        1907 = 'its password must be changed first'
+        1909 = 'the account is locked out'
+    }
+    if ($Code -eq 0) { return [pscustomobject]@{ Result = 'Passed'; Code = 0; Reason = 'signed in' } }
+    if ($refused.ContainsKey($Code)) { return [pscustomobject]@{ Result = 'Refused'; Code = $Code; Reason = $refused[$Code] } }
+    $reason = if ($Code -in 53, 64, 67, 121, 1231, 1232, 1311, 1355) { 'could not reach the domain from WinPE (network or DNS)' }
+              elseif ($Code -eq 1219) { 'WinPE is already connected to that server as another account' }
+              elseif ($Code -eq 1937) { 'the domain does not accept NTLM sign-ins from WinPE' }
+              elseif ($Code -lt 0) { 'net use gave no error number' }
+              else { "net use error $Code" }
+    [pscustomobject]@{ Result = 'NotChecked'; Code = $Code; Reason = $reason }
+}
+
+function Test-JoinAccount {
+    <#
+    .SYNOPSIS
+        Signs in to the domain with the join account (net use \\<domain>\IPC$), so a wrong password shows in WinPE
+        before the disk is wiped, not after the restart, when Windows tries it for 15 minutes and the PC stays out of
+        the domain.
+    .DESCRIPTION
+        One sign-in per account and password while WinPE runs: Passed and Refused are kept, so pressing Next again
+        costs no more failed logons (a domain may lock the account). NotChecked is tried again after a minute, in case
+        the network came up late. Cached says the answer is a kept one. Never throws.
+    #>
+    param([Parameter(Mandatory)][string]$Domain, [Parameter(Mandatory)][string]$Account, [string]$Password, [string]$NetExe = 'net.exe')
+    # Without a password net use would ask for one on the console and the deploy would hang.
+    if (-not $Password) { return [pscustomobject]@{ Result = 'NotChecked'; Code = -1; Reason = 'the password file is empty'; Cached = $false } }
+    # net use's error text on stderr must not become a terminating error before its exit code is read.
+    $ErrorActionPreference = 'Continue'
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $key = "$Domain|$Account|" + [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("$Password")))
+    $kept = $script:JoinChecks[$key]
+    if ($kept -and ($kept.Result -ne 'NotChecked' -or ((Get-Date) - $kept.Time).TotalSeconds -lt 60)) {
+        return [pscustomobject]@{ Result = $kept.Result; Code = $kept.Code; Reason = $kept.Reason; Cached = $true }
+    }
+    $target = '\\' + $Domain + '\IPC$'
+    $code = try {
+        $out = @(& $NetExe use $target $Password "/user:$Account" /persistent:no 2>&1)
+        if ($LASTEXITCODE -eq 0) { & $NetExe use $target /delete /y 2>&1 | Out-Null; 0 } else { Get-NetUseErrorCode -Output $out }
+    } catch { Get-NetUseErrorCode -Output @($_.Exception.Message) }
+    $r = Get-JoinCheckResult -Code $code
+    $script:JoinChecks[$key] = [pscustomobject]@{ Result = $r.Result; Code = $r.Code; Reason = $r.Reason; Time = Get-Date }
+    [pscustomobject]@{ Result = $r.Result; Code = $r.Code; Reason = $r.Reason; Cached = $false }
+}
+
+function Get-ShareCredential {
+    # The share account from deploy-settings.json. The console keeps its password encrypted in share.encryptedPassword
+    # (AES-256 with the answer file key, which is in the boot image or the vault); Decrypt turns it into text.
+    param([Parameter(Mandatory)][string]$SettingsPath, [scriptblock]$Decrypt)
+    $settings = Get-Content -Raw $SettingsPath | ConvertFrom-Json
+    $password = $null
+    if ($settings.share.user) {
+        if ($Decrypt -and $settings.share.PSObject.Properties['encryptedPassword'] -and $settings.share.encryptedPassword) {
+            try { $password = & $Decrypt "$($settings.share.encryptedPassword)" }
+            catch { Write-DeployLog "Share account password in the settings not usable: $($_.Exception.Message)" -Level WARN }
+        }
+    }
+    [pscustomobject]@{ User = $settings.share.user; Password = $password }
+}

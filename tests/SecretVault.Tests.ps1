@@ -87,7 +87,7 @@ $deploy = Get-DeployImageCode
 $unlockAt = [regex]::Match($deploy, '(?m)^Unlock-DeployMedia\s*$').Index
 Assert-Equal ($unlockAt -gt 0 -and $unlockAt -lt $deploy.IndexOf('Find-ContentRoot -SettingsPath')) $true 'WinPE password asked before the content is looked for'
 Assert-Equal ($deploy -match 'Read-SecretFile') $false 'no password read straight from the media in the deploy'
-$common = Get-Content -Raw (Join-Path $repo 'src/DeployCommon.psm1')
+$common = (Get-ChildItem -LiteralPath (Join-Path $repo 'src') -Filter 'DeployCommon*.ps*1' | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join [Environment]::NewLine
 Assert-Equal ($common -match "share\.PSObject\.Properties\['passwordFile'\]") $false 'WinPE never reads a share password file'
 Assert-Equal ($deploy -match 'exit 3') $true 'refused WinPE password exits 3'
 $startnet = Get-Content -Raw (Join-Path $repo 'winpe/startnet.cmd')
