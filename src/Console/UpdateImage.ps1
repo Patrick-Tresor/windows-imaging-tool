@@ -55,7 +55,7 @@ function Show-UpdateImageDialog {
                 "`n`nDo not deploy this image until its Status on the Images tab says it is done."
             if ([Windows.MessageBox]::Show($dlg, $text, 'Update Image', 'YesNo', 'Question') -ne 'Yes') { return }
             # Hidden, in its own process: servicing takes 20 minutes or more per edition and must not freeze the
-            # console. Each step shows in the image's Status on the Images tab (RowProgress.ps1; Patrick, 2026-11-27).
+            # console. Each step shows in the image's Status on the Images tab (RowProgress.ps1).
             $job = Start-ConsoleJob -Name 'image-update' -ArgumentList $getArgs
             $null = Start-RowJob -Job $job -Title "Updating $($Image.Name)" -Grid 'images' -Keys @($Image.Name) -FailedWord 'Update failed' `
                 -Noun 'update' -StepWeights $script:ImageUpdateStepWeights -Owner $Owner -OnFinished { try { Update-Images } catch { } }

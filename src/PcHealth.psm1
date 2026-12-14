@@ -1,7 +1,7 @@
 # Disk, battery and Windows update health of a deployed PC. PowerShell 5.1 compatible.
 #
 # The agent (ImagingAgent.ps1) reads them about every 6 hours and puts them in its check-in (health, patch); the
-# console's Computers tab shows them in its Health column (Patrick, 2026-12-01). The Get-* functions read
+# console's Computers tab shows them in its Health column. The Get-* functions read
 # the PC; the ConvertTo-*/Format-* functions only work on what they are given, so tests run anywhere.
 
 Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
@@ -11,7 +11,7 @@ $script:DiskWornPercent = 80
 $script:BatteryWornPercent = 60
 # Windows is behind when its last update is older than this.
 $script:PatchLateDays = 45
-# C: is low on space below this (Windows updates need about 10 GB; Patrick, 2026-12-01).
+# C: is low on space below this (Windows updates need about 10 GB).
 $script:LowFreeBytes = [int64]10GB
 
 function ConvertTo-DiskHealth {
@@ -139,7 +139,7 @@ function Format-PatchLevel {
 function Join-PcHealthView {
     <#
     .SYNOPSIS
-        Console, Computers tab: the one Health column (Patrick, 2026-12-06: Health and Updates fused). -Health is
+        Console, Computers tab: the one Health column (Health and Updates fused). -Health is
         Format-PcHealth, -Patch is Format-PatchLevel. The text names the worst problem (disk, battery, low C: space,
         then updates behind); the tooltip has both details; Warn when either warns.
     #>

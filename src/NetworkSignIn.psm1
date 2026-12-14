@@ -16,7 +16,7 @@ function Split-NetworkAccount {
 
 function Get-WiredSignInTrust {
     # Both blank: $null, the profile then signs in without checking the server, like the network's own Group Policy
-    # profile (Patrick, 2026-12-09). Both filled: the server is checked. One without the other is refused.
+    # profile. Both filled: the server is checked. One without the other is refused.
     param([string[]]$ServerNames, [string]$TrustedRootThumbprint)
     $names = @($ServerNames | ForEach-Object { "$_".Trim().ToLowerInvariant() } | Where-Object { $_ } | Select-Object -Unique)
     if (-not $names -and -not "$TrustedRootThumbprint".Trim()) { return $null }

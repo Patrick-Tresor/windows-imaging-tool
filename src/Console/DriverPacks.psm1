@@ -281,7 +281,7 @@ function Select-LatestDriverPacks {
 #region Vendor catalogs
 
 function Expand-CabFile {
-    # expand.exe can exit 0 and write nothing (Dell's DriverPackCatalog.cab on Patrick's PC, extracted into the
+    # expand.exe can exit 0 and write nothing (Dell's DriverPackCatalog.cab on a console PC, extracted into the
     # folder it was downloaded to), so check that files came out and try tar.exe (Windows 10 1803 and later) next.
     param([string]$Cab, [string]$Destination)
     New-Item -ItemType Directory -Path $Destination -Force | Out-Null
@@ -394,8 +394,8 @@ function Resolve-CatalogDownload {
     .SYNOPSIS
         Turns a downloaded vendor catalog into the catalog XML at Xml, whatever came down: the XML itself, a gzip,
         or a cab (also a cab inside a cab). In a cab it takes the largest file that really is XML, whatever its name
-        or extension, also when expand.exe put it next to the cab instead of in the folder it was given (Patrick's
-        console PC, 2026-11-10: "The Dell catalog (Cab) did not contain DriverPackCatalog.xml", folder empty).
+        or extension, also when expand.exe put it next to the cab instead of in the folder it was given (seen
+        on a console PC: "The Dell catalog (Cab) did not contain DriverPackCatalog.xml", folder empty).
         On failure the download is kept and the error lists what the cab held.
     #>
     param(
@@ -479,7 +479,7 @@ function Update-VendorCatalog {
 }
 
 function Get-VendorDriverPacks {
-    # The newest x64 driver pack for every model a vendor publishes. -Os Any (the default, Patrick 2026-11-11: no
+    # The newest x64 driver pack for every model a vendor publishes. -Os Any (the default: no
     # Windows 10/11 choice in the console): the Windows 11 pack, or the Windows 10 one for a model that has none
     # (older models such as the ThinkPad T570). Each pack still says which Windows it is for (Os).
     param(
@@ -532,7 +532,7 @@ function Add-DriverPackLibraryStatus {
 function Get-DriverPackUpdates {
     <#
     .SYNOPSIS
-        The driver packs in the library that their maker has replaced with a newer one (Patrick, 2026-11-30: a pack
+        The driver packs in the library that their maker has replaced with a newer one (a pack
         otherwise stays old until someone thinks to check). Only packs the tool downloaded are checked: their folder
         holds the pack.json Install-VendorDriverPack wrote, with the download link. The maker's newest pack for the
         same model is newer when its link differs and it is not older than the one in the library.
@@ -578,7 +578,7 @@ function Format-DriverPackUpdate {
 function Read-DriverPackJob {
     # The packs of a download job file, one item per pack. Windows PowerShell 5.1's ConvertFrom-Json writes a JSON
     # array as ONE object, so @(... | ConvertFrom-Json) gave a list holding the list: three missing packs became one
-    # pack whose Maker, Model and Url were lists (Join-Path ChildPath Object[], 2026-12-05).
+    # pack whose Maker, Model and Url were lists (Join-Path ChildPath Object[]).
     param([Parameter(Mandatory)][string]$Path)
     @(Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json | ForEach-Object { $_ })
 }
@@ -623,7 +623,7 @@ function Select-AutoDownloadPacks {
 
 function Register-DriverPack {
     # Points the pack at its folder in driver-catalog.json with ONE entry: its SKUs (Dell, HP), machine types (Lenovo)
-    # and model name together (Patrick, 2026-11-11: a SKU row and a model row for the same pack looked like the same
+    # and model name together (a SKU row and a model row for the same pack looked like the same
     # driver twice). The deploy matches the SKU, then the machine type, then the model, all in that entry.
     # Existing entries for the same maker that share a SKU, machine type or (with no SKU or type) the model are
     # replaced, so a re-download, an update or an older two-row registration leaves no duplicates.

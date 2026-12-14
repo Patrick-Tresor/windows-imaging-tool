@@ -4,7 +4,7 @@
         WindowStartupLocation="CenterScreen" ShowInTaskbar="True" FontFamily="Segoe UI" FontSize="13" Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextBrush}">
 
   <!-- One window for everything that runs: each build, capture, download or reimage is one card (JobTemplate),
-       newest at the bottom (Patrick, 2026-11-22: one window instead of one per reimage). -->
+       newest at the bottom (one window instead of one per reimage). -->
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
     <DataTemplate x:Key="JobTemplate">

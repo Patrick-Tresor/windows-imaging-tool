@@ -79,7 +79,7 @@ function Get-UnknownModels {
     $catalog = Get-DriverCatalog -ContentRoot $ContentRoot
     $driverRoot = Join-Path $ContentRoot 'Drivers'
     $open = foreach ($r in Get-DriverReportRecords -ContentRoot $ContentRoot) {
-        # Virtual machines need no driver pack (Patrick, 2026-12-05: don't show the Microsoft Virtual Machine).
+        # Virtual machines need no driver pack (don't show the Microsoft Virtual Machine).
         if (Test-VirtualMachineModel -Maker $r.maker -Model $r.model) { continue }
         $id = [pscustomobject]@{ Maker = $r.maker; Model = $r.model; Sku = $r.sku; MachineType = $r.machineType }
         $m = Find-DriverCatalogMatch -Identity $id -Catalog $catalog
@@ -179,13 +179,13 @@ function Add-UnknownModelPacks {
 function Get-MissingDriverPacks {
     <#
     .SYNOPSIS
-        The maker's pack for every Driver Library row whose folder is missing or holds no drivers (Patrick,
-        2026-12-05: when the files are missing, the console finds them online and downloads them by itself).
+        The maker's pack for every Driver Library row whose folder is missing or holds no drivers: when the
+        files are missing, the console finds them online and downloads them by itself.
         Reads each Dell, HP and Lenovo catalog once (cached for a day). Returns Packs (one per download link),
         NotFound (rows whose model is not in its maker's catalog, or another maker) and Errors (catalogs that could
         not be read). -Rows: the library rows (tests); by default read from the content root. -UnknownModels
-        (Get-UnknownModels): models PCs were deployed with but the library has no pack for get theirs too (Patrick,
-        2026-12-06: the Unknown models panel became "Not in library" rows that download by themselves).
+        (Get-UnknownModels): models PCs were deployed with but the library has no pack for get theirs too (they show
+        as "Not in library" rows that download by themselves).
     #>
     param([Parameter(Mandatory)][string]$ContentRoot, [object[]]$Rows, [hashtable]$CatalogPaths = @{}, [object[]]$UnknownModels = @())
     if (-not $PSBoundParameters.ContainsKey('Rows')) { $Rows = @(Get-DriverCatalogRows -ContentRoot $ContentRoot) }
@@ -200,7 +200,7 @@ function Get-MissingDriverPacks {
         [pscustomobject]@{ Maker = "$($u.Maker)"; Model = "$($u.Model)"; Sku = "$($u.Sku)"; MachineType = "$($u.MachineType)"; Path = '' }
     })
     # A List, not an ordered hashtable: Windows PowerShell 5.1 kept @($dict.Values) as ONE item, so three packs
-    # went to the downloader as a single pack with list properties (2026-12-05).
+    # went to the downloader as a single pack with list properties.
     $packs = [Collections.Generic.List[object]]::new(); $urls = @{}; $notFound = @(); $errors = @()
     if ($want) {
         foreach ($m in @(Add-UnknownModelPacks -Models $want -CatalogPaths $CatalogPaths)) {

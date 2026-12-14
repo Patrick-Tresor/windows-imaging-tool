@@ -194,7 +194,7 @@ function Get-ImageVersionUsage {
 }
 
 function Invoke-ImageVersionRetention {
-    # Deletes the oldest unpinned versions beyond the newest 2 (fixed since 2026-12-12, Patrick: one setting fewer; the
+    # Deletes the oldest unpinned versions beyond the newest 2 (a fixed number, one setting fewer; the
     # old versionsToKeep in deploy-settings.json is no longer read). Versions an answer file is pinned to, and -Protect
     # (e.g. the version just rolled back to), are never deleted. Returns the versions deleted.
     param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ImagePath, [int]$Keep = 2, [string[]]$Protect = @())
@@ -425,7 +425,7 @@ function Publish-CapturedImage {
 
 #region Image lock
 
-# One console at a time may change an image (2026-12-13 list, item 6): Update image, a capture saved under its name,
+# One console at a time may change an image: Update image, a capture saved under its name,
 # a rollback and deleting versions each hold Images\<name>.lock while they run. Two consoles on the same share would
 # otherwise update, replace or roll back the same image at once. The lock names the PC, the user, what runs and
 # since when. A lock is stale, and taken over, when its job is gone: on the same PC its process no longer runs; from

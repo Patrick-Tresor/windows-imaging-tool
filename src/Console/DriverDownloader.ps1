@@ -1,7 +1,7 @@
 # Driver pack downloads. Dot-sourced by ImagingConsole.ps1, which provides ConvertTo-Arg and imports
 # DriverPacks.psm1. The downloads run hidden through Get-DriverPacks.ps1 so the console stays usable. Their progress
 # shows in the Driver library itself: the model's row appears at once and its Status says it is downloading
-# (Patrick, 2026-11-27: show the download in the driver library instead of opening another window).
+# (show the download in the driver library instead of opening another window).
 
 # A driver library row. C# so the grid redraws a row's Status and bar when a download moves on, and still a plain
 # type the editable grid can add rows of and bind two-way.
@@ -43,7 +43,7 @@ namespace ImagingTool {
 function Start-DriverPackDownload {
     # Hands the packs to Get-DriverPacks.ps1 through a job file. It runs hidden, in its own process so the console
     # stays usable, and each pack's row in the Driver library shows it: download percent, time left, then checking,
-    # extracting and adding it to the library (Patrick, 2026-11-11: no PowerShell window with the BITS bar).
+    # extracting and adding it to the library (no PowerShell window with the BITS bar).
     # When it ends the driver library refreshes by itself. Used by Add a pack..., the Update bar and the Not in library rows.
     param(
         [Parameter(Mandatory)][object[]]$Packs,

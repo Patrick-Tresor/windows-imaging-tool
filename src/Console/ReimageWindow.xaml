@@ -23,7 +23,7 @@
         <Label Content="Template" VerticalAlignment="Center"/>
         <ComboBox x:Name="CmbReimageAnswer" Grid.Column="1" Width="280" HorizontalAlignment="Left"/>
         <!-- When: now, or a time of day (the next time the clock shows it): each PC's agent keeps the job and restarts
-             the PC then, so it can run at night (Patrick, 2026-11-30). -->
+             the PC then, so it can run at night. -->
         <Label Grid.Row="2" Content="When" VerticalAlignment="Center"/>
         <ComboBox x:Name="CmbReimageWhen" Grid.Row="2" Grid.Column="1" Width="280" HorizontalAlignment="Left" IsEditable="True"
                   ToolTip="Now, or a time of day such as 20:00 (today, or tomorrow when it has passed). Each PC's agent restarts it at that time; the PCs must stay on. Type another time if you like."/>

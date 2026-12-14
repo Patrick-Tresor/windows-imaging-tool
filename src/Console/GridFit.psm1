@@ -3,8 +3,8 @@
 # itself whenever the grid's room changes: a pixel width in the XAML is the most that column gets, and it shrinks
 # with the others when room is short (WPF's own * columns don't grow back after a column has a MaxWidth, so they
 # are not used). Each column keeps at least its whole header, and every row stays on one line: text too long for its
-# column ends with "..." and shows in full when pointed at (2026-12-13 cleanup: wrapped cells looked untidy).
-# Text columns are sized to their rows (second cleanup, 2026-12-14): a column of short words ("7-Zip", "Task") takes
+# column ends with "..." and shows in full when pointed at (wrapped cells looked untidy).
+# Text columns are sized to their rows: a column of short words ("7-Zip", "Task") takes
 # only what its text needs, so the room goes to the columns that would otherwise be cut ("Windows 11...").
 
 # Each fitted grid's columns and the room they were last sized for; an entry goes when its grid does.

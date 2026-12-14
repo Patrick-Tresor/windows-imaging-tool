@@ -262,10 +262,10 @@ function Get-RemoteOnlineState {
         name does not resolve from this PC) or 'No answer' (off, asleep, or a firewall drops everything).
         Ip is the address that answered best; Address is that IP when the name would lead to another one.
         Only PCs with no agent are checked (a PC whose agent checks in is reached through it), so the check is kept
-        small: no NetBIOS name check of old DNS addresses (removed 2026-12-06, Patrick's list).
+        small: no NetBIOS name check of old DNS addresses.
         A name can have several addresses in DNS (a second network adapter, Wi-Fi and cable, a VPN), and a DNS server
-        hands them out in turn: each is knocked on, and the one that answers best is shown and used (Patrick,
-        2026-11-25: the same PC showed 10.10.64.51 Yes (SMB), then 10.10.2.1 No access). KnownAddress: name ->
+        hands them out in turn: each is knocked on, and the one that answers best is shown and used (the
+        same PC can show one address Yes (SMB), then another No access). KnownAddress: name ->
         addresses the PC itself reported (its agent's last check-in), tried before DNS's.
         QuietMs: the port check stops once no new port has answered for that long (and QuietMs has passed): a PC that
         is on answers in milliseconds, so the PCs that are off don't hold everyone up to TimeoutMs. 0 waits TimeoutMs.
@@ -696,7 +696,7 @@ function Get-ReimageNoticeTaskXml {
     # Task Scheduler XML for the notice window: no trigger, started at once in the session of every user signed in
     # (group BUILTIN\Users, their own rights).
     # conhost --headless: on Windows 11 the default terminal (Windows Terminal) opens powershell.exe in a visible
-    # window and ignores -WindowStyle Hidden (Patrick 2026-11-26: a PowerShell window showed with the notice).
+    # window and ignores -WindowStyle Hidden (a PowerShell window showed with the notice).
     New-TaskXml -Description 'Tells the user this PC restarts to reinstall Windows (imaging console).' -Users -MultipleInstances 'Parallel' `
         -TimeLimit 'PT2H' -Command 'conhost.exe' `
         -Arguments "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File $script:NoticeScriptPath"

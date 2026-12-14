@@ -172,9 +172,9 @@ function Test-AgentKeyMismatch {
 $script:JobFields = @('version', 'id', 'action', 'serial', 'uuid', 'agentId', 'computerName', 'createdAt', 'expiresAt', 'bootWimSha256', 'delaySeconds', 'message', 'requestedBy')
 # Fields added later (install apps jobs): signed too, but only when the job has them, so a reimage job reads the same
 # as before and agents installed before them still take it.
-# startAt: a reimage scheduled for later (Patrick, 2026-11-30); an agent from before it can't check the signature
+# startAt: a reimage scheduled for later; an agent from before it can't check the signature
 # of such a job and refuses it, so the console only schedules on agents that report the 'startAt' feature.
-# newName: a rename job (Patrick, 2026-12-01).
+# newName: a rename job.
 $script:OptionalJobFields = @('apps', 'payloadSha256', 'startAt', 'newName', 'task')
 # What this agent knows beyond the first version, in its check-in, so the console only asks for what it can do.
 $script:AgentFeatures = @('startAt', 'userFiles', 'restart', 'rename', 'programs', 'runtask')
@@ -497,7 +497,7 @@ function Get-UserFilesSummary {
     <#
     .SYNOPSIS
         PC (the agent, about hourly): the files people keep only on this PC, in each profile's Desktop, Documents and
-        Downloads, so the console can warn before a reimage erases them (Patrick, 2026-11-30). Nothing is copied.
+        Downloads, so the console can warn before a reimage erases them. Nothing is copied.
         Shortcuts, desktop.ini and folders that are links (OneDrive's known folder move puts the real ones in OneDrive)
         don't count; system and service profiles are skipped. Stops counting after -MaxSeconds.
         Returns { files, mb, users = @('jdoe: 34 files, 120 MB'), checkedAt } or files 0.
@@ -575,7 +575,7 @@ function Sync-AgentBitLockerCheck {
     <#
     .SYNOPSIS
         PC: checks BitLocker again while the deploy result still says it is off. First boot's checks run before the
-        first logon, so a FIRSTLOGON task that turns BitLocker on (GWHZLG3: "Ready, with warnings: BitLocker") was
+        first logon, so a FIRSTLOGON task that turns BitLocker on ("Ready, with warnings: BitLocker") was
         never seen. Once the drive is protected (or encrypting with a protector), the BitLocker check passes in
         deploy-result.json, C:\Windows\Temp\DeployResult.txt
         and this PC's Dashboard row. Returns the new check when it changed, else $null. A share it can't reach is
@@ -590,7 +590,7 @@ function Sync-AgentBitLockerCheck {
         [datetime]$Now = (Get-Date)
     )
     $dataPath = [IO.Path]::Combine($ToolDir, 'deploy-result.json')
-    # Only deploy-result.json: last-check.json (PCs deployed before 2026-11-27) is no longer read (Patrick, 2026-12-06).
+    # Only deploy-result.json: last-check.json (PCs deployed before 2026-11-27) is no longer read.
     $data = Read-LocalDeployResult -Path $dataPath
     if (-not $data) { return $null }
     $old = @(@(if ($data.PSObject.Properties['checks']) { $data.checks }) | Where-Object { $_ -and $_.name -eq 'BitLocker' }) | Select-Object -First 1
@@ -607,7 +607,7 @@ function Sync-AgentFirstBootReport {
     <#
     .SYNOPSIS
         PC: sends first boot's result to this PC's Dashboard row when first boot could not. A PC that has just joined
-        the domain often can't write to the share until it restarts (GWHZLG3, 2026-12-07: "Status folder ...
+        the domain often can't write to the share until it restarts ("Status folder ...
         unreachable; not reporting"), so first boot finished but the row stayed on 'Waiting for first boot in
         Windows'. While the row is still Running and deploy-result.json says first boot finished after the row
         started, the row gets first boot's checks, warnings and finish time, and its live log gets Deploy.log and
@@ -672,8 +672,8 @@ function Sync-AgentFirstBootReport {
 function Sync-AgentDeployChecks {
     <#
     .SYNOPSIS
-        PC: once a day, while a check in the deploy result did not pass, runs every post-deploy check again (Patrick,
-        2026-12-06: replaces running Test-Deployment.ps1 by hand). A driver added later, a domain join fixed or an
+        PC: once a day, while a check in the deploy result did not pass, runs every post-deploy check again (instead
+        of running Test-Deployment.ps1 by hand). A driver added later, a domain join fixed or an
         app installed by hand then shows on the Dashboard without anyone on the PC. Only checks whose result
         changed are written: deploy-result.json, C:\Windows\Temp\DeployResult.txt and this PC's Dashboard row.
         Returns those checks (empty when nothing changed or nothing is left to check). -Run: Start-PostDeployCheck's
@@ -760,7 +760,7 @@ function New-AgentCheckIn {
         wired          = $(& $get $Network 'wired')
         os             = $Os
         userSignedIn   = $UserSignedIn
-        # A [Nullable[datetime]] parameter holds a plain date in PowerShell (no .Value): that was GWHZLG3's
+        # A [Nullable[datetime]] parameter holds a plain date in PowerShell (no .Value): that gave
         # "cannot call a method on a null-valued expression" at every start.
         bootTime       = $(if ($BootTime) { ([datetime]$BootTime).ToString('o') } else { '' })
         freeC          = $FreeC
@@ -819,7 +819,7 @@ function Get-AgentCheckIns {
         plus 30 s for a slow share: about 2 minutes at the 30-second default)
         and LastSeenText. One per computer name: the newest when a PC got a new serial (board swap).
         -Cache (a hashtable the caller keeps): a file whose size and time did not change since the last call is not
-        read again, so a console with hundreds of agents only reads the few that checked in (Patrick, 2026-12-01).
+        read again, so a console with hundreds of agents only reads the few that checked in.
     #>
     param([Parameter(Mandatory)][string]$StatusFolder, [datetime]$Now = (Get-Date), [hashtable]$Cache)
     $dir = Get-AgentFolder $StatusFolder
@@ -928,7 +928,7 @@ function Get-AgentRowView {
         Console, Computers tab: what the one Agent column shows for a PC, from its agent's check-in (the tab lists only
         PCs whose agent checks in). A reimage goes through the agent, so the column leads with it: "v1.35",
         "v1.30 updating", "v1.35, off". When it last checked in is in the
-        Last seen column (second cleanup, 2026-12-14) and in the tooltip.
+        Last seen column and in the tooltip.
     #>
     param($Agent, [string]$CurrentCode, [string]$KeyId)
     $version = Get-AgentVersionText -Agent $Agent -CurrentCode $CurrentCode
@@ -1009,7 +1009,7 @@ function Get-DomainComputersSid {
 function Resolve-LocalSharePath {
     <#
     .SYNOPSIS
-        \\IMAGER\imager\Status -> C:\imager\Status when the share is on this PC (its name, full name, localhost or
+        \\server\Deploy\Status -> D:\Deploy\Status when the share is on this PC (its name, full name, localhost or
         127.0.0.1), else $null. Shares: name -> local path (Get-SmbShare on Windows; tests pass a hashtable).
     #>
     param([Parameter(Mandatory)][string]$Unc, [hashtable]$Shares, [string[]]$ThisPC = @($env:COMPUTERNAME))
@@ -1165,7 +1165,7 @@ function Install-AgentOnRemotePC {
         param($Dir, $AclArgs)
         # An agent already running keeps its old code (one at a time): stop it, -Register starts the new one.
         # try: with no task yet schtasks writes "file not found" to stderr, and under ErrorAction Stop (the Local and
-        # Smb channels) PowerShell 5.1 makes that a terminating error (D2J14HL3: "Le fichier specifie est introuvable").
+        # Smb channels) PowerShell 5.1 makes that a terminating error (French Windows: "Le fichier specifie est introuvable").
         try { & schtasks.exe /End /TN 'ImagingTool\Agent' 2>&1 | Out-Null } catch { }
         New-Item -ItemType Directory -Path $Dir -Force | Out-Null
         # Administrators and SYSTEM only, before the scripts that run as SYSTEM go in.

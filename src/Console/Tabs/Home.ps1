@@ -1,4 +1,4 @@
-# Home tab of the admin console (2026-12-12 layout). Dot-sourced by ImagingConsole.ps1 at script scope, after the other
+# Home tab of the admin console. Dot-sourced by ImagingConsole.ps1 at script scope, after the other
 # tabs, so it uses $ui, $window, $script:root and their functions. It reads only the rows the other pages already
 # loaded (images, answer files, library, driver library, dashboard, plugged-in sticks): nothing here touches the disk
 # or the network by itself, so the page opens at once.

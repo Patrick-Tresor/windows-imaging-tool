@@ -1,6 +1,5 @@
-# The What happened window: what a log says went wrong, in plain words, instead of the log in Notepad (Patrick,
-# 2026-12-13: "make everything that needs a log show like a GUI version of the problem"). Every place that used to
-# open a log calls Show-LogReport: the Progress window's cards, the Images and Driver Library rows, the Dashboard,
+# The What happened window: what a log says went wrong, in plain words, instead of the log in Notepad. Every place
+# that used to open a log calls Show-LogReport: the Progress window's cards, the Images and Driver Library rows, the Dashboard,
 # the Capture wizard's disk check. Open full log stays in the window for the rare time every line is needed.
 # Dot-sourced by ImagingConsole.ps1; Get-LogProblems is in src\LogProblems.psm1.
 

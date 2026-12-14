@@ -65,7 +65,7 @@ function Test-ContentRoot {
 #region Images
 
 # An image is old when its last update (or its capture, when it was never updated) is more than this many days ago:
-# Microsoft ships a cumulative update every month (Patrick, 2026-12-01).
+# Microsoft ships a cumulative update every month.
 $script:ImageOldDays = 45
 
 function Get-ImageFreshness {
@@ -204,7 +204,7 @@ function Test-VirtualMachineModel {
 
 function Get-FolderFileCount {
     # Files under a folder that match -Pattern, at any depth. .NET enumeration: on a share it is several times faster
-    # than Get-ChildItem -Recurse, which made the Driver Library slow to open (2026-12-11 performance review).
+    # than Get-ChildItem -Recurse, which made the Driver Library slow to open.
     param([Parameter(Mandatory)][string]$Folder, [string]$Pattern = '*')
     try {
         $n = 0
@@ -219,7 +219,7 @@ function Get-FolderFileCount {
 function Get-DriverCatalogRows {
     # Flattens catalog entries into uniform rows for a grid, with a status column showing whether the folder is populated.
     # A virtual machine row with no folder (the Microsoft Corporation Virtual Machine row older content roots were
-    # created with) is not listed, so the next save drops it: a VM needs no pack (Patrick, 2026-12-05/06).
+    # created with) is not listed, so the next save drops it: a VM needs no pack.
     param([Parameter(Mandatory)][string]$ContentRoot, [switch]$DeferCount)
     $catalog = Get-DriverCatalog -ContentRoot $ContentRoot
     foreach ($e in $catalog.entries) {
@@ -807,7 +807,7 @@ function Get-ListFilterSource {
         collection (an ObservableCollection: rows added later, like a driver download's, show at once), else the
         matching rows. A row whose real object reports its own changes (INotifyPropertyChanged, such as the Driver
         Library's rows) goes in as that object, not wrapped in a PSObject: WPF never sees a wrapped row change, so a
-        download's progress didn't show in its row (Patrick, 2026-12-05).
+        download's progress didn't show in its row.
     #>
     param($Rows, [string]$Text)
     if (-not "$Text".Trim() -and $Rows -is [Collections.Specialized.INotifyCollectionChanged]) { return , $Rows }

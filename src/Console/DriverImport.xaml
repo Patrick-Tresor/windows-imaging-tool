@@ -3,7 +3,7 @@
         Title="Add a driver pack" Width="680" SizeToContent="Height" MinWidth="520" ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" FontSize="13" Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextBrush}">
   <!-- Driver Library tab, Add a pack...: from Dell, HP or Lenovo (searched online) or one you already have (a folder,
-       .cab or .zip). One window since 2026-12-06 (Patrick): the Find a model online box was on the page before. -->
+       .cab or .zip). -->
   <DockPanel>
     <Border DockPanel.Dock="Bottom" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,12">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">

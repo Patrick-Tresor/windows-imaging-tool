@@ -12,7 +12,7 @@
     -Here installs it on this PC instead, for a PC the console cannot reach (WinRM and the admin share blocked): the
     console keeps a copy of this script, the agent files and agent.json (where to check in, the console's public key)
     in <share>\Agent. On the PC, right-click \\server\share\Agent\Install-Agent.cmd and pick Run as administrator.
-    One installer for both (Patrick, 2026-12-06): the same Install-AgentOnRemotePC, over the local channel.
+    One installer for both: the same Install-AgentOnRemotePC, over the local channel.
 .EXAMPLE
     .\src\Install-RemoteAgent.ps1 -ContentRoot \\server\Deploy -StatusFolder \\server\Deploy\Status -Computers PC01,PC02
 .EXAMPLE

@@ -201,7 +201,7 @@ function Invoke-RunStage {
     $removed = @{}
     # Sysprep stops at the first Store app that is installed for a user but not provisioned (hr 0x80073cf2), often a
     # Windows app the Store updated on the reference. Each failed run names one: remove it for every user and run
-    # sysprep again. The 5521 (2026-11-23) had 40 Store-updated apps, hence the many rounds; each takes seconds.
+    # sysprep again. The 5521 had 40 Store-updated apps, hence the many rounds; each takes seconds.
     for ($round = 1; $round -le 80; $round++) {
         Write-Log "Running sysprep $($sysprepArgs -join ' ')$(if ($round -gt 1) { " (round $round)" })"
         $started = (Get-Date).AddSeconds(-1)
@@ -250,8 +250,8 @@ try {
         $created = & schtasks.exe /Create /TN $taskName /TR $run /SC ONSTART /DELAY 0000:30 /RU SYSTEM /RL HIGHEST /F 2>&1
         $ok = $LASTEXITCODE -eq 0
         if ($ok) {
-            # schtasks makes a task that only starts on AC power: a laptop on battery never ran it (2J14HL3 waited
-            # 35 minutes on the Dell logo, 2026-11-22). Allow it on battery, with no time limit.
+            # schtasks makes a task that only starts on AC power: a laptop on battery never ran it (one waited
+            # 35 minutes on the Dell logo). Allow it on battery, with no time limit.
             try {
                 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
                 Set-ScheduledTask -TaskPath '\ImagingTool\' -TaskName 'SysprepAtDeploy' -Settings $settings -ErrorAction Stop | Out-Null

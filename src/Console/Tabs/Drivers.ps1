@@ -13,7 +13,7 @@ function Update-Drivers {
             $script:drivers.Add($row)
         }
         # Models PCs were deployed with (or check in with) that have no pack: "Not in library" rows on top, before the
-        # downloads, so a download for one of them shows on its row (Patrick, 2026-12-06: no Unknown models panel).
+        # downloads, so a download for one of them shows on its row (no Unknown models panel).
         Add-UnknownModelRows
         Start-DriverCounts
     }
@@ -115,9 +115,9 @@ $window.Add_Closing({
 })
 # Newer driver packs: each time the Driver Library opens, the Dell, HP and Lenovo catalogs (read from the cache,
 # downloaded at most once a day) are checked in the background for packs newer than the downloaded ones in the
-# library. Their rows say "Newer pack: A12, 2026-11-02"; the tinted bar's Update downloads them (Patrick, 2026-11-30, 2026-12-06).
+# library. Their rows say "Newer pack: A12, 2026-11-02"; the tinted bar's Update downloads them.
 # The same check finds the pack of every row whose folder is missing or empty and downloads it by itself, each pack
-# at most once a day (Patrick, 2026-12-05: when the files are missing, look online and download them).
+# at most once a day (when the files are missing, look online and download them).
 $script:driverUpdates = @{}
 $script:driverUpdateCheck = $null
 $script:driverUpdateRoot = ''
@@ -182,7 +182,7 @@ function Get-PendingDriverUpdates {
 }
 
 function Show-DriverUpdateBanner {
-    # Above the library: which packs have a newer version, and an Update button for them all (Patrick, 2026-12-05).
+    # Above the library: which packs have a newer version, and an Update button for them all.
     $pending = @(Get-PendingDriverUpdates)
     if (-not $pending) { $ui.BdrDriverUpdates.Visibility = 'Collapsed'; return }
     $names = @($pending | ForEach-Object { "$(Format-DriverPackName $_.Pack) ($(@($_.Pack.Version, $_.Pack.Released | Where-Object { $_ }) -join ', '))" })

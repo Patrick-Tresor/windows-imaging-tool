@@ -1,5 +1,5 @@
 # Computers tab, part 2: reimage, the agent and the actions on a PC (right-click). Dot-sourced by ImagingConsole.ps1 right
-# after Tabs\Computers.ps1 (the list of PCs whose agent checks in), split from it 2026-12-06 (Patrick's list).
+# after Tabs\Computers.ps1 (the list of PCs whose agent checks in), split from it.
 
 function Start-NetworkBootBuild {
     # Builds the network boot image, then starts the reimage waiting in $script:pendingReimage. Reimage calls it when
@@ -47,12 +47,12 @@ function Start-PendingReimage {
     # root's key.
     $statusFolder = Get-DashboardFolder
     if ($statusFolder) { $runArgs += @('-StatusFolder', (ConvertTo-Arg $statusFolder), '-KeyRoot', (ConvertTo-Arg $script:root)) }
-    # Each PC is named by the answer file (e.g. its serial) and joins back into the OU it is in now (Patrick, 2026-11-30):
+    # Each PC is named by the answer file (e.g. its serial) and joins back into the OU it is in now:
     # Start-RemoteReimage.ps1 always does both.
     # A time picked in When: the agents keep the job until then (a time that passed while the agents were installed runs now).
     if ($p.StartAt -and $p.StartAt -gt (Get-Date)) { $runArgs += @('-StartAt', (ConvertTo-Arg $p.StartAt.ToString('o'))) }
     $job = Start-ConsoleJob -Name 'reimage' -ArgumentList $runArgs
-    # Each PC's Reimage column shows its part (RowProgress.ps1), not the Progress window (Patrick, 2026-11-27).
+    # Each PC's Reimage column shows its part (RowProgress.ps1), not the Progress window.
     $null = Start-RowJob -Job $job -Title "Reimaging $($rows.Count) PC(s) with $($p.Answer)$(if ($p.StartAt) { " at $(Format-ReimageStartTime $p.StartAt)" })" -Grid 'computers' -Column 'Reimage' -Keys @($rows | ForEach-Object Name) `
         -Noun 'reimage' -Owner $window -OnFinished { try { Show-ComputerRows } catch { } }
     if ($left) { Show-Error "No agent checked in for these PCs. Reimage skipped them. $($left -join ', ')" }
@@ -173,7 +173,7 @@ function Show-NamePrompt {
 }
 
 function Send-ComputerAgentJob {
-    # Computers tab right-click: Install an app..., Run a task..., Restart..., Rename... through the PC's agent (Patrick, 2026-12-01).
+    # Computers tab right-click: Install an app..., Run a task..., Restart..., Rename... through the PC's agent.
     param([ValidateSet('installapps', 'runtask', 'restart', 'rename')][string]$Action)
     if (-not (Test-RootReady)) { return }
     $row = $ui.GridComputers.SelectedItem
@@ -229,7 +229,7 @@ function Show-ComputerInstalledApps {
         -HasAgent:([bool]$row.HasAgent)
     if ($next -eq 'installapps') { Send-ComputerAgentJob -Action installapps }
 }
-# Double-click a PC (or right-click > Look up > Installed apps): its installed apps (Patrick, 2026-12-01).
+# Double-click a PC (or right-click > Look up > Installed apps): its installed apps.
 $ui.GridComputers.Add_MouseDoubleClick({
     param($s, $e)
     Invoke-Safely {
@@ -241,7 +241,7 @@ $ui.GridComputers.Add_MouseDoubleClick({
 
 function Show-PcDeployHistory {
     param([string]$Serial, [string]$Name)
-    # One deploy history window for a PC (Patrick, 2026-12-06): every deployment on the Dashboard and in History,
+    # One deploy history window for a PC: every deployment on the Dashboard and in History,
     # opened from the Computers tab (Look up > Deploy history) and from the Dashboard (right-click > Deploy history).
     if (-not (Test-ContentRoot $script:root)) { return }
     $deployments = Get-ConsoleDeploymentRows

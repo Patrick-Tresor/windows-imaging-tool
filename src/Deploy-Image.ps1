@@ -163,9 +163,9 @@ try {
         elseif (($answer.Mode -eq 'Unattended' -and -not $unstarted -and -not $needsPasswords) -or $job) {
             $deployPlan = & $preparePlan $answer
             if (@($deployPlan.SameLookingDisks).Count) {
-                # Disks that can't be told apart: no countdown, the operator picks the disk in the wizard (item 4,
-                # 2026-12-13). A reimage job too: it waits in the wizard, and the Dashboard and Computers tab say
-                # someone has to pick the disk at this PC, instead of the job failing (list after #289, item 3).
+                # Disks that can't be told apart: no countdown, the operator picks the disk in the wizard.
+                # A reimage job too: it waits in the wizard, and the Dashboard and Computers tab say
+                # someone has to pick the disk at this PC, instead of the job failing.
                 Write-DeployLog 'Disks that look the same: opening the wizard instead of the countdown, so the operator picks the disk' -Level WARN
                 if (-not $wizardNotice) { $wizardNotice = Format-SameLookingDisks -Disks @($deployPlan.SameLookingDisks) }
                 if ($job) { $waitStep = Get-SameLookingDisksWaitStep -Disks @($deployPlan.SameLookingDisks) }

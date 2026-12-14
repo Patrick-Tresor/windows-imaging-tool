@@ -3,14 +3,14 @@
 # second from the progress file the job writes (src\BuildSteps.psm1). Dot-sourced by ImagingConsole.ps1.
 # Not modal: the console stays usable, and closing the window leaves the work running.
 # Closing the window while work runs only hides it: Show progress in the console header brings it back
-# (Patrick, 2026-11-22: a closed progress window could not be opened again; then: one window, not one per reimage).
-# It has no owner (Patrick, 2026-11-23: the window stayed black in the taskbar and would not come up). An owned window
+# (a closed progress window could not be opened again; then: one window, not one per reimage).
+# It has no owner (the window stayed black in the taskbar and would not come up). An owned window
 # is placed from its owner (off screen when the console is minimized), hides and shows with it, and its taskbar
 # button can fail to bring it up. Its own window, centred on the screen and drawn in software, avoids all three.
 
 if (-not $script:ProgressWindows) { $script:ProgressWindows = New-Object Collections.ArrayList }
 # Jobs read the same way but shown somewhere else by their -OnUpdate (-NoWindow): driver pack downloads show in their
-# row of the Driver library (Patrick, 2026-11-27: show the download in the driver library, not in another window).
+# row of the Driver library (show the download in the driver library, not in another window).
 if (-not $script:WindowlessJobs) { $script:WindowlessJobs = New-Object Collections.ArrayList }
 
 # A C# row so each property change redraws only that bit: a busy bar keeps running while its time counts up.
@@ -69,7 +69,7 @@ function Start-ConsoleJob {
     # in %LOCALAPPDATA%\ImagingConsole\Logs\<Name>-<time>.log for Show-BuildProgress. -ArgumentList is the command
     # line, to which -ProgressFile and -LogPath are added, or a script block that gets both paths and returns it.
     # Returns Process, ProgressFile and LogPath.
-    # Always hidden, never -NoExit (Patrick, 2026-11-26: the network boot build left an 'Administrateur : Windows
+    # Always hidden, never -NoExit (the network boot build left an 'Administrateur : Windows
     # PowerShell' window open). The Progress window shows the steps and What happened reads the log for problems.
     param(
         [Parameter(Mandatory)][string]$Name,
@@ -145,7 +145,7 @@ function Show-BuildProgress {
         # Run once when it finishes (OK or failed), in the console: the driver download refreshes the library.
         [scriptblock]$OnFinished,
         # A job that worked takes its card off after this many seconds, and the window closes once no card is left
-        # (Patrick 2026-11-11 for downloads, 2026-11-23 for everything: it closes itself when done). A failed one
+        # (it closes itself when done). A failed one
         # stays, for its log. 0: stays until Remove.
         [int]$RemoveWhenDoneSeconds = 10,
         # No card in the Progress window, which does not open: -OnUpdate shows the job (it gets the job after each

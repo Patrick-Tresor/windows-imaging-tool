@@ -1,4 +1,4 @@
-# Part of ConsoleData.psm1 (split 2026-12-06, Patrick's list): the Deploy Settings page and the message when a deploy ends.
+# Part of ConsoleData.psm1: the Deploy Settings page and the message when a deploy ends.
 # Dot-sourced by ConsoleData.psm1 into its own scope, so its functions are exported with the rest and use its imports.
 
 #region Deploy settings page
@@ -30,7 +30,7 @@ function Get-DeploySettingsView {
         Mode              = if ($path) { 'Share' } else { 'Usb' }
         SharePath         = $path
         ShareUser         = & $get $share 'user'
-        # A password saved with another content root's key (the content root moved, 2026-12-07) can't be read here or
+        # A password saved with another content root's key (after the content root moved) can't be read here or
         # in WinPE, so it does not count as saved: the page asks for it again.
         PasswordSaved     = $pwState -eq 'Saved'
         PasswordOtherKey  = $pwState -eq 'OtherKey'

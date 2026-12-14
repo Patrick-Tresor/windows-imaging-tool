@@ -245,7 +245,7 @@
         </StackPanel>
       </ScrollViewer>
 
-      <!-- 8 Advanced: settings most templates leave empty (Patrick, 2026-12-06). -->
+      <!-- 8 Advanced: settings most templates leave empty. -->
       <ScrollViewer Visibility="{Binding IsSelected, ElementName=NavAdvanced, Converter={StaticResource BoolToVisibility}}" VerticalScrollBarVisibility="Auto">
         <StackPanel>
           <TextBlock Style="{StaticResource Title}" Text="Advanced"/>

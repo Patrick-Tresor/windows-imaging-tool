@@ -376,7 +376,7 @@ function Get-DiskLookalikes {
     <#
     .SYNOPSIS
         The other internal disks that can't be told from -Disk when it reports no ID and no serial number: same
-        model name, bus and size (2026-12-13 list, item 4). Empty when -Disk has an ID or a serial number. Two such
+        model name, bus and size. Empty when -Disk has an ID or a serial number. Two such
         disks can swap numbers between a restart and the next, so the tool never guesses: the operator picks.
     #>
     param([Parameter(Mandatory)]$Disk, [object[]]$Disks = @())
@@ -418,7 +418,7 @@ function Format-SameLookingDisks {
 
 function Get-SameLookingDisksWaitStep {
     # The deploy status step while a reimage job waits in the wizard for someone at the PC to pick one of the disks that
-    # look the same (list after #289, item 3). The Dashboard and Computers tab show it; the WinPE progress window
+    # look the same. The Dashboard and Computers tab show it; the WinPE progress window
     # treats every 'Waiting for the operator*' step alike (DeployProgress.psm1).
     param([Parameter(Mandatory)][object[]]$Disks)
     'Waiting for the operator: disks {0} look the same, pick the disk at this PC' -f ((@($Disks | Sort-Object Number | ForEach-Object Number)) -join ' and ')
@@ -604,7 +604,7 @@ function Show-DeployWizard {
     })
     $tools.add_Click({ $w = $script:wiz; $w.ToolsMenu.Show($w.Tools, 0, $w.Tools.Height) })
     $form.CancelButton = $cancel
-    # 2026-12-12 layout: the page sits on a white card on the warm window, the buttons on a footer band, and the
+    # Layout: the page sits on a white card on the warm window, the buttons on a footer band, and the
     # header says which step of how many this is. Update-DeployWizardLayout places them.
     $stepText = New-Object Windows.Forms.Label -Property @{ TextAlign = 'MiddleRight'; ForeColor = (Get-ThemeColor 'Muted') }
     $cardEdge = New-Object Windows.Forms.Panel -Property @{ BackColor = (Get-ThemeColor 'Line') }
@@ -721,7 +721,7 @@ function Show-DeployWizard {
         $w.OuLabel.Visible = $isDomain; $w.OuBox.Visible = $isDomain; $w.IsDomain = $isDomain
         $w.OuBox.Text = "$($a.OrganizationalUnit)"
         if ($w.Plan.PSObject.Properties['TargetDisks']) { $w.Disks = $w.Plan.TargetDisks }
-        # Disks that can't be told apart: none preselected, the operator picks (2026-12-13 list, item 4).
+        # Disks that can't be told apart: none preselected, the operator picks.
         $sameLooking = $w.Plan.PSObject.Properties['SameLookingDisks'] -and @($w.Plan.SameLookingDisks).Count
         Set-WizardDiskChoices -Wiz $w -Disks $w.Disks -Requested $a.DiskNumber -NoDefault:$sameLooking
         if (-not $w.Disks) { throw 'This PC has no internal disk that Windows can be installed on.' }

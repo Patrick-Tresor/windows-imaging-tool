@@ -338,7 +338,7 @@ function ConvertTo-DeploymentReportRows {
     <#
     .SYNOPSIS
         The Dashboard's Export: one flat row per deployment (Dashboard and History rows) for Excel, for an inventory
-        or an audit (Patrick, 2026-11-30). Newest first, dates as yyyy-MM-dd HH:mm.
+        or an audit. Newest first, dates as yyyy-MM-dd HH:mm.
     #>
     param([object[]]$Rows = @())
     $get = { param($r, $n) if ($r -and $r.PSObject.Properties[$n] -and $null -ne $r.$n) { $r.$n } else { '' } }
@@ -866,10 +866,10 @@ function Format-Duration($Span) {
 function Get-DeployNotifySettings {
     <#
     .SYNOPSIS
-        Where a PC sends one message when its deployment ends with a problem (Patrick, 2026-11-30: nobody has to watch
+        Where a PC sends one message when its deployment ends with a problem (nobody has to watch
         the Dashboard during a long deploy): deploy-settings.json "notify" = { teamsWebhook }, a Teams channel's
-        incoming webhook or Workflows "When a Teams webhook request is received" URL. Mail was removed 2026-12-12
-        (Patrick: fewer settings); older settings with mail fields send to Teams only. $null when no webhook is set.
+        incoming webhook or Workflows "When a Teams webhook request is received" URL. Mail was removed to keep fewer
+        settings; older settings with mail fields send to Teams only. $null when no webhook is set.
     #>
     param($Settings)
     $n = if ($Settings -and $Settings.PSObject.Properties['notify']) { $Settings.notify } else { $null }
@@ -932,7 +932,7 @@ function Send-DeployNotice {
 function Get-PcDeployHistory {
     <#
     .SYNOPSIS
-        Console, right-click a PC: every deployment of that PC, newest first, one line each (Patrick, 2026-12-01):
+        Console, right-click a PC: every deployment of that PC, newest first, one line each:
         "2026-11-30 14:02  Ready  Win11-Test, Win11-24H2 (42 min)". -Rows are Dashboard and History rows; a PC is matched
         by serial, or by name when its serial is not known.
     #>

@@ -1,4 +1,4 @@
-# Part of ConsoleData.psm1 (split 2026-12-06, Patrick's list): image versions and image updates.
+# Part of ConsoleData.psm1: image versions and image updates.
 # Dot-sourced by ConsoleData.psm1 into its own scope, so its functions are exported with the rest and use its imports.
 
 #region Image versions
@@ -157,7 +157,7 @@ function Get-ImageInstalledKBs {
     <#
     .SYNOPSIS
         The KBs an earlier update job installed in every one of the given editions of this image (from its
-        <image>.updates.json), so the next job does not download and add them again (Patrick, 2026-12-13: it
+        <image>.updates.json), so the next job does not download and add them again (it
         downloaded KB5143899 again for an image that already had it). Empty when the image has no history.
     #>
     param([Parameter(Mandatory)][string]$ImagePath, [int[]]$Index = @(), [AllowEmptyCollection()][object[]]$History)

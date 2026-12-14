@@ -98,7 +98,7 @@ function Read-AnswerFile {
         UILanguage           = Get-XmlText $d 'regional/uiLanguage'
         UILanguageFallback   = Get-XmlText $d 'regional/uiLanguageFallback'
         UserLocale           = Get-XmlText $d 'regional/userLocale'
-        # Languages added to Windows at deploy from LanguagePacks\<tag> (Get-LanguagePackPlan; Patrick, 2026-12-01).
+        # Languages added to Windows at deploy from LanguagePacks\<tag> (Get-LanguagePackPlan).
         LanguagePacks        = @(ConvertTo-LanguageList (Get-XmlText $d 'regional/languagePacks'))
         NamingMode           = $(switch (Get-XmlText $d 'identification/naming/@mode' 'WMI') { 'Custom' { 'Custom' } 'Prompt' { 'Prompt' } default { 'WMI' } })
         WmiQuery             = Get-XmlText $d 'identification/naming/wmiQuery' 'SELECT SerialNumber FROM Win32_BIOS'
@@ -789,7 +789,7 @@ function Join-ContentPath {
 
 function Get-TemplateFolder {
     # The folder of a content root, stick or share that holds the templates (<name>.xml): Templates, or AnswerFiles
-    # on content made before the folder was renamed (2026-12-13) and not moved yet: an old stick, a share or
+    # on content made before the folder was renamed and not moved yet: an old stick, a share or
     # content root the console has not opened since. Templates when neither is there.
     param([Parameter(Mandatory)][string]$Root)
     $dir = [IO.Path]::Combine($Root, 'Templates')
@@ -835,7 +835,7 @@ function Move-LegacyTemplateFolder {
 function Get-AnswerFileNames {
     # The templates in <content root>\Templates (Get-TemplateFolder), by name without .xml, sorted: the console's
     # lists, the media build and the deploy in WinPE. Callers wrap the call in @(): a lone name then stays a one-item
-    # array, and its [0] is the whole name, not its first letter ("Answer file W not found", 2026-11-20). Not ,$names:
+    # array, and its [0] is the whole name, not its first letter ("Answer file W not found"). Not ,$names:
     # @() around that gives ONE item holding every name, so with two templates the deploy took both as one name.
     # -Required (the deploy): none is an error that says how to fix it, instead of PowerShell's "Cannot find path"
     # (old USB sticks were built without the folder).

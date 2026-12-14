@@ -148,7 +148,7 @@ try {
         }
     }
     # A KB an earlier update job installed in every selected edition is not downloaded or added again
-    # (Patrick, 2026-12-13: the 4 GB KB5143899 was downloaded again for an image that already had it).
+    # (the 4 GB KB5143899 was downloaded again for an image that already had it).
     # The history is read once, before the image file is replaced, so the record written after the swap keeps it.
     $priorHistory = @(Get-ImageServicingHistory -ImagePath $image.FullName)
     $have = @(if (-not $Reinstall) { Get-ImageInstalledKBs -ImagePath $image.FullName -Index @($indices.ImageIndex) -History $priorHistory })
@@ -181,8 +181,7 @@ try {
             $latest = Get-SavedCumulativeUpdate -Build $build -Folder $cache
             if (-not $latest) { $latest = Get-SavedCumulativeUpdate -Build $build -Folder $updatesDir }
             if ($latest -and $latest.Kb -in $have) { $alreadyHas = $latest; $latest = $null }
-            # Never "up to date" from cached info alone: a newer update may be out that the catalog could not show
-            # (2026-12-13 list, item 7).
+            # Never "up to date" from cached info alone: a newer update may be out that the catalog could not show.
             $fallback = if ($alreadyHas) { "Catalog unreachable, used cached info: the image has $($alreadyHas.Kb), the last one downloaded ($($alreadyHas.Saved)). A newer update may exist." }
                         elseif ($latest) { "Catalog unreachable, used cached info: $($latest.Kb) from $($latest.Saved)." } elseif ($PackagePath) { 'Catalog unreachable: using manual packages only.' }
             Write-DeployLog "Microsoft Update Catalog: $catalogError $fallback" -Level WARN
@@ -226,7 +225,7 @@ try {
     }
     if (-not @($PackagePath | Where-Object { $_ }).Count) {
         # Nothing left to add: the image is left as it is, with no new version and no history entry. Only the catalog
-        # itself can say the image is up to date; with cached info the log and the card say so (2026-12-13 list, item 7).
+        # itself can say the image is up to date; with cached info the log and the card say so.
         $checked = $LatestUpdate -and $fromCatalog
         $why = if (-not $LatestUpdate) { 'Selected packages already installed' } elseif ($checked) { 'Image already up to date' } else { 'Catalog unreachable, used cached info' }
         foreach ($step in 'copy', 'update', 'export', 'save') { Complete-BuildStep $step -State skipped -Detail $why }
@@ -308,12 +307,12 @@ try {
     Start-BuildStep 'update'
     $done = 0
     # Each edition: mount, one DISM run per package, the cleanup, the save. The bar moves after each, and the detail
-    # says which (Patrick, 2026-12-12: show that it is doing something).
+    # says which (show that it is doing something).
     $phases = 2 + $packages.Count + $(if ($Cleanup) { 1 } else { 0 })
     $edition = { param($t) if ($targets.Count -gt 1) { "Edition $($done + 1) of $($targets.Count): $($t.ImageName)" } else { "$($t.ImageName)" } }
     $phase = { param($t, [double]$k, [string]$what) Set-BuildStepProgress 'update' -Percent (100 * ($done + $k / $phases) / $targets.Count) -Detail "$(& $edition $t) - $what" }
-    # Each DISM run: its own percentage moves the bar and shows in the detail while it works (Patrick, 2026-12-13:
-    # "make it live"), read every 2 s from what DISM prints.
+    # Each DISM run: its own percentage moves the bar and shows in the detail while it works, read every 2 s from
+    # what DISM prints.
     $live = {
         param($t, [int]$k, [string]$what, [string[]]$dismArgs, [switch]$NoThrow)
         & $phase $t $k $what

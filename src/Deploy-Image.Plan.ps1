@@ -56,7 +56,7 @@ function Get-ContentDiskNumber([string]$Root, [switch]$Verify) {
 
 function Assert-ImageFile([string]$Path, [int]$Index) {
     # The image opens as a WIM/ESD, holds the edition and is not cut short or damaged (Test-ImageFile: header,
-    # resources, sampled chunk checksums), before anything is erased (2026-12-13 list, item 9). Checked once per
+    # resources, sampled chunk checksums), before anything is erased. Checked once per
     # file version: the wizard's Next and the final check before diskpart reuse the result unless the file changed.
     $file = [IO.FileInfo]::new($Path)
     $key = "$Path|$Index|$(if ($file.Exists) { "$($file.Length)|$($file.LastWriteTimeUtc.Ticks)" })"
@@ -93,7 +93,7 @@ function Assert-JoinAccount($Answer) {
 function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
     # Everything that must be found before the disk is wiped. The wizard calls this each time an answer file is picked,
     # so a problem (missing image, no disk, a wrong join password) shows there.
-    # No Windows 11 hardware check: Windows is installed on any PC (Patrick, 2026-11-22).
+    # No Windows 11 hardware check: Windows is installed on any PC.
     # Passwords not on the media were typed on the wizard's Passwords page; Get-DeploySecret says which one is missing.
     $imagePath = Resolve-ContentPath $Root $Answer.ImageFile
     if ($Answer.ImageVersion) {
@@ -133,7 +133,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
     $Answer.DiskNumber = $target.Disk.Number
     $script:DiskNotes[$Answer.Name] = $target.Reason
     # Two or more internal disks with no ID or serial and the same model, bus and size can't be told apart: never
-    # guess, the operator picks in the wizard (2026-12-13 list, item 4). Assert-DeployTarget refuses an unpicked one.
+    # guess, the operator picks in the wizard. Assert-DeployTarget refuses an unpicked one.
     $lookalikes = @(Get-DiskLookalikes -Disk $target.Disk -Disks @($target.Choices))
     $sameLooking = @(if ($lookalikes) { @($target.Disk) + $lookalikes | Sort-Object Number })
     if ($sameLooking -and $script:DiskNotes["$($Answer.Name)|same"] -ne "$($sameLooking.Number)") {
@@ -142,7 +142,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
     }
 
     # Hardware check before anything is erased: the disk must hold the image; little memory or room only warns.
-    # No TPM or other Windows 11 check (Patrick, 2026-11-22).
+    # No TPM or other Windows 11 check.
     if ($null -eq $script:RamBytes) { $script:RamBytes = try { [int64](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory } catch { [int64]0 } }
     $sizeKey = "$imagePath|$($Answer.ImageIndex)"
     if (-not $script:ImageSizes.ContainsKey($sizeKey)) {
@@ -221,7 +221,7 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
     }
     $disk = $current[0]
     # Some RAID/VMD volumes report neither an ID nor a serial number: the model name, bus and size then tell it from
-    # another disk (Test-SameDisk, 2026-12-13 review).
+    # another disk (Test-SameDisk).
     if (Test-SameDisk -Expected $expected -Current $disk) {
         throw "Disk $number changed or its identity could not be verified. Nothing was erased."
     }
@@ -245,7 +245,7 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
 
 function Assert-EraseTargets([object[]]$Disks, [string]$Root) {
     # Erase this PC: the same final check as a deploy (Assert-DeployTarget), right before diskpart clean all, on every
-    # disk the operator confirmed (2026-12-13 list, item 5). Each one must still be there at its number, internal, not
+    # disk the operator confirmed. Each one must still be there at its number, internal, not
     # the disk holding the stick or share content, and the same disk (Test-SameDisk: ID and serial, or model, with bus
     # and size). Anything else stops the erase with nothing erased.
     $confirmed = @($Disks | Where-Object { $_ })

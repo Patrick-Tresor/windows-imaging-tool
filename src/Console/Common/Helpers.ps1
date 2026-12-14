@@ -58,7 +58,7 @@ function Set-ListFilter {
     Update-EmptyColumns $Grid
 }
 
-# Columns that hide while no row has anything in them (2026-12-13 cleanup: an empty Status or Reimage column only
+# Columns that hide while no row has anything in them (an empty Status or Reimage column only
 # took room). Grid name -> column headers; the columns hidden this way now, so only those come back.
 $script:EmptyColumnRules = @{}
 $script:EmptyHidden = @{}

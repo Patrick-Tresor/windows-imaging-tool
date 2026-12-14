@@ -117,7 +117,7 @@ using System.Threading;
 namespace ImagingTool {
     // Copies a list of files, one after the other, on one background thread with CopyFileEx and no flags: the
     // buffered copy that File Explorer, Copy-Item and File.Copy use. PowerShell polls Done for the progress bar.
-    // History on Patrick's Kingston stick: CopyFileEx unbuffered (COPY_FILE_NO_BUFFERING, robocopy /J style) gave
+    // Measured on one USB stick: CopyFileEx unbuffered (COPY_FILE_NO_BUFFERING, robocopy /J style) gave
     // 3 MB/s, a chunked FileStream copy 6-7 MB/s, Explorer about 40 MB/s. Thousands of small driver files go in one
     // list, so PowerShell does no work (thread, paths, polling) per file. A file of FlushFrom bytes or more is
     // flushed to the stick at its end, so 100% means written.
@@ -393,7 +393,7 @@ function Copy-MediaContent {
 # Folders the build manages on the DEPLOY partition. An update deletes files in them that the new content no
 # longer has (an old image, a driver pack left off, password files from a stick built before they were left off).
 # Logs (copied from WinPE) and anything else on the stick are never touched.
-# AnswerFiles: the templates' folder before it was renamed Templates (2026-12-13); an update empties it on old sticks.
+# AnswerFiles: the templates' folder before it was renamed Templates; an update empties it on old sticks.
 $script:ManagedFolders = 'Templates', 'AnswerFiles', 'Images', 'Drivers', 'Applications', 'Tasks', 'Tools', 'config'
 
 function Get-MediaUpdatePlan {

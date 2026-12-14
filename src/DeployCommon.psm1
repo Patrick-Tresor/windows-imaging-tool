@@ -254,8 +254,8 @@ function Get-HardwareIdentity {
     }
     if ($maker -eq 'Lenovo') {
         # Lenovo's SystemSKU is a long text (LENOVO_MT_20FR_BU_Think_FM_ThinkPad X1 Yoga 1st), not an ID driver
-        # catalogs use: the machine type is the Lenovo ID. Kept as a SKU it became a second catalog row (Patrick,
-        # 2026-11-23: three Lenovo rows for one model).
+        # catalogs use: the machine type is the Lenovo ID. Kept as a SKU it became a second catalog row (three
+        # Lenovo rows for one model).
         $sku = $null
     }
     if ($maker -eq 'HP' -and $sku) {
@@ -369,7 +369,7 @@ function Get-WinPEDriverPlan {
 
 # Drivers never put into WinPE. AMD RAID (rcbottom = boot-start bottom filter, rcraid, rccfg; in HP's and Dell's
 # WinPE packs): with it in boot.wim the boot manager stopped on "rcbottom.sys 0xc0000098" before WinPE started, on
-# HP and Dell PCs alike (reimage, 2026-12-07), also with one version only. A PC with its disk in AMD RAID mode is
+# HP and Dell PCs alike (reimage), also with one version only. A PC with its disk in AMD RAID mode is
 # not supported in WinPE; set the disk to AHCI/NVMe in the BIOS.
 $script:WinPEExcludedInfs = @('rcbottom.inf', 'rcraid.inf', 'rccfg.inf')
 
@@ -647,10 +647,10 @@ function Find-UnstartedDeployment {
 function Get-DeployHardwareCheck {
     <#
     .SYNOPSIS
-        Before anything is erased (Patrick, 2026-12-01): Stop when the target disk can't hold the image (its applied
+        Before anything is erased: Stop when the target disk can't hold the image (its applied
         size, the boot and recovery partitions and room for Windows to start), Warnings when the disk leaves little
         room or the PC has less than 4 GB of memory. A size that is 0 or unknown is not checked. No TPM or other
-        Windows 11 check: Windows goes on any PC (Patrick, 2026-11-22).
+        Windows 11 check: Windows goes on any PC.
     #>
     param([int64]$DiskBytes, [int64]$ImageBytes, [int64]$RamBytes)
     $gb = { param([int64]$b) '{0:N0} GB' -f [Math]::Ceiling($b / 1GB) }
@@ -693,7 +693,7 @@ function Get-ImageAppliedSize {
 function Test-ImageFile {
     <#
     .SYNOPSIS
-        Checks a .wim or .esd before a disk is erased for it (2026-12-13 list, item 9), in a few seconds whatever its size:
+        Checks a .wim or .esd before a disk is erased for it, in a few seconds whatever its size:
         the WIM header (MSWIM, one part, enough editions for -Index), every resource it names (lookup table, XML,
         boot metadata, integrity table) inside the file, so a copy cut short is caught, and, when the image has an
         integrity table (captures and exports here use /CheckIntegrity), the SHA-1 of its first, middle and last chunk
@@ -911,7 +911,7 @@ function Find-ContentRoot {
 
     Write-DeployLog "Waiting for network to reach $($settings.share.path)"
     Invoke-Native -FilePath 'wpeutil.exe' -ArgumentList @('WaitForNetwork')
-    # WaitForNetwork returns at once even with no cable (GWHZLG3, on Wi-Fi in Windows: "System error 53" 20 s later).
+    # WaitForNetwork returns at once even with no cable (a laptop on Wi-Fi in Windows: "System error 53" 20 s later).
     $net = Wait-DeployNetwork
     Write-DeployLog "Network: $($net.Text)"
     if (-not $net.Ok) { throw ($(if ($networkStick) { 'This stick loads the images from the network. ' }) + (Get-NoNetworkMessage -Adapters $net.Adapters)) }
@@ -1075,7 +1075,7 @@ function Mount-NetworkShare {
     $out = @()
     # Continue, not the caller's Stop: with Stop, Windows PowerShell 5.1 turns net use's first stderr line ("System error
     # 53 has occurred.") into an exception of its own, without NetUseCode, so Connect-DeployShare gave up at once
-    # instead of retrying and trying the server's full name and IP (HP Pavilion 5CD5486G4X, 2026-12-04).
+    # instead of retrying and trying the server's full name and IP (seen on an HP Pavilion).
     $ErrorActionPreference = 'Continue'
     if ($User -and -not $Password) { & net.exe @netArgs }   # leave the console attached so the prompt shows
     else { $out = @(& net.exe @netArgs 2>&1) }
@@ -1223,7 +1223,7 @@ function Get-EraseScript {
 function Invoke-DiskErase {
     <#
     .SYNOPSIS
-        WinPE's Erase this PC (Patrick, 2026-11-30: before a PC is given away or recycled): every internal disk in
+        WinPE's Erase this PC (before a PC is given away or recycled): every internal disk in
         -Disks, one after the other, with diskpart clean all. -OnProgress { param($Index, $Disk, $Elapsed) } every
         few seconds; -Runner { param($ScriptPath) } runs diskpart and returns its exit code (tests pass a stand-in).
         Returns one row per disk: Number, Model, Serial, SizeGB, Bus, Started, Finished, Result ('Erased' or the error).
