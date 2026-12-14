@@ -12,9 +12,10 @@ function Get-ShareAccount {
     $v
 }
 
-function Get-ShareCredential {
+function Get-ConsoleShareCredential {
     # The Deploy Settings account with the password saved there, never asked; $null (the account the console runs
-    # as) when Deploy Settings has no account. Reinstall agent uses it.
+    # as) when Deploy Settings has no account. Reinstall agent uses it. (Get-ShareCredential in DeployCommon is the
+    # deploy's own: it reads the password from the media.)
     $share = Get-ShareAccount
     if (-not $share) { return $null }
     $pw = Get-SharePassword -ContentRoot $script:root

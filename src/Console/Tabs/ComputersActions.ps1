@@ -74,7 +74,7 @@ function Start-AgentInstall {
     Save-JsonFile -Path $targetsFile -InputObject @($Rows | ForEach-Object { [ordered]@{ name = $_.Name; address = $_.Address; ou = '' } })
     $runArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', (ConvertTo-Arg "$srcDir\Install-RemoteAgent.ps1"),
         '-ContentRoot', (ConvertTo-Arg $script:root), '-StatusFolder', (ConvertTo-Arg $statusFolder), '-TargetsFile', (ConvertTo-Arg $targetsFile))
-    $cred = Get-ShareCredential
+    $cred = Get-ConsoleShareCredential
     if ($cred) {
         $credFile = Join-Path $env:TEMP "agent-$stamp-$tag-cred.xml"
         $cred | Export-Clixml -Path $credFile
