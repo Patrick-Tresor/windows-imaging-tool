@@ -122,7 +122,11 @@ Assert-Equal ($code -match 'Show-DriverImportDialog -Owner \$window') $true 'Imp
 Assert-Equal ($rowSrc -match 'if \(\$Item\.Items\)' -and $rowSrc -match 'Add-RowMenuItem -Menu \$Menu -Item \$c -Parent \$m') $true 'right-click menus can have submenus'
 Assert-Equal ($code -match "Header = 'On the PC'; When = \`$computerHasAgent" -and $code -match "Header = 'Look up'; Items = @\(") $true 'computers: agent jobs under On the PC, lookups under Look up'
 Assert-Equal ($rowSrc -match 'function Add-ColumnChooser' -and $rowSrc -match 'hiddenColumns') $true 'a column chooser keeps hidden columns in console.json'
-Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridImages -Key 'images' -DefaultHidden 'Editions \(index: name\)'") $true 'images: Editions starts hidden'
+Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridImages -Key 'imageList' -DefaultHidden 'Editions'") $true 'images: Editions starts hidden'
+# Short Images list headers (third cleanup, 2026-12-14): a header never wraps, so a long one held room for a 1-digit value.
+Assert-Equal (@('Size (GB)', 'Earlier versions', 'Last updated', 'Editions (index: name)' | Where-Object { $xamlText.Contains("Header=`"$_`"") }).Count) 0 'images: short list headers (Size, Versions, Updated, Editions)'
+# The right details panels and the Dashboard's checks end after their content instead of filling the page.
+Assert-Equal ([bool]((Get-Content -Raw -LiteralPath (Join-Path $console 'Styles.xaml')) -match '(?s)x:Key="DetailsPanel".{0,400}?Property="VerticalAlignment" Value="Top"')) $true 'details panels end after their content'
 Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridDrivers -Key 'drivers' -DefaultHidden 'Model pattern'") $true 'drivers: Model pattern starts hidden'
 Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridComputers -Key 'ad'") $true 'computers: right-click a column header to hide or show columns'
 foreach ($f in 'Show-DeployPreview', 'Show-PcDeployHistory') {

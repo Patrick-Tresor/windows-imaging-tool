@@ -17,10 +17,10 @@ top bar). **Change...** picks another one and applies at once, without **Save** 
 
 One card for the server, the account and the wired network:
 
-- **Share**: the content root on your server, left empty for USB sticks only. The Computers tab and the
+- **Content share**: the content root on your server, left empty for USB sticks only. The Computers tab and the
   network boot image need it; with a share, every PC, USB ones too, reports to its `Status` folder for the
   Dashboard.
-- **Account** and **Password**: the account WinPE signs in with (Reinstall agent on the Computers tab uses it
+- **Account** (**User name** and **Password**): the account WinPE signs in with (Reinstall agent on the Computers tab uses it
   too): type its password in the console (saved encrypted in `deploy-settings.json`, like the templates'
   passwords, no password file) and click **Test connection** to check the sign-in and that the Dashboard's
   `Status` folder can be written.

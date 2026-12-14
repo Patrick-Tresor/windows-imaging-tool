@@ -3,12 +3,13 @@
 [Back to the README](../../README.md)
 
 Each card shows an image's size, Windows release, editions and the templates that use it.
-Select **Compact list** to see more images at once. Right-click in either view to
+Select **Compact list** to see more images at once, one row each (Name, Windows, Used by, Size, Versions,
+Updated; right-click a header to show Editions). Right-click in either view to
 [update an image](#updating-an-image), compare or restore [earlier versions](#image-versions-and-rollback),
 or open the job log with **What happened**. Double-click an idle image for **Versions...**.
 
-**Last updated** shows the last time at least one package was installed, along with the KBs
-installed then. Until that happens the card uses **Captured** when the date is known.
+The update date (**Updated** in the compact list) shows the last time at least one package was installed;
+point at it for the KBs installed then. Until that happens the card uses **Captured** when the date is known.
 The date turns orange after 45 days. An attempt that installed nothing appears separately
 in **Update image...** and leaves that date unchanged.
 

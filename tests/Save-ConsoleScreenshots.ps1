@@ -37,22 +37,22 @@ $c['GridLibrary'].ItemsSource = @(
     [pscustomobject]@{ Name = '7-Zip'; Kind = 'Application'; Runs = 'First boot'; Detail = 'Downloads from 7-zip.org'; For = 'All PCs'; UsedBy = 'Windows 11 Finance'; Status = 'Ready' }
     [pscustomobject]@{ Name = 'Set power plan'; Kind = 'Task'; Runs = 'First boot'; Detail = 'set_power_config.ps1'; For = 'Laptops'; UsedBy = 'Windows 11 Lab'; Status = 'Ready (no detection)' })
 $c['GridAnswers'].ItemsSource = @(
-    [pscustomobject]@{ Name = 'Windows 11 Finance'; Mode = 'Domain'; Image = 'Win11-24H2-Base.wim'; Apps = 4; Joins = 'corp.local/Finance'; Status = 'Ready' }
-    [pscustomobject]@{ Name = 'Windows 11 Lab'; Mode = 'Workgroup'; Image = 'Win11-24H2-Base.wim'; Apps = 2; Joins = 'LAB'; Status = 'Ready' })
+    [pscustomobject]@{ Name = 'Windows 11 Finance'; Mode = 'Unattended'; Image = 'Win11-24H2-Base.wim'; Apps = 4; Joins = 'corp.local'; Status = 'Ready' }
+    [pscustomobject]@{ Name = 'Windows 11 Lab'; Mode = 'Interactive'; Image = 'Win11-24H2-Base.wim'; Apps = 2; Joins = 'Workgroup LAB'; Status = 'Ready' })
 $c['GridComputers'].ItemsSource = @(
-    [pscustomobject]@{ Name = 'GWHZLG3'; IpAddress = '10.10.64.51'; OUPath = 'corp.local/Workstations/Finance'; OperatingSystem = 'Windows 11 Enterprise'; LastSeenText = '2 min ago'
+    [pscustomobject]@{ Name = 'GWHZLG3'; IpAddress = '10.10.64.51'; OUPath = 'Workstations/Finance'; OperatingSystem = 'Windows 11 Enterprise'; LastSeenText = '2 min ago'
         Agent = 'v1.71'; AgentDetail = ''; Health = 'OK, battery 92%'; HealthWarn = $false; Reimage = ''; Model = 'Dell Latitude 5521' }
-    [pscustomobject]@{ Name = 'DPF5VT945'; IpAddress = '10.10.64.77'; OUPath = 'corp.local/Workstations/Lab'; OperatingSystem = 'Windows 10 Pro'; LastSeenText = 'Yesterday 16:40'
+    [pscustomobject]@{ Name = 'DPF5VT945'; IpAddress = '10.10.64.77'; OUPath = 'Workstations/Lab'; OperatingSystem = 'Windows 10 Pro'; LastSeenText = 'Yesterday 16:40'
         Agent = 'v1.71, off'; AgentDetail = ''; Health = 'C: 6 GB free, updates behind'; HealthWarn = $true; Reimage = ''; Model = 'HP EliteBook 840 G8' })
 $c['GridDash'].ItemsSource = @(
-    [pscustomobject]@{ ComputerName = 'GWHZLG3'; Model = 'Latitude 5521'; IpAddress = '10.10.64.51'; LastSeenText = '1 min ago'; State = 'Running'; Percent = 40; ProgressValue = [double]40; StatusText = 'Applying the image'; StatusTip = ''; Result = ''; ResultText = ''; ResultState = ''; Started = [datetime]'2026-12-04 10:00'; Duration = '12 min' }
-    [pscustomobject]@{ ComputerName = 'ELB-017'; Model = 'EliteBook 840 G9'; IpAddress = '10.10.64.78'; LastSeenText = '3 min ago'; State = 'Not ready'; Percent = 100; StatusText = 'Not ready'; Result = 'Not ready: VPN client failed'; ResultState = 'NotReady'; Started = [datetime]'2026-12-04 09:10'; Duration = '36 min' }
-    [pscustomobject]@{ ComputerName = 'T14-0042'; Model = 'ThinkPad T14 Gen 6'; IpAddress = '10.10.64.90'; LastSeenText = '20 min ago'; State = 'Succeeded'; Percent = 100; StatusText = 'Succeeded'; StatusTip = ''; Result = 'Ready'; ResultText = ''; ResultState = 'Ready'; Started = [datetime]'2026-12-04 08:40'; Duration = '41 min' })
+    [pscustomobject]@{ ComputerName = 'GWHZLG3'; Model = 'Dell Latitude 5521'; IpAddress = '10.10.64.51'; LastSeenText = '1 min ago'; State = 'Running'; Percent = 40; ProgressValue = [double]40; StatusText = 'Applying the image'; StatusTip = ''; Result = ''; ResultText = ''; ResultState = ''; Started = [datetime]'2026-12-04 10:00'; Duration = '12 min' }
+    [pscustomobject]@{ ComputerName = 'ELB-017'; Model = 'HP EliteBook 840 G9'; IpAddress = '10.10.64.78'; LastSeenText = '3 min ago'; State = 'Not ready'; Percent = 100; StatusText = 'Not ready'; Result = 'Not ready: VPN client failed'; ResultState = 'NotReady'; Started = [datetime]'2026-12-04 09:10'; Duration = '36 min' }
+    [pscustomobject]@{ ComputerName = 'T14-0042'; Model = 'Lenovo ThinkPad T14 Gen 6'; IpAddress = '10.10.64.90'; LastSeenText = '20 min ago'; State = 'Succeeded'; Percent = 100; StatusText = 'Succeeded'; StatusTip = ''; Result = 'Ready'; ResultText = ''; ResultState = 'Ready'; Started = [datetime]'2026-12-04 08:40'; Duration = '41 min' })
 $counts = @{ All = 3; Running = 1; Succeeded = 1; Warning = 0; Attention = 1; History = 24 }
 foreach ($tile in $c['LstDashStatus'].Items) { [Windows.Automation.AutomationProperties]::SetItemStatus($tile, [string]$counts[[string]$tile.Tag]) }
 $c['TxtDashRefresh'].Text = 'Updated 10:12:34'
 $c['GridDash'].SelectedIndex = 1
-$c['TxtDashVerdict'].Text = 'ELB-017 (EliteBook 840 G9) - Not ready: VPN client failed'
+$c['TxtDashVerdict'].Text = 'ELB-017 (HP EliteBook 840 G9) - Not ready: VPN client failed'
 $c['TxtDashInfo'].Text = 'Template Windows 11 Finance    Checked 2026-12-04 09:46'
 $c['PnlDashDetails'].Visibility = 'Visible'
 $c['DashDetailsSplitter'].Visibility = 'Visible'
@@ -69,6 +69,7 @@ $c['LstDashChecks'].ItemsSource = @(
 $c['CmbUsb'].ItemsSource = @([pscustomobject]@{ Label = 'Disk 2: Kingston DataTraveler 3.0 (57.7 GB)' }); $c['CmbUsb'].SelectedIndex = 0
 $c['LstMediaAnswers'].ItemsSource = @([pscustomobject]@{ Label = 'Windows 11 Finance (Win11-24H2-Base.wim)' }, [pscustomobject]@{ Label = 'Windows 11 Lab (Win11-24H2-Base.wim)' })
 $c['LstMediaPacks'].ItemsSource = @([pscustomobject]@{ Label = 'Dell Latitude 5521' }, [pscustomobject]@{ Label = 'Lenovo ThinkPad T14 Gen 6' })
+$c['TxtMediaPacks'].Text = '0 of 2 packs, 0.0 GB'   # as Update-MediaPackTotal writes it
 # The ADK is installed: its bar stays hidden (it shows only when something is missing).
 $c['TxtUsbMode'].Text = 'Disk 2 will be erased'
 $c['TxtUsbMode'].Foreground = $win.FindResource('WarningBrush')
@@ -132,10 +133,10 @@ $c['LstHomeDeployCounts'].ItemsSource = @(
     [pscustomobject]@{ Label = 'Succeeded'; Count = '14'; Tone = 'Success' }
     [pscustomobject]@{ Label = 'Attention'; Count = '1'; Tone = 'Error' })
 $c['LstHomeDeploys'].ItemsSource = @(
-    [pscustomobject]@{ Name = 'GWHZLG3'; Detail = 'Latitude 5521 - Applying the image'; StateText = '40%'; Tone = 'Accent'; Running = $true; Percent = [double]40 }
-    [pscustomobject]@{ Name = 'ELB-017'; Detail = 'EliteBook 840 G9 - Not ready: VPN client failed'; StateText = 'Not ready'; Tone = 'Error'; Running = $false; Percent = [double]0 }
-    [pscustomobject]@{ Name = 'T14-0042'; Detail = 'ThinkPad T14 Gen 6 - 41 min'; StateText = 'Ready'; Tone = 'Success'; Running = $false; Percent = [double]0 }
-    [pscustomobject]@{ Name = 'OPT-7010'; Detail = 'OptiPlex 7010 - 38 min'; StateText = 'Ready'; Tone = 'Success'; Running = $false; Percent = [double]0 })
+    [pscustomobject]@{ Name = 'GWHZLG3'; Detail = 'Dell Latitude 5521 - Applying the image'; StateText = '40%'; Tone = 'Accent'; Running = $true; Percent = [double]40 }
+    [pscustomobject]@{ Name = 'ELB-017'; Detail = 'HP EliteBook 840 G9 - Not ready: VPN client failed'; StateText = 'Not ready'; Tone = 'Error'; Running = $false; Percent = [double]0 }
+    [pscustomobject]@{ Name = 'T14-0042'; Detail = 'Lenovo ThinkPad T14 Gen 6 - 41 min'; StateText = 'Ready'; Tone = 'Success'; Running = $false; Percent = [double]0 }
+    [pscustomobject]@{ Name = 'OPT-7010'; Detail = 'Dell OptiPlex 7010 - 38 min'; StateText = 'Ready'; Tone = 'Success'; Running = $false; Percent = [double]0 })
 $c['TxtHomeNoDeploys'].Visibility = 'Collapsed'
 
 $win.Show()
@@ -242,7 +243,9 @@ try {
     $hw = [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5521'; Serial = 'GWHZLG3'; Sku = '0A67' }
     $disk = [pscustomobject]@{ Number = 0; FriendlyName = 'NVMe PC SN730 512GB'; Size = 512GB; BusType = 'NVMe' }
     [void](Show-DeployWizard -Hardware $hw -AnswerFiles @('Windows 11 Finance', 'Windows 11 Lab') -Default 'Windows 11 Finance' -Disks @($disk) `
-        -ReadAnswer { param($Name) throw 'preview' } -PreparePlan { param($Answer) })
+        -ReadAnswer { param($Name) [pscustomobject]@{ ImageFile = 'Win11-24H2-Base.wim'; ImageIndex = 1; NamingMode = 'WMI'; Prefix = ''; Membership = 'Domain'; Domain = 'corp.local'
+            Applications = @('7-Zip', 'Chrome', 'Teams', 'VPN client'); Tasks = @('Set power plan'); UILanguage = 'fr-CA'; TimeZone = 'Eastern Standard Time'; Shutdown = $false; Reboot = $true } } `
+        -PreparePlan { param($Answer) })
     $timer.Dispose()
 } catch { $global:shotErrors.Add("98-WinPE-wizard.png: $($_.Exception.Message)") }
 
