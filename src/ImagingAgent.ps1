@@ -78,8 +78,7 @@ catch { Write-Log "Could not read ${configPath}: $($_.Exception.Message). The ag
 $statusFolder = "$($config.statusFolder)"
 $keys = @($config.publicKeys | Where-Object { $_ })
 $installId = if ($config.PSObject.Properties['installId']) { "$($config.installId)" }
-# Seconds between check-ins. An agent.json from before (checkInMinutes, 5) is not read: an agent the console
-# updates checks in every 30 s from then on, so the console shows it close to real time.
+# Seconds between check-ins (30 by default), so the console shows the PC close to real time.
 $every = if ($config.PSObject.Properties['checkInSeconds'] -and $config.checkInSeconds) { [Math]::Max(10, [int]$config.checkInSeconds) } else { 30 }
 
 # This install's id: new after every deploy, so a job signed for this PC before it was reimaged is never taken.
@@ -100,12 +99,12 @@ function Get-Identity {
     $prod = Get-CimInstance Win32_ComputerSystemProduct -ErrorAction SilentlyContinue
     # PEFirmwareType is only there in WinPE: in Windows the loader it started from says it (winload.efi = UEFI).
     # Reading PEFirmwareType alone made GWHZLG3 (UEFI) report legacy BIOS and refuse the reimage.
-    $fw = 'Unknown'; $from = ''
+    $fw = 'Unknown'
     $bcd = "$(& bcdedit.exe /enum '{current}' 2>$null)"
-    if ($bcd -match 'winload\.efi') { $fw = 'UEFI'; $from = 'bcdedit' } elseif ($bcd -match 'winload\.exe') { $fw = 'Legacy'; $from = 'bcdedit' }
-    else { try { $null = Confirm-SecureBootUEFI -ErrorAction Stop; $fw = 'UEFI'; $from = 'secureboot' } catch { } }
+    if ($bcd -match 'winload\.efi') { $fw = 'UEFI' } elseif ($bcd -match 'winload\.exe') { $fw = 'Legacy' }
+    else { try { $null = Confirm-SecureBootUEFI -ErrorAction Stop; $fw = 'UEFI' } catch { } }
     [pscustomobject]@{ serial = "$($bios.SerialNumber)".Trim(); uuid = "$($prod.UUID)".Trim(); maker = "$($cs.Manufacturer)".Trim(); model = "$($cs.Model)".Trim()
-        firmware = $fw; firmwareFrom = $from; domain = "$($cs.Domain)"; partOfDomain = [bool]$cs.PartOfDomain; user = "$($cs.UserName)" }
+        firmware = $fw; domain = "$($cs.Domain)"; partOfDomain = [bool]$cs.PartOfDomain; user = "$($cs.UserName)" }
 }
 
 function Get-Network {

@@ -101,11 +101,11 @@ the share, written as the computer account, like first boot's status.
   version and **Last seen** when it last checked in (point at Agent for the details), and the IP column the agent's address. The Dashboard's **Last seen** column shows the same for each
   deployment, and a line above its list names the agents that have not checked
   in for over a day (up to two weeks): those PCs are off or their agent stopped.
-- **Updates**: the **Agent** column on the Computers tab says **updating** or
-  **old** after the version when the agent is not the console's. While the Computers tab or the Dashboard is open, the
+- **Updates**: the **Agent** column on the Computers tab says **updating**
+  after the version when the agent is not the console's. While the Computers tab or the Dashboard is open, the
   console sends each online agent whose code differs from its own the new agent
   as a signed update job; the agent checks the files, puts them in place and
-  starts again. An agent from before updates (old) needs **Reinstall agent** once.
+  starts again.
 - **Failed apps**: an hour after first boot, then hourly (up to 3 tries), the
   agent installs again the applications that failed at first boot.
 - **Install an app, run a task, restart, rename**: right-click a PC whose agent is checking in, **On the PC**. **Install an app...**

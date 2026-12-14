@@ -750,7 +750,6 @@ function New-AgentCheckIn {
         maker          = "$(& $get $Identity 'maker')"
         model          = "$(& $get $Identity 'model')"
         firmware       = "$(& $get $Identity 'firmware')"
-        firmwareFrom   = "$(& $get $Identity 'firmwareFrom')"
         account        = $Account
         accountSid     = $AccountSid
         # The OU the PC's computer account is in (Get-AgentComputerOU): a reimage joins it back there.
@@ -776,8 +775,6 @@ function New-AgentCheckIn {
         # The console keys it takes jobs from (Get-AgentKeyId): the console sees a PC that would refuse its jobs.
         keyIds         = @($KeyIds | Where-Object { $_ })
         installId      = $InstallId
-        # Minutes too, rounded up: a console from before checkInSeconds reads only that.
-        checkInMinutes = [int][Math]::Max(1, [Math]::Ceiling($CheckInSeconds / 60))
         checkInSeconds = $CheckInSeconds
         lastSeen       = $Now.ToUniversalTime().ToString('o')
         job            = $Job
@@ -833,16 +830,10 @@ function Get-AgentCheckIns {
         $seen = ConvertFrom-AgentTime $r.lastSeen
         if (-not $seen) { continue }
         $seen = $seen.ToLocalTime()
-        # An agent from before checkInSeconds checks in every checkInMinutes.
-        # A check-in with a broken interval is skipped, so it can't hide every other PC's row.
+        # A check-in with a missing or broken interval is skipped, so it can't hide every other PC's row.
         $interval = 0
-        if ($r.checkInSeconds) {
-            if (-not [int]::TryParse("$($r.checkInSeconds)", [ref]$interval)) { continue }
-            $every = [Math]::Max(10, $interval)
-        } elseif ($r.checkInMinutes) {
-            if (-not [int]::TryParse("$($r.checkInMinutes)", [ref]$interval)) { continue }
-            $every = 60 * [Math]::Max(1, $interval)
-        } else { $every = 300 }
+        if (-not [int]::TryParse("$($r.checkInSeconds)", [ref]$interval)) { continue }
+        $every = [Math]::Max(10, $interval)
         $r | Add-Member -NotePropertyName LastSeen -NotePropertyValue $seen -Force
         $r | Add-Member -NotePropertyName ReceivedAt -NotePropertyValue $entry.File.LastWriteTimeUtc -Force
         $r | Add-Member -NotePropertyName CheckInSeconds -NotePropertyValue $every -Force
@@ -915,8 +906,7 @@ function Format-AgentLastSeen {
 function ConvertTo-AgentTargetInfo {
     # A check-in as the preflight record Test-RemoteTarget checks before reimaging.
     param([Parameter(Mandatory)]$CheckIn)
-    # An agent from before firmwareFrom read PEFirmwareType, which Windows does not have: it said Legacy on UEFI PCs.
-    $fw = if ($CheckIn.PSObject.Properties['firmwareFrom'] -and "$($CheckIn.firmwareFrom)") { "$($CheckIn.firmware)" } else { 'Unknown' }
+    $fw = if ("$($CheckIn.firmware)") { "$($CheckIn.firmware)" } else { 'Unknown' }
     [pscustomobject]@{
         ComputerName = "$($CheckIn.computerName)"; Firmware = $fw; Serial = "$($CheckIn.serial)"
         FreeC = if ($CheckIn.freeC) { [int64]$CheckIn.freeC } else { $null }
@@ -937,7 +927,7 @@ function Get-AgentRowView {
     .SYNOPSIS
         Console, Computers tab: what the one Agent column shows for a PC, from its agent's check-in (the tab lists only
         PCs whose agent checks in). A reimage goes through the agent, so the column leads with it: "v1.35",
-        "v1.30 updating", "v1.20 old" (needs Reinstall agent once), "v1.35, off". When it last checked in is in the
+        "v1.30 updating", "v1.35, off". When it last checked in is in the
         Last seen column (second cleanup, 2026-12-14) and in the tooltip.
     #>
     param($Agent, [string]$CurrentCode, [string]$KeyId)
@@ -946,7 +936,7 @@ function Get-AgentRowView {
     $detail = @()
     if ($Agent) {
         $v = if ($Agent.PSObject.Properties['agentVersion'] -and $Agent.agentVersion) { "$($Agent.agentVersion)" -replace '\s*\(.*\)$' } else { 'Agent' }
-        if ($wrongKey) { $v += ' other key' } elseif ($version.Text -eq 'Updating') { $v += ' updating' } elseif ($version.Text -eq 'Old') { $v += ' old' }
+        if ($wrongKey) { $v += ' other key' } elseif ($version.Text -eq 'Updating') { $v += ' updating' }
         $seen = "$($Agent.LastSeenText)"
         if ($seen -notmatch '^\d') { $seen = $seen.Substring(0, 1).ToLowerInvariant() + $seen.Substring(1) }
         $text = if ($Agent.Online) { $v } else { "$v, off" }
@@ -969,28 +959,26 @@ function Get-AgentVersionText {
     <#
     .SYNOPSIS
         Console, Computers tab's Agent column: is a PC's agent the console's (agentCode = Get-AgentCodeHash of
-        the console's src folder)? { Text, Detail }. An old agent that knows update jobs gets the new one by itself
-        (Select-AgentsToUpdate); one from before them needs Reinstall agent once.
+        the console's src folder)? { Text, Detail }. Another agent gets the console's by itself (Select-AgentsToUpdate).
     #>
     param($Agent, [string]$CurrentCode)
     if (-not $Agent) { return [pscustomobject]@{ Text = ''; Detail = $null } }
     $code = if ($Agent.PSObject.Properties['agentCode']) { "$($Agent.agentCode)" } else { '' }
     $from = if ($Agent.PSObject.Properties['agentVersion'] -and $Agent.agentVersion) { " (tool version $($Agent.agentVersion))" } else { '' }
-    if (-not $code) { return [pscustomobject]@{ Text = 'Old'; Detail = "This agent is from before automatic updates$from. Select the PC and click Reinstall agent once; after that the console updates it by itself." } }
     if (-not $CurrentCode -or $code -eq $CurrentCode) { return [pscustomobject]@{ Text = 'Up to date'; Detail = "Agent $code$from" } }
     $job = if ($Agent.PSObject.Properties['job'] -and $Agent.job -and "$($Agent.job.action)" -eq 'update') { " Last update: $($Agent.job.state)$(if ($Agent.job.message) { " ($($Agent.job.message))" })." } else { '' }
-    [pscustomobject]@{ Text = 'Updating'; Detail = "Agent $code, the console has $CurrentCode. The console sends it the new agent while it is on.$job" }
+    [pscustomobject]@{ Text = 'Updating'; Detail = "Agent $(if ($code) { $code } else { 'without a code' }), the console has $CurrentCode. The console sends it the new agent while it is on.$job" }
 }
 
 function Select-AgentsToUpdate {
     <#
     .SYNOPSIS
-        Console: the online agents whose code is not the console's and that know update jobs (they report agentCode),
-        not sent the console's code yet (-Sent: serial -> code, kept by the console while it runs).
+        Console: the online agents whose code is not the console's, not sent the console's code yet (-Sent: serial ->
+        code, kept by the console while it runs).
     #>
     param([object[]]$CheckIns = @(), [Parameter(Mandatory)][string]$CurrentCode, [hashtable]$Sent = @{})
     @($CheckIns | Where-Object {
-        $_ -and $_.Online -and $_.PSObject.Properties['agentCode'] -and "$($_.agentCode)" -and "$($_.agentCode)" -ne $CurrentCode -and
+        $_ -and $_.Online -and "$($_.agentCode)" -ne $CurrentCode -and
         $_.agentId -and $Sent["$($_.serial)"] -ne $CurrentCode
     })
 }
