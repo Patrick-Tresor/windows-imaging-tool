@@ -54,7 +54,24 @@ function Set-ListFilter {
     # Shows the rows of one grid that contain its filter box's text; the full list stays in the $script:rows* variable.
     param([Parameter(Mandatory)]$Grid, [Parameter(Mandatory)][AllowEmptyCollection()]$Rows, $Box)
     $text = if ($Box) { "$($Box.Text)" } else { '' }
-    $Grid.ItemsSource = Get-ListFilterSource -Rows $Rows -Text $text
+    $source = Get-ListFilterSource -Rows $Rows -Text $text
+    if (-not [object]::ReferenceEquals($Grid.ItemsSource, $source)) {
+        # WPF clears the sort and header arrows when a refresh replaces ItemsSource.
+        $sorts = @($Grid.Items.SortDescriptions)
+        $Grid.ItemsSource = $source
+        if ($sorts.Count -and $Grid.Items.CanSort) {
+            $defer = $Grid.Items.DeferRefresh()
+            try {
+                $Grid.Items.SortDescriptions.Clear()
+                foreach ($sort in $sorts) {
+                    $Grid.Items.SortDescriptions.Add($sort)
+                    foreach ($column in $Grid.Columns) {
+                        if ((Get-ColumnValuePath $column) -eq $sort.PropertyName) { $column.SortDirection = $sort.Direction }
+                    }
+                }
+            } finally { $defer.Dispose() }
+        }
+    }
     Update-EmptyColumns $Grid
 }
 

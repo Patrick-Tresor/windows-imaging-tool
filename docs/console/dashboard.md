@@ -2,36 +2,44 @@
 
 [Back to the README](../../README.md)
 
-Every PC being deployed, live: computer name, model, IP,
-when it was last heard from, one **Status** column (the current step and a progress bar while it runs,
-then the result in its colour: Ready in green, Not ready or Failed in red), start time and duration. The selected PC's details (one line per application,
-task and check) show underneath, with **What happened** next to its name. Right-click a PC for **Deploy history**
-(every deployment of that PC, the same window as on the Computers tab), **Open in Computers**, and **Remove from the Dashboard** (or the Delete key). An entry
-that does not apply to that PC is greyed out. At the end, the **Status**
-column says whether the PC is ready (see [Deployment states](#deployment-states)). Refreshes every 10 seconds while it is open.
-**Current** shows all live records. Select **Deploying**, **Succeeded**, **Warnings**, or **Needs attention** to narrow the list. Use **Filter deployments** to search within the selected view.
-Esc in the search box clears it (as on every tab). **Status folder** opens the status location in File Explorer. **History**
-lists the final log of each deployment cleared from the Dashboard; capture and
-image update logs open from an image's right-click **What happened** on the Images tab.
-**Export CSV** saves every deployment, on the Dashboard and in History, to a CSV file that opens in
-Excel (computer, serial, model, state, result, template, image, driver pack, date, duration,
-addresses, tool version, log), for an inventory or an audit.
+The Dashboard refreshes every 10 seconds while open. **Status** shows the current step and progress
+during deployment, then the result. Select a PC to see its template, last check and individual results
+below the list. Select **What happened** to review the log and troubleshooting guidance.
 
-### Deployment states
+## Finding a deployment
 
-Each PC writes `Status\<serial>.json` (and a live copy of its log) at every step:
-checking the template, partitioning, applying the image (with DISM's
-percentage, updated every 15 seconds), drivers, settings, applications, boot
-files. The console reads the folder and shows (the window refreshes every 10 seconds):
+- **Current** shows every deployment still on the dashboard. Select **Deploying**, **Succeeded**,
+  **Warnings** or **Needs attention** to narrow the list. **Needs attention** includes failed,
+  stalled and not ready deployments.
+- **History** shows final logs for deployments removed from the dashboard. The **Computer** column
+  uses the serial number when a name is unavailable. To review a capture or
+  image update, right-click the image on **Images** and choose **What happened**.
+- Use **Filter deployments** in the header to search the selected view. Press **Esc** to clear the
+  search. Click a column heading to sort the list. The order survives automatic refreshes.
+
+## Actions
+
+Right-click a PC to open **Deploy history**, **Open in Computers** or **Remove from the Dashboard**.
+The Delete key also removes a record from the dashboard. Its final log stays in **History** when available.
+
+**Status folder** opens the reporting folder in File Explorer. **Export CSV** includes current and
+historical deployments, even when the list is filtered. The file includes computer and network details,
+deployment state and result, template, image, driver pack, dates, duration, tool version and log.
+
+## Deployment states
+
+Each PC updates `Status\<serial>.json` and a live copy of its log as it works. During image application,
+DISM progress is reported every 15 seconds.
 
 | State | Meaning |
 |---|---|
-| Running | Deploying now. |
-| Succeeded | Finished. |
-| Warning | Finished, but something needs a look: no driver pack matched, an application failed, or a post-deploy check did not pass. |
-| Failed | Stopped with an error; the error and the log are shown underneath. |
+| Running | Deployment is in progress. |
+| Succeeded | The PC finished deployment and passed its checks. |
+| Warning | Deployment finished with a warning, such as a missing driver pack. |
+| Not ready | Deployment finished but a required check failed. Select the PC to review the results. |
+| Failed | Deployment stopped with an error. |
 | Cancelled | The operator cancelled at the prompt. |
-| Stalled | Running, but nothing heard for 45 minutes: powered off, network lost, hung, or (at first boot) unable to reach the share. |
+| Stalled | The PC stopped reporting for 45 minutes. Check power, networking and access to the share. |
 
 At the end of first boot each PC gets one **Result**: Ready, Ready with warnings,
 Not ready or Failed, with one line each for the image, drivers (pack, drivers
@@ -55,7 +63,7 @@ deployments report to its `Status` folder too (WinPE maps it as `R:` with the
 share account), falling back to the stick's `Status` folder when the share can't
 be reached; the console reads the stick's records when it is plugged in.
 
-#### Post-deploy checks
+## Post-deploy checks
 
 At the end of first boot, after the applications and First boot tasks, the PC
 checks itself and reports each result to the dashboard (the **Checks** column,

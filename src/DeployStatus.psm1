@@ -365,14 +365,17 @@ function ConvertTo-DeploymentReportRows {
 
 function Get-DeploymentSummary {
     param([object[]]$Rows = @())
-    $count = { param($s) @($Rows | Where-Object State -in $s).Count }
-    [pscustomobject]@{
-        Total     = @($Rows).Count
-        Running   = & $count @('Running')
-        Succeeded = & $count @('Succeeded')
-        Warning   = & $count @('Warning')
-        Failed    = & $count @('Failed', 'Stalled', 'Not ready')
+    $summary = [pscustomobject]@{ Total = 0; Running = 0; Succeeded = 0; Warning = 0; Failed = 0 }
+    foreach ($row in $Rows) {
+        $summary.Total++
+        switch ($row.State) {
+            'Running'   { $summary.Running++ }
+            'Succeeded' { $summary.Succeeded++ }
+            'Warning'   { $summary.Warning++ }
+            { $_ -in 'Failed', 'Stalled', 'Not ready' } { $summary.Failed++ }
+        }
     }
+    $summary
 }
 
 function Remove-DeploymentStatus {

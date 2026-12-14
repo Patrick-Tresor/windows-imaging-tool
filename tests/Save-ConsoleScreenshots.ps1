@@ -43,10 +43,16 @@ $c['GridComputers'].ItemsSource = @(
         Agent = 'v1.71'; AgentDetail = ''; Health = 'OK, battery 92%'; HealthWarn = $false; Reimage = ''; Model = 'Dell Latitude 5521' }
     [pscustomobject]@{ Name = 'DPF5VT945'; IpAddress = '10.10.64.77'; OUPath = 'Workstations/Lab'; OperatingSystem = 'Win 10 Pro'; OperatingSystemDetail = 'Microsoft Windows 10 Pro 10.0.19045'; LastSeenText = 'Yesterday 16:40'
         Agent = 'v1.71, off'; AgentDetail = ''; Health = 'C: 6 GB free, updates behind'; HealthWarn = $true; Reimage = ''; Model = 'HP EliteBook 840 G8' })
-$c['GridDash'].ItemsSource = @(
-    [pscustomobject]@{ ComputerName = 'GWHZLG3'; Model = 'Dell Latitude 5521'; IpAddress = '10.10.64.51'; LastSeenText = '1 min ago'; State = 'Running'; Percent = 40; ProgressValue = [double]40; StatusText = 'Applying the image'; StatusTip = ''; Result = ''; ResultText = ''; ResultState = ''; Started = [datetime]'2026-12-04 10:00'; Duration = '12 min' }
-    [pscustomobject]@{ ComputerName = 'ELB-017'; Model = 'HP EliteBook 840 G9'; IpAddress = '10.10.64.78'; LastSeenText = '3 min ago'; State = 'Not ready'; Percent = 100; StatusText = 'Not ready'; Result = 'Not ready: VPN client failed'; ResultState = 'NotReady'; Started = [datetime]'2026-12-04 09:10'; Duration = '36 min' }
-    [pscustomobject]@{ ComputerName = 'T14-0042'; Model = 'Lenovo ThinkPad T14 Gen 6'; IpAddress = '10.10.64.90'; LastSeenText = '20 min ago'; State = 'Succeeded'; Percent = 100; StatusText = 'Succeeded'; StatusTip = ''; Result = 'Ready'; ResultText = ''; ResultState = 'Ready'; Started = [datetime]'2026-12-04 08:40'; Duration = '41 min' })
+Import-Module (Join-Path $console 'ConsoleData.psm1') -DisableNameChecking
+$deployments = @(
+    [pscustomobject]@{ ComputerName = 'GWHZLG3'; Model = 'Dell Latitude 5521'; IpAddress = '10.10.64.51'; State = 'Running'; Percent = 40; Step = 'Applying the image'; Result = ''; ResultText = ''; ResultState = ''; Started = [datetime]'2026-12-04 10:00'; Duration = '12 min' }
+    [pscustomobject]@{ ComputerName = 'ELB-017'; Model = 'HP EliteBook 840 G9'; IpAddress = '10.10.64.78'; State = 'Not ready'; Percent = 100; Result = 'Not ready: VPN client failed'; ResultState = 'NotReady'; Started = [datetime]'2026-12-04 09:10'; Duration = '36 min' }
+    [pscustomobject]@{ ComputerName = 'T14-0042'; Model = 'Lenovo ThinkPad T14 Gen 6'; IpAddress = '10.10.64.90'; State = 'Succeeded'; Percent = 100; Result = 'Ready'; ResultText = ''; ResultState = 'Ready'; Started = [datetime]'2026-12-04 08:40'; Duration = '41 min' })
+Set-DashboardRowDisplay -Rows $deployments
+$deployments[0].LastSeenText = '1 min ago'
+$deployments[1].LastSeenText = '3 min ago'
+$deployments[2].LastSeenText = '20 min ago'
+$c['GridDash'].ItemsSource = $deployments
 $counts = @{ All = 3; Running = 1; Succeeded = 1; Warning = 0; Attention = 1; History = 24 }
 foreach ($tile in $c['LstDashStatus'].Items) { [Windows.Automation.AutomationProperties]::SetItemStatus($tile, [string]$counts[[string]$tile.Tag]) }
 $c['TxtDashRefresh'].Text = 'Updated 10:12:34'

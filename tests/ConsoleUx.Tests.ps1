@@ -239,11 +239,27 @@ Assert-Equal ($homeSrc -match "'Success' 'Settings' 'settings'") $false 'home: t
 Assert-Equal ($homeSrc -match 'Get-StaleStickMessage .* -Short') $true 'home: the USB stick tile uses the short stale-stick text'
 $homeAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $console 'Tabs/Home.ps1'), [ref]$null, [ref]$null)
 . ([scriptblock]::Create($homeAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-HomeDeployRows' }, $true).Extent.Text))
-$homeRows = @(Get-HomeDeployRows @(
+Import-Module (Join-Path $console 'ConsoleData.psm1') -DisableNameChecking
+$deployments = @(
     [pscustomobject]@{ ComputerName = 'A'; Model = 'HP EliteBook 840 G9'; State = 'Not ready'; Result = 'Not ready: VPN client failed'; Duration = '36 min'; Updated = [datetime]'2026-12-04 10:00' }
     [pscustomobject]@{ ComputerName = 'B'; Model = 'Dell OptiPlex 7010'; State = 'Succeeded'; Result = 'Ready'; Duration = '38 min'; Updated = [datetime]'2026-12-04 09:00' }
     [pscustomobject]@{ ComputerName = 'C'; Model = 'Lenovo ThinkPad T14'; State = 'Failed'; Result = 'Deployment failed: no disk found'; Duration = '4 min'; Updated = [datetime]'2026-12-04 08:00' }
-    [pscustomobject]@{ ComputerName = 'D'; Model = 'Dell Latitude 5521'; State = 'Running'; Step = 'Applying the image'; Percent = 40; Result = 'Still deploying'; Updated = [datetime]'2026-12-04 11:00' }))
+    [pscustomobject]@{ ComputerName = 'D'; Model = 'Dell Latitude 5521'; State = 'Running'; Step = 'Applying the image'; Percent = 40; Result = 'Still deploying'; Updated = [datetime]'2026-12-04 11:00' })
+Set-DashboardRowDisplay -Rows $deployments
+$homeRows = @(Get-HomeDeployRows $deployments)
+Assert-Equal ($homeRows.Tone -join '|') 'Accent|Error|Success|Error' 'Home uses the same status colors as the Dashboard'
 Assert-Equal (@($homeRows | ForEach-Object Detail) -join '|') 'Dell Latitude 5521 - Applying the image|HP EliteBook 840 G9 - VPN client failed|Dell OptiPlex 7010 - 38 min|Lenovo ThinkPad T14 - no disk found' 'home: latest deployments say what happened, not the state again'
 Assert-Equal (@($homeRows | ForEach-Object StateText) -join '|') '40%|Not ready|Ready|Failed' 'home: the state stays in the tag'
+Import-Module (Join-Path $repo 'src/DeployStatus.psm1') -DisableNameChecking
+. ([scriptblock]::Create($homeSrc.Substring(0, $homeSrc.IndexOf('function Update-Home'))))
+$script:root = 'fixture'
+$script:dashLocation = @{ Root = $script:root; Share = '' }
+$script:rowsImages = @([pscustomobject]@{ Name = 'Windows' })
+$script:rowsAnswers = @([pscustomobject]@{ Name = 'Staff'; Status = 'Ready' })
+foreach ($status in 'Checking...', 'Check failed', 'No .inf files', 'Missing folder', '2 drivers') {
+    $script:drivers = @([pscustomobject]@{ Status = $status })
+    $state = Get-HomeState
+    Assert-Equal ($state.Next.Go -eq 'media') ($status -eq '2 drivers') "Home readiness reflects driver status $status"
+    Assert-Equal ($state.Summary -match 'ready for') ($status -eq '2 drivers') "Home summary agrees for $status"
+}
 Complete-Tests 'All console page tests passed.'

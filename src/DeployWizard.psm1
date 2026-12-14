@@ -21,11 +21,11 @@ function Get-DeployWizardStepIndexes {
 # Colours of the WinPE windows: the same palette as the admin console (src\Console\Styles.xaml).
 $script:ThemeColors = @{
     Accent = '#0E6B5C'; AccentHover = '#0B5A4D'; AccentPressed = '#084638'; AccentOff = '#9CC9BE'; AccentSoft = '#E1EFEA'
-    Text = '#1C1D1F'; Muted = '#65676B'; Line = '#E3E1DA'; ControlBorder = '#CCC9C0'
-    Hover = '#F3F2EE'; Pressed = '#E7E5DE'; Subtle = '#F8F7F3'; Track = '#E3E1DA'
+    Text = '#19252D'; Muted = '#586773'; Line = '#DAE2E6'; ControlBorder = '#BECBD1'
+    Hover = '#ECF1F3'; Pressed = '#E1E9ED'; Subtle = '#F7F9FA'; Track = '#DAE2E6'
     Sidebar = '#191B1D'; SidebarSelected = '#2D3136'; SidebarText = '#FFFFFF'; SidebarDone = '#A3A5A9'; SidebarTodo = '#8A8D92'
-    Good = '#1E7A3C'; Warning = '#A4580A'; Bad = '#B42318'
-    Window = '#F2F1EC'; SidebarAccent = '#4CC2A8'
+    Good = '#196C38'; Warning = '#914D09'; Bad = '#B42318'
+    Window = '#F3F6F7'; SidebarAccent = '#4CC2A8'
 }
 
 function Get-ThemeColor {

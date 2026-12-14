@@ -315,12 +315,7 @@ function Start-ComputerReimage {
         }
         if (-not $started) { $script:pendingReimage = $null; return }
     }
-    if ($noAgent -or $rebuild) {
-        $what = if ($noAgent -and $rebuild) { "Installing the agent on $($noAgent.Count) PC(s) and building the network boot image" }
-            elseif ($noAgent) { "Installing the agent on $($noAgent.Count) PC(s)" } else { 'Building the network boot image' }
-
-        return
-    }
+    if ($noAgent -or $rebuild) { return }
     Start-PendingReimage
 }
 $script:reimageLastAnswer = ''

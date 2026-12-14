@@ -77,7 +77,7 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
         Agent = 'v1.35 updating'; AgentDetail = ''; Reimage = 'Waiting for the PC to restart into WinPE'; Model = 'Dell Latitude 5521'
     })
     $ui.Controls['GridDash'].ItemsSource = @([pscustomobject]@{
-        ComputerName = 'GWHZLG3'; Model = 'Latitude 5521'; Serial = 'GWHZLG3'; IpAddress = '10.10.64.51'; LastSeenText = '1 min ago'
+        ComputerLabel = 'GWHZLG3'; Tone = 'Accent'; Model = 'Latitude 5521'; Serial = 'GWHZLG3'; IpAddress = '10.10.64.51'; LastSeenText = '1 min ago'
         AnswerFile = 'Windows 11 Finance'; State = 'Running'; Percent = 40; ProgressValue = [double]40; Step = 'Applying the image'; StatusText = 'Applying the image'; StatusTip = 'Running: Applying the image (40 %)'; Result = ''; ResultText = ''
         ResultState = ''; Started = [datetime]'2026-11-25 10:00'; Duration = '12 min'
     })
@@ -215,6 +215,17 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
         Assert-Equal "$handlerError" '' 'many rows: the resize handlers run without an error'
         Assert-Equal (@($Error | Where-Object { "$_" -match 'GridFit|pipeline element|apply' }).Count) 0 "many rows: no GridFit error recorded ($(@($Error)[0]))"
         Assert-Equal ([int]$sv.ScrollableWidth) 0 'many rows: the columns shrink to the narrower room, no sideways scrolling'
+
+        Import-Module (Join-Path $console 'ConsoleData.psm1') -DisableNameChecking
+        . (Join-Path $console 'Common/Helpers.ps1')
+        $grid = $ui.Controls.GridComputers
+        $grid.Items.SortDescriptions.Add([ComponentModel.SortDescription]::new('Name', 'Descending'))
+        $pcs = @([pscustomobject]@{Name = 'PC1'}, [pscustomobject]@{Name = 'PC2'})
+        Set-ListFilter -Grid $grid -Rows $pcs -Box @{ Text = 'no matches' }
+        Set-ListFilter -Grid $grid -Rows $pcs -Box @{ Text = '' }
+        Assert-Equal $grid.Items[0].Name 'PC2' 'clearing an empty search preserves the chosen order'
+        $nameColumn = $grid.Columns | Where-Object { (Get-ColumnValuePath $_) -eq 'Name' } | Select-Object -First 1
+        Assert-Equal "$($nameColumn.SortDirection)" 'Descending' 'the header still shows the sort direction'
     } finally {
         $win.Close()
     }
