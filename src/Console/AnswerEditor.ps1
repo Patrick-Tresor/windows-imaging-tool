@@ -35,7 +35,7 @@ function Show-AnswerEditor {
     $e.CmbTimeZone.ItemsSource = @([TimeZoneInfo]::GetSystemTimeZones() | ForEach-Object Id)
     $cultures = @([Globalization.CultureInfo]::GetCultures('SpecificCultures') | Sort-Object Name | ForEach-Object Name)
     foreach ($c in 'CmbLanguage', 'CmbFallback') { $e[$c].ItemsSource = $cultures }
-    $e.GridTasks.Columns[0].ItemsSource = @('POSTIMAGE', 'FIRSTBOOT', 'FIRSTLOGON')
+    $e.GridTasks.Columns[0].ItemsSource = @(Get-TaskPhaseChoices)   # shows First boot, keeps FIRSTBOOT
     $refreshTaskLibrary = {
         # Available: the library's tasks (a task missing from the library still shows in the run order, and
         # Get-AnswerFileIssues reports it).

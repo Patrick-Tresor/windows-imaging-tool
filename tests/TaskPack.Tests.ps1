@@ -48,7 +48,9 @@ try {
 
     # The Apps and Tasks tab lists both kinds in one list, applications first.
     $lib = @(Get-LibraryRows -ContentRoot $root)
-    Assert-Equal (($lib | Where-Object Kind -eq 'Task' | ForEach-Object { "$($_.Name)=$($_.Runs)" }) -join ',') 'Cleanup=POSTIMAGE,Wallpaper=FIRSTBOOT' 'tasks are listed with when they run'
+    Assert-Equal (($lib | Where-Object Kind -eq 'Task' | ForEach-Object { "$($_.Name)=$($_.Runs)" }) -join ',') 'Cleanup=After the image,Wallpaper=First boot' 'tasks are listed with when they run, in words'
+    Assert-Equal ((Get-TaskPhaseChoices | ForEach-Object { "$($_.Code)=$($_.Text)" }) -join ',') 'POSTIMAGE=After the image,FIRSTBOOT=First boot,FIRSTLOGON=First sign-in' 'the editors show words and save the codes'
+    Assert-Equal (Get-TaskPhaseText 'firstlogon') 'First sign-in' 'a code in any case reads as words'
 
     # Importing a script file instead of typing it.
     $srcDir = Join-Path $root 'src'

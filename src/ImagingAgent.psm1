@@ -927,8 +927,9 @@ function Get-AgentRowView {
     <#
     .SYNOPSIS
         Console, Computers tab: what the one Agent column shows for a PC, from its agent's check-in (the tab lists only
-        PCs whose agent checks in). A reimage goes through the agent, so the column leads with it: "v1.35, seen
-        2 min ago", "v1.30 updating, ...", "v1.20 old, ..." (needs Reinstall agent once), "v1.35, off (seen yesterday ...)".
+        PCs whose agent checks in). A reimage goes through the agent, so the column leads with it: "v1.35",
+        "v1.30 updating", "v1.20 old" (needs Reinstall agent once), "v1.35, off". When it last checked in is in the
+        Last seen column (second cleanup, 2026-12-14) and in the tooltip.
     #>
     param($Agent, [string]$CurrentCode, [string]$KeyId)
     $version = Get-AgentVersionText -Agent $Agent -CurrentCode $CurrentCode
@@ -939,7 +940,7 @@ function Get-AgentRowView {
         if ($wrongKey) { $v += ' other key' } elseif ($version.Text -eq 'Updating') { $v += ' updating' } elseif ($version.Text -eq 'Old') { $v += ' old' }
         $seen = "$($Agent.LastSeenText)"
         if ($seen -notmatch '^\d') { $seen = $seen.Substring(0, 1).ToLowerInvariant() + $seen.Substring(1) }
-        $text = if ($Agent.Online) { "$v, seen $seen" } else { "$v, off (seen $seen)" }
+        $text = if ($Agent.Online) { $v } else { "$v, off" }
         $detail += $(if ($Agent.Online) { "Its agent checked in ${seen}: Reimage goes through it." } else { "Its agent has not checked in since ${seen}: turn the PC on (and connect it to the network) before Reimage." })
         $detail += "Last check-in $($Agent.LastSeen.ToString('yyyy-MM-dd HH:mm')) from $(if ($Agent.ipAddress) { $Agent.ipAddress } else { 'no IPv4 address' })"
         if ($Agent.answerFile -or $Agent.image) { $detail += "Deployed with $((@("$($Agent.answerFile)", "$($Agent.image)") | Where-Object { $_ }) -join ', ')$(if ($Agent.deployedAt) { " on $("$($Agent.deployedAt)".Substring(0, [Math]::Min(10, "$($Agent.deployedAt)".Length)))" })" }

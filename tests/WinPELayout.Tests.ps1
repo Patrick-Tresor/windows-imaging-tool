@@ -75,13 +75,13 @@ $form = New-Object Windows.Forms.Form -Property @{ ClientSize = New-Object Drawi
 $lbl = { param($t) New-Object Windows.Forms.Label -Property @{ Location = New-Object Drawing.Point(224, 0); Size = New-Object Drawing.Size(672, 22); Text = $t } }
 $w = @{
     Form = $form; IsDomain = $true
-    Title = (& $lbl 'Name this computer'); HwLabel = (& $lbl 'Dell Inc. Latitude 5521   Serial GWHZLG3   SKU 0A67')
+    Title = (& $lbl 'Name this computer'); HwLabel = (& $lbl 'Dell Latitude 5521   Serial GWHZLG3   SKU 0A67')
     Error = (& $lbl 'This PC has no internal disk that Windows can be installed on.')
     Back = New-Object Windows.Forms.Button -Property @{ Text = 'Back' }
     Next = New-Object Windows.Forms.Button -Property @{ Text = 'Next' }
     Cancel = New-Object Windows.Forms.Button -Property @{ Text = 'Cancel' }
     Tools = New-Object Windows.Forms.Button -Property @{ Text = 'Troubleshooting' }
-    ListLabel = (& $lbl 'Template'); List = New-Object Windows.Forms.ListBox; About = (& $lbl '')
+    ListEdge = New-Object Windows.Forms.Panel -Property @{ Padding = (New-Object Windows.Forms.Padding(1)); Tag = 'Edge' }; List = New-Object Windows.Forms.ListBox -Property @{ Dock = 'Fill'; IntegralHeight = $false }; About = (& $lbl '')
     NameLabel = (& $lbl 'Computer name'); NameBox = New-Object Windows.Forms.TextBox
     NameHint = (& $lbl 'Suggested from the hardware. You can change it.'); JoinLabel = (& $lbl 'Joins the domain Borealc.on.ca')
     OuLabel = (& $lbl 'Organizational unit (empty for the default Computers container)'); OuBox = New-Object Windows.Forms.TextBox
@@ -101,7 +101,8 @@ $w = @{
 $w.Title.Font = New-Object Drawing.Font('Segoe UI', 20)
 $w.Pages = foreach ($i in 0..5) { New-Object Windows.Forms.Panel }
 $form.Controls.AddRange(@($w.Title, $w.HwLabel, $w.Error, $w.Back, $w.Next, $w.Cancel, $w.Tools) + $w.Pages)
-$w.Pages[0].Controls.AddRange(@($w.ListLabel, $w.List, $w.About))
+$w.ListEdge.Controls.Add($w.List)
+$w.Pages[0].Controls.AddRange(@($w.ListEdge, $w.About))
 $w.Pages[1].Controls.Add($w.SecretIntro)
 $w.Pages[2].Controls.AddRange(@($w.NameLabel, $w.NameBox, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.OuBox, $w.DiskLabel, $w.DiskBox, $w.DiskText, $w.CustomizeApps))
 $w.Pages[3].Controls.AddRange(@($w.AppsLabel, $w.Apps))
@@ -113,10 +114,13 @@ Set-SecretRows -Wiz $w -Secrets @(
 $form.Show()
 try {
     Update-DeployWizardLayout -Wiz $w
-    foreach ($c in $w.Title, $w.HwLabel, $w.Error, $w.Back, $w.Next, $w.Cancel, $w.Tools, $w.NameLabel, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.DiskLabel, $w.CustomizeApps, $w.AppsLabel, $w.Confirm, $w.ListLabel) {
+    foreach ($c in $w.Title, $w.HwLabel, $w.Error, $w.Back, $w.Next, $w.Cancel, $w.Tools, $w.NameLabel, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.DiskLabel, $w.CustomizeApps, $w.AppsLabel, $w.Confirm) {
         Test-Fits $c 'wizard:'
     }
     Test-NoOverlap @($w.Title, $w.HwLabel) 'wizard header:'
+    # Template page: the list (in its theme-coloured edge) and what the template does, side by side in the page.
+    Test-NoOverlap @($w.ListEdge, $w.About) 'wizard template page:'
+    Assert-Equal ($w.ListEdge.Bottom -le $w.Pages[0].Height -and $w.List.Height -eq $w.ListEdge.Height - 2) $true 'wizard template page: the list fills its 1-pixel edge, inside the page'
     Test-NoOverlap @($w.NameLabel, $w.NameBox, $w.NameHint, $w.JoinLabel, $w.OuLabel, $w.OuBox, $w.DiskLabel, $w.DiskBox, $w.CustomizeApps) 'wizard name page:'
     Assert-Equal ($w.CustomizeApps.Bottom -le $w.Pages[2].Height) $true 'wizard name page: application customization is inside the page'
     Assert-Equal ($w.Tools.Right -lt $w.Back.Left) $true 'wizard: troubleshooting has room left of Back'

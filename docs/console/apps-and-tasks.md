@@ -58,7 +58,7 @@ Windows Setup requests `ImagingTool\FirstBoot` from `SetupComplete.cmd`.
 The task waits for Windows Setup and OOBE to finish before starting installers.
 Its five-minute startup trigger resumes after a restart and also handles editions
 that skip `SetupComplete.cmd` with OEM keys. If someone signs in while first
-boot is still running, FIRSTLOGON tasks wait for it to finish, for at most 2 hours. They depend on first boot,
+boot is still running, First sign-in tasks wait for it to finish, for at most 2 hours. They depend on first boot,
 so when it still has not finished after that they are not run: each one's log
 (`C:\Windows\Temp\Task-<name>-<user>.log`) says **Failed: not run, first boot had not finished**, and you run
 it by hand once first boot is done.
@@ -121,11 +121,12 @@ or with **New task...** on the template editor's Tasks page:
    needs other files next to it. The file name says how it runs: `.ps1` with
    Windows PowerShell (`-ExecutionPolicy Bypass`), `.cmd`/`.bat` with cmd, `.exe`
    as a program.
-2. Choose **when** it runs by default: `POSTIMAGE` (in WinPE before the restart,
-   `%OSDRIVE%` is the new Windows), `FIRSTBOOT` (as SYSTEM after the applications)
-   or `FIRSTLOGON` (as the first user who logs on).
+2. Choose **when** it runs by default: **After the image** (in WinPE before the restart,
+   `%OSDRIVE%` is the new Windows), **First boot** (as SYSTEM after the applications)
+   or **First sign-in** (as the first user who signs in). The **Runs** column of the
+   list says the same. In `task.json` they are `POSTIMAGE`, `FIRSTBOOT` and `FIRSTLOGON`.
 3. Set its arguments, success exit codes, timeout, and whether a failure stops the
-   deployment (POSTIMAGE only; later a failure is logged and shown as a warning).
+   deployment (After the image only; later a failure is logged and shown as a warning).
 4. Limit **which PCs** run it by maker and model, as for applications.
 
 ```json
@@ -144,10 +145,10 @@ template. A plain command saved by an older version no longer runs: it shows as
 **Command**, and the template is refused until you replace it with a task. A missing or broken task stops the
 deployment in WinPE before the disk is erased. USB sticks get the whole `Tasks`
 folder with the templates. The deploy summary (wizard and `Deploy.log`) lists
-the tasks. POSTIMAGE and FIRSTBOOT runs are logged to
+the tasks. After the image and First boot runs are logged to
 `C:\Windows\Temp\Task-<name>.log` on the PC (and `Deploy.log` or
 `FirstBoot.log`), first boot results go to `C:\Windows\Temp\DeployResult.txt`,
-and each FIRSTBOOT task is a post-deploy check on the Dashboard. FIRSTLOGON tasks
+and each First boot task is a post-deploy check on the Dashboard. First sign-in tasks
 are kept in `C:\ProgramData\ImagingTool\Tasks` and run through
 `Run-LogonTask.ps1` with the same timeout and success codes, logged to
 `C:\Windows\Temp\Task-<name>-<user>.log`.

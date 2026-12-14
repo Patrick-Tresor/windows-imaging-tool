@@ -135,14 +135,16 @@ function Update-WinPEPasswordAgain {
 }
 
 function Update-UsbMode {
-    # Says what Build media will do with the selected stick: update one this tool built, or erase any other.
+    # Says what Build media will do with the selected stick, in a few words: update one this tool built, or erase
+    # any other. The tooltip names the stick.
     $d = $ui.CmbUsb.SelectedItem
     $ui.BtnBuild.IsEnabled = [bool]$d -and $script:usbBuildReady -ne $false
     $ui.BtnBuild.Content = if (-not $d) { 'Build USB' } elseif ($d.Ours) { 'Update USB' } else { 'Erase and build...' }
     $ui.TxtUsbMode.Text = if (-not $d -and $ui.CmbUsb.Items.Count) { 'Select the intended USB stick.' }
         elseif (-not $d) { '' }
-        elseif ($d.Ours) { "$($d.Label) will be updated in place." }
-        else { "$($d.Label) will be erased before building." }
+        elseif ($d.Ours) { "Disk $($d.Number) will be updated" }
+        else { "Disk $($d.Number) will be erased" }
+    $ui.TxtUsbMode.ToolTip = if ($d) { "$($d.Label)$(if ($d.Ours) { ': updated in place, nothing else on it changes.' } else { ': everything on it is erased before building.' })" } else { $null }
     $ui.TxtUsbMode.SetResourceReference([Windows.Controls.TextBlock]::ForegroundProperty, $(if ($d -and -not $d.Ours) { 'WarningBrush' } else { 'MutedBrush' }))
 }
 

@@ -290,12 +290,13 @@
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
                       </Grid.RowDefinitions>
-                      <Border Background="{DynamicResource SidebarBrush}" CornerRadius="7,7,0,0" Padding="18,14">
+                      <!-- Light header (second cleanup, 2026-12-14): the card's name on a soft band with a rule under it. -->
+                      <Border Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" CornerRadius="7,7,0,0" Padding="18,14">
                         <DockPanel>
-                          <TextBlock Text="&#xEDA2;" FontFamily="Segoe MDL2 Assets" FontSize="26" Foreground="{DynamicResource SidebarAccentBrush}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                          <TextBlock Text="&#xEDA2;" FontFamily="Segoe MDL2 Assets" FontSize="24" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,14,0"/>
                           <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{Binding Name}" Foreground="White" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
-                            <TextBlock Text="{Binding Indexes}" Foreground="{DynamicResource SidebarMutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Indexes}"/>
+                            <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextBrush}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                            <TextBlock Text="{Binding Indexes}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Indexes}"/>
                           </StackPanel>
                         </DockPanel>
                       </Border>
@@ -470,7 +471,7 @@
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Style="{StaticResource SectionTitle}" Text="Apps and Tasks"/>
                   <TextBlock Style="{StaticResource TitleInfo}" AutomationProperties.Name="About this page"
-                         ToolTip="Installers and scripts the templates pick from. Double-click a row to edit it; right-click to edit or delete. Applications: an installer with its silent command, detection rules and the PCs it is for, installed at first boot. Tasks: scripts to run during or after a deployment (PowerShell, batch or a program) with arguments, timeout and success exit codes; POSTIMAGE and FIRSTBOOT runs are logged in C:\Windows\Temp\Task-&lt;name&gt;.log on the PC. Templates pick which ones each PC gets. New app or task... adds an application (from installer files you have, or found in Microsoft's winget catalog: the PC then downloads it from the publisher at install) or a task."/>
+                         ToolTip="Installers and scripts the templates pick from. Double-click a row to edit it; right-click to edit or delete. Applications: an installer with its silent command, detection rules and the PCs it is for, installed at first boot. Tasks: scripts to run during or after a deployment (PowerShell, batch or a program) with arguments, timeout and success exit codes; After the image and First boot runs are logged in C:\Windows\Temp\Task-&lt;name&gt;.log on the PC. Templates pick which ones each PC gets. New app or task... adds an application (from installer files you have, or found in Microsoft's winget catalog: the PC then downloads it from the publisher at install) or a task."/>
                 </StackPanel>
               </DockPanel>
             </StackPanel>
@@ -539,8 +540,8 @@
         <Border DockPanel.Dock="Top" Style="{StaticResource PageHeader}">
           <DockPanel>
             <Button x:Name="BtnBuild" DockPanel.Dock="Right" IsEnabled="False" Content="Build USB" Style="{StaticResource HeaderAction}"/>
-            <TextBlock x:Name="TxtUsbMode" DockPanel.Dock="Right" Text="" MaxWidth="480" TextTrimming="CharacterEllipsis" Margin="16,0,0,0"
-                       VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+            <TextBlock x:Name="TxtUsbMode" DockPanel.Dock="Right" Text="" Margin="16,0,0,0"
+                       VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"/>
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource SectionTitle}" Text="Media"/>
               <TextBlock Style="{StaticResource TitleInfo}" AutomationProperties.Name="About this page"
@@ -676,7 +677,7 @@
                   <DataGridTextColumn Header="OU" Binding="{Binding OUPath}" Width="*"/>
                   <DataGridTextColumn Header="Operating system" Binding="{Binding OperatingSystem}" Width="*"/>
                   <DataGridTextColumn Header="Last seen" Binding="{Binding LastSeenText}" Width="110"/>
-                  <DataGridTextColumn Header="Agent" Binding="{Binding Agent}" Width="170">
+                  <DataGridTextColumn Header="Agent" Binding="{Binding Agent}" Width="110">
                     <DataGridTextColumn.ElementStyle>
                       <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding AgentDetail}"/></Style>
                     </DataGridTextColumn.ElementStyle>
@@ -738,9 +739,10 @@
               </DockPanel>
               <TextBlock x:Name="TxtDashAgents" DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource WarningBrush}"
                          ToolTip="Agents that checked in before but not in the last day (up to two weeks). The PC is off, off the network, or its agent stopped: a reimage or an app install would not reach it."/>
-              <Grid>
+              <!-- With a PC selected the list row is Auto (Set-DashDetailsShown): its details sit right under the last row. -->
+              <Grid x:Name="DashListHost">
                 <Grid.RowDefinitions>
-                  <RowDefinition Height="2*" MinHeight="120"/><RowDefinition Height="Auto"/>
+                  <RowDefinition x:Name="DashListRow" Height="2*" MinHeight="120"/><RowDefinition Height="Auto"/>
                   <RowDefinition x:Name="DashDetailsRow" Height="0"/>
                 </Grid.RowDefinitions>
                 <DataGrid x:Name="GridDash" IsReadOnly="True" VerticalAlignment="Top">

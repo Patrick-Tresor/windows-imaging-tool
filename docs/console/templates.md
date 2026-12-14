@@ -46,9 +46,9 @@ the console; the format is documented in the commented
   `Chassis Serial Number` for the case serial), the serial is found by itself: the first real one
   from the BIOS, the case, the product or the motherboard.
 - **domain or workgroup**, with OU and join account.
-- **tasks** by phase: `POSTIMAGE` (in WinPE, `%OSDRIVE%` is the new Windows
-  drive, `%DEPLOYROOT%` the content root), `FIRSTBOOT` (as SYSTEM after the
-  applications), `FIRSTLOGON` (when the first user logs on). A task is a
+- **tasks** by when they run: **After the image** (`POSTIMAGE`, in WinPE, `%OSDRIVE%` is the new Windows
+  drive, `%DEPLOYROOT%` the content root), **First boot** (`FIRSTBOOT`, as SYSTEM after the
+  applications), **First sign-in** (`FIRSTLOGON`, when the first user signs in). A task is a
   command or a script from the task library (`<task script="name">`).
 - extra **shares** to map in WinPE, **options** (enable
   the built-in Administrator). The PC restarts into Windows when the deploy is

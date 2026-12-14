@@ -92,7 +92,7 @@ function Get-HomeState {
         Next    = [pscustomobject]$next
         Counts  = @(
             New-HomeCount 'Images' $images.Count
-            New-HomeCount 'Driver packs' $packs.Count
+            New-HomeCount 'Drivers' $packs.Count
             New-HomeCount 'Apps' @($library | Where-Object Kind -eq 'Application').Count
             New-HomeCount 'Tasks' @($library | Where-Object Kind -eq 'Task').Count
             New-HomeCount 'Templates' $answers.Count
