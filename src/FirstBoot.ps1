@@ -114,6 +114,21 @@ if ((Get-ItemProperty -Path $noticeKey -Name legalnoticecaption -ErrorAction Sil
     Write-Log 'Removed the sysprep failure notice from the logon screen: sysprep finished after all.'
 }
 
+# The built-in Administrator first: first boot runs after Windows Setup, so the logon screen is up while the
+# applications install, and the local admin must work from the start, not only once every installer has finished.
+if (-not $giveUp -and (Get-FirstBootStepState -Progress $progress -Step 'options') -ne 'Done') {
+    Start-FirstBootStep -Progress $progress -Step 'options'; Save-Progress
+    if ($plan.enableAdministrator) {
+        # By SID (RID 500): the account is "Administrateur" on French Windows, and net user Administrator failed there.
+        $admin = Get-CimInstance Win32_UserAccount -Filter 'LocalAccount=True' | Where-Object { $_.SID -like 'S-1-5-21-*-500' } | Select-Object -First 1
+        if ($admin) {
+            & net.exe user $admin.Name /active:yes | Out-Null
+            Write-Log "Built-in Administrator ($($admin.Name)) enabled: exit $LASTEXITCODE"
+        } else { Write-Log 'WARNING: built-in Administrator account not found; not enabled' }
+    }
+    Complete-FirstBootStep -Progress $progress -Step 'options'; Save-Progress
+}
+
 $reporting = $false
 if ($plan.PSObject.Properties['status'] -and $plan.status.folder) {
     Import-Module (Join-Path $deployDir 'DeployStatus.psm1') -Force
@@ -178,19 +193,6 @@ foreach ($plain in $plan.applications) {
     if (-not $result.ok) {
         Set-Progress "Installed $($app.name)" (91 + [int](7 * $n / [Math]::Max(1, $total))) "$($app.name) failed ($($r.Status))"
     }
-}
-
-if (-not $giveUp -and (Get-FirstBootStepState -Progress $progress -Step 'options') -ne 'Done') {
-    Start-FirstBootStep -Progress $progress -Step 'options'; Save-Progress
-    if ($plan.enableAdministrator) {
-        # By SID (RID 500): the account is "Administrateur" on French Windows, and net user Administrator failed there.
-        $admin = Get-CimInstance Win32_UserAccount -Filter 'LocalAccount=True' | Where-Object { $_.SID -like 'S-1-5-21-*-500' } | Select-Object -First 1
-        if ($admin) {
-            & net.exe user $admin.Name /active:yes | Out-Null
-            Write-Log "Built-in Administrator ($($admin.Name)) enabled: exit $LASTEXITCODE"
-        } else { Write-Log 'WARNING: built-in Administrator account not found; not enabled' }
-    }
-    Complete-FirstBootStep -Progress $progress -Step 'options'; Save-Progress
 }
 
 function Enable-DeployBitLocker($cfg) {
