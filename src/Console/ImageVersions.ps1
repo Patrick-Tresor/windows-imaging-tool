@@ -23,8 +23,11 @@ function Show-ImageVersionsDialog {
     $selected = { @($v.GridVersions.SelectedItems) }
     $run = {
         param($Version)
-        $args2 = Get-ImageVersionArguments -ScriptPath (Join-Path $SrcDir 'Invoke-ImageVersion.ps1') -ContentRoot $ContentRoot `
-            -ImageName $Image.Name -Version $Version
+        $args2 = {
+            param($ProgressFile, $LogPath)
+            Get-ImageVersionArguments -ScriptPath (Join-Path $SrcDir 'Invoke-ImageVersion.ps1') -ContentRoot $ContentRoot `
+                -ImageName $Image.Name -Version $Version -ProgressFile $ProgressFile -LogPath $LogPath
+        }
         # Hidden, each step in the image's Status on the Images tab (RowProgress.ps1); the tab refreshes when it ends.
         # This window closes so the console can be used (a dialog blocks the others while it is open).
         $job = Start-ConsoleJob -Name 'image-version' -ArgumentList $args2

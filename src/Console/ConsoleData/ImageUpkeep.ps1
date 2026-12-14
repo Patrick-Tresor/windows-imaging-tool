@@ -61,21 +61,6 @@ function Get-ImageEditions {
     @(Get-WindowsImage -ImagePath $ImagePath -ErrorAction Stop | ForEach-Object { "$($_.ImageIndex): $($_.ImageName)" })
 }
 
-function Get-ImageVersionArguments {
-    # Command line for Invoke-ImageVersion.ps1 (roll back), run by the console hidden, with a card in
-    # the Progress window (Start-ConsoleJob adds -ProgressFile and -LogPath), because copying an image takes minutes.
-    param(
-        [Parameter(Mandatory)][string]$ScriptPath,
-        [Parameter(Mandatory)][string]$ContentRoot,
-        [Parameter(Mandatory)][string]$ImageName,
-        [string]$Version
-    )
-    if (-not (Test-ImageVersionName $Version)) { throw 'Select an earlier version to roll back to.' }
-    $q = { param($v) '"' + ($v -replace '"', "'") + '"' }
-    $cmd = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (& $q $ScriptPath),
-        '-ImagePath', (& $q (Join-ContentPath $ContentRoot "Images\$ImageName")), '-Version', $Version)
-    $cmd
-}
 
 #endregion
 
@@ -252,6 +237,24 @@ function ConvertTo-EncodedArguments([string]$Command) {
     # powershell.exe arguments that run -Command. -File cannot pass an array to a [string[]] parameter, and
     # command-line quoting strips the quotes in -Command, so the command goes in encoded.
     @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Command)))
+}
+
+function Get-ImageVersionArguments {
+    # Command line for Invoke-ImageVersion.ps1 (roll back), run by the console hidden, with its steps in the image's
+    # row, because copying an image takes minutes.
+    param(
+        [Parameter(Mandatory)][string]$ScriptPath,
+        [Parameter(Mandatory)][string]$ContentRoot,
+        [Parameter(Mandatory)][string]$ImageName,
+        [string]$Version,
+        [string]$ProgressFile,
+        [string]$LogPath
+    )
+    if (-not (Test-ImageVersionName $Version)) { throw 'Select an earlier version to roll back to.' }
+    $cmd = "& $(ConvertTo-PsLiteral $ScriptPath) -ImagePath $(ConvertTo-PsLiteral (Join-ContentPath $ContentRoot "Images\$ImageName")) -Version $(ConvertTo-PsLiteral $Version)"
+    if ($ProgressFile) { $cmd += " -ProgressFile $(ConvertTo-PsLiteral $ProgressFile)" }
+    if ($LogPath) { $cmd += " -LogPath $(ConvertTo-PsLiteral $LogPath)" }
+    ConvertTo-EncodedArguments $cmd
 }
 
 function Get-ImageUpdateArguments {

@@ -150,7 +150,8 @@ try {
 
     # Command lines the console starts.
     $cmd = Get-ImageVersionArguments -ScriptPath 'C:\Tool\src\Invoke-ImageVersion.ps1' -ContentRoot $root -ImageName 'Win11.wim' -Version '20261015-1430'
-    Assert-Equal ($cmd -contains '-Version' -and $cmd -contains '20261015-1430') $true 'rollback command names the version'
+    $decoded = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($cmd[-1]))
+    Assert-Equal ($cmd -contains '-EncodedCommand' -and $decoded -like "& 'C:\Tool\src\Invoke-ImageVersion.ps1' -ImagePath '*Win11.wim' -Version '20261015-1430'") $true 'rollback command names the version, built like the others'
     Assert-Throws { Get-ImageVersionArguments -ScriptPath 'x' -ContentRoot $root -ImageName 'Win11.wim' } 'rollback needs a version'
 
     # A new capture replaces the image: the old one becomes a version and the new one moves in from staging.
