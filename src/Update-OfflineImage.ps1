@@ -96,9 +96,8 @@ $imagesDir = $image.DirectoryName
 # An .esd (Smallest compression) cannot be mounted: it is exported to a .wim to service, and back to .esd at the end.
 $isEsd = $image.Extension -eq '.esd'
 
-# Logs go to the content root's Logs folder when the image is in <root>\Images, so the console shows them.
 $contentRoot = Split-Path $imagesDir -Parent
-$logDir = if ((Split-Path $imagesDir -Leaf) -eq 'Images' -and (Test-Path (Join-Path $contentRoot 'Logs'))) { Join-Path $contentRoot 'Logs' } else { $WorkDir }
+$logDir = Get-ImageJobLogFolder -ImagePath $image.FullName -Fallback $WorkDir
 New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
 $logPath = if ($LogPath) { $LogPath } else { Join-Path $WorkDir "Update-OfflineImage-$([guid]::NewGuid().ToString('N')).log" }
 Set-DeployLogPath -Path $logPath -New
@@ -457,7 +456,7 @@ finally {
     if ($publishPath) { Remove-Item -LiteralPath $publishPath -Force -ErrorAction SilentlyContinue }
     if ($jobDir -and -not $mounted) { Remove-Item -LiteralPath $jobDir -Recurse -Force -ErrorAction SilentlyContinue }
     if ($mounted) { Write-DeployLog "DISM still has an image mounted at $mountDir. The job directory was kept for recovery." -Level WARN }
-    Copy-Item $logPath (Join-Path $logDir ("SERVICE-{0}_{1:yyyyMMdd-HHmm}_{2}.log" -f $name, (Get-Date), $status)) -ErrorAction SilentlyContinue
+    Save-ImageJobLog -LogPath $logPath -Folder $logDir -Kind 'SERVICE' -Name $name -Status $status
 }
 
 if ($status -eq 'FAILED') { exit 1 }

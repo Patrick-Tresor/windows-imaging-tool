@@ -140,6 +140,26 @@ function Get-ImageFileKey {
     "$($f.Length)|$($f.LastWriteTimeUtc.ToString('o'))"
 }
 
+function Get-ImageJobLogFolder {
+    # Where a capture, update or rollback of -ImagePath copies its log when it ends: the content root's Logs folder
+    # when the image is in <root>\Images and that folder exists (the console lists it), else -Fallback.
+    param([Parameter(Mandatory)][string]$ImagePath, [Parameter(Mandatory)][string]$Fallback)
+    $imagesDir = Split-Path $ImagePath -Parent
+    $logs = Join-Path (Split-Path $imagesDir -Parent) 'Logs'
+    if ((Split-Path $imagesDir -Leaf) -eq 'Images' -and (Test-Path -LiteralPath $logs)) { $logs } else { $Fallback }
+}
+
+function Save-ImageJobLog {
+    # The end of a capture, update or rollback: its log copied to -Folder as <Kind>-<name>_<yyyyMMdd-HHmm>_<status>.log
+    # (CAPTURE-VM, SERVICE, VERSION), the names the console's log list reads. A copy that fails is not an error.
+    param([Parameter(Mandatory)][string]$LogPath, [Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Kind,
+        [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Status, [datetime]$Now = (Get-Date))
+    try {
+        New-Item -ItemType Directory -Path $Folder -Force -ErrorAction Stop | Out-Null
+        Copy-Item -LiteralPath $LogPath -Destination (Join-Path $Folder ("{0}-{1}_{2:yyyyMMdd-HHmm}_{3}.log" -f $Kind, $Name, $Now, $Status)) -ErrorAction Stop
+    } catch { }
+}
+
 function Get-ImageFileItem {
     # One literal image file, or no result. A directory with an image suffix is not an image.
     param([Parameter(Mandatory)][string]$ImagePath)
@@ -563,7 +583,7 @@ function Unlock-Image {
 
 #endregion
 
-Export-ModuleMember -Function Get-ImageLockPath, Get-ImageLock, Lock-Image, Unlock-Image, Remove-ImageLock, Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Get-VerifiedImageEditions, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileKey, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
+Export-ModuleMember -Function Get-ImageJobLogFolder, Save-ImageJobLog, Get-ImageLockPath, Get-ImageLock, Lock-Image, Unlock-Image, Remove-ImageLock, Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Get-VerifiedImageEditions, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileKey, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
     Save-ImageVersion, Restore-ImageVersion, Remove-ImageVersion, Get-ImageVersionsToPrune,
     Get-ImageVersionUsage, Invoke-ImageVersionRetention,
     Test-ImageHardLinks

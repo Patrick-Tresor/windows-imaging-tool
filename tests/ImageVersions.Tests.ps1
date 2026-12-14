@@ -271,6 +271,21 @@ try {
     Remove-Item -LiteralPath $lockFile -Force
 } finally { Remove-Item $lockDir -Recurse -Force -ErrorAction SilentlyContinue }
 
+# Where a capture, update or rollback leaves its log: the content root's Logs folder, named for the console's list.
+$logRoot = Join-Path ([IO.Path]::GetTempPath()) ("joblog-" + [guid]::NewGuid())
+try {
+    New-Item -ItemType Directory -Path (Join-Path $logRoot 'Images'), (Join-Path $logRoot 'Logs'), (Join-Path $logRoot 'Other') -Force | Out-Null
+    Assert-Equal (Get-ImageJobLogFolder -ImagePath (Join-Path $logRoot 'Images/W11.wim') -Fallback 'T') (Join-Path $logRoot 'Logs') 'job log: the content root''s Logs folder'
+    Assert-Equal (Get-ImageJobLogFolder -ImagePath (Join-Path $logRoot 'Other/W11.wim') -Fallback 'T') 'T' 'job log: an image outside Images uses the fallback'
+    $src = Join-Path $logRoot 'job.log'; Set-Content -LiteralPath $src 'log'
+    Save-ImageJobLog -LogPath $src -Folder (Join-Path $logRoot 'Logs') -Kind 'SERVICE' -Name 'W11' -Status 'OK' -Now ([datetime]'2026-12-14 09:05')
+    Assert-Equal (Test-Path -LiteralPath (Join-Path $logRoot 'Logs/SERVICE-W11_20261214-0905_OK.log')) $true 'job log: copied as <kind>-<name>_<time>_<status>.log'
+    Save-ImageJobLog -LogPath (Join-Path $logRoot 'missing.log') -Folder (Join-Path $logRoot 'Logs') -Kind 'VERSION' -Name 'W11' -Status 'FAILED'
+} finally { Remove-Item -LiteralPath $logRoot -Recurse -Force -ErrorAction SilentlyContinue }
+foreach ($f in 'Update-OfflineImage.ps1', 'Capture-VMImage.ps1', 'Invoke-ImageVersion.ps1') {
+    Assert-Equal ((Get-Content -Raw (Join-Path $repo "src/$f")) -match 'Save-ImageJobLog -LogPath \$logPath') $true "$f keeps its log the shared way"
+}
+
 # Every job that changes an image holds the lock, and releases it in finally.
 foreach ($f in 'Update-OfflineImage.ps1', 'Capture-VMImage.ps1', 'Invoke-ImageVersion.ps1', 'Console/ConsoleData/ImageUpkeep.ps1') {
     $code = Get-Content -Raw (Join-Path $repo "src/$f")

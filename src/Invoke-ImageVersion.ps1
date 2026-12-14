@@ -29,7 +29,7 @@ Import-Module (Join-Path $PSScriptRoot 'BuildSteps.psm1') -Force
 $name = [IO.Path]::GetFileNameWithoutExtension($ImagePath)
 $imagesDir = Split-Path $ImagePath -Parent
 $contentRoot = Split-Path $imagesDir -Parent
-$logDir = if ((Split-Path $imagesDir -Leaf) -eq 'Images' -and (Test-Path (Join-Path $contentRoot 'Logs'))) { Join-Path $contentRoot 'Logs' } else { $env:TEMP }
+$logDir = Get-ImageJobLogFolder -ImagePath $ImagePath -Fallback $env:TEMP
 $logPath = if ($LogPath) { $LogPath } else { Join-Path $env:TEMP 'Invoke-ImageVersion.log' }
 Set-DeployLogPath -Path $logPath -New
 Start-BuildProgress -Path $ProgressFile -Title "Rolling $name back" -LogPath $logPath `
@@ -70,7 +70,7 @@ catch {
 }
 finally {
     Unlock-Image $imageLock
-    Copy-Item $logPath (Join-Path $logDir ("VERSION-{0}_{1:yyyyMMdd-HHmm}_{2}.log" -f $name, (Get-Date), $status)) -ErrorAction SilentlyContinue
+    Save-ImageJobLog -LogPath $logPath -Folder $logDir -Kind 'VERSION' -Name $name -Status $status
 }
 
 if ($status -eq 'FAILED') { exit 1 }

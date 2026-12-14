@@ -455,8 +455,7 @@ finally {
     if ($ReuseConvertedDisk) { Remove-ConvertedDisk $ReuseConvertedDisk }
     # Once the swap has started the staging folder may hold the only copy of the new capture, so keep it then.
     if ($staging -and -not $swap.Swapping) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
-    New-Item -ItemType Directory -Path $logDir -Force -ErrorAction SilentlyContinue | Out-Null
-    Copy-Item $logPath (Join-Path $logDir ("CAPTURE-VM-{0}_{1:yyyyMMdd-HHmm}_{2}.log" -f $Name, (Get-Date), $status)) -ErrorAction SilentlyContinue
+    Save-ImageJobLog -LogPath $logPath -Folder $logDir -Kind 'CAPTURE-VM' -Name $Name -Status $status
 }
 
 if ($status -eq 'FAILED') { exit 1 }
