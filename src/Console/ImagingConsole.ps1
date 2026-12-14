@@ -167,7 +167,6 @@ $script:drivers = New-Object 'Collections.ObjectModel.ObservableCollection[Imagi
 $script:rowsImages = @(); $script:rowsAnswers = @(); $script:rowsLibrary = @()
 $script:rowsDrivers = $null; $script:rowsComputers = @(); $script:rowsDash = @()
 $script:dashboardLive = @(); $script:dashboardHistory = @()
-$script:imageCompares = @()
 
 # Shared helpers, the agents and the content root bar (src\Console\Common), then one file per tab.
 . (Join-Path $PSScriptRoot 'Common\Helpers.ps1')

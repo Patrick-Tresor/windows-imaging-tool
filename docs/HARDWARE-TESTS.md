@@ -121,7 +121,6 @@ The Latitude 5521 with Intel VMD was used previously. Each new candidate needs f
 | 5.5 | Point at the (i) beside each page's title | The details show in a wrapped tooltip; no how-to line sits under the titles |
 | 5.6 | Computers tab with agents that checked in for 6 hours | **Health** shows the worst problem, or OK; on a PC whose last Windows update is over 45 days old it says "Updates behind" in orange; the tooltip has the disk, battery and last update |
 | 5.9 | Right-click a PC on the Computers tab: **Look up** > **Deploy history**; then on the Dashboard, right-click the same PC > **Deploy history** | Both open the same Details window, which lists every deployment of that PC, newest first; **Copy all** puts them on the clipboard |
-| 5.10 | Images > Versions > select a version > **Compare with current** | The image's row shows the steps; a Details window opens with the build, updates, apps and programs added or removed; comparing again is instant |
 | 5.11 | Deploy Settings 2. More settings: fill in **Teams webhook**, click **Send a test**, Save | The Teams channel gets the test message |
 | 5.12 | Template Advanced page: **Add language packs** `en-US` with `LanguagePacks\en-US\*.cab` for the image's build; deploy | The deploy log lists each .cab added; Windows offers English in Settings > Language |
 | 5.14 | Computers tab: double-click a PC with an agent, type `Chrome` in Search, **Copy list** | The PC's apps with version and publisher, narrowed to Chrome; the copy pastes into Excel |

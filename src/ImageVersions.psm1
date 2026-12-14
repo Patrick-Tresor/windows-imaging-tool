@@ -132,6 +132,14 @@ function Convert-ImageToEsd {
     $esd
 }
 
+function Get-ImageFileKey {
+    # The image file's size and last write time: something cached about an image is only used for the very same file.
+    param([Parameter(Mandatory)][string]$ImagePath)
+    $f = New-Object IO.FileInfo $ImagePath
+    if (-not $f.Exists) { return '' }
+    "$($f.Length)|$($f.LastWriteTimeUtc.ToString('o'))"
+}
+
 function Get-ImageFileItem {
     # One literal image file, or no result. A directory with an image suffix is not an image.
     param([Parameter(Mandatory)][string]$ImagePath)
@@ -144,7 +152,7 @@ function Get-ImageSidecarFiles {
     param([Parameter(Mandatory)][string]$ImagePath)
     $dir = Split-Path $ImagePath -Parent
     $base = [IO.Path]::GetFileNameWithoutExtension($ImagePath)
-    @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq "$base.updates.json" -or $_.Name -eq "$base.inventory.json" })
+    @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq "$base.updates.json" })
 }
 
 function Get-ImageVersionFolder {
@@ -403,7 +411,7 @@ function Publish-CapturedImage {
         }
         Remove-Item -LiteralPath $Staging -Recurse -Force -ErrorAction SilentlyContinue
     }
-    # The old image's update history and inventory went into its version folder with it. A new capture starts with
+    # The old image's update history went into its version folder with it. A new capture starts with
     # none: left here, the next Update image would think the new capture already has the old image's updates.
     foreach ($f in Get-ImageSidecarFiles -ImagePath $destination) {
         Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
@@ -554,7 +562,7 @@ function Unlock-Image {
 
 #endregion
 
-Export-ModuleMember -Function Get-ImageLockPath, Get-ImageLock, Lock-Image, Unlock-Image, Remove-ImageLock, Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Get-VerifiedImageEditions, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
+Export-ModuleMember -Function Get-ImageLockPath, Get-ImageLock, Lock-Image, Unlock-Image, Remove-ImageLock, Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Get-VerifiedImageEditions, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileKey, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
     Save-ImageVersion, Restore-ImageVersion, Remove-ImageVersion, Get-ImageVersionsToPrune,
     Get-ImageVersionUsage, Invoke-ImageVersionRetention,
     Test-ImageHardLinks

@@ -180,16 +180,9 @@ Assert-Equal ($byName.ContainsKey('BdrStickOld') -or $byName.ContainsKey('BtnSti
 Assert-Equal ($byName['BtnStickCheck'].GetAttribute('Content')) 'Check selected stick' 'Media tab: one button checks or updates the selected stick'
 $fused = [regex]::Match($code, '(?s)function Invoke-StickCheckOrUpdate \{.*?\n\}').Value
 Assert-Equal ($fused -match 'Get-SelectedDeployStickRoot' -and $fused -match 'Start-UsbMediaBuild' -and $fused -match 'Show-StickCheck') $true 'the button updates an old stick, else checks it'
-# Check the stick and Compare with current: their results in the Details window, not Notepad.
+# Check the stick: its result in the Details window, not Notepad.
 $stickCheck = [regex]::Match($code, "(?s)function Show-StickCheck \{.*?\n\}").Value
 Assert-Equal ($stickCheck -match 'Show-DetailsWindow' -and $stickCheck -notmatch '(?i)notepad|MessageBox') $true 'Check the stick: its list in the Details window, WinPE-only stick in the status line'
-$versionsCode = Get-Content -Raw -LiteralPath (Join-Path $console 'ImageVersions.ps1')
-Assert-Equal ($versionsCode -match '(?s)function Show-FinishedImageCompares.*?Show-DetailsWindow' -and $versionsCode -match '-ReportPath \$report' -and $versionsCode -match 'OnFinished \{ try \{ Show-FinishedImageCompares') $true 'Compare with current: the changes open in the Details window when it ends'
-Import-Module (Join-Path $console 'ConsoleData.psm1') -Force
-$cmpArgs = Get-ImageCompareArguments -ScriptPath 'C:\t\Compare-ImageVersions.ps1' -ContentRoot 'C:\Root' -ImageName 'Win11.wim' -Version '20261022-1530' -ReportPath 'C:\Root\Logs\COMPARE-Win11_x.txt'
-Assert-Equal (($cmpArgs -join ' ') -match '-NoOpen -ReportPath "C:\\Root\\Logs\\COMPARE-Win11_x\.txt"$') $true 'the console names the report and tells the script not to open Notepad'
-$cmpScript = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Compare-ImageVersions.ps1')
-Assert-Equal ($cmpScript -match '\$report = if \(\$ReportPath\) \{ \$ReportPath \}') $true 'Compare-ImageVersions.ps1 saves to -ReportPath'
 
 # Reimage: one window (PCs, answer file, when, what happens) from the right-click menu; no panel under the list.
 foreach ($n in 'CmbAdAnswer', 'CmbAdWhen', 'BtnAdReimage') { Assert-Equal $byName.ContainsKey($n) $false "Computers tab: no $n (the Reimage window has it)" }

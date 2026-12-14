@@ -3,7 +3,6 @@
 
 $script:RepoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'AnswerFile.psm1') -Force
-Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'ImageInventory.psm1')
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'ImageVersions.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'AppPack.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'TaskPack.psm1') -Force
@@ -138,7 +137,7 @@ function Get-ImageList {
     foreach ($f in $files) {
         $parts = @(Get-ImageFileItem -ImagePath $f.FullName)
         $editions = @()
-        $key = Get-ImageInventoryKey -ImagePath $f.FullName
+        $key = Get-ImageFileKey -ImagePath $f.FullName
         $hit = $script:editionCache[$f.FullName]
         if ($hit -and $hit.Key -eq $key) { $editions = $hit.Editions }
         elseif (Get-Command Get-WindowsImage -ErrorAction SilentlyContinue) {
@@ -872,7 +871,7 @@ Export-ModuleMember -Function Format-ImageRelease, Test-VirtualMachineModel, Get
     Get-AnswerFilePath, Get-AnswerFileIssues, Get-AnswerFileRows, Get-ImageUsage,
     Get-NewAnswer, Test-SavedPassword, Save-AnswerFromEditor, Split-JoinAccount, Get-DomainJoinProblem, Get-ApplicationList, New-Application,
     Get-TaskUsage, Get-TaskList, Get-LibraryRows, Save-Task, Remove-LibraryItem,
-    Get-ImageVersionRows, Remove-ImageVersions, Get-ImageVersionArguments, Get-ImageCompareArguments,
+    Get-ImageVersionRows, Remove-ImageVersions, Get-ImageVersionArguments,
     Get-ImageEditions,
     Get-UpdateKB, Get-UpdatePackageRows, Get-ImageServicingHistory, Get-ImageInstalledKBs, Add-ImageServicingRecord, Get-ImageUpdateArguments,
     Get-ApplicationUsage, Save-Application,

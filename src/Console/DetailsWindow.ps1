@@ -1,5 +1,5 @@
 # One window for what a lookup found (Computers tab: Deploy history;
-# Answer Files: Preview a deploy; Media: Check the stick; Images > Versions: Compare with current). The text can be selected and copied, and a long list scrolls instead of being cut
+# Answer Files: Preview a deploy; Media: Check the stick). The text can be selected and copied, and a long list scrolls instead of being cut
 # off as in a message box.
 
 function Show-DetailsWindow {

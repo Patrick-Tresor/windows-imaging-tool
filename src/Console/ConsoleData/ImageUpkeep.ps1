@@ -61,18 +61,6 @@ function Get-ImageEditions {
     @(Get-WindowsImage -ImagePath $ImagePath -ErrorAction Stop | ForEach-Object { "$($_.ImageIndex): $($_.ImageName)" })
 }
 
-function Get-ImageCompareArguments {
-    # Command line for Compare-ImageVersions.ps1 (an earlier version against the current image), run hidden.
-    # -ReportPath: where the changes are saved; the console then shows them itself (-NoOpen, no Notepad).
-    param([Parameter(Mandatory)][string]$ScriptPath, [Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ImageName, [string]$Version,
-        [string]$ReportPath)
-    if (-not (Test-ImageVersionName $Version)) { throw 'Select one earlier version to compare with the current image.' }
-    $q = { param($v) '"' + ($v -replace '"', "'") + '"' }
-    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (& $q $ScriptPath), '-ImagePath', (& $q (Join-ContentPath $ContentRoot "Images\$ImageName")), '-Version', $Version)
-    if ($ReportPath) { $a += @('-NoOpen', '-ReportPath', (& $q $ReportPath)) }
-    $a
-}
-
 function Get-ImageVersionArguments {
     # Command line for Invoke-ImageVersion.ps1 (roll back), run by the console hidden, with a card in
     # the Progress window (Start-ConsoleJob adds -ProgressFile and -LogPath), because copying an image takes minutes.
@@ -144,7 +132,7 @@ function Get-ImageServicingHistory {
     $file = New-Object IO.FileInfo $ImagePath
     if (-not $file.Exists -or -not $history) { return $history }
     if ("$($data.key)") {
-        if ("$($data.key)" -ne (Get-ImageInventoryKey -ImagePath $ImagePath)) { return @() }
+        if ("$($data.key)" -ne (Get-ImageFileKey -ImagePath $ImagePath)) { return @() }
         return $history
     }
     $last = [datetime]::MinValue
@@ -252,7 +240,7 @@ function Add-ImageServicingRecord {
         packages  = @($Results | ForEach-Object { [pscustomobject]@{ index = $_.index; package = $_.package; result = $_.result } })
     }
     Save-JsonFile -Path (Get-ImageServicingHistoryPath -ImagePath $ImagePath) -InputObject ([pscustomobject]@{
-        key = Get-ImageInventoryKey -ImagePath $ImagePath; history = @($history) }) -Depth 5
+        key = Get-ImageFileKey -ImagePath $ImagePath; history = @($history) }) -Depth 5
 }
 
 function ConvertTo-PsLiteral([string]$Value) {

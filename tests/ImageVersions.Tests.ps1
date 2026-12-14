@@ -123,12 +123,10 @@ try {
     $olderVersion = Save-ImageVersion -ImagePath $olderImage -Date ([datetime]'2026-10-21 10:00')
     [IO.File]::WriteAllText($olderImage, 'newer image')
     $olderHistory = Join-Path $images 'NoHistory.updates.json'
-    $olderInventory = Join-Path $images 'NoHistory.inventory.json'
     [IO.File]::WriteAllText($olderHistory, '{"updates":"newer image"}')
-    [IO.File]::WriteAllText($olderInventory, '{"inventory":"newer image"}')
     $newerVersion = Restore-ImageVersion -ImagePath $olderImage -Version $olderVersion.Version -Date ([datetime]'2026-10-22 10:00')
     Assert-Equal ([IO.File]::ReadAllText($olderImage)) 'older image' 'rollback restores the earlier image'
-    Assert-Equal "$([IO.File]::Exists($olderHistory))|$([IO.File]::Exists($olderInventory))" 'False|False' 'rollback clears sidecars absent from the selected version'
+    Assert-Equal ([IO.File]::Exists($olderHistory)) $false 'rollback clears sidecars absent from the selected version'
     Assert-Equal ([IO.File]::Exists((Join-Path $newerVersion.Folder 'NoHistory.updates.json'))) $true 'the archive retains the replaced image history'
 
     $serviced = Join-Path $images '.serviced-test.tmp'
@@ -163,14 +161,13 @@ try {
     Set-Content (Join-Path $pubDir 'Pub.wim') 'old'
     Set-Content (Join-Path $pubStage 'Pub.wim') 'new'
     Add-ImageServicingRecord -ImagePath (Join-Path $pubDir 'Pub.wim') -Results @([pscustomobject]@{ index = 1; package = 'windows11.0-kb5143899-x64.msu'; result = 'Installed' })
-    Set-Content (Join-Path $pubDir 'Pub.inventory.json') '{}'
     $swap = @{ Swapping = $false }
     $leaf = Publish-CapturedImage -Staging $pubStage -ImagesDir $pubDir -Name 'Pub' -Existing @(Join-Path $pubDir 'Pub.wim') -State $swap
     Assert-Equal "$leaf|$($swap.Swapping)|$((Get-Content (Join-Path $pubDir 'Pub.wim')).Trim())|$(Test-Path $pubStage)" 'Pub.wim|True|new|False' 'a new capture moves in and the staging folder goes'
     $pubVersions = @(Get-ImageVersions -ImagePath (Join-Path $pubDir 'Pub.wim'))
     Assert-Equal $pubVersions.Count 1 'the replaced image is kept as a version'
     # Patrick, 2026-12-13: the old image's update history stayed next to the new capture, so Update image skipped the CU.
-    Assert-Equal "$(Test-Path (Join-Path $pubDir 'Pub.updates.json'))|$(Test-Path (Join-Path $pubDir 'Pub.inventory.json'))" 'False|False' 'a new capture does not keep the old image''s history or inventory'
+    Assert-Equal (Test-Path (Join-Path $pubDir 'Pub.updates.json')) $false 'a new capture does not keep the old image''s history'
     Assert-Equal ((Get-ImageInstalledKBs -ImagePath (Join-Path $pubDir 'Pub.wim')) -join ',') '' 'a new capture has no installed KBs'
     Assert-Equal (Test-Path (Join-Path $pubVersions[0].Folder 'Pub.updates.json')) $true 'the history went with the old image into its version'
 

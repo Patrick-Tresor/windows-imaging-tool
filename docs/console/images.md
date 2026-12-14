@@ -5,7 +5,7 @@
 Each card shows an image's size, Windows release, editions and the templates that use it.
 Select **Compact list** to see more images at once, one row each (Name, Windows, Used by, Size, Versions,
 Updated; right-click a header to show Editions). Right-click in either view to
-[update an image](#updating-an-image), compare or restore [earlier versions](#image-versions-and-rollback),
+[update an image](#updating-an-image), restore [earlier versions](#image-versions-and-rollback),
 or open the job log with **What happened**. Double-click an idle image for **Versions...**.
 
 The update date (**Updated** in the compact list) shows the last time at least one package was installed;
@@ -87,12 +87,6 @@ so a bad capture or update never leaves you without a working image:
   known-good build while the current image moves on, or the other way round.
 - **Delete selected** frees space. It refuses a version a template is
   pinned to.
-
-- **Compare with current** lists what changed between the selected version and the current image: the
-  Windows build, the updates, the Store apps and the installed programs, each added (+) or removed (-). Each
-  image is mounted read-only once (a few minutes, shown in its row on the Images tab); what it holds is kept as
-  `<image>.inventory.json` next to it, so comparing again is instant. The list opens in a Details window (select or **Copy all**) and stays in
-  `Logs\COMPARE-<name>_<date>.txt`.
 
 Rollbacks run in their own window (`src\Invoke-ImageVersion.ps1`)
 and write a `VERSION-<name>` log. Each version takes as much space as the image.
