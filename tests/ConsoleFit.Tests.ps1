@@ -1,5 +1,5 @@
 # Console pages fit their window: in a restored (not maximized) window every grid column stays on screen, at least as
-# wide as its header's longest word, and long cell text wraps instead of being cut off; in a maximized window the
+# wide as its header, and every row stays on one line (long text ends with "..." and shows on hover); in a maximized window the
 # columns keep the widths the XAML gives them. GridFit.psm1 does it for every window New-ConsoleWindow loads.
 # Run: powershell -File tests/ConsoleFit.Tests.ps1 (the WPF part needs Windows).
 
@@ -15,7 +15,7 @@ $fitCode = Get-Content -Raw -LiteralPath (Join-Path $console 'GridFit.psm1')
 Assert-Equal ($fitCode -match 'GetNewClosure') $false 'GridFit handlers are module script blocks, not closures (a nested closure lost its variables)'
 Assert-Equal ($fitCode -match '\.AddOrUpdate\(') $false 'GridFit runs on Windows PowerShell 5.1 (no ConditionalWeakTable.AddOrUpdate there)'
 $styles = Get-Content -Raw -LiteralPath (Join-Path $console 'Styles.xaml')
-Assert-Equal ($styles -match 'Property="RowHeight"') $false 'grid rows have no fixed height, so wrapped text shows'
+Assert-Equal ($styles -match 'Property="RowHeight"') $false 'grid rows have no fixed height'
 Assert-Equal ($styles -match 'Property="MinRowHeight" Value="32"') $true 'one-line rows stay 32 px'
 [xml]$main = Get-Content -Raw -LiteralPath (Join-Path $console 'MainWindow.xaml')
 foreach ($node in $main.SelectNodes('//*[local-name()="TabItem"]/*[local-name()="ScrollViewer"]/*[local-name()="DockPanel"]')) {
@@ -93,7 +93,7 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
         $ui.Controls.ChkCompactImages.IsChecked = $true
         foreach ($size in @(@{ W = 1100; H = 720; Name = 'restored' }, @{ W = 1920; H = 1040; Name = 'maximized' })) {
             $win.Width = $size.W; $win.Height = $size.H
-            foreach ($tab in 'Computers', 'Dashboard', 'Images', 'Driver Library', 'Answer Files', 'Apps and Tasks') {
+            foreach ($tab in 'Computers', 'Dashboard', 'Images', 'Driver Library', 'Templates', 'Apps and Tasks') {
                 $item = @($ui.Controls['Tabs'].Items | Where-Object { $_.Header -eq $tab })[0]
                 $ui.Controls['Tabs'].SelectedItem = $item
                 $win.UpdateLayout()
@@ -129,7 +129,10 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
                     $page = $item.Content
                     Assert-Equal ([int]$page.ScrollableHeight) 0 "restored Computers page needs no scrolling ($([int]$page.ScrollableHeight) px over)"
                     $cell = Find-Visual $ui.Controls['GridComputers'] ([Windows.Controls.DataGridRow])
-                    Assert-Equal ($cell.ActualHeight -gt 32) $true 'restored: a long cell wraps onto a taller row instead of being cut off'
+                    Assert-Equal ($cell.ActualHeight -lt 44) $true "restored: a long cell stays on one line ($([int]$cell.ActualHeight) px row)"
+                    $ou = @($ui.Controls['GridComputers'].Columns | Where-Object Header -eq 'OU')[0]
+                    $text = $ou.GetCellContent($cell)
+                    Assert-Equal "$($text.TextTrimming)|$($text.ToolTip)" 'CharacterEllipsis|corp.local/Workstations/Montreal/Finance' 'restored: a cut cell shows its whole text on hover'
                 }
             }
         }

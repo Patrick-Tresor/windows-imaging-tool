@@ -169,17 +169,20 @@ if ($buildMode -eq 'ShareUsb') {
     # WinPE only: the deploy maps the share, so the settings must name one, and nothing else goes on the stick.
     $stickShare = "$((Get-Content -Raw $SettingsPath | ConvertFrom-Json).share.path)".Trim()
     if (-not $stickShare) { throw "No network share in $SettingsPath`: a WinPE-only stick loads everything from it. Set it on the Deploy Settings tab." }
-    Write-Host "WinPE-only stick: at deploy it loads the answer files, images, drivers and apps from $stickShare"
+    Write-Host "WinPE-only stick: at deploy it loads the templates, images, drivers and apps from $stickShare"
 }
 $packArgs = @{}
 if ($NoDriverPacks) { $packArgs.DriverPacks = @() } elseif ($DriverPacks) { $packArgs.DriverPacks = $DriverPacks }
 $content = $null
 if ($buildMode -eq 'OfflineUsb') {
-    # Check the content before the build and before the stick is erased: a stick without its answer file and
-    # image boots, then fails on the PC ("Cannot find path D:\AnswerFiles").
+    # The templates' old folder name (AnswerFiles, before 2026-12-13) becomes Templates here too, so the stick gets
+    # Templates. Not moved (a file open elsewhere): the stick gets AnswerFiles, which WinPE also reads.
+    try { [void](Move-LegacyTemplateFolder -Root $ContentSource) } catch { Write-Warning "Could not rename $ContentSource\AnswerFiles to Templates: $($_.Exception.Message)" }
+    # Check the content before the build and before the stick is erased: a stick without its template and
+    # image boots, then fails on the PC ("Cannot find path D:\Templates").
     $content = Get-MediaContent -ContentRoot $ContentSource -AnswerFiles $AnswerFiles @packArgs
     if ($content.Problems) { throw ("The USB stick would not deploy:`n - " + ($content.Problems -join "`n - ")) }
-    foreach ($a in $content.AnswerFiles) { Write-Host "Answer file $($a.Name): image $($a.Image)$(if ($a.Version) { " version $($a.Version)" })" }
+    foreach ($a in $content.AnswerFiles) { Write-Host "Template $($a.Name): image $($a.Image)$(if ($a.Version) { " version $($a.Version)" })" }
     foreach ($n in $content.Notes) { Write-Warning $n }
 }
 $copyPlan = $null
@@ -441,10 +444,10 @@ try {
     $answerKey = Get-AnswerKey -ContentRoot $secretRoot
     # Answer files whose passwords were saved with another key (copied from another content root): WinPE cannot
     # decrypt them and asks for them, so an Unattended answer file opens the wizard instead of counting down.
-    foreach ($f in @(Get-ChildItem -LiteralPath ([IO.Path]::Combine($secretRoot, 'AnswerFiles')) -Filter *.xml -File -ErrorAction SilentlyContinue)) {
+    foreach ($f in @(Get-ChildItem -LiteralPath (Get-TemplateFolder -Root $secretRoot) -Filter *.xml -File -ErrorAction SilentlyContinue)) {
         try {
             foreach ($m in @(Get-AnswerKeyMismatch -Answer (Read-AnswerFile -Path $f.FullName -SkipValidation) -Key $answerKey)) {
-                Write-Warning "Answer file $($f.BaseName): the $($m.Label) was saved with another console's key ($($m.KeyId)), so WinPE cannot read it and asks for it. Open the answer file, type it again and Save, then update the stick."
+                Write-Warning "Template $($f.BaseName): the $($m.Label) was saved with another console's key ($($m.KeyId)), so WinPE cannot read it and asks for it. Open the template, type it again and Save, then update the stick."
             }
         } catch { }
     }
@@ -461,7 +464,7 @@ try {
         $secrets = @{}
         if ($answerKey) { $secrets['config\secrets\answer-key.txt'] = $answerKey }
         New-SecretVault -Password $winPEPassword -Secrets $secrets | ConvertTo-Json | Set-Content "$deployDir\config\vault.json" -Encoding ascii
-        Write-Host "WinPE password set: WinPE asks for it at start. $(if ($answerKey) { 'The answer file key is' } else { 'Nothing is' }) inside boot.wim, encrypted with it." -ForegroundColor Green
+        Write-Host "WinPE password set: WinPE asks for it at start. $(if ($answerKey) { 'The template key is' } else { 'Nothing is' }) inside boot.wim, encrypted with it." -ForegroundColor Green
         $winPEPassword = $null
         # cmd /c instead of WinPE's default cmd /k: Ctrl+C at the password prompt ends the shell, and WinPE restarts
         # instead of leaving a command prompt behind the lock.
@@ -472,12 +475,12 @@ try {
         # without anyone typing. The answer files on the DEPLOY partition alone give nothing away, but someone with
         # the whole stick can take the key out of boot.wim.
         [IO.File]::WriteAllText("$deployDir\config\answer-key.txt", $answerKey, [Text.Encoding]::ASCII)
-        Write-Host "Answer file key $(Get-AnswerKeyId $answerKey) is in boot.wim: the passwords encrypted in the answer files are used without typing." -ForegroundColor Green
+        Write-Host "Template key $(Get-AnswerKeyId $answerKey) is in boot.wim: the passwords encrypted in the templates are used without typing." -ForegroundColor Green
         if ($Target -eq 'Usb' -and $ContentSource) {
-            Write-Warning 'No WinPE password: anyone with the stick can boot it, and could take the answer file key out of boot.wim to decrypt the passwords. Set a WinPE password to lock it.'
+            Write-Warning 'No WinPE password: anyone with the stick can boot it, and could take the template key out of boot.wim to decrypt the passwords. Set a WinPE password to lock it.'
         }
     } elseif ($Target -eq 'Usb' -and $ContentSource) {
-        Write-Warning 'No answer file key in config\secrets: no answer file has an encrypted password, so the deploy wizard asks for the passwords on its Passwords page.'
+        Write-Warning 'No template key in config\secrets: no template has an encrypted password, so the deploy wizard asks for the passwords on its Passwords page.'
     }
     $answerKey = $null
     # What WinPE drivers went in, so Deploy-Image can log it: "no internal disk" is then easy to explain.
@@ -540,7 +543,7 @@ switch ($Target) {
                 $usable = $sticks.Data.FreeBytes - 64MB
                 if ($update.StagingBytes -and $update.StagingBytes -gt $usable) {
                     if ($update.InPlaceBytes -gt $usable) {
-                        throw ('The update needs {0} free on DEPLOY but it has {1}. Use a bigger stick or select fewer answer files and drivers.' -f
+                        throw ('The update needs {0} free on DEPLOY but it has {1}. Use a bigger stick or select fewer templates and drivers.' -f
                             (Format-ByteSize $update.InPlaceBytes), (Format-ByteSize $sticks.Data.FreeBytes))
                     }
                     # Not enough room to copy each changed file next to the old one: overwrite in place instead.
@@ -556,7 +559,7 @@ switch ($Target) {
                 # 2 GB WINPE partition, plus a little for NTFS itself.
                 $room = [int64]$disk.Size - 2GB - [int64]($disk.Size * 0.02)
                 if ($copyPlan.TotalBytes -gt $room) {
-                    throw ('The content is {0} but USB disk {1} only has room for about {2}. Use a bigger stick, or put fewer answer files or driver packs on it.' -f (Format-ByteSize $copyPlan.TotalBytes), $UsbDiskNumber, (Format-ByteSize ([Math]::Max(0, $room))))
+                    throw ('The content is {0} but USB disk {1} only has room for about {2}. Use a bigger stick, or put fewer templates or driver packs on it.' -f (Format-ByteSize $copyPlan.TotalBytes), $UsbDiskNumber, (Format-ByteSize ([Math]::Max(0, $room))))
                 }
             }
             if (-not $Force -and (Read-Host "ERASE disk $UsbDiskNumber ($($disk.FriendlyName))? Type YES") -ne 'YES') {
@@ -608,7 +611,7 @@ switch ($Target) {
             $freed = Clear-StickContent -Destination $destination
             if ($freed) { Write-Host "Deleted the content on the stick ($(Format-ByteSize $freed)): it now loads everything from $stickShare" }
         }
-        if ($content) { Write-Host "Answer files on the stick: $(($content.AnswerFiles | ForEach-Object Name) -join ', ')" }
+        if ($content) { Write-Host "Templates on the stick: $(($content.AnswerFiles | ForEach-Object Name) -join ', ')" }
         # A WinPE-only stick needs no copy of the vendor WinPE packs: they are in boot.wim, and the rest comes from the share.
         if ($ContentFromShare) { $vendorPacks = @() }
         # The vendor WinPE packs on the stick too, so WinPE can load them with drvload when boot.wim lacks a driver.

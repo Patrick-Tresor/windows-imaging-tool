@@ -51,7 +51,7 @@ try {
     '{ "commit": "e2e1234", "date": "2026-11-20T10:00:00Z", "built": "2026-11-20 10:05", "target": "Usb" }' | Set-Content 'X:\Deploy\config\tool-version.json'
 
     # The content: settings, answer file, image, driver pack, application.
-    foreach ($d in 'config', 'AnswerFiles', 'Images', 'Drivers\Dell\Latitude 5521', 'Applications\E2E-App', 'Logs') { New-Item -ItemType Directory -Path (Join-Path $root $d) -Force | Out-Null }
+    foreach ($d in 'config', 'Templates', 'Images', 'Drivers\Dell\Latitude 5521', 'Applications\E2E-App', 'Logs') { New-Item -ItemType Directory -Path (Join-Path $root $d) -Force | Out-Null }
     $settings = Get-Content -Raw (Join-Path $repo 'config\deploy-settings.json') | ConvertFrom-Json
     $settings.share.path = ''; $settings.share.user = ''
     $settings | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $root 'config\deploy-settings.json')
@@ -60,7 +60,7 @@ try {
     $xml = $xml -replace '<file>Images\\Win11-Enterprise\.wim</file>', '<file>Images\E2E.wim</file>' `
                 -replace '<!-- <application order="1">Dell-Command-Update</application> -->', '<application order="1">E2E-App</application>' `
                 -replace '<reboot>true</reboot>', '<reboot>false</reboot>'
-    Set-Content -Path (Join-Path $root 'AnswerFiles\E2E.xml') -Value $xml -Encoding utf8
+    Set-Content -Path (Join-Path $root 'Templates\E2E.xml') -Value $xml -Encoding utf8
     Set-Content -Path (Join-Path $root 'Images\E2E.wim') -Value 'not a real image: DISM is a stand-in here'
     '{ "entries": [ { "maker": "Dell", "model": "Latitude 5521", "path": "Dell\\Latitude 5521" } ], "fallbacks": {} }' |
         Set-Content (Join-Path $root 'config\driver-catalog.json')

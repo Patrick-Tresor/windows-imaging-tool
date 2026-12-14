@@ -17,8 +17,8 @@ foreach ($bad in '', 'To be filled by O.E.M.', 'Default string', '0000000000', '
 Assert-Throws { ConvertTo-SerialKey 'To be filled by O.E.M.' } 'a job cannot be keyed by a shared serial'
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ("reimage-test-" + [guid]::NewGuid())
-New-Item -ItemType Directory -Path (Join-Path $root 'AnswerFiles') -Force | Out-Null
-Set-Content -Path (Join-Path $root 'AnswerFiles/Staff-W11.xml') -Value '<answer/>'
+New-Item -ItemType Directory -Path (Join-Path $root 'Templates') -Force | Out-Null
+Set-Content -Path (Join-Path $root 'Templates/Staff-W11.xml') -Value '<answer/>'
 try {
     $now = [datetime]::new(2026, 11, 11, 14, 0, 0, [DateTimeKind]::Local)
     Assert-Throws { New-ReimageJob -ContentRoot $root -Serial 'ABC123' -AnswerFile 'Missing' -Now $now } 'a job needs an answer file that is on the share'

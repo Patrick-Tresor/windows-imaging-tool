@@ -19,18 +19,18 @@ PowerShell.
    `ImagingConsole.cmd`. On **Deploy Settings** > **Content root**, click **Change...** and pick the folder; a new
    folder gets its content folders at once. After an update, download the zip again.
 2. **Capture the image.** Prepare the reference VM as [docs/REFERENCE-PC.md](docs/REFERENCE-PC.md) says, then
-   on the **Images** tab click **Capture new image...** and follow the wizard
+   on the **Images** tab click **Capture an image...** and follow the wizard
    ([Images tab](docs/console/images.md)).
-3. **Add drivers.** On the **Driver Library** tab, **Add a pack...** for each model you have
+3. **Add drivers.** On the **Driver Library** tab, **Add a driver pack...** for each model you have
    ([Driver Library tab](docs/console/driver-library.md)). Models deployed later without a pack get theirs by
    themselves.
-4. **Make an answer file.** On the **Answer Files** tab click **New...**: pick the image, the computer name,
-   the domain, the applications and tasks ([Answer Files tab](docs/console/answer-files.md),
+4. **Make a template.** On the **Templates** tab click **New template...**: pick the image, the computer name,
+   the domain, the applications and tasks ([Templates tab](docs/console/templates.md),
    [Apps and Tasks tab](docs/console/apps-and-tasks.md)).
-5. **Build the stick.** On the **Media** tab pick the USB disk and the answer files, type the WinPE password
+5. **Build the stick.** On the **Media** tab pick the USB disk and the templates, type the WinPE password
    and click **Build media** ([Media tab](docs/console/media.md)).
 6. **Deploy.** Boot the PC from the stick (Dell F12, HP F9, Lenovo F12), type the WinPE password, pick the
-   answer file and click **Deploy** ([Deploying a PC](docs/console/deploying.md)). Follow it on the
+   template and click **Deploy** ([Deploying a PC](docs/console/deploying.md)). Follow it on the
    **Dashboard** tab when a network share is set on the **Deploy Settings** tab.
 
 ## The console, page by page
@@ -39,7 +39,7 @@ PowerShell.
 - [Images](docs/console/images.md): capture, update with Windows updates, versions and rollback.
 - [Driver Library](docs/console/driver-library.md): find, import and match driver packs; newer and missing packs.
 - [Apps and Tasks](docs/console/apps-and-tasks.md): application packs (and **Find an app online**) and task scripts.
-- [Answer Files](docs/console/answer-files.md): deployment profiles, passwords, the target disk.
+- [Templates](docs/console/templates.md): deployment profiles, passwords, the target disk.
 - [Media](docs/console/media.md): USB sticks (**Offline USB** or **Network USB**), **Check selected stick**, command line.
 - [Computers](docs/console/computers.md): the PCs whose agent checks in, the agent, reimage over the network.
 - [Dashboard](docs/console/dashboard.md): live deployments, results, post-deploy checks, history.
@@ -57,7 +57,7 @@ src/                 the scripts and modules that run in WinPE, at first boot an
                      and their *.psm1 modules; Assets\ (logo)
 src/Console/         ImagingConsole.ps1 (WPF GUI, MainWindow.xaml) with one file per page in Tabs\ and shared parts
                      in Common\, the capture
-                     wizard, answer file, application and task editors, Update image, Versions and Progress
+                     wizard, template, application and task editors, Update image, Versions and Progress
                      windows, RowProgress.ps1 (work shown in page rows), Styles.xaml (colours and button styles),
                      ConsoleData.psm1, DriverPacks.psm1 (vendor catalogs), DriverReport.psm1
 config/              default deploy-settings.json, driver-catalog.json, task-templates.json,

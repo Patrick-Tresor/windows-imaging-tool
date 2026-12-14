@@ -4,7 +4,7 @@
 # plan (map shares, find the image, driver pack and applications), so all deploy logic stays there.
 
 # Steps listed down the left of the wizard and of the progress window (DeployProgress.psm1).
-$script:DeploySteps = 'Answer file', 'Passwords', 'Name and disk', 'Applications', 'Confirm', 'Install Windows', 'Finish'
+$script:DeploySteps = 'Template', 'Passwords', 'Name and disk', 'Applications', 'Confirm', 'Install Windows', 'Finish'
 
 function Get-DeploySteps { $script:DeploySteps }
 
@@ -20,7 +20,7 @@ function Get-DeployWizardStepIndexes {
 
 # Colours of the WinPE windows: the same palette as the admin console (src\Console\Styles.xaml).
 $script:ThemeColors = @{
-    Accent = '#0E6B5C'; AccentHover = '#0B5A4D'; AccentPressed = '#084638'; AccentOff = '#9CC9BE'
+    Accent = '#0E6B5C'; AccentHover = '#0B5A4D'; AccentPressed = '#084638'; AccentOff = '#9CC9BE'; AccentSoft = '#E1EFEA'
     Text = '#1C1D1F'; Muted = '#65676B'; Line = '#E3E1DA'; ControlBorder = '#CCC9C0'
     Hover = '#F3F2EE'; Pressed = '#E7E5DE'; Subtle = '#F8F7F3'; Track = '#E3E1DA'
     Sidebar = '#191B1D'; SidebarSelected = '#2D3136'; SidebarText = '#FFFFFF'; SidebarDone = '#A3A5A9'; SidebarTodo = '#8A8D92'
@@ -109,6 +109,31 @@ function Set-ThemeButton {
     }
 }
 
+function Set-ThemeListBox {
+    # Draws the list's rows itself: taller rows, the selected one on the soft accent colour with an accent bar on its
+    # left (like the console's lists), long names cut with "...".
+    param([Parameter(Mandatory)][Windows.Forms.ListBox]$List)
+    $List.DrawMode = 'OwnerDrawFixed'
+    $List.ItemHeight = [Math]::Max(24, $List.Font.Height + 10)
+    $List.add_DrawItem({
+        param($sender, $e)
+        if ($e.Index -lt 0 -or $e.Index -ge $sender.Items.Count) { return }
+        $selected = ($e.State -band [Windows.Forms.DrawItemState]::Selected) -ne 0
+        $back = New-Object Drawing.SolidBrush $(if ($selected) { Get-ThemeColor 'AccentSoft' } else { $sender.BackColor })
+        try { $e.Graphics.FillRectangle($back, $e.Bounds) } finally { $back.Dispose() }
+        if ($selected) {
+            $bar = New-Object Drawing.SolidBrush (Get-ThemeColor 'Accent')
+            try { $e.Graphics.FillRectangle($bar, $e.Bounds.X, $e.Bounds.Y, 3, $e.Bounds.Height) } finally { $bar.Dispose() }
+        }
+        $fore = if ($selected) { Get-ThemeColor 'AccentPressed' } else { Get-ThemeColor 'Text' }
+        $rect = New-Object Drawing.Rectangle(($e.Bounds.X + 10), $e.Bounds.Y, [Math]::Max(0, $e.Bounds.Width - 12), $e.Bounds.Height)
+        $flags = [Windows.Forms.TextFormatFlags]'VerticalCenter, Left, EndEllipsis, NoPrefix, SingleLine'
+        [Windows.Forms.TextRenderer]::DrawText($e.Graphics, $sender.GetItemText($sender.Items[$e.Index]), $sender.Font, $rect, $fore, $flags)
+    })
+    # Owner-drawn rows are not redrawn by themselves when the choice moves.
+    $List.add_SelectedIndexChanged({ $this.Invalidate() })
+}
+
 function Set-ModernLook {
     <#
     .SYNOPSIS
@@ -132,7 +157,11 @@ function Set-ModernLook {
             # The wizard disables Next until the erase box is ticked: keep it readable as disabled.
             if ($isPrimary -and -not $hooked) { $c.add_EnabledChanged({ Set-ThemeButton -Button $this -Primary }) }
         }
-        elseif ($c -is [Windows.Forms.TextBoxBase] -or $c -is [Windows.Forms.ListBox]) { $c.BorderStyle = 'FixedSingle' }
+        elseif ($c -is [Windows.Forms.TextBoxBase] -or $c -is [Windows.Forms.ListBox]) {
+            $c.BorderStyle = 'FixedSingle'
+            # A plain list (the answer files) shows its choice in the accent colours, not Windows' blue highlight.
+            if ($c -is [Windows.Forms.ListBox] -and -not ($c -is [Windows.Forms.CheckedListBox]) -and "$($c.DrawMode)" -eq 'Normal') { Set-ThemeListBox -List $c }
+        }
         elseif ($c -is [Windows.Forms.ProgressBar]) {
             # WinPE has no visual styles, so the bar is drawn in these colours there.
             $c.ForeColor = Get-ThemeColor 'Accent'; $c.BackColor = Get-ThemeColor 'Track'
@@ -481,7 +510,7 @@ function Get-DeploySummary {
         $as = if (Get-Command Resolve-JoinAccount -ErrorAction SilentlyContinue) { (Resolve-JoinAccount -Answer $Answer).Account }
         "domain $($Answer.Domain)$(if ($Answer.OrganizationalUnit) { " ($($Answer.OrganizationalUnit))" })$(if ($as) { " as $as" })"
     } else { "workgroup $($Answer.Workgroup)" }
-    "Answer file:  $($Answer.Name)"
+    "Template:     $($Answer.Name)"
     "Image:        $($Plan.ImagePath) (index $($Answer.ImageIndex))"
     "Drivers:      $(if ($Plan.DriverPack) { $Plan.DriverPack } else { 'inbox only' })"
     "Applications: $(if ($Applications) { $Applications -join ', ' } else { 'none' })"
@@ -550,8 +579,8 @@ function Show-DeployWizard {
     # One or two short lines; the details of a problem go to the deploy log. AutoEllipsis ends anything longer
     # with "..." instead of cutting a line in half or needing a scroll bar.
     $err = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(224, 410)); Size = (New-Object Drawing.Size(672, 42)); ForeColor = (Get-ThemeColor 'Bad'); AutoEllipsis = $true }
-    $back   = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(584, 456)); Size = (New-Object Drawing.Size(100, 32)); Text = '< Back' }
-    $next   = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(690, 456)); Size = (New-Object Drawing.Size(100, 32)); Text = 'Next >' }
+    $back   = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(584, 456)); Size = (New-Object Drawing.Size(100, 32)); Text = 'Back' }
+    $next   = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(690, 456)); Size = (New-Object Drawing.Size(100, 32)); Text = 'Next' }
     $cancel = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(796, 456)); Size = (New-Object Drawing.Size(100, 32)); Text = 'Cancel'; DialogResult = 'Cancel' }
     $tools = New-Object Windows.Forms.Button -Property @{ Text = 'Troubleshooting' }
     $toolsMenu = New-Object Windows.Forms.ContextMenuStrip
@@ -591,7 +620,7 @@ function Show-DeployWizard {
     }
 
     # Page 0: answer file.
-    $w.ListLabel = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 22)); Text = 'Answer file' }
+    $w.ListLabel = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 22)); Text = 'Template' }
     $pages[0].Controls.Add($w.ListLabel)
     $w.List = New-Object Windows.Forms.ListBox -Property @{ Location = (New-Object Drawing.Point(0, 24)); Size = (New-Object Drawing.Size(300, 290)); IntegralHeight = $false }
     $w.List.Items.AddRange([object[]]$AnswerFiles)
@@ -650,19 +679,19 @@ function Show-DeployWizard {
         $w = $script:wiz
         $visible = @(if ($w.Page -ne 5) { Get-DeployWizardStepIndexes -NeedsPasswords:([bool]$w.SecretRows.Count) -CustomizeApps:$w.CustomizeApps.Checked })
         Set-DeploySidebarStep -Labels $w.Sidebar -Current $w.Page -VisibleIndexes $visible
-        # "Step 2 of 5" in the header, counting the steps before Install Windows (the ones the operator answers).
-        $asked = @($visible | Where-Object { $_ -lt 5 })
-        $w.StepText.Text = if ($w.Page -in $asked) { 'Step {0} of {1}' -f ([array]::IndexOf([int[]]$asked, [int]$w.Page) + 1), $asked.Count } else { '' }
+        # "Step 2 of 5" in the header: the same steps the side list shows (Install Windows and Finish included), so
+        # the two never disagree.
+        $w.StepText.Text = if ($w.Page -in $visible) { 'Step {0} of {1}' -f ([array]::IndexOf([int[]]$visible, [int]$w.Page) + 1), $visible.Count } else { '' }
     }
     $w.CustomizeApps.add_CheckedChanged({ & $script:wiz.UpdateSteps })
 
     $w.Show = {
         $w = $script:wiz
         for ($i = 0; $i -lt $w.Pages.Count; $i++) { $w.Pages[$i].Visible = $i -eq $w.Page }
-        $w.Title.Text = @('Choose an answer file', 'Type the passwords', $(if ($w.OneDisk) { 'Name this computer' } else { 'Name this computer and pick the disk' }), 'Choose applications', 'Ready to deploy', 'Erase this PC')[$w.Page]
+        $w.Title.Text = @('Choose a template', 'Type the passwords', $(if ($w.OneDisk) { 'Name this computer' } else { 'Name this computer and pick the disk' }), 'Choose applications', 'Ready to deploy', 'Erase this PC')[$w.Page]
         & $w.UpdateSteps
         $w.Back.Enabled = $w.Page -gt 0
-        $w.Next.Text = if ($w.Page -eq 4) { 'Deploy' } elseif ($w.Page -eq 5) { 'Erase' } else { 'Next >' }
+        $w.Next.Text = if ($w.Page -eq 4) { 'Deploy' } elseif ($w.Page -eq 5) { 'Erase' } else { 'Next' }
         $w.Next.Enabled = if ($w.Page -eq 4) { $w.Confirm.Checked } elseif ($w.Page -eq 5) { $w.EraseConfirm.Checked } else { $true }
         $w.Maintenance.Visible = $w.Page -eq 0
         $w.Error.Text = ''
@@ -766,7 +795,7 @@ function Show-DeployWizard {
         try {
             switch ($w.Page) {
                 0 {
-                    if (-not $w.Answer) { throw 'Pick an answer file that has no problems.' }
+                    if (-not $w.Answer) { throw 'Pick a template that has no problems.' }
                     # Passwords that are not on the media: asked for on the next page, all at once.
                     $w.Secrets = @(& $w.MissingSecrets $w.Answer)
                     Set-SecretRows -Wiz $w -Secrets $w.Secrets

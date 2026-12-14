@@ -1,4 +1,4 @@
-# The console's pages (Patrick, 2026-11-30): one-line intros with the details in a tooltip, row actions in the
+# The console's pages (Patrick, 2026-11-30; 2026-12-13 cleanup): an (i) beside each title with the details in a tooltip, row actions in the
 # lists' right-click menus (and the Delete key), a Driver Library that saves itself, problem boxes only when there
 # is a problem, search bars at the top, Build media and Save always visible, tabs in the order of the work.
 # Run: powershell -File tests/ConsoleUx.Tests.ps1 (the WPF part needs Windows).
@@ -17,7 +17,7 @@ foreach ($n in $xaml.SelectNodes('//*[@*[local-name()="Name"]]')) { $byName[$n.G
 
 # Tabs follow the work.
 $tabs = @($xaml.SelectNodes('//*[local-name()="TabItem"]') | ForEach-Object { $_.GetAttribute('Header') })
-Assert-Equal ($tabs -join ', ') 'Home, Images, Driver Library, Apps and Tasks, Answer Files, Media, Computers, Dashboard, Deploy Settings' 'tabs in the order of the work'
+Assert-Equal ($tabs -join ', ') 'Home, Images, Driver Library, Apps and Tasks, Templates, Media, Computers, Dashboard, Deploy Settings' 'tabs in the order of the work'
 
 # Row actions: in right-click menus, no buttons for them.
 foreach ($b in 'BtnImageVersions', 'BtnImageUpdate', 'BtnAnswerEdit', 'BtnAnswerDelete', 'BtnLibEdit', 'BtnLibDelete',
@@ -62,7 +62,7 @@ foreach ($n in 'TxtAppFind', 'BtnAppFind', 'CmbAppFound', 'BtnAppFoundAdd') { As
 $newApp = Get-Content -Raw -LiteralPath (Join-Path $console 'NewLibraryItemWindow.ps1')
 Assert-Equal ($newApp -match 'Find-WingetPackage' -and $code -match '(?s)function New-LibraryItem \{.*?Show-NewLibraryItemDialog.*?New-AppFromWinget') $true 'New application... finds the app online and adds it, or opens the builder'
 # One New... button for applications and tasks (Patrick, 2026-12-07); the window's third choice opens the task editor.
-Assert-Equal "$($byName.ContainsKey('BtnTaskNew'))|$($byName['BtnAppNew'].GetAttribute('Content'))" 'False|New...' 'Apps and Tasks: one New... button, no New task...'
+Assert-Equal "$($byName.ContainsKey('BtnTaskNew'))|$($byName['BtnAppNew'].GetAttribute('Content'))" 'False|New app or task...' 'Apps and Tasks: one New app or task... button, no New task...'
 Assert-Equal ($newApp -match "From = 'task'" -and $code -match "(?s)function New-LibraryItem \{.*?From -eq 'task'.*?Edit-LibraryItem -Kind Task") $true 'New... > A task (script) opens the task editor'
 # The Images grid has one date, Last updated (the Modified column folded into it, Patrick 2026-12-07).
 Assert-Equal ([bool]($xamlText -match 'Header="Modified"')) $false 'Images: no Modified column'
@@ -71,20 +71,35 @@ $versionsXaml = Get-Content -Raw -LiteralPath (Join-Path $console 'ImageVersions
 Assert-Equal ($versionsXaml -match 'TxtLimit|BtnLimitSave') $false 'Versions window: no keep limit (the newest 2 are kept)'
 Assert-Equal ((Get-Content -Raw -LiteralPath (Join-Path $console 'CaptureWizard.xaml')) -match 'BtnSaveToDefault') $false 'Capture wizard: no Default button next to Save to'
 
-# Build media and Save: outside the page's scrolling part, so always visible.
+# Build media and Save: the page's main button, top right in its title band like every page's (2026-12-13 cleanup),
+# outside the page's scrolling part, so always visible.
 foreach ($b in 'BtnBuild', 'BtnSettingsSave') {
-    $node = $byName[$b]; $inScroll = $false
-    while ($node -and $node.LocalName -ne 'TabItem') { if ($node.LocalName -eq 'ScrollViewer') { $inScroll = $true }; $node = $node.ParentNode }
-    Assert-Equal $inScroll $false "$b stays at the bottom of its page, outside the scrolling part"
+    $node = $byName[$b]; $inScroll = $false; $inHeader = $false
+    while ($node -and $node.LocalName -ne 'TabItem') {
+        if ($node.LocalName -eq 'ScrollViewer') { $inScroll = $true }
+        if ($node.GetAttribute('Style') -eq '{StaticResource PageHeader}') { $inHeader = $true }
+        $node = $node.ParentNode
+    }
+    Assert-Equal "$inScroll|$inHeader|$($byName[$b].GetAttribute('Style'))" 'False|True|{StaticResource HeaderAction}' "$b is its page's main button in the title band"
 }
 
-# One-line intros; the details are in the tooltip.
-$intros = @($xaml.SelectNodes('//*[local-name()="TextBlock"][@Style="{StaticResource HelpHint}"]'))
-Assert-Equal ($intros.Count -ge 7) $true "the guided pages have short intros ($($intros.Count))"
-foreach ($t in $intros) {
-    $text = $t.GetAttribute('Text')
-    Assert-Equal ($text.Length -le 130) $true "intro is short: '$text'"
+# No how-to line under the page titles (2026-12-13 cleanup): each page explains itself in the (i) beside its title.
+Assert-Equal ($xamlText -match 'HelpHint') $false 'no how-to lines under the titles'
+$pages = @($xaml.SelectNodes('//*[local-name()="TabItem"]'))
+foreach ($tab in $pages) {
+    $header = $tab.GetAttribute('Header')
+    $title = $tab.SelectSingleNode('.//*[local-name()="TextBlock"][@Style="{StaticResource SectionTitle}"]')
+    # The title says what the top menu says.
+    Assert-Equal "$($title.GetAttribute('Text'))" $header "${header}: the page title is its menu name"
+    if ($header -eq 'Home' -or $header -eq 'Dashboard') { continue }
+    $info = $tab.SelectSingleNode('.//*[local-name()="TextBlock"][@Style="{StaticResource TitleInfo}"]')
+    Assert-Equal ([bool]$info -and [bool]$info.GetAttribute('ToolTip')) $true "${header}: the (i) beside the title explains the page"
 }
+# One wording for each main button, on its page and on Home.
+foreach ($pair in @(@('BtnCapture', 'BtnHomeCapture'), @('BtnDriverImport', 'BtnHomeDrivers'), @('BtnAppNew', 'BtnHomeApp'))) {
+    Assert-Equal $byName[$pair[0]].GetAttribute('Content') $byName[$pair[1]].GetAttribute('Content') "$($pair[0]) and $($pair[1]) say the same"
+}
+Assert-Equal $byName['BtnAnswerNew'].GetAttribute('Content') 'New template...' 'Templates: New template...'
 $styles = Get-Content -Raw -LiteralPath (Join-Path $console 'Styles.xaml')
 Assert-Equal ($styles -match '<Style TargetType="ToolTip">' -and $styles -match 'TextWrapping="Wrap"') $true 'long tooltips wrap'
 

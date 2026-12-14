@@ -408,14 +408,14 @@ Installers:
     $a.Applications = @('VLC')
     Save-AnswerFromEditor -ContentRoot $root -Answer $a -IsNew | Out-Null
     Assert-Equal ((Get-ApplicationList -ContentRoot $root | Where-Object Name -eq 'VLC').UsedBy) 'Lab' 'list shows which answer files use an app'
-    Assert-Throws { Remove-LibraryItem -Kind Application -ContentRoot $root -Name 'VLC' } '*still in these answer files*' 'an app in use cannot be removed'
+    Assert-Throws { Remove-LibraryItem -Kind Application -ContentRoot $root -Name 'VLC' } '*still in these templates*' 'an app in use cannot be removed'
     Copy-Item -Recurse (Join-Path $root 'Applications/VLC') (Join-Path $root 'Applications/VLC-copy')
     Remove-LibraryItem -Kind Application -ContentRoot $root -Name 'VLC-copy'
     Assert-Equal (Test-Path (Join-Path $root 'Applications/VLC-copy')) $false 'unused app is removed'
 
     # Answer file issues include broken packs.
     '{ "command": "x --server REPLACE_SERVER" }' | Set-Content (Join-Path $root 'Applications/VLC/app.json')
-    $issues = @(Get-AnswerFileIssues -ContentRoot $root -Answer (Read-AnswerFile -Path (Join-Path $root 'AnswerFiles/Lab.xml') -SkipValidation))
+    $issues = @(Get-AnswerFileIssues -ContentRoot $root -Answer (Read-AnswerFile -Path (Join-Path $root 'Templates/Lab.xml') -SkipValidation))
     Assert-Equal (@($issues | Where-Object { $_ -like 'Application VLC:*placeholder*' }).Count) 1 'answer file issues report a placeholder in an app command'
 
     # First boot plan keeps the detection rules through JSON.

@@ -30,16 +30,19 @@ function Save-ConsoleConfig {
 
 function Initialize-ContentRoot {
     # Creates the folder layout and seeds config files from the repo defaults without overwriting existing ones.
+    # A folder with the templates' old folder (AnswerFiles) gets it renamed, not a second, empty one.
     param([Parameter(Mandatory)][string]$Path)
-    foreach ($dir in 'Images', 'Drivers', 'config', 'config\secrets', 'Logs', 'Tools', 'AnswerFiles', 'Applications', 'Tasks', 'Updates', 'LanguagePacks') {
+    try { [void](Move-LegacyTemplateFolder -Root $Path) } catch { }
+    foreach ($dir in 'Images', 'Drivers', 'config', 'config\secrets', 'Logs', 'Tools', (Get-TemplateFolderName -Root $Path), 'Applications', 'Tasks', 'Updates', 'LanguagePacks') {
         New-Item -ItemType Directory -Path (Join-ContentPath $Path $dir) -Force | Out-Null
     }
     foreach ($file in 'driver-catalog.json', 'deploy-settings.json') {
         $dest = Join-ContentPath $Path "config\$file"
         if (-not (Test-Path $dest)) { Copy-Item (Join-ContentPath $script:RepoRoot "config\$file") $dest }
     }
-    $sample = Join-ContentPath $Path 'AnswerFiles\Default.xml'
-    if (-not @(Get-ChildItem (Join-Path $Path 'AnswerFiles') -Filter *.xml).Count) {
+    $templates = Get-TemplateFolder -Root $Path
+    $sample = [IO.Path]::Combine($templates, 'Default.xml')
+    if (-not @(Get-ChildItem -LiteralPath $templates -Filter *.xml).Count) {
         Copy-Item (Join-ContentPath $script:RepoRoot 'config\answer-files\Default.xml') $sample
     }
     Update-ContentTools -ContentRoot $Path
@@ -309,7 +312,7 @@ function Test-ImageName {
 
 function Get-AnswerFilePath {
     param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Name)
-    Join-ContentPath $ContentRoot "AnswerFiles\$Name.xml"
+    [IO.Path]::Combine((Get-TemplateFolder -Root $ContentRoot), "$Name.xml")
 }
 
 function Get-AnswerFileIssues {
@@ -363,7 +366,7 @@ function Get-AnswerFileIssues {
 
 function Get-AnswerFileRows {
     param([Parameter(Mandatory)][string]$ContentRoot)
-    Get-ChildItem -Path (Join-Path $ContentRoot 'AnswerFiles') -Filter *.xml -File -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object {
+    Get-ChildItem -LiteralPath (Get-TemplateFolder -Root $ContentRoot) -Filter *.xml -File -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object {
         $row = [ordered]@{ Name = $_.BaseName; Mode = ''; Image = ''; Apps = ''; Joins = ''; Status = ''; Issues = @(); FullName = $_.FullName }
         try {
             $a = Read-AnswerFile -Path $_.FullName -SkipValidation
@@ -440,7 +443,7 @@ function Get-DomainJoinProblem {
         return [pscustomobject]@{ Control = 'TxtJoinUser'; Message = "Type the join account as svc-join, CORP\svc-join or svc-join@corp.example.com in Join account user name ($page)." }
     }
     if (-not $PasswordTyped -and -not $PasswordSaved) {
-        return [pscustomobject]@{ Control = 'PwdJoin'; Message = "Type the join account's password in Password ($page). It is saved encrypted in the answer file." }
+        return [pscustomobject]@{ Control = 'PwdJoin'; Message = "Type the join account's password in Password ($page). It is saved encrypted in the template." }
     }
 }
 
@@ -460,9 +463,9 @@ function Save-AnswerFromEditor {
         [switch]$IsNew
     )
     $a = $Answer
-    if ($a.Name -notmatch '^[A-Za-z0-9._-]+$') { throw "Answer file name '$($a.Name)' may only contain letters, digits, dot, dash and underscore." }
+    if ($a.Name -notmatch '^[A-Za-z0-9._-]+$') { throw "Template name '$($a.Name)' may only contain letters, digits, dot, dash and underscore." }
     $dest = Get-AnswerFilePath -ContentRoot $ContentRoot -Name $a.Name
-    if ($IsNew -and (Test-Path $dest)) { throw "An answer file named $($a.Name) already exists." }
+    if ($IsNew -and (Test-Path $dest)) { throw "A template named $($a.Name) already exists." }
 
     if (-not $a.JoinPasswordFile) { $a.JoinPasswordFile = "config\secrets\$($a.Name)-join.txt" }
     if (-not $a.AdminPasswordFile) { $a.AdminPasswordFile = "config\secrets\$($a.Name)-admin.txt" }
@@ -497,7 +500,7 @@ function Remove-LibraryItem {
         [Parameter(Mandatory)][string]$Name)
     $k = $script:LibraryKinds[$Kind]
     $usage = if ($Kind -eq 'Application') { Get-ApplicationUsage -ContentRoot $ContentRoot } else { Get-TaskUsage -ContentRoot $ContentRoot }
-    if ($usage.ContainsKey($Name)) { throw "$Name is still in these answer files: $($usage[$Name] -join ', '). Remove it from them first." }
+    if ($usage.ContainsKey($Name)) { throw "$Name is still in these templates: $($usage[$Name] -join ', '). Remove it from them first." }
     $dir = Join-Path (Join-Path $ContentRoot $k.Folder) $Name
     if (-not (Test-Path (Join-Path $dir $k.Json))) { throw "$Name is not a $($k.What) folder." }
     Remove-Item $dir -Recurse -Force
@@ -639,19 +642,19 @@ function Get-ImageUsage {
 function Get-AnswerFileDeleteCheck {
     <#
     .SYNOPSIS
-        What deleting AnswerFiles\<name>.xml affects, for the Answer Files tab's Delete. Text is the confirmation
+        What deleting Templates\<name>.xml affects, for the Templates tab's Delete. Text is the confirmation
         question.
     #>
     param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Name)
     $path = Get-AnswerFilePath -ContentRoot $ContentRoot -Name $Name
-    if (-not (Test-Path -LiteralPath $path)) { throw "There is no answer file named $Name." }
-    $lines = @("Delete the answer file $Name (AnswerFiles\$Name.xml)? This cannot be undone.")
+    if (-not (Test-Path -LiteralPath $path)) { throw "There is no template named $Name." }
+    $lines = @("Delete the template $Name ($(Split-Path (Split-Path $path -Parent) -Leaf)\$Name.xml)? This cannot be undone.")
     $lines += 'Its image and applications stay. USB sticks keep their copy until you update them.'
     [pscustomobject]@{ Name = $Name; Path = $path; Text = ($lines -join "`n`n") }
 }
 
 function Remove-AnswerFile {
-    # Deletes AnswerFiles\<name>.xml.
+    # Deletes Templates\<name>.xml.
     param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Name)
     $check = Get-AnswerFileDeleteCheck -ContentRoot $ContentRoot -Name $Name
     Remove-Item -LiteralPath $check.Path -Force

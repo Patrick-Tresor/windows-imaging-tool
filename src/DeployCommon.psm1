@@ -896,7 +896,7 @@ function Find-ContentRoot {
         # A WinPE-only stick (built with "Content from the share"): everything comes from the share below.
         if ([IO.File]::Exists([IO.Path]::Combine($root, 'network-stick.json'))) { $networkStick = $root }
     }
-    if ($networkStick) { Write-DeployLog "The USB stick at $networkStick is WinPE only: loading the answer files, images, drivers and apps from the network" }
+    if ($networkStick) { Write-DeployLog "The USB stick at $networkStick is WinPE only: loading the templates, images, drivers and apps from the network" }
 
     if (-not $SettingsPath -or -not (Test-Path $SettingsPath)) { throw 'No DEPLOY volume found and no settings file to locate a network share.' }
     $settings = Get-Content -Raw $SettingsPath | ConvertFrom-Json

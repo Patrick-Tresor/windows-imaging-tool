@@ -56,7 +56,7 @@ function New-ReimageJob {
         [Nullable[datetime]]$StartAt,   # the agent restarts the PC then, and WinPE enforces the start time
         [datetime]$Now = (Get-Date)
     )
-    if (-not (Test-Path -LiteralPath (Join-ContentPath $ContentRoot "AnswerFiles\$AnswerFile.xml"))) { throw "No answer file named $AnswerFile on $ContentRoot." }
+    if (-not (Test-Path -LiteralPath ([IO.Path]::Combine((Get-TemplateFolder -Root $ContentRoot), "$AnswerFile.xml")))) { throw "No template named $AnswerFile on $ContentRoot." }
     $key = ConvertTo-SerialKey $Serial
     $dir = Get-JobFolder $ContentRoot
     New-Item -ItemType Directory -Path $dir -Force | Out-Null

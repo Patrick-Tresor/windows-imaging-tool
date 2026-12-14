@@ -1,23 +1,28 @@
-# Answer Files tab
+# Templates tab
 
 [Back to the README](../../README.md)
 
 Create, edit and check deployment profiles.
-**New...** and double-click (or right-click, **Edit...**) open the answer file editor, where every
+**New template...** and double-click (or right-click, **Edit...**) open the template editor, where every
 setting is a form field: General, Image and disk, Applications (pick and order
 them, or add a new installer), Windows settings, Computer name (with a live example),
 Domain or workgroup, Tasks, BitLocker and Advanced (the product key, language packs and built-in
-Administrator, which most answer files leave empty). Passwords are typed into password
-boxes and saved in the answer file, encrypted (see Passwords below). Right-click **Preview a
+Administrator, which most templates leave empty). Passwords are typed into password
+boxes and saved in the template, encrypted (see Passwords below). Right-click **Preview a
 deploy...** and pick a model (from the driver catalog, or "another Dell/HP/Lenovo model") to see what a
 deploy would give that PC before you deploy: the image, the driver pack the deploy would pick (same
 matching), language packs, applications, tasks by phase, an example computer name, the join and BitLocker;
 anything missing from the content root is marked **Problem**. Right-click **Delete**
 (or the Delete key) deletes one after asking. A red box under the list shows only while the selected
-answer file has a problem.
+template has a problem.
 
 
-An answer file (`AnswerFiles\<name>.xml`) is one deployment profile. Edit it in
+The folder was called `AnswerFiles` before 2026-12-13. The console renames it to `Templates` the first time it
+opens the content root (the status line says so), and a stick build does too. A USB stick with its own copy keeps
+deploying from its `AnswerFiles` until you update it. A WinPE-only stick or network boot image built before the
+rename looks for `AnswerFiles` on the share, so update it once.
+
+A template (`Templates\<name>.xml`) is one deployment profile (it used to be called an answer file). Edit it in
 the console; the format is documented in the commented
 [config/answer-files/Default.xml](../../config/answer-files/Default.xml). It sets:
 
@@ -47,7 +52,7 @@ the console; the format is documented in the commented
   command or a script from the task library (`<task script="name">`).
 - extra **shares** to map in WinPE, **options** (enable
   the built-in Administrator). The PC restarts into Windows when the deploy is
-  done; the result screen in WinPE still has **Shut down**. (An older answer file
+  done; the result screen in WinPE still has **Shut down**. (An older template
   with `<shutdown>` or `<reboot>false` keeps doing that until it is saved again.)
 - **BitLocker** on the Windows drive at first boot (TPM only, XTS-AES 256, used
   space only), with the recovery key backed up to AD and/or a share first.
@@ -73,7 +78,7 @@ feature updates through Windows Update.
 
 The target disk is the first internal disk (NVMe, then SATA), never the USB
 stick or the disk holding the content (WinPE often numbers the stick disk 0).
-Answer files have no disk number; the technician can pick another internal disk
+Templates have no disk number; the technician can pick another internal disk
 in the deploy wizard (its **Name and disk** step; a PC with one internal disk shows it as text, with nothing to pick). The Disk line in
 the log names the disk it measured. When WinPE sees no internal disk at all
 (Intel RST/VMD, on by default on Dell 11th gen and later and many other
@@ -100,8 +105,8 @@ driver can be added without rebuilding WinPE.
 
 ## Passwords and the join account
 
-**Passwords are kept in the answer file, encrypted.** The join account, share
-and local Administrator passwords typed in the answer file editor
+**Passwords are kept in the template, encrypted.** The join account, share
+and local Administrator passwords typed in the template editor
 are saved in the XML as `aes256:<key id>:<base64>` (AES-256-CBC with an
 HMAC-SHA256, next to each `passwordFile`, which now only names the password). The
 key is random, made once in `config\secrets\answer-key.txt` on the content root,
@@ -111,7 +116,7 @@ Plain password files are not used: a password that only sits in a text file
 under `config\secrets` is not read, so type it once in the editor. Use a join account that can only join computers to one OU, and
 restrict who can read `config\secrets`.
 
-How far that protects them, honestly: the answer files on the stick, or a copy
+How far that protects them, honestly: the templates on the stick, or a copy
 mailed or left on a share, give nothing away without the key. Every USB stick
 the console builds needs a **WinPE password** (Media tab, 8 characters or
 more; the console remembers it for your Windows account on this PC, encrypted
@@ -122,15 +127,15 @@ tries or **Shut down**. (The network boot image has no WinPE password, since
 nobody is at the PC to type it; its key sits in `Boot\boot.wim` on the share, so
 keep that folder readable only by the share account.)
 
-If a password can't be found or decrypted (an answer file copied from another
+If a password can't be found or decrypted (a template copied from another
 content root with another key), the deploy wizard shows a **Passwords** page
-right after the answer file, with one box for each missing password. An
-unattended answer file that needs one opens the wizard instead of counting
+right after the template, with one box for each missing password. An
+unattended template that needs one opens the wizard instead of counting
 down, and a reimage from the console stops with the name of the missing
 password. That page is the only place a password is typed. Nothing under
 `config\secrets` is ever copied to the stick.
 
-The Answer Files tab marks such an answer file **Problem** ("saved with another
+The Templates tab marks such a template **Problem** ("saved with another
 console's key"), and building or updating a stick warns about it. Open the answer
 file, type those passwords again and **Save**: they are then encrypted with this
 content root's key, and the stick reads them again.

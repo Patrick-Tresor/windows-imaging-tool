@@ -143,6 +143,8 @@ function Update-DriverDownloadRows {
         if ($row.IsDownloadEntry) { [void]$rows.Remove($row); continue }
         Clear-DriverRowDownload $row
     }
+    # The Status column shows once a row has a status (a download starting), and hides when none has.
+    if ($script:ui -and (Get-Command Update-EmptyColumns -ErrorAction SilentlyContinue)) { Update-EmptyColumns $script:ui.GridDrivers }
 }
 
 function Clear-DriverRowDownload {

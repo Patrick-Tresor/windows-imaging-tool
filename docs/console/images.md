@@ -2,7 +2,7 @@
 
 [Back to the README](../../README.md)
 
-Each card shows an image's size, Windows release, editions and the answer files that use it.
+Each card shows an image's size, Windows release, editions and the templates that use it.
 Select **Compact list** to see more images at once. Right-click in either view to
 [update an image](#updating-an-image), compare or restore [earlier versions](#image-versions-and-rollback),
 or open the job log with **What happened**. Double-click an idle image for **Versions...**.
@@ -18,7 +18,7 @@ in **Update image...** and leaves that date unchanged.
 apps and updates, no OEM drivers. Step by step, including audit mode and keeping the Microsoft Store
 in the image: [docs/REFERENCE-PC.md](../REFERENCE-PC.md).
 
-**Capture** with the console's capture wizard (Images > Capture new image...):
+**Capture** with the console's capture wizard (Images > Capture an image...):
 1. Choose the reference VM's disk file on this PC (see below).
 2. Run the prepare command the wizard shows on the reference machine
    (`Tools\Prepare-Reference.ps1 -RemoveUserApps`), then click Next (no tick box: the next page
@@ -75,16 +75,16 @@ so a bad capture or update never leaves you without a working image:
   only once the new capture has succeeded.
 - **Offline updates** keep the image they replace in the same place.
 - **Roll back to selected** makes an earlier version current again for every
-  answer file that doesn't name a version. It links the file rather than copying
+  template that doesn't name a version. It links the file rather than copying
   it, so it is quick and uses no extra space. The image you roll away from is kept
   as a version too, so a rollback can itself be undone.
 - Each image keeps its **newest 2 earlier versions**: the oldest unpinned ones are
   deleted after a rollback, a capture or an update. The version you just rolled
   back to is never deleted by this.
-- **Pin an answer file** to a version on its *Image and disk* page (the
+- **Pin a template** to a version on its *Image and disk* page (the
   `<image><version>` element). Use it to keep a lab or a pilot group on a
   known-good build while the current image moves on, or the other way round.
-- **Delete selected** frees space. It refuses a version an answer file is
+- **Delete selected** frees space. It refuses a version a template is
   pinned to.
 
 - **Compare with current** lists what changed between the selected version and the current image: the
@@ -146,7 +146,7 @@ progress when converting back. It checks the edition indexes and names before pu
 Use **View details** on a failure or open **What happened** for the log. Right-click and
 choose **Clear the message** to dismiss it.
 
-The saved image keeps its name so answer files continue to work. The previous version
+The saved image keeps its name so templates continue to work. The previous version
 goes to `Images\Previous`. Only after the replacement is saved does the job remove installed
 packages and their associated checkpoints from the update folder or its build cache.
 Unrelated files, packages that did not apply and files outside those folders stay in place.

@@ -17,7 +17,7 @@ function Set-AnswerImage([string]$Path, [string]$File, [string]$Version) {
 $root = Join-Path ([IO.Path]::GetTempPath()) ("imaging-media-" + [guid]::NewGuid())
 try {
     Initialize-ContentRoot -Path $root
-    $answers = Join-Path $root 'AnswerFiles'
+    $answers = Join-Path $root 'Templates'
     $images = Join-Path $root 'Images'
 
     # The sample answer file names Images\Win11-Enterprise.wim, which isn't captured yet: the build must stop.
@@ -31,7 +31,7 @@ try {
     Set-Content (Join-Path $images 'Unused.wim') 'other'
     $c = Get-MediaContent -ContentRoot $root
     Assert-Equal $c.Problems.Count 0 'no problems once the image exists'
-    Assert-Equal ($c.Files -join ';') 'AnswerFiles\Default.xml;Images\Win11-Enterprise.wim;Images\Win11-Enterprise.updates.json' 'answer file, its image and history are copied'
+    Assert-Equal ($c.Files -join ';') 'Templates\Default.xml;Images\Win11-Enterprise.wim;Images\Win11-Enterprise.updates.json' 'answer file, its image and history are copied'
     Assert-Equal ($c.Folders -join ';') 'config;Tools;Drivers;Applications;Tasks' 'config, tools, drivers, applications and tasks are copied'
     Assert-Equal ($c.AnswerFiles[0].Image) 'Images\Win11-Enterprise.wim' 'answer file row shows its image'
 
@@ -40,7 +40,7 @@ try {
     Set-AnswerImage (Join-Path $answers 'Lab.xml') 'Images\Lab.esd' ''
     Set-Content (Join-Path $images 'Lab.esd') 'p1'
     $c = Get-MediaContent -ContentRoot $root -AnswerFiles 'Lab'
-    Assert-Equal ($c.Files -join ';') 'AnswerFiles\Lab.xml;Images\Lab.esd' 'only the checked answer file and its image'
+    Assert-Equal ($c.Files -join ';') 'Templates\Lab.xml;Images\Lab.esd' 'only the checked answer file and its image'
     $c = Get-MediaContent -ContentRoot $root
     Assert-Equal ($c.AnswerFiles.Name -join ',') 'Default,Lab' 'no names given: every answer file'
 
@@ -50,7 +50,7 @@ try {
     Set-Content (Join-Path $prev 'Win11-Enterprise.wim') 'old'
     Set-AnswerImage (Join-Path $answers 'Default.xml') 'Images\Win11-Enterprise.wim' '20261022-1530'
     $c = Get-MediaContent -ContentRoot $root -AnswerFiles 'Default'
-    Assert-Equal ($c.Files -join ';') 'AnswerFiles\Default.xml' 'pinned: current image not copied'
+    Assert-Equal ($c.Files -join ';') 'Templates\Default.xml' 'pinned: current image not copied'
     Assert-Equal ($c.Folders -contains 'Images\Previous\Win11-Enterprise_20261022-1530') $true 'pinned: version folder copied'
     Set-AnswerImage (Join-Path $answers 'Default.xml') 'Images\Win11-Enterprise.wim' '20250101-0000'
     $c = Get-MediaContent -ContentRoot $root -AnswerFiles 'Default'
@@ -60,7 +60,7 @@ try {
     Set-AnswerImage (Join-Path $answers 'Default.xml') '\\server\images\Win11.wim' ''
     $c = Get-MediaContent -ContentRoot $root -AnswerFiles 'Default'
     Assert-Equal $c.Problems.Count 0 'network image: not a problem'
-    Assert-Equal ($c.Files -join ';') 'AnswerFiles\Default.xml' 'network image: not copied'
+    Assert-Equal ($c.Files -join ';') 'Templates\Default.xml' 'network image: not copied'
 
     # Driver packs: the Media tab lists the folders the catalog names, and only the checked ones are copied.
     Set-Content (Join-Path $root 'config/driver-catalog.json') @'
@@ -140,12 +140,12 @@ try {
     Remove-Item (Join-Path $root 'config/share.cred')
 
     # Unknown answer file, none checked, none at all.
-    Assert-Equal ((Get-MediaContent -ContentRoot $root -AnswerFiles 'Nope').Problems[0]) "Answer file Nope is not in $root\AnswerFiles." 'unknown answer file'
+    Assert-Equal ((Get-MediaContent -ContentRoot $root -AnswerFiles 'Nope').Problems[0]) "Template Nope is not in $root\Templates." 'unknown answer file'
     $choices = @(Get-MediaAnswerChoices -ContentRoot $root)
     Assert-Equal ($choices.Name -join ',') 'Default,Lab' 'Media tab lists every answer file'
     Assert-Equal ($choices[1].Label -like 'Lab  ->  Images\Lab.esd*') $true 'Media tab shows the image each one deploys'
     Remove-Item (Join-Path $answers '*.xml')
-    Assert-Equal ((Get-MediaContent -ContentRoot $root).Problems[0] -like 'There are no answer files*') $true 'no answer files at all'
+    Assert-Equal ((Get-MediaContent -ContentRoot $root).Problems[0] -like 'There are no templates*') $true 'no answer files at all'
 
     # Update the stick: what an old stick holds (answer files, driver packs as folders or one .wim each).
     $stick = Join-Path $root 'stick'
@@ -182,7 +182,7 @@ try {
     $p = @(Get-NetworkStickProblems -Settings (& $set '\\IMAGER\Imager' 'DOM\svc' '') -ShareAnswerFiles @('Staff'))
     Assert-Equal ($p[0] -like '*DOM\svc has no saved password*') $true 'share account without its password'
     $p = @(Get-NetworkStickProblems -Settings (& $set '\\IMAGER\Imager' 'DOM\svc' 'aes256:k:x') -ShareAnswerFiles @())
-    Assert-Equal ($p[0] -like '\\IMAGER\Imager has no answer file*') $true 'a share without answer files has nothing to deploy'
+    Assert-Equal ($p[0] -like '\\IMAGER\Imager has no template*') $true 'a share without answer files has nothing to deploy'
     $p = @(Get-NetworkStickProblems -Settings (& $set '\\IMAGER\Imager' 'DOM\svc' 'aes256:k:x') -ShareAnswerFiles @() -ShareUnreachable)
     Assert-Equal $p.Count 0 'a share this PC cannot read does not stop the build'
     $p = @(Get-NetworkStickProblems -Settings (& $set '\\IMAGER\Imager' '' '') -ShareAnswerFiles @('Staff', 'Lab'))

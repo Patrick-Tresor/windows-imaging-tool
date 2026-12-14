@@ -149,7 +149,7 @@ function New-AnswerKey {
 
 function ConvertFrom-AnswerKey([string]$Key) {
     $b = try { [Convert]::FromBase64String("$Key".Trim()) } catch { $null }
-    if (-not $b -or $b.Length -ne 64) { throw 'The answer file key is not valid (answer-key.txt must hold 64 bytes in base64).' }
+    if (-not $b -or $b.Length -ne 64) { throw 'The template key is not valid (answer-key.txt must hold 64 bytes in base64).' }
     [pscustomobject]@{ Enc = [byte[]]($b[0..31]); Mac = [byte[]]($b[32..63]); Id = Get-AnswerKeyId $Key }
 }
 
@@ -193,7 +193,7 @@ function Unprotect-AnswerPassword {
     if (-not (Test-AnswerPasswordText $Value)) { throw 'not an encrypted password' }
     $k = ConvertFrom-AnswerKey $Key
     $parts = $Value -split ':'
-    if ($parts[1] -ne $k.Id) { throw "encrypted with another answer file key ($($parts[1]), this media has $($k.Id))" }
+    if ($parts[1] -ne $k.Id) { throw "encrypted with another template key ($($parts[1]), this media has $($k.Id))" }
     $all = [Convert]::FromBase64String($parts[2])
     if ($all.Length -lt 16 + 16 + 32) { throw 'the encrypted password is cut short' }
     $iv = [byte[]]($all[0..15]); $data = [byte[]]($all[16..($all.Length - 33)]); $mac = [byte[]]($all[($all.Length - 32)..($all.Length - 1)])

@@ -2,18 +2,18 @@
 # other columns are squeezed to nothing and the last ones run off the right edge. Enable-GridFit sizes the columns
 # itself whenever the grid's room changes: a pixel width in the XAML is the most that column gets, and it shrinks
 # with the others when room is short (WPF's own * columns don't grow back after a column has a MaxWidth, so they
-# are not used). Each column keeps at least the longest word of its header, header and cell text wrap, and a row
-# grows to three lines instead of cutting its text off.
+# are not used). Each column keeps at least its whole header, and every row stays on one line: text too long for its
+# column ends with "..." and shows in full when pointed at (2026-12-13 cleanup: wrapped cells looked untidy).
 
 # Each fitted grid's columns and the room they were last sized for; an entry goes when its grid does.
 $script:FitPlans = [Runtime.CompilerServices.ConditionalWeakTable[object, object]]::new()
 
-# The smallest width a column can have: its header's longest word plus the header's padding.
+# The smallest width a column can have: its whole header (headers never wrap) plus the header's padding.
 function Get-GridHeaderMinWidth {
     param([string]$Header, [Windows.Media.FontFamily]$FontFamily = [Windows.Media.FontFamily]::new('Segoe UI'), [double]$FontSize = 13)
     $face = [Windows.Media.Typeface]::new($FontFamily, [Windows.FontStyles]::Normal, [Windows.FontWeights]::SemiBold, [Windows.FontStretches]::Normal)
     $widest = 0.0
-    foreach ($word in @("$Header" -split '\s+' | Where-Object { $_ })) {
+    foreach ($word in @("$Header".Trim() | Where-Object { $_ })) {
         $text = [Windows.Media.FormattedText]::new($word, [Globalization.CultureInfo]::CurrentUICulture,
             [Windows.FlowDirection]::LeftToRight, $face, $FontSize, [Windows.Media.Brushes]::Black)
         $widest = [Math]::Max($widest, $text.WidthIncludingTrailingWhitespace)
@@ -48,7 +48,7 @@ function Get-FitColumnWidths {
 
 # One grid: its columns are sized here, not by the DataGrid, every time the room for them changes. A column with a
 # pixel width in the XAML never grows past it and shrinks with the others; a * column (100 px a star) takes the
-# rest. Every column keeps at least its header's longest word, and text columns wrap.
+# rest. Every column keeps at least its whole header; text cells stay on one line, cut with "..." and a tooltip.
 function Set-DataGridFit {
     param([Parameter(Mandatory)][Windows.Controls.DataGrid]$Grid)
     $plan = @()
@@ -63,11 +63,15 @@ function Set-DataGridFit {
             $base = $col.ElementStyle
             if (-not $base) { $base = [Windows.Controls.DataGridTextColumn]::DefaultElementStyle }
             $style = [Windows.Style]::new([Windows.Controls.TextBlock], $base)
-            $style.Setters.Add([Windows.Setter]::new([Windows.Controls.TextBlock]::TextWrappingProperty, [Windows.TextWrapping]::Wrap))
+            $style.Setters.Add([Windows.Setter]::new([Windows.Controls.TextBlock]::TextWrappingProperty, [Windows.TextWrapping]::NoWrap))
             $style.Setters.Add([Windows.Setter]::new([Windows.Controls.TextBlock]::TextTrimmingProperty, [Windows.TextTrimming]::CharacterEllipsis))
-            # Three lines at most; the row's 32 px minimum keeps one-line rows as they were.
-            $style.Setters.Add([Windows.Setter]::new([Windows.FrameworkElement]::MaxHeightProperty, [double]($Grid.FontSize * 4.2)))
-            $style.Setters.Add([Windows.Setter]::new([Windows.FrameworkElement]::MarginProperty, [Windows.Thickness]::new(0, 6, 0, 6)))
+            $style.Setters.Add([Windows.Setter]::new([Windows.FrameworkElement]::VerticalAlignmentProperty, [Windows.VerticalAlignment]::Center))
+            # The whole text on hover, unless the column already shows its own tooltip (Agent, Health, Last updated).
+            if (-not (Test-StyleSetsProperty $base ([Windows.FrameworkElement]::ToolTipProperty))) {
+                $tip = [Windows.Data.Binding]::new('Text')
+                $tip.RelativeSource = [Windows.Data.RelativeSource]::new([Windows.Data.RelativeSourceMode]::Self)
+                $style.Setters.Add([Windows.Setter]::new([Windows.FrameworkElement]::ToolTipProperty, $tip))
+            }
             $col.ElementStyle = $style
         }
     }
@@ -93,6 +97,14 @@ function Set-DataGridFit {
         }
         Update-DataGridFit $s
     })
+}
+
+# True when the style (or a style it is based on) sets the property.
+function Test-StyleSetsProperty($Style, [Windows.DependencyProperty]$Property) {
+    for ($st = $Style; $st; $st = $st.BasedOn) {
+        foreach ($setter in $st.Setters) { if ($setter -is [Windows.Setter] -and $setter.Property -eq $Property) { return $true } }
+    }
+    $false
 }
 
 # Sizes the columns of a grid that Set-DataGridFit prepared to the room it has now. Never throws: a layout problem

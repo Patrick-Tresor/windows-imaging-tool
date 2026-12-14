@@ -350,7 +350,7 @@ function ConvertTo-DeploymentReportRows {
             Model        = & $get $_ 'Model'
             State        = & $get $_ 'State'
             Result       = & $get $_ 'Result'
-            'Answer file' = & $get $_ 'AnswerFile'
+            'Template' = & $get $_ 'AnswerFile'
             Image        = & $get $_ 'Image'
             'Driver pack' = & $get $_ 'DriverPack'
             Started      = & $date (& $get $_ 'Started')
@@ -467,7 +467,7 @@ function Get-DeployResultSummary {
     $fromCheck = { param($r) switch ("$r") { 'Passed' { 'OK' } 'Failed' { 'Failed' } 'Warning' { 'Warning' } default { 'Info' } } }
 
     $pc = (@((& $get 'maker'), (& $get 'model')) | Where-Object { $_ }) -join ' '
-    & $add 'Windows' 'OK' ((@("$(& $get 'image')", $(if (& $get 'answerFile') { "answer file $(& $get 'answerFile')" })) | Where-Object { $_ }) -join ', ')
+    & $add 'Windows' 'OK' ((@("$(& $get 'image')", $(if (& $get 'answerFile') { "template $(& $get 'answerFile')" })) | Where-Object { $_ }) -join ', ')
 
     # Drivers: the pack WinPE added, and the Device drivers check (errors in Device Manager) when it ran.
     $pack = "$(& $get 'driverPack')"

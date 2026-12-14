@@ -15,7 +15,7 @@ function Get-ImageVersionRows {
             Version   = ''
             Label     = 'Current'
             Date      = $parts[0].LastWriteTime
-            Reason    = 'In use by answer files without a version'
+            Reason    = 'In use by templates without a version'
             Note      = ''
             SizeGB    = [Math]::Round((($parts | Measure-Object Length -Sum).Sum) / 1GB, 2)
             UsedBy    = & $pinnedBy ''
@@ -46,7 +46,7 @@ function Remove-ImageVersions {
     $usage = Get-ImageVersionUsage -ContentRoot $ContentRoot -ImageName $ImageName
     $pinned = @($Version | Where-Object { $_ -and $usage.ContainsKey($_) })
     if ($pinned) {
-        throw ("Answer files still use {0}: {1}. Change them first." -f ($pinned -join ', '), (($pinned | ForEach-Object { $usage[$_] }) -join ', '))
+        throw ("Templates still use {0}: {1}. Change them first." -f ($pinned -join ', '), (($pinned | ForEach-Object { $usage[$_] }) -join ', '))
     }
     $path = Join-ContentPath $ContentRoot "Images\$ImageName"
     # Not while another console updates, captures or rolls back this image (Lock-Image).

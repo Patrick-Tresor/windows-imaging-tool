@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Reimage" Width="620" Height="520" MinWidth="460" MinHeight="360"
         WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" FontSize="13" Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextBrush}">
-  <!-- Computers tab, Reimage...: the selected PCs, the answer file, when, and what happens to them, in one window
+  <!-- Computers tab, Reimage...: the selected PCs, the template, when, and what happens to them, in one window
        (Show-ReimageDialog in ReimageWindow.ps1). It replaces the tab's Reimage panel and the Yes/No question after it. -->
   <DockPanel>
     <Border DockPanel.Dock="Bottom" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,12">
@@ -20,7 +20,7 @@
       <Grid DockPanel.Dock="Top" Margin="0,0,0,12">
         <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
-        <Label Content="Answer file" VerticalAlignment="Center"/>
+        <Label Content="Template" VerticalAlignment="Center"/>
         <ComboBox x:Name="CmbReimageAnswer" Grid.Column="1" Width="280" HorizontalAlignment="Left"/>
         <!-- When: now, or a time of day (the next time the clock shows it): each PC's agent keeps the job and restarts
              the PC then, so it can run at night (Patrick, 2026-11-30). -->

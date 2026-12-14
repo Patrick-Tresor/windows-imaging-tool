@@ -414,7 +414,7 @@ try {
             if ($pruned) { Write-DeployLog "Deleted older versions beyond the keep limit: $(($pruned.Version) -join ', ')" }
         } catch { Write-DeployLog "Could not apply the keep limit: $($_.Exception.Message)" -Level WARN }
     }
-    Write-DeployLog "Updated $($image.Name). Answer files that use it get the updates on the next deploy."
+    Write-DeployLog "Updated $($image.Name). Templates that use it get the updates on the next deploy."
     # A checkpoint is used only if DISM installed its target cumulative update.
     $installed = @($results | Where-Object result -eq 'Installed' | ForEach-Object package)
     $appliedFiles = @(foreach ($file in $inputs) {

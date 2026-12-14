@@ -343,12 +343,12 @@ try {
     Assert-Equal ((Get-DeploymentLogs -ContentRoot $root | Where-Object Serial -like 'SERVICE-*').Status) 'OK' 'update log is parsed'
 
     # Deleting an answer file (Answer Files tab, Delete): asks first, then the file is gone.
-    Set-Content (Join-Path $root 'AnswerFiles/ToDelete.xml') '<x/>'
+    Set-Content (Join-Path $root 'Templates/ToDelete.xml') '<x/>'
     $chk = Get-AnswerFileDeleteCheck -ContentRoot $root -Name 'ToDelete'
-    Assert-Equal ($chk.Text -like '*Delete the answer file ToDelete*') $true 'delete check: the question names it'
+    Assert-Equal ($chk.Text -like '*Delete the template ToDelete (Templates*') $true 'delete check: the question names it'
     [void](Remove-AnswerFile -ContentRoot $root -Name 'ToDelete')
-    Assert-Equal (Test-Path (Join-Path $root 'AnswerFiles/ToDelete.xml')) $false 'delete: the file is gone'
-    Assert-Throws { Get-AnswerFileDeleteCheck -ContentRoot $root -Name 'ToDelete' } '*no answer file named ToDelete*' 'delete: a missing answer file is refused'
+    Assert-Equal (Test-Path (Join-Path $root 'Templates/ToDelete.xml')) $false 'delete: the file is gone'
+    Assert-Throws { Get-AnswerFileDeleteCheck -ContentRoot $root -Name 'ToDelete' } '*no template named ToDelete*' 'delete: a missing answer file is refused'
 
     # Dashboard History: deployments no longer on the Dashboard, never captures or image updates.
     $tab = @(Get-DeploymentHistoryRows -ContentRoot $root -DashboardLogFiles @('abc123_20261022-1530_OK.log'))
@@ -371,6 +371,17 @@ $root = Join-Path ([IO.Path]::GetTempPath()) ("sample-drivers-" + [guid]::NewGui
 try {
     Initialize-ContentRoot -Path $root
     Assert-Equal @((Get-DriverCatalog -ContentRoot $root).entries).Count 0 'new content root: no example driver rows, no Virtual Machine row'
+    Assert-Equal "$([IO.File]::Exists((Join-Path $root 'Templates/Default.xml')))|$([IO.Directory]::Exists((Join-Path $root 'AnswerFiles')))" 'True|False' 'new content root: the sample template is in Templates'
+} finally { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
+
+# A folder made before 2026-12-13 has its templates in AnswerFiles: it is renamed, not joined by an empty Templates.
+$root = Join-Path ([IO.Path]::GetTempPath()) ("old-templates-" + [guid]::NewGuid())
+try {
+    New-Item -ItemType Directory -Path (Join-Path $root 'AnswerFiles') -Force | Out-Null
+    Set-Content (Join-Path $root 'AnswerFiles/Staff.xml') '<x/>'
+    Initialize-ContentRoot -Path $root
+    Assert-Equal "$([IO.Directory]::Exists((Join-Path $root 'AnswerFiles')))|$(@(Get-AnswerFileRows -ContentRoot $root | ForEach-Object Name) -join ',')" 'False|Staff' 'old folder: AnswerFiles becomes Templates with its files (no sample added)'
+    Assert-Equal (Get-AnswerFilePath -ContentRoot $root -Name 'Lab') ([IO.Path]::Combine($root, 'Templates', 'Lab.xml')) 'a new template is saved in Templates'
 } finally { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
 
 # Faster builds: the folders the console adds to Defender's exclusions itself; the Media tab lists them only on failure.

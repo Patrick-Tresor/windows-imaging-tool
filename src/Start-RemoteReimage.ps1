@@ -35,6 +35,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'RemoteReimage.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1') -Force   # Get-TemplateFolder
 Import-Module (Join-Path $PSScriptRoot 'BuildSteps.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImagingAgent.psm1') -Force
 
@@ -61,10 +62,10 @@ $pcs = @(for ($i = 0; $i -lt $targets.Count; $i++) {
 })
 $reimageSteps = @($pcs | ForEach-Object { , @($_.Id, $_.Name) })
 Start-BuildProgress -Path $ProgressFile -Title "Reimaging $($pcs.Count) PC$(if ($pcs.Count -ne 1) { 's' }) with $AnswerFile" -LogPath $LogPath -Steps $reimageSteps
-Write-Host "Reimaging $($pcs.Count) PC(s) with answer file $AnswerFile from $ContentRoot$(if ($startTime) { " at $($startTime.ToString('yyyy-MM-dd HH:mm'))" })" -ForegroundColor Cyan
+Write-Host "Reimaging $($pcs.Count) PC(s) with template $AnswerFile from $ContentRoot$(if ($startTime) { " at $($startTime.ToString('yyyy-MM-dd HH:mm'))" })" -ForegroundColor Cyan
 
 try {
-    if (-not (Test-Path -LiteralPath (Join-Path $ContentRoot "AnswerFiles\$AnswerFile.xml"))) { throw "Answer file $AnswerFile is not on $ContentRoot." }
+    if (-not (Test-Path -LiteralPath ([IO.Path]::Combine((Get-TemplateFolder -Root $ContentRoot), "$AnswerFile.xml")))) { throw "Template $AnswerFile is not on $ContentRoot." }
     # The agents that checked in lately, and the console's key to sign their jobs.
     $checkIns = @(); $bootHash = $null
     $checkInCache = @{}

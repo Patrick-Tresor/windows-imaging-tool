@@ -1,6 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Answer File" Width="920" Height="660" MinWidth="820" MinHeight="560"
+        Title="Template" Width="920" Height="660" MinWidth="820" MinHeight="560"
         WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" FontSize="13" Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextBrush}">
   <Window.Resources>
     <ResourceDictionary Source="FormStyles.xaml"/>
@@ -42,11 +42,11 @@
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-            <Label Content="Answer file name"/>
+            <Label Content="Template name"/>
             <TextBox x:Name="TxtName" Grid.Column="1" ToolTip="Letters, digits, dot, dash and underscore. Shown in the menu on the PC."/>
             <Label Grid.Row="1" Content="Mode"/>
             <StackPanel Grid.Row="1" Grid.Column="1">
-              <RadioButton x:Name="RbInteractive" GroupName="Mode" Content="Interactive: the technician picks this answer file and types YES"/>
+              <RadioButton x:Name="RbInteractive" GroupName="Mode" Content="Interactive: the technician picks this template and types YES"/>
               <RadioButton x:Name="RbUnattended" GroupName="Mode" Content="Unattended: start automatically after a 10 second countdown (any key opens the wizard instead)"/>
             </StackPanel>
           </Grid>
@@ -65,7 +65,7 @@
             <ComboBox x:Name="CmbImage" Grid.Column="1" IsEditable="True" ToolTip="An image in the Images folder."/>
             <Label Grid.Row="1" Content="Version"/>
             <ComboBox x:Name="CmbVersion" Grid.Row="1" Grid.Column="1" Width="420" HorizontalAlignment="Left" DisplayMemberPath="Display"
-                      ToolTip="Current follows the image as it is updated or rolled back. An earlier version keeps this answer file on that copy from Images\Previous."/>
+                      ToolTip="Current follows the image as it is updated or rolled back. An earlier version keeps this template on that copy from Images\Previous."/>
             <Label x:Name="LblIndex" Grid.Row="2" Content="Edition (index)"/>
             <ComboBox x:Name="CmbIndex" Grid.Row="2" Grid.Column="1" IsEditable="True" Width="420" HorizontalAlignment="Left"/>
           </Grid>
@@ -165,7 +165,7 @@
       <ScrollViewer Visibility="{Binding IsSelected, ElementName=NavDomain, Converter={StaticResource BoolToVisibility}}" VerticalScrollBarVisibility="Auto">
         <StackPanel>
           <TextBlock Style="{StaticResource Title}" Text="Domain or workgroup"/>
-          <TextBlock Style="{StaticResource Hint}" Text="To join a domain, fill in the domain, the user name of the account that joins PCs to it, and that account's password. The password is saved in the answer file, encrypted with the key in config\secrets\answer-key.txt; WinPE decrypts it without asking. Use an account that can only join computers to the OU."/>
+          <TextBlock Style="{StaticResource Hint}" Text="To join a domain, fill in the domain, the user name of the account that joins PCs to it, and that account's password. The password is saved in the template, encrypted with the key in config\secrets\answer-key.txt; WinPE decrypts it without asking. Use an account that can only join computers to the OU."/>
           <StackPanel Orientation="Horizontal">
             <RadioButton x:Name="RbDomain" GroupName="Join" Content="Join a domain"/>
             <RadioButton x:Name="RbWorkgroup" GroupName="Join" Content="Join a workgroup"/>
@@ -245,11 +245,11 @@
         </StackPanel>
       </ScrollViewer>
 
-      <!-- 8 Advanced: settings most answer files leave empty (Patrick, 2026-12-06). -->
+      <!-- 8 Advanced: settings most templates leave empty (Patrick, 2026-12-06). -->
       <ScrollViewer Visibility="{Binding IsSelected, ElementName=NavAdvanced, Converter={StaticResource BoolToVisibility}}" VerticalScrollBarVisibility="Auto">
         <StackPanel>
           <TextBlock Style="{StaticResource Title}" Text="Advanced"/>
-          <TextBlock Style="{StaticResource Hint}" Text="Settings most answer files leave empty."/>
+          <TextBlock Style="{StaticResource Hint}" Text="Settings most templates leave empty."/>
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>

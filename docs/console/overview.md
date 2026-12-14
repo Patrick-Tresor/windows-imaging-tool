@@ -20,7 +20,9 @@ it again after you close it.
 The window has a dark menu across the top: the logo and version on the left, then the pages in the
 order of the work (Home, then Prepare, Deploy and Settings, with a short rule between the groups) and
 **Show progress** on the right while a job runs. Each page starts with a white title band that holds its name
-and its main button (such as **Capture new image...** on Images); there is no status line at the bottom of the window. Images
+(the same as its name in the top menu), an (i) to point at for what the page is for, and its main button at the
+right (such as **Capture an image...** on Images, **Erase and build...** on Media, **Save** on Deploy Settings); there is
+no status line at the bottom of the window. Images
 show as cards, each with its own **Update image...**, **Versions...** and **...** (more) buttons. Pick the **content root** (a local folder,
 the USB `DEPLOY` volume, or the share) on **Deploy Settings** > **Content root** with **Change...**; a new folder
 gets the content folders right away. Each tab
@@ -29,7 +31,9 @@ The long lists (drivers, apps and tasks, computers, the dashboard) have a **Filt
 search box beside the page title: type to keep only the rows that contain the text (any column, case-insensitive); empty (or Esc in the box) shows all again.
 Right-click a column header on Images, Driver Library or Computers to show or hide columns; Images
 **Editions** and Driver Library **Model pattern** start hidden.
-Each page has a one-line intro; point at it for the details. Row actions are in each list's right-click
+Lists stay one line a row: text too long for its column ends with "..." and shows in full when you point at it, and
+a list ends after its last row. A column that is empty in every row (Driver Library **Status**, Computers **Reimage**)
+hides until a row has something in it. Row actions are in each list's right-click
 menu (the buttons under a list add something new or run the page's main action). The pages follow the work, top to bottom; each has its own page of documentation (see the README).
 
 ## What happened

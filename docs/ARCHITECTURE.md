@@ -10,14 +10,14 @@ WinPE, DISM, Sysprep) and driven by PowerShell. No third-party runtime.
 | **Reference prep** (`src/Prepare-Reference.ps1`) | Inside the reference machine | Checks for a pending reboot, BitLocker and per-user Store apps (sysprep error 0x80073cf2), then runs sysprep and shuts down. |
 | **Capture** (`src/Capture-VMImage.ps1`) | The admin PC, reading the shut-down reference VM's disk file | Captures the sysprepped Windows on the disk to `Images\<name>.wim`; an existing image of that name is replaced once the capture succeeds and kept in `Images\Previous\`. |
 | **Sysprep at deploy** (`src/SysprepAtDeploy.psm1`, `src/Invoke-SysprepAtDeploy.ps1`) | WinPE, then the deployed PC's first start | Optional, for an image captured without sysprep (`Capture-VMImage.ps1 -SysprepAtDeploy`). After applying the image, WinPE sees it is not generalized and sets `HKLM\SYSTEM\Setup` SetupType 2 + CmdLine offline. At the first start that hook starts a SYSTEM task and waits for it, so no logon screen appears; the task runs `Prepare-Reference.ps1 -CheckOnly -RemoveUserApps` and `sysprep /generalize /oobe /quit /unattend` (when sysprep stops on a Store app installed for a user but not provisioned, hr 0x80073cf2, it removes that package for every user and runs sysprep again, the provisioned copy stays), and removes the task and its PreventDeviceEncryption value before sysprep. The deploy screen and the PC show nothing about sysprep; only a failure turns the hook off and is shown on the logon screen and logged to `C:\Windows\Temp\SysprepAtDeploy.log`. |
-| **Image versions** (`src/ImageVersions.psm1`, `src/Invoke-ImageVersion.ps1`) | WinPE and the admin workstation | Keeps earlier images, rolls back, and resolves the version an answer file is pinned to. |
-| **Reimage over the network** (`src/RemoteReimage.psm1`, `src/Start-RemoteReimage.ps1`) | Admin workstation, then WinPE | The console's Computers tab lists the PCs whose agent checks in (`Status\Agents`, no Active Directory). A reimage goes through each PC's agent only (a PC with no agent checking in is refused; **Reinstall agent** puts one on again over WinRM or the admin share): it writes `Reimage\<serial>.json` on the share and a signed agent job, and the agent copies `Boot\boot.wim` to `C:\_ImagingBoot` with a one-time RAM disk boot entry (`bcdedit /bootsequence`), suspends BitLocker for one restart and restarts. `Deploy-Image.ps1` takes the job by serial (UUID checked) right after mapping the share, moves it to `Reimage\Started`, and deploys its answer file (which names the PC) into the OU its agent reported, no wizard and no password prompts. |
+| **Image versions** (`src/ImageVersions.psm1`, `src/Invoke-ImageVersion.ps1`) | WinPE and the admin workstation | Keeps earlier images, rolls back, and resolves the version a template is pinned to. |
+| **Reimage over the network** (`src/RemoteReimage.psm1`, `src/Start-RemoteReimage.ps1`) | Admin workstation, then WinPE | The console's Computers tab lists the PCs whose agent checks in (`Status\Agents`, no Active Directory). A reimage goes through each PC's agent only (a PC with no agent checking in is refused; **Reinstall agent** puts one on again over WinRM or the admin share): it writes `Reimage\<serial>.json` on the share and a signed agent job, and the agent copies `Boot\boot.wim` to `C:\_ImagingBoot` with a one-time RAM disk boot entry (`bcdedit /bootsequence`), suspends BitLocker for one restart and restarts. `Deploy-Image.ps1` takes the job by serial (UUID checked) right after mapping the share, moves it to `Reimage\Started`, and deploys its template (which names the PC) into the OU its agent reported, no wizard and no password prompts. |
 | **Agent on imaged PCs** (`src/ImagingAgent.psm1`, `src/ImagingAgent.ps1`, `src/Install-RemoteAgent.ps1`) | Deployed PC (SYSTEM task), console | `Deploy-Image.ps1` stages the agent in `C:\ProgramData\ImagingTool\Agent` with `agent.json` (UNC status folder, the console's public key from boot.wim) and `FirstBoot.ps1` registers the task `ImagingTool\Agent`. It checks in to `Status\Agents\<serial>.json` every 30 seconds by default and polls `Status\Agents\Jobs\<serial>\job.json` every 5 seconds. Jobs are RSA-signed by the console (`config\secrets\agent-key.xml`) and bound to serial, UUID and the agent's per-install id; a reimage job carries boot.wim's SHA-256 and the agent runs `Invoke-LocalDiskBoot -Method Local`. `Start-RemoteReimage.ps1` sends reimage jobs through the agent only; a PC whose agent does not pick the job up within 10 minutes is left as it was. |
 | **Driver library** (`config/driver-catalog.json` + `Drivers\`) | The share or USB | Maps a PC's identity (maker, model, SKU / Lenovo machine type) to a driver folder. |
 | **Deploy** (`src/Deploy-Image.ps1`) | WinPE, booted on the target PC | Detects the model, partitions the disk, applies the WIM, injects the matching drivers offline, writes boot files and unattend. The script is the run order; its steps are in five files it dot-sources (they share its scope, and a test can load each alone): `Deploy-Image.Secrets.ps1` (passwords), `Deploy-Image.Plan.ps1` (every check before the disk is wiped: WinPE's own tools, image, disk, hardware, join account, applications, tasks, unattend), `Deploy-Image.Status.ps1` (countdown, progress window, status folder, end of a run), `Deploy-Image.Apply.ps1` (erase, partition, apply, drivers, languages, boot files) and `Deploy-Image.Stage.ps1` (unattend, first boot files, agent, sysprep at first start, POSTIMAGE tasks). |
 | **Media builder** (`src/New-DeploymentMedia.ps1`) | Admin workstation with the ADK | Builds the WinPE boot image with the tool baked in, then a bootable USB, or (`-Target Wim`) a `boot.wim` for the Computers tab's network boot, in `Boot\` with a `tool-version.json` the console compares with its own version. Checks the ADK first with `src/AdkCheck.psm1`: the ADK folder from the registry (`KitsRoot10`), Deployment Tools (`DandISetEnv.bat`), the WinPE add-on (`copype.cmd`, `MakeWinPEMedia.cmd`, `winpe.wim`, each optional component it adds), and whether the ADK and add-on versions match. |
 | **Image updates** (`src/Update-OfflineImage.ps1`) | Admin workstation | Adds .msu/.cab updates to every edition of a captured WIM offline (mount, add, clean up, commit, export), keeps the old version in `Images\Previous\`. |
-| **Admin console** (`src/Console/`) | Admin workstation | WPF GUI over the content root: images, answer files, applications, driver library (import and matching rules), media builds, deploy settings, the PCs whose agent checks in, to reimage, a live deployment dashboard with each deployment's result and history. |
+| **Admin console** (`src/Console/`) | Admin workstation | WPF GUI over the content root: images, templates, applications, driver library (import and matching rules), media builds, deploy settings, the PCs whose agent checks in, to reimage, a live deployment dashboard with each deployment's result and history. |
 
 ## Admin console
 
@@ -44,7 +44,7 @@ shows a message box.
 ## WinPE windows
 
 `DeployWizard.psm1` is the WinForms wizard the technician sees in WinPE (WinPE-NetFX has no WPF). It holds no
-deploy logic: `Deploy-Image.ps1` passes it a script block that reads an answer file and one (`Get-DeployPlan`)
+deploy logic: `Deploy-Image.ps1` passes it a script block that reads a template and one (`Get-DeployPlan`)
 that finds the image, driver pack, applications and suggested name, so a missing image shows before anything is
 erased. Its choices come back as a copy of the answer object. `-NoPrompt` and an `Unattended` countdown skip it.
 
@@ -61,7 +61,7 @@ a unique `.capture-*` staging folder, so a failed capture leaves the current ima
 runs it with `-CheckOnly -ResultPath`; the converted disk is reused while its `.source` note still matches.
 
 `ImageVersions.psm1` (WinPE and console) treats each `Images\Previous\<name>_<stamp>\` folder as a version.
-A rollback moves the current image to a new version and hard-links the chosen one back, so answer files pinned
+A rollback moves the current image to a new version and hard-links the chosen one back, so templates pinned
 to it keep a valid path. Retention keeps the newest 2 versions of each image and never deletes a version an answer
 file names. `Update-OfflineImage.ps1` adds .msu/.cab updates to every index of a local copy (DISM mounts must be
 on local NTFS), exports to a new WIM, and only then archives and replaces the original; the history goes to
@@ -105,7 +105,7 @@ All three use the same WinPE image and the same `Deploy-Image.ps1`. Only the
 **content root** differs, and the script finds it by itself:
 
 1. **Offline USB**: the boot partition (FAT32) holds WinPE, a second NTFS
-   partition labelled `DEPLOY` holds `AnswerFiles\`, the images those answer files name,
+   partition labelled `DEPLOY` holds `Templates\`, the images those templates name,
    `Drivers\`, `Applications\`, `Tools\` and `config\` (`src/MediaContent.psm1` decides what goes).
    Two partitions because UEFI needs FAT32 to boot and a WIM is usually over 4 GB.
    PCs boot it in UEFI mode only (no legacy BIOS boot code is written).
@@ -125,9 +125,9 @@ Media boot in UEFI mode only; the deploy stops on a PC that started WinPE in leg
 ## Deploy sequence
 
 1. Detect hardware and content root; take a reimage job for this PC's serial if
-   the console left one (its answer file, name and OU win); else choose the
-   answer file (the default, or a menu in interactive mode).
-   The PC is named by the answer file's naming. A `-ComputerName` or
+   the console left one (its template, name and OU win); else choose the
+   template (the default, or a menu in interactive mode).
+   The PC is named by the template's naming. A `-ComputerName` or
    `-AnswerFile` parameter wins over it.
 2. Check everything before touching the disk: image, driver pack, applications,
    passwords, computer name (no Windows 11 hardware check: any PC gets Windows). The unattend is built here too and checked
@@ -138,7 +138,7 @@ Media boot in UEFI mode only; the deploy stops on a PC that started WinPE in leg
 3. `diskpart` (script from `New-DiskpartScript`): wipe the disk and create the GPT layout (see below).
 4. `DISM /Apply-Image` the WIM to `W:`.
 5. `DISM /Image:W:\ /Add-Driver /Driver:<pack> /Recurse` for the matched pack.
-6. Write `W:\Windows\Panther\unattend.xml`, built from the answer file in step 2: computer name,
+6. Write `W:\Windows\Panther\unattend.xml`, built from the template in step 2: computer name,
    time zone, owner, product key, domain or workgroup join, locales, OOBE pages,
    Administrator password, FIRSTLOGON commands. The passwords are written with
    `<PlainText>true</PlainText>`, which is inherent to unattend.xml (the base64
@@ -192,7 +192,7 @@ BitLocker is turned on by `FirstBoot.ps1` as SYSTEM, after the domain join
    editor always saves `requireBackup`).
 4. `Enable-BitLocker -TpmProtector -EncryptionMethod XtsAes256`, used space
    only, skipping the hardware test so encryption starts at once. There is no
-   startup PIN and no other method (an old answer file's PIN or method is ignored).
+   startup PIN and no other method (an old template's PIN or method is ignored).
 Microsoft Entra key backup is not done: the PC is not Entra joined at first boot.
 
 ### Status reporting
@@ -239,7 +239,7 @@ minutes as Stalled. Timed refreshes (Dashboard, the notices on other tabs, the M
 check-ins) run in background runspaces kept open for them (`Start-ConsoleCall -Runspace`, `BackgroundWork.ps1`), so a
 slow share does not freeze the window; opening a tab or pressing a button still reads at once.
 
-The console's answer file editor (`src/Console/AnswerEditor.ps1` + `.xaml`)
+The console's template editor (`src/Console/AnswerEditor.ps1` + `.xaml`)
 loads an answer object, shows each section as a form, and saves through
 `Save-AnswerFromEditor`, which validates it, encrypts typed passwords into the
 answer object with the content root's key (`Protect-AnswerPassword`,
@@ -256,7 +256,7 @@ by the deploy and the console.
 ## Driver packs
 
 The driver pack builder (`src/Console/DriverPacks.psm1`, the console's
-**Add a pack...** window, and `src/Get-DriverPacks.ps1`) uses each
+**Add a driver pack...** window, and `src/Get-DriverPacks.ps1`) uses each
 vendor's public catalog of enterprise driver packs:
 
 | Maker | Catalog | Pack | Matched by |
@@ -265,7 +265,7 @@ vendor's public catalog of enterprise driver packs:
 | HP | `hpia.hpcloud.hp.com/downloads/driverpackcatalog/HPClientDriverPackCatalog.cab` | SoftPaq .exe (`/s /e /f <dir>`) | platform ID = baseboard product |
 | Lenovo | `download.lenovo.com/cdrt/td/catalogv2.xml` | SCCM pack .exe (`/VERYSILENT /DIR=<dir> /EXTRACT=YES`) | machine type |
 
-**Add a pack...** on the Driver Library tab searches the three catalogs (`Find-VendorDriverPackOnline`); the
+**Add a driver pack...** on the Driver Library tab searches the three catalogs (`Find-VendorDriverPackOnline`); the
 download runs hidden through `Get-DriverPacks.ps1 -JobFile`, with its progress in the model's library row.
 
 Catalogs are cached for a day in `%LOCALAPPDATA%\ImagingConsole\VendorCatalogs`.

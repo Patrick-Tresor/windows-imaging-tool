@@ -132,7 +132,7 @@ Assert-Equal (Unprotect-AnswerPassword -Value $enc -Key $key) $accent 'answer pa
 Assert-Equal ((Protect-AnswerPassword -Password $accent -Key $key) -ne $enc) $true 'answer password: same password, different text each time'
 Assert-Equal (Unprotect-AnswerPassword -Value (Protect-AnswerPassword -Password '' -Key $key) -Key $key) '' 'answer password: an empty password round trips'
 $msg = try { Unprotect-AnswerPassword -Value $enc -Key $other; '' } catch { $_.Exception.Message }
-Assert-Equal ($msg -like '*another answer file key*') $true 'answer password: another key is named as such'
+Assert-Equal ($msg -like '*another template key*') $true 'answer password: another key is named as such'
 $parts = $enc -split ':'
 $b = [Convert]::FromBase64String($parts[2]); $b[20] = $b[20] -bxor 1
 $msg = try { Unprotect-AnswerPassword -Value "$($parts[0]):$($parts[1]):$([Convert]::ToBase64String($b))" -Key $key; '' } catch { $_.Exception.Message }
@@ -158,7 +158,7 @@ try {
     Assert-Equal ($null -eq (Find-AnswerKey -ScriptRoot (Join-Path $root 'nowhere') -ContentRoot 'Q:\')) $true 'find key: nothing, no error, for a missing drive'
 
     # The answer file's encrypted password is what the deploy wizard gets.
-    $af = Join-Path $root 'AnswerFiles/Default.xml'
+    $af = Join-Path $root 'Templates/Default.xml'
     $a = Read-AnswerFile -Path $af -SkipValidation
     $a.Membership = 'Domain'; $a.JoinUser = 'CORP\svc-join'; $a.Domain = 'corp.example.com'
     $a | Add-Member -NotePropertyName JoinPasswordEncrypted -NotePropertyValue (Protect-AnswerPassword -Password 'N3w pw' -Key $k1) -Force
@@ -168,7 +168,7 @@ try {
     # Export-AnswerFile (the editor's save) keeps the encrypted values; the stick needs no password file.
     $a = Read-AnswerFile -Path $af -SkipValidation
     $a | Add-Member -NotePropertyName AdminPasswordEncrypted -NotePropertyValue (Protect-AnswerPassword -Password 'Adm' -Key $k1) -Force
-    $out = Join-Path $root 'AnswerFiles/Copy.xml'
+    $out = Join-Path $root 'Templates/Copy.xml'
     Export-AnswerFile -Answer $a -Path $out
     $c = Read-AnswerFile -Path $out -SkipValidation
     $vals = foreach ($v in $c.JoinPasswordEncrypted, $c.AdminPasswordEncrypted) { Unprotect-AnswerPassword -Value $v -Key $k1 }
@@ -182,7 +182,7 @@ try {
     Assert-Equal $m[0].KeyId (Get-AnswerKeyId $k1) 'key mismatch: names the key they were saved with'
     Assert-Equal @(Get-AnswerKeyMismatch -Answer $a -Key '').Count 2 'key mismatch: no key here at all'
     Assert-Equal (@(Get-AnswerKeyMismatch -Answer $c -Key $other).Count -ge 1) $true 'key mismatch: read back from the saved file'
-    $plain = Join-Path $root 'AnswerFiles/Plain.xml'
+    $plain = Join-Path $root 'Templates/Plain.xml'
     $c.JoinPasswordEncrypted = ''; $c.AdminPasswordEncrypted = ''
     Export-AnswerFile -Answer $c -Path $plain
     Assert-Equal ([IO.File]::ReadAllText($plain) -match 'encrypted') $false 'export: no empty encrypted elements'

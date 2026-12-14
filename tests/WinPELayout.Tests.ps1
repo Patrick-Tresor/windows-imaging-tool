@@ -77,11 +77,11 @@ $w = @{
     Form = $form; IsDomain = $true
     Title = (& $lbl 'Name this computer'); HwLabel = (& $lbl 'Dell Inc. Latitude 5521   Serial GWHZLG3   SKU 0A67')
     Error = (& $lbl 'This PC has no internal disk that Windows can be installed on.')
-    Back = New-Object Windows.Forms.Button -Property @{ Text = '< Back' }
-    Next = New-Object Windows.Forms.Button -Property @{ Text = 'Next >' }
+    Back = New-Object Windows.Forms.Button -Property @{ Text = 'Back' }
+    Next = New-Object Windows.Forms.Button -Property @{ Text = 'Next' }
     Cancel = New-Object Windows.Forms.Button -Property @{ Text = 'Cancel' }
     Tools = New-Object Windows.Forms.Button -Property @{ Text = 'Troubleshooting' }
-    ListLabel = (& $lbl 'Answer file'); List = New-Object Windows.Forms.ListBox; About = (& $lbl '')
+    ListLabel = (& $lbl 'Template'); List = New-Object Windows.Forms.ListBox; About = (& $lbl '')
     NameLabel = (& $lbl 'Computer name'); NameBox = New-Object Windows.Forms.TextBox
     NameHint = (& $lbl 'Suggested from the hardware. You can change it.'); JoinLabel = (& $lbl 'Joins the domain Borealc.on.ca')
     OuLabel = (& $lbl 'Organizational unit (empty for the default Computers container)'); OuBox = New-Object Windows.Forms.TextBox
@@ -157,7 +157,7 @@ try {
 
     # Confirm page: one label pair per summary line, no scroll bar, every row inside the panel, the ERASE line red.
     $lines = @(
-        'Answer file:  Win11-Standard', 'Image:        E:\Images\Win11.wim (index 1)', 'Drivers:      Dell\Latitude 5521',
+        'Template:     Win11-Standard', 'Image:        E:\Images\Win11.wim (index 1)', 'Drivers:      Dell\Latitude 5521',
         "Applications: $((1..30 | ForEach-Object { "App number $_" }) -join ', ')", 'Name:         LAB-01',
         'Joins:        domain corp.example.com as CORP\svc-join', 'Firmware:     UEFI (GPT disk)', 'ERASE disk:   0: NVMe SSD (512 GB, NVMe)')
     Set-SummaryRows -Wiz $w -Lines $lines

@@ -190,7 +190,7 @@ function Resolve-DeployTasks {
         }
         [pscustomobject]@{ Phase = $t.Phase; Name = $scriptName; Definition = $def; Folder = $folder; Arguments = "$($t.Command)".Trim() }
     }
-    if ($problems) { throw "Answer file $($Answer.Name) tasks: $($problems -join ' ')" }
+    if ($problems) { throw "Template $($Answer.Name) tasks: $($problems -join ' ')" }
     @($rows)
 }
 
