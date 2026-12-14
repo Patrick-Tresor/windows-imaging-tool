@@ -7,6 +7,9 @@ Import-Module (Join-Path $PSScriptRoot 'DriverPacks.psm1')
 # Same matching as the deploy, so a model drops off the report as soon as the catalog covers it.
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployCommon.psm1') -Function Find-DriverCatalogMatch, ConvertTo-MakerName
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployStatus.psm1') -Function Get-StatusFolder
+# The same cached reader as the Dashboard: a status or check-in file that did not change is not read again.
+Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'JsonFile.psm1') -Function Get-JsonFileSnapshot
+$script:recordCache = @{}
 
 function Get-DriverReportDir {
     # Where the deployment records are: the dashboard's status folder.
@@ -36,9 +39,8 @@ function Get-AgentCheckInRecords {
     # Every agent's check-in (Status\Agents\*.json) as a driver report record. Unreadable files are skipped.
     param([string]$StatusFolder)
     if (-not $StatusFolder) { return }
-    foreach ($f in Get-ChildItem -Path (Join-Path $StatusFolder 'Agents') -Filter *.json -File -ErrorAction SilentlyContinue) {
-        try { $c = [IO.File]::ReadAllText($f.FullName) | ConvertFrom-Json } catch { continue }
-        if ($c.serial) { ConvertFrom-AgentCheckInIdentity $c }
+    foreach ($entry in Get-JsonFileSnapshot -Folder (Join-Path $StatusFolder 'Agents') -Cache $script:recordCache) {
+        if ($entry.Record.serial) { ConvertFrom-AgentCheckInIdentity $entry.Record }
     }
 }
 
@@ -50,8 +52,8 @@ function Get-DriverReportRecords {
     param([Parameter(Mandatory)][string]$ContentRoot, [string]$StatusFolder)
     if (-not $StatusFolder) { $StatusFolder = Get-DriverReportDir $ContentRoot }
     $all = @(
-        foreach ($f in Get-ChildItem -Path $StatusFolder -Filter *.json -File -ErrorAction SilentlyContinue) {
-            try { $s = Get-Content -Raw $f.FullName | ConvertFrom-Json } catch { Write-Warning "Skipping $($f.Name): $($_.Exception.Message)"; continue }
+        foreach ($entry in Get-JsonFileSnapshot -Folder $StatusFolder -Cache $script:recordCache) {
+            $s = $entry.Record
             if (-not $s.PSObject.Properties['driverStatus'] -or -not $s.driverStatus -or $s.state -eq 'Cancelled') { continue }
             $when = try { ([datetime]$s.started).ToString('yyyy-MM-dd HH:mm') } catch { '' }
             [pscustomobject]@{
