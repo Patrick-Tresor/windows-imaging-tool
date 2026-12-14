@@ -131,7 +131,7 @@ Assert-Equal $cp.TimeText 'about 12 min left' 'card: time left for the whole job
 $cp = Get-CardProgressValues -State ([pscustomobject]@{ Job = $updJob; Status = [pscustomobject]@{ Text = 'x'; Failed = $false } }) -Weights @{} -Now $t0.AddMinutes(10)
 Assert-Equal $cp.PercentText '50%' 'card: without weights every step counts the same'
 $cp = Get-CardProgressValues -State ([pscustomobject]@{ Job = @{ Rows = @(); Started = $t0 }; Status = [pscustomobject]@{ Text = 'Starting'; Failed = $false } }) -Now $t0.AddSeconds(5)
-Assert-Equal "$($cp.Active)|$($cp.Indeterminate)|$($cp.Title)|$($cp.PercentText)|$($cp.TimeText)" 'True|True|Starting||00:05 so far' 'card: before the first step, a moving bar and the time so far'
+Assert-Equal "$($cp.Active)|$($cp.Indeterminate)|$($cp.Title)|$($cp.PercentText)|$($cp.TimeText)" 'True|True|Starting||5s so far' 'card: before the first step, a moving bar and the time so far'
 $cp = Get-CardProgressValues -State ([pscustomobject]@{ Job = $updJob; Status = [pscustomobject]@{ Text = 'Update failed: DISM error 0x800f081f'; Failed = $true } })
 Assert-Equal "$($cp.Active)|$($cp.Failed)|$($cp.Message)" 'False|True|Update failed: DISM error 0x800f081f' 'card: a failure shows its message, no bar'
 $cp = Get-CardProgressValues -State $null

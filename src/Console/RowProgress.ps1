@@ -142,7 +142,7 @@ function Get-CardProgressValues {
     if ($started) {
         $secs = ($Now - $started.ToUniversalTime()).TotalSeconds
         $left = if (-not $v.Indeterminate -and (Get-Command Format-TimeLeft -ErrorAction SilentlyContinue)) { Format-TimeLeft -ElapsedSeconds $secs -Percent $v.Percent } else { '' }
-        $v.TimeText = if ($left) { $left } elseif (Get-Command Format-BuildElapsed -ErrorAction SilentlyContinue) { "$(Format-BuildElapsed $secs) so far" } else { '' }
+        $v.TimeText = if ($left) { $left } elseif (Get-Command Format-Duration -ErrorAction SilentlyContinue) { "$(Format-Duration $secs) so far" } else { '' }
     }
     $v
 }

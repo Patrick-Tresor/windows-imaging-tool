@@ -4,6 +4,7 @@
 # Progress is best effort: a failed write never stops the build. PowerShell 5.1 compatible, no Windows-only calls.
 
 Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
+Import-Module (Join-Path $PSScriptRoot 'DeployStatus.psm1') -Function Format-Duration   # the one duration format
 
 $script:Build = $null
 
@@ -116,14 +117,6 @@ function ConvertFrom-BuildTime($Value) {
     [DateTime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc).AddMilliseconds($ms)
 }
 
-function Format-BuildElapsed {
-    # 82 -> '01:22', 3725 -> '1:02:05'.
-    param([double]$Seconds)
-    $t = [TimeSpan]::FromSeconds([Math]::Max(0, [Math]::Floor($Seconds)))
-    if ($t.TotalHours -ge 1) { return ('{0}:{1:00}:{2:00}' -f [int][Math]::Floor($t.TotalHours), $t.Minutes, $t.Seconds) }
-    '{0:00}:{1:00}' -f $t.Minutes, $t.Seconds
-}
-
 function Format-TimeLeft {
     # How long a step still needs, from how long it has run and how far it is: 'about 4 min left'. Nothing until
     # the step has run 15 seconds and passed 2%, when the guess would still jump around. -FromPercent is where the
@@ -170,7 +163,7 @@ function Get-BuildStepView {
             Id            = "$($s.id)"
             Name          = "$($s.name)"
             State         = $state
-            Time          = $(if ($start -and $state -ne 'skipped') { Format-BuildElapsed $secs } else { '' })
+            Time          = $(if ($start -and $state -ne 'skipped') { Format-Duration $secs } else { '' })
             Percent       = $(if ($state -in 'done', 'reused', 'skipped') { 100 } elseif ([int]$s.percent -ge 0) { [int]$s.percent } else { 0 })
             Indeterminate = ($state -eq 'running' -and [int]$s.percent -lt 0)
             Status        = $status
@@ -182,14 +175,14 @@ function Get-BuildStepView {
     $total = if ($begin) { ($(if ($finish) { $finish } else { $Now }) - $begin).TotalSeconds } else { 0 }
     $running = @($rows | Where-Object State -eq 'running')
     $summary = if ($Data.error) { "Failed: $($Data.error)" }
-        elseif ($finish) { "Done in $(Format-BuildElapsed $total)" }
+        elseif ($finish) { "Done in $(Format-Duration $total)" }
         elseif ($running) { "$($running[0].Name)..." }
         else { 'Starting...' }
     [pscustomobject]@{
         Title    = "$($Data.title)"
         Rows     = $rows
         Summary  = $summary
-        Elapsed  = Format-BuildElapsed $total
+        Elapsed  = Format-Duration $total
         Finished = [bool]$finish
         Failed   = [bool]$Data.error
         Log      = "$($Data.log)"
@@ -234,4 +227,4 @@ function Complete-PcRun {
 }
 
 Export-ModuleMember -Function Start-BuildProgress, Start-BuildStep, Set-BuildStepProgress, Complete-BuildStep, Stop-BuildProgress,
-    Read-BuildProgress, Get-BuildStepView, Format-BuildElapsed, Format-TimeLeft, Start-BuildLog, Stop-BuildLog, Stop-PcStep, Complete-PcRun
+    Read-BuildProgress, Get-BuildStepView, Format-Duration, Format-TimeLeft, Start-BuildLog, Stop-BuildLog, Stop-PcStep, Complete-PcRun
