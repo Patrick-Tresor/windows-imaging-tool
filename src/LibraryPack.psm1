@@ -176,7 +176,12 @@ function Invoke-PackProcess {
             if (((Get-Date) - $idleSince).TotalSeconds -ge $IdleSeconds) { $timedOut = $true; $stuck = $true; break }
         }
     }
-    if ($timedOut) { try { & taskkill.exe /PID $p.Id /T /F | Out-Null } catch { } }
+    if ($timedOut) {
+        try {
+            if ($env:OS -eq 'Windows_NT') { & taskkill.exe /PID $p.Id /T /F | Out-Null }
+            else { $p.Kill($true) }
+        } catch { }
+    }
     else { $p.WaitForExit() }
     # The pipes close once the program (and anything it started) has ended; don't hang on one that stays open.
     $null = [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($stdout, $stderr), 15000)

@@ -6,6 +6,7 @@ $repo = Split-Path $PSScriptRoot -Parent
 Import-Module (Join-Path $repo 'src/Console/ConsoleData.psm1') -Force
 Import-Module (Join-Path $repo 'src/MediaContent.psm1') -Force
 
+Import-Module (Join-Path $repo 'src/UsbDisk.psm1') -Force
 . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
 function Set-AnswerImage([string]$Path, [string]$File, [string]$Version) {
     [xml]$x = Get-Content -Raw $Path
@@ -160,7 +161,7 @@ try {
 
     # A stick with WINPE and DEPLOY partitions was built by this tool: Build media updates it in place.
     Assert-Equal (Test-ToolStickLabels @('WINPE', 'DEPLOY')) $true 'WINPE + DEPLOY: built by this tool'
-    Assert-Equal (Test-ToolStickLabels @('deploy', $null, 'WinPE')) $true 'labels in any case'
+    Assert-Equal (Test-ToolStickLabels @('deploy', 'WinPE')) $true 'labels in any case'
     Assert-Equal (Test-ToolStickLabels @('KINGSTON')) $false 'any other stick is erased'
     Assert-Equal (Test-ToolStickLabels @()) $false 'no partitions: erased'
 

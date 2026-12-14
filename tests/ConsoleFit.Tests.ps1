@@ -159,6 +159,22 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
         $bar = Find-Visual $ui.Controls.GridDash ([Windows.Controls.ProgressBar])
         Assert-Equal $bar.Value 40 'the active deployment progress bar binds to its numeric value'
 
+        # Scale the content in WPF on the Windows runner to exercise the dashboard at
+        # high display scaling without changing the desktop's DPI.
+        foreach ($scale in 1.25,1.5) {
+            $win.Width = 1600; $win.Height = 960
+            $win.Content.LayoutTransform = [Windows.Media.ScaleTransform]::new($scale,$scale)
+            $win.UpdateLayout()
+            $win.Dispatcher.Invoke([Action]{ }, [Windows.Threading.DispatcherPriority]::ContextIdle)
+            $win.UpdateLayout()
+            $right = $last.TranslatePoint([Windows.Point]::new($last.ActualWidth,0), $tiles).X
+            Assert-Equal ($last.IsVisible -and $right -le $tiles.ActualWidth + 1) $true "scale $scale - History fits"
+            $export = $ui.Controls.BtnDashExport
+            $gap = $ui.Controls.BtnDashActions.TranslatePoint([Windows.Point]::new(0,0),$export).X - $export.ActualWidth
+            Assert-Equal ($gap -ge 10) $true "scale $scale - space between dashboard actions"
+        }
+        $win.Content.LayoutTransform = [Windows.Media.Transform]::Identity
+        $win.Width = 960; $win.Height = 560
         $ui.Controls.Tabs.SelectedItem = $ui.Controls.TabMedia
         $win.UpdateLayout()
         $win.Dispatcher.Invoke([Action]{ }, [Windows.Threading.DispatcherPriority]::ContextIdle)

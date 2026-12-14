@@ -159,7 +159,18 @@ function Test-AlreadyInstalled([string]$Case) {
     $Index = @()
     $Cleanup = $false
     $ResetBase = $false
+    if ($Case -in 'catalog','cached') {
+        $PackagePath = @(Join-Path $updates $cp)
+        [IO.File]::WriteAllText($PackagePath[0], 'leftover')
+    }
     $Reinstall = $Case -eq 'reinstall'
+    if ($Case -eq 'cacheBusy') {
+        $other = [IO.File]::Open((Join-Path $store 'servicing.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+        try { & $worker } finally { $other.Dispose() }
+        Assert-Equal ((Get-Content -Raw $LogPath) -match 'Cannot lock the update cache') $true 'a second image cannot use the build cache concurrently'
+        Assert-Equal "$($state.Finds)|$($state.Saves)|$([IO.File]::ReadAllText($ImagePath))" '0|0|original' 'busy cache leaves the image and downloads alone'
+        return
+    }
     & $worker
     $view = Get-BuildStepView (Read-BuildProgress $ProgressFile)
     if ($Case -eq 'reinstall') {
@@ -185,6 +196,9 @@ function Test-AlreadyInstalled([string]$Case) {
         Assert-Equal ($log -match 'Catalog unreachable, used cached info') $true 'cached - the log says the catalog was unreachable and cached info was used'
         Assert-Equal @($view.Rows | Where-Object { $_.Detail -match 'up to date' }).Count 0 'cached - no step says up to date'
         Assert-Equal @($view.Rows | Where-Object { $_.Detail -eq 'Catalog unreachable, used cached info' }).Count $view.Rows.Count 'cached - every step says the catalog was unreachable'
+    } elseif ($Case -eq 'manual') {
+        Assert-Equal ($log -match 'already up to date') $false 'manual installation makes no claim about catalog freshness'
+        Assert-Equal ($log -match 'Selected packages already installed') $true 'manual result describes the selection'
     } else {
         Assert-Equal ($log -match 'already up to date') $true "$Case - log says the image is up to date"
     }
@@ -199,6 +213,7 @@ try {
     Test-ServicingRun 'duplicate' 0
     Test-ServicingRun 'lateFailure' 0
     Test-ServicingRun 'replaced' 0
+    Test-AlreadyInstalled 'cacheBusy'
     Test-AlreadyInstalled 'catalog'
     Test-AlreadyInstalled 'cached'
     Test-AlreadyInstalled 'manual'

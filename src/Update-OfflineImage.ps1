@@ -122,6 +122,7 @@ $results = @()
 $updatesDir = if ((Split-Path $imagesDir -Leaf) -eq 'Images') { Join-Path $contentRoot 'Updates' } else { Join-Path $WorkDir 'Updates' }
 $cache = $null
 $imageLock = $null
+$cacheLock = $null
 
 try {
     # One console at a time changes an image: another console's update, capture or rollback of it stops this one.
@@ -157,6 +158,10 @@ try {
         Start-BuildStep 'download'
         # Top-level MSUs are manual choices. Automatic downloads never become manual selections on a later job.
         $cache = Join-Path (Join-Path $updatesDir 'Catalog') (([version]$build).ToString(3))
+        # Hold the build's cache through staging and cleanup, including jobs on other images.
+        [void][IO.Directory]::CreateDirectory($cache)
+        try { $cacheLock = [IO.File]::Open((Join-Path $cache 'servicing.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
+        catch { throw "Cannot lock the update cache at $cache. Retry after other updates finish. $($_.Exception.Message)" }
         $alreadyHas = $null
         try {
             $found = Find-LatestCumulativeUpdate -Build $build
@@ -188,6 +193,10 @@ try {
             }
         }
         if ($alreadyHas) {
+            # Ignore a standalone checkpoint left behind after the target was installed.
+            $pick = Select-ManualUpdatePackages -Paths @($PackagePath)
+            if ($pick.Skipped) { Write-DeployLog "Already has $($alreadyHas.Kb). Skipped: $($pick.Skipped -join ', ')" }
+            $PackagePath = @($pick.Keep)
             $has = if ($fromCatalog) { "Already has $($alreadyHas.Kb)" } else { 'Catalog unreachable, used cached info' }
             Write-DeployLog "$($image.Name) already has $($alreadyHas.Kb)$(if ($alreadyHas.Title) { " ($($alreadyHas.Title))" }), installed by an earlier update: not downloaded or added again."
             Complete-BuildStep 'download' -State skipped -Detail $has
@@ -218,10 +227,11 @@ try {
     if (-not @($PackagePath | Where-Object { $_ }).Count) {
         # Nothing left to add: the image is left as it is, with no new version and no history entry. Only the catalog
         # itself can say the image is up to date; with cached info the log and the card say so (2026-12-13 list, item 7).
-        $checked = -not $LatestUpdate -or $fromCatalog
-        $why = if ($checked) { 'Image already up to date' } else { 'Catalog unreachable, used cached info' }
+        $checked = $LatestUpdate -and $fromCatalog
+        $why = if (-not $LatestUpdate) { 'Selected packages already installed' } elseif ($checked) { 'Image already up to date' } else { 'Catalog unreachable, used cached info' }
         foreach ($step in 'copy', 'update', 'export', 'save') { Complete-BuildStep $step -State skipped -Detail $why }
-        if ($checked) { Write-DeployLog "$($image.Name) is already up to date. The image was not changed." }
+        if (-not $LatestUpdate) { Write-DeployLog "$why. The image was not changed." }
+        elseif ($checked) { Write-DeployLog "$($image.Name) is already up to date. The image was not changed." }
         else { Write-DeployLog "Catalog unreachable, used cached info: $($image.Name) has every update downloaded so far, but a newer one may exist. The image was not changed. Try Update image again when the Microsoft Update Catalog can be reached." -Level WARN }
         Stop-BuildProgress
         $status = 'OK'
@@ -446,6 +456,7 @@ catch {
     if ($published) { Write-DeployLog "The image was replaced before the error. The previous version is in $backup." -Level WARN }
 }
 finally {
+    if ($cacheLock) { $cacheLock.Dispose() }
     Unlock-Image $imageLock
     if ($publishPath) { Remove-Item -LiteralPath $publishPath -Force -ErrorAction SilentlyContinue }
     if ($jobDir -and -not $mounted) { Remove-Item -LiteralPath $jobDir -Recurse -Force -ErrorAction SilentlyContinue }

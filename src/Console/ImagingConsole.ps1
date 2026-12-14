@@ -187,9 +187,9 @@ $script:imageCompares = @()
 . (Join-Path $PSScriptRoot 'Tabs\Home.ps1')        # after the others: Home reads their rows
 . (Join-Path $PSScriptRoot 'Common\Layout.ps1')    # details panels, motion
 
-$templateMove = Update-TemplateFolder   # AnswerFiles -> Templates, once (2026-12-13)
+Update-TemplateFolder   # AnswerFiles -> Templates, once (2026-12-13)
 Update-All
-if ($templateMove) { Set-Status $templateMove }
+
 Invoke-Safely { Initialize-WinPEPassword }
 Invoke-Safely { Update-AdkStatus | Out-Null }
 if ($script:selfTest) {

@@ -3,6 +3,7 @@
 
 $script:RepoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'AnswerFile.psm1') -Force
+Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'ImageInventory.psm1')
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'ImageVersions.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'AppPack.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'TaskPack.psm1') -Force
@@ -128,6 +129,7 @@ function Get-ImageReleaseLabel {
     $text
 }
 
+$script:editionCache = @{}
 function Get-ImageList {
     param([Parameter(Mandatory)][string]$ContentRoot, [datetime]$Now = (Get-Date), [switch]$SkipRelease)
     $dir = Join-Path $ContentRoot 'Images'
@@ -136,9 +138,14 @@ function Get-ImageList {
     foreach ($f in $files) {
         $parts = @(Get-ImageFileItem -ImagePath $f.FullName)
         $editions = @()
-        if (Get-Command Get-WindowsImage -ErrorAction SilentlyContinue) {
+        $key = Get-ImageInventoryKey -ImagePath $f.FullName
+        $hit = $script:editionCache[$f.FullName]
+        if ($hit -and $hit.Key -eq $key) { $editions = $hit.Editions }
+        elseif (Get-Command Get-WindowsImage -ErrorAction SilentlyContinue) {
             try { $editions = @(Get-WindowsImage -ImagePath $f.FullName -ErrorAction Stop) }
             catch { $editions = @() }
+            if ($editions) { $script:editionCache[$f.FullName] = @{ Key = $key; Editions = $editions } }
+            else { $script:editionCache.Remove($f.FullName) }
         }
         $choices = @($editions | ForEach-Object { "$($_.ImageIndex): $($_.ImageName)" })
         $versions = @(Get-ImageVersions -ImagePath $f.FullName)
@@ -213,12 +220,13 @@ function Get-DriverCatalogRows {
     # Flattens catalog entries into uniform rows for a grid, with a status column showing whether the folder is populated.
     # A virtual machine row with no folder (the Microsoft Corporation Virtual Machine row older content roots were
     # created with) is not listed, so the next save drops it: a VM needs no pack (Patrick, 2026-12-05/06).
-    param([Parameter(Mandatory)][string]$ContentRoot)
+    param([Parameter(Mandatory)][string]$ContentRoot, [switch]$DeferCount)
     $catalog = Get-DriverCatalog -ContentRoot $ContentRoot
     foreach ($e in $catalog.entries) {
         if (-not "$($e.path)".Trim() -and (Test-VirtualMachineModel -Maker $e.maker -Model "$($e.model) $($e.modelPattern)")) { continue }
         $status = 'Inbox drivers only'
-        if ($e.path) {
+        if ($e.path -and $DeferCount) { $status = 'Checking...' }
+        elseif ($e.path) {
             $full = Join-ContentPath $ContentRoot "Drivers\$($e.path)"
             $there = [IO.Directory]::Exists($full)
             $infs = if ($there) { Get-FolderFileCount -Folder $full -Pattern '*.inf' } else { 0 }

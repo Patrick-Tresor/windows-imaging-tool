@@ -6,6 +6,11 @@
 # after Clean in Disk Management) or already a stick this tool built (WINPE + DEPLOY), so a drive with files on it
 # is never listed or erased. Some fast sticks report fixed too: they are used once emptied.
 
+function Test-ToolStickLabels {
+    param([AllowEmptyCollection()][AllowNull()][string[]]$Labels)
+    @($Labels).Count -eq 2 -and $Labels -contains 'WINPE' -and $Labels -contains 'DEPLOY'
+}
+
 function Get-UsbDiskFacts {
     # What Get-UsbDiskProblem needs beyond Get-Disk: removable or fixed, spinning or not, and the partitions on it.
     # Anything that can't be read counts as fixed, the safe answer.
@@ -15,16 +20,28 @@ function Get-UsbDiskFacts {
     $physical = try { "$((Get-PhysicalDisk -ErrorAction Stop | Where-Object { "$($_.DeviceId)" -eq "$number" } | Select-Object -First 1).MediaType)" } catch { '' }
     # The small reserved partition Windows puts on an empty GPT disk holds no files. Partitions that can't be read
     # count as one, so an unreadable drive is never taken for an empty one.
-    $count = try { @(Get-Partition -DiskNumber $number -ErrorAction Stop | Where-Object { "$($_.Type)" -ne 'Reserved' }).Count } catch { -1 }
-    $parts = @(if ($count -gt 0) { Get-Partition -DiskNumber $number -ErrorAction SilentlyContinue })
-    if ($count -eq 0 -and [int]$Disk.NumberOfPartitions -gt 1) { $count = -1 }
-    $labels = @($parts | ForEach-Object { try { "$(($_ | Get-Volume -ErrorAction Stop).FileSystemLabel)" } catch { '' } } | Where-Object { $_ })
+    $parts = @()
+    try {
+        $parts = @(Get-Partition -DiskNumber $number -ErrorAction Stop | Where-Object { $_.Type -ne 'Reserved' })
+        $count = $parts.Count
+        if ($count -eq 0 -and [int]$Disk.NumberOfPartitions -gt 1) { $count = -1 }
+    } catch { $count = -1 }
+    $formatted = $true
+    $labels = @(foreach ($p in $parts) {
+        try {
+            $v = $p | Get-Volume -ErrorAction Stop
+            if (($v.FileSystemLabel -eq 'WINPE' -and $v.FileSystem -ne 'FAT32') -or
+                ($v.FileSystemLabel -eq 'DEPLOY' -and $v.FileSystem -ne 'NTFS')) { $formatted = $false }
+            $v.FileSystemLabel
+        } catch { $formatted = $false }
+    })
     [pscustomobject]@{
         Removable = $mediaType -match 'Removable'
         MediaType = $mediaType
         Physical = $physical
         Partitions = $count
         Labels = $labels
+        IncorrectFormat = -not $formatted
     }
 }
 
@@ -45,9 +62,13 @@ function Get-UsbDiskProblem {
     if ($Disk.IsBoot -or $Disk.IsSystem) { return 'holds the running Windows or its boot partition' }
     if (-not "$($Disk.UniqueId)".Trim()) { return 'has no device ID to verify before writing' }
     if (-not $Facts) { $Facts = Get-UsbDiskFacts -Disk $Disk }
-    $ours = (@($Facts.Labels) -contains 'WINPE') -and (@($Facts.Labels) -contains 'DEPLOY')
-    if ($ours -or $Facts.Partitions -eq 0) { return '' }
+    if ($Facts.Partitions -eq 0) { return '' }
+    if ($Facts.Partitions -lt 0) { return 'is an external USB drive whose partitions could not be read' }
     if ($Facts.Physical -eq 'HDD') { return 'is a USB hard drive with partitions on it, not a USB stick' }
+    if ($Facts.Labels -contains 'WINPE' -and $Facts.Labels -contains 'DEPLOY') {
+        if ($Facts.Partitions -eq 2 -and (Test-ToolStickLabels $Facts.Labels) -and -not $Facts.IncorrectFormat) { return '' }
+        return 'has unexpected partitions or filesystems on the deployment disk'
+    }
     if (-not $Facts.Removable) {
         return 'is an external USB drive with partitions on it, not a USB stick (if it really is a stick, delete its partitions in Disk Management first)'
     }
@@ -111,4 +132,4 @@ function Get-UsbStickVolumes {
     [pscustomobject]@{ Boot = $found.WINPE; Data = $found.DEPLOY }
 }
 
-Export-ModuleMember -Function Get-UsbDiskFacts, Get-UsbDiskProblem, Get-UsbTargetDisk, Reset-UsbDisk, Get-UsbStickVolumes
+Export-ModuleMember -Function Test-ToolStickLabels, Get-UsbDiskFacts, Get-UsbDiskProblem, Get-UsbTargetDisk, Reset-UsbDisk, Get-UsbStickVolumes

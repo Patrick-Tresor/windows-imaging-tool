@@ -32,10 +32,10 @@
               </DockPanel>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="Content" Value="Deploying"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource AccentBrush}"/></Trigger>
-              <Trigger Property="Content" Value="Succeeded"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource SuccessBrush}"/></Trigger>
-              <Trigger Property="Content" Value="With warnings"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource WarningBrush}"/></Trigger>
-              <Trigger Property="Content" Value="Need attention"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource ErrorBrush}"/></Trigger>
+              <Trigger Property="Tag" Value="Running"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource AccentBrush}"/></Trigger>
+              <Trigger Property="Tag" Value="Succeeded"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource SuccessBrush}"/></Trigger>
+              <Trigger Property="Tag" Value="Warning"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource WarningBrush}"/></Trigger>
+              <Trigger Property="Tag" Value="Attention"><Setter TargetName="Stripe" Property="Fill" Value="{DynamicResource ErrorBrush}"/></Trigger>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Tile" Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
                 <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource ControlBorderHoverBrush}"/>
@@ -85,11 +85,6 @@
       </DockPanel>
     </Border>
 
-    <!-- Status line under the page: hidden (Patrick 2026-12-13). Set-Status still keeps the last message in TxtStatus. -->
-    <Border x:Name="BrdStatus" Visibility="Collapsed" DockPanel.Dock="Bottom" Padding="20,4,20,5" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
-      <TextBlock x:Name="TxtStatus" Text="Ready" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis"
-                 ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-    </Border>
     <TabControl x:Name="Tabs" Margin="0" Padding="0" Style="{StaticResource PageTabs}">
       <TabControl.Resources>
         <!-- The top menu picks the page, so the tab headers stay hidden (Ctrl+Tab still switches pages). -->
@@ -662,7 +657,7 @@
                            ToolTip="Shows the PCs whose name, IP address or any other column contains this text. Press Esc to clear."/>
                   <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource SectionTitle}" Text="Computers"/>
-                    <TextBlock Style="{StaticResource TitleInfo}" AutomationProperties.Name="About this page"
+                    <TextBlock x:Name="TxtComputerInfo" Style="{StaticResource TitleInfo}" AutomationProperties.Name="About this page"
                                ToolTip="The PCs whose agent checks in. Every PC deployed while the network share is set gets the agent; for an older PC, run Install-Agent.cmd from the share's Agent folder on it as administrator."/>
                   </StackPanel>
                 </DockPanel>
@@ -714,8 +709,8 @@
             <Border DockPanel.Dock="Top" Style="{StaticResource PageHeader}">
               <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                  <Button x:Name="BtnDashExport" Content="Export CSV..." ToolTip="Export current and historical deployments."/>
-                  <Button x:Name="BtnDashActions" Content="Status folder" Margin="0" ToolTip="Open the deployment status folder in File Explorer."/>
+                  <Button x:Name="BtnDashExport" Style="{StaticResource LinkButton}" Content="Export CSV" Margin="0,0,20,0" ToolTip="Export current and historical deployments."/>
+                  <Button x:Name="BtnDashActions" Style="{StaticResource LinkButton}" Content="Status folder" Margin="0" ToolTip="Open the deployment status folder in File Explorer."/>
                 </StackPanel>
                 <TextBlock Style="{StaticResource SectionTitle}" Text="Dashboard" VerticalAlignment="Center"/>
               </DockPanel>
@@ -727,11 +722,11 @@
                 <ListBox.ItemsPanel>
                   <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
                 </ListBox.ItemsPanel>
-                <ListBoxItem Tag="All" Content="All" AutomationProperties.Name="All deployments" AutomationProperties.ItemStatus="0"/>
+                <ListBoxItem Tag="All" Content="Current" AutomationProperties.Name="Current deployments" AutomationProperties.ItemStatus="0"/>
                 <ListBoxItem Tag="Running" Content="Deploying" AutomationProperties.ItemStatus="0"/>
                 <ListBoxItem Tag="Succeeded" Content="Succeeded" AutomationProperties.ItemStatus="0"/>
-                <ListBoxItem Tag="Warning" Content="With warnings" AutomationProperties.ItemStatus="0"/>
-                <ListBoxItem Tag="Attention" Content="Need attention" AutomationProperties.ItemStatus="0"/>
+                <ListBoxItem Tag="Warning" Content="Warnings" AutomationProperties.ItemStatus="0"/>
+                <ListBoxItem Tag="Attention" Content="Needs attention" AutomationProperties.ItemStatus="0"/>
                 <ListBoxItem Tag="History" Content="History" AutomationProperties.ItemStatus="0"/>
               </ListBox>
               <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
@@ -753,7 +748,7 @@
                 <DataGrid x:Name="GridDash" IsReadOnly="True" VerticalAlignment="Top">
                   <DataGrid.Columns>
                     <DataGridTextColumn Header="Computer" Binding="{Binding ComputerName}" Width="120" ElementStyle="{StaticResource KeyCell}"/>
-                    <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="*"/>
+                    <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="2*"/>
                     <DataGridTextColumn Header="IP" Binding="{Binding IpAddress}" Width="100"/>
                     <DataGridTextColumn Header="Last seen" Binding="{Binding LastSeenText}" Width="100"/>
                     <!-- State, progress, step and result in one column (the Result column folded in, 2026-12-13): the step and
@@ -798,7 +793,7 @@
                         </DataTemplate>
                       </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="Started" Binding="{Binding Started, StringFormat=MMM d HH:mm}" Width="100"/>
+                    <DataGridTextColumn Header="Started" Binding="{Binding Started, StringFormat=yyyy-MM-dd HH:mm}" Width="158"/>
                     <DataGridTextColumn Header="Duration" Binding="{Binding Duration}" Width="75"/>
                   </DataGrid.Columns>
                 </DataGrid>

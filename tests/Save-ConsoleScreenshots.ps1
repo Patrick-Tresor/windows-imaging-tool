@@ -25,7 +25,6 @@ $win.Width = $Width; $win.Height = $Height
 
 $c['TxtToolVersion'].Text = 'v1.71 (2026-12-04)'
 $c['TxtRoot'].Text = '\\SERVER01\Deploy'
-$c['TxtStatus'].Text = 'Loaded \\SERVER01\Deploy'
 $c['GridImages'].ItemsSource = @(
     [pscustomobject]@{ Name = 'Win11-24H2-Base.wim'; UsedBy = 'Windows 11 Finance, Windows 11 Lab'; SizeGB = 21.5; Versions = 2; Updated = 'November 2026 update (KB5140001)'; UpdatedDateText = 'November 2026 update'; InstalledKBs = 'KB5140001'; UpdatedWarn = $false; Indexes = '1: Windows 11 Enterprise'; Status = '' }
     [pscustomobject]@{ Name = 'Win10-22H2.wim'; UsedBy = 'Windows 10 Shop floor'; SizeGB = 17.2; Versions = 0; Updated = '2 months old'; UpdatedDateText = '2 months old'; InstalledKBs = ''; UpdatedWarn = $true; Indexes = '1: Windows 10 Pro'; Status = '' })
@@ -52,7 +51,7 @@ $counts = @{ All = 3; Running = 1; Succeeded = 1; Warning = 0; Attention = 1; Hi
 foreach ($tile in $c['LstDashStatus'].Items) { [Windows.Automation.AutomationProperties]::SetItemStatus($tile, [string]$counts[[string]$tile.Tag]) }
 $c['TxtDashRefresh'].Text = 'Updated 10:12:34'
 $c['GridDash'].SelectedIndex = 1
-$c['TxtDashVerdict'].Text = 'ELB-017 (HP EliteBook 840 G9) - Not ready: VPN client failed'
+$c['TxtDashVerdict'].Text = 'ELB-017 (HP EliteBook 840 G9)'
 $c['TxtDashInfo'].Text = 'Template Windows 11 Finance    Checked 2026-12-04 09:46'
 $c['PnlDashDetails'].Visibility = 'Visible'
 $c['DashDetailsSplitter'].Visibility = 'Visible'
@@ -121,10 +120,10 @@ $c['LstHomeChecks'].ItemsSource = @(
     [pscustomobject]@{ Item = 'Templates'; Detail = '2 templates, all ready.'; Tone = 'Success'; Action = 'Templates'; Go = 'answers' }
     [pscustomobject]@{ Item = 'Driver Library'; Detail = '2 models seen on the network have no pack.'; Tone = 'Warning'; Action = 'Driver Library'; Go = 'drivers' }
     [pscustomobject]@{ Item = 'Network share'; Detail = '\\SERVER01\Deploy. Deployed PCs report to its Status folder.'; Tone = 'Success'; Action = 'Deploy Settings'; Go = 'settings' }
-    [pscustomobject]@{ Item = 'USB stick'; Detail = 'Built with 1.69 on 2026-11-28. This console is 1.71.'; Tone = 'Warning'; Action = 'Update'; Go = 'stick-update' })
+)
 $c['TxtHomeSummary'].Text = 'Saturday, December 12 - 2 things to look at before the next deployment.'
 $c['TxtHomeNextTitle'].Text = 'Next step: update the USB stick'
-$c['TxtHomeNextDetail'].Text = 'Updating copies only what changed.'
+$c['TxtHomeNextDetail'].Text = 'Built with 1.69 on 2026-11-28. This console is 1.71.'
 $c['BtnHomeNext'].Content = 'Update the stick'
 $c['BtnHomeNext2'].Content = 'Media'; $c['BtnHomeNext2'].Visibility = 'Visible'
 $c['LstHomeCounts'].ItemsSource = @(foreach ($p in @(('Images', 2), ('Drivers', 3), ('Apps', 12), ('Tasks', 7), ('Templates', 2))) { [pscustomobject]@{ Label = $p[0]; Count = "$($p[1])"; Tone = '' } })

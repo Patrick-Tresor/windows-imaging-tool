@@ -91,6 +91,17 @@ try {
         [pscustomobject]@{ Id = 'OLD-WARN'; State = 'Warning'; Updated = $now.AddDays(-9) }
     )
     Assert-Equal ((Get-ExpiredDeployments -Rows $aged -Now $now).Id -join ',') 'OLD-OK,OLD-WARN' 'finished PCs older than 7 days leave the Dashboard; failed ones stay'
+    $oldPath = Join-Path $folder 'OLD.json'
+    $oldLog = Join-Path $folder 'OLD.log'
+    @{ id='OLD'; state='Succeeded'; started=$now.AddDays(-10); updated=$now.AddDays(-9) } | ConvertTo-Json | Set-Content $oldPath
+    Set-Content $oldLog 'new log'
+    $expired = @(Get-ExpiredDeployments -Rows @(Get-DeploymentStatus -Folder $folder | Where-Object Id -eq 'OLD'))
+    Assert-Equal $expired.Count 1 'old deployment qualifies for cleanup'
+    @{ id='OLD'; state='Running'; started=$now; updated=$now } | ConvertTo-Json | Set-Content $oldPath
+    Remove-DeploymentStatus -Rows $expired
+    Assert-Equal ((Get-Content -Raw $oldPath | ConvertFrom-Json).state) Running 'cleanup protects a newer deployment'
+    Assert-Equal (Get-Content $oldLog) 'new log' 'cleanup protects the newer live log'
+    Remove-Item -LiteralPath $oldPath,$oldLog
     Remove-DeploymentStatus -Rows @($rows | Where-Object Id -eq '5CG1')
     Assert-Equal "$(Test-Path (Join-Path $folder '5CG1.json'))|$(Test-Path (Join-Path $folder '5CG1.log'))" 'False|False' 'remove deletes the status and live log'
     $null = Get-DeploymentStatus -Folder $folder -Cache $cache
@@ -214,7 +225,7 @@ Assert-Equal "$($fail.Count)|$($fail[0] -like 'Teams message not sent: no route'
 
 # Dashboard Export: flat rows for Excel, newest first.
 $rep = @(ConvertTo-DeploymentReportRows -Rows @(
-    [pscustomobject]@{ ComputerName = 'PC1'; Serial = 'S1'; Model = 'Dell Latitude 5521'; State = 'Succeeded'; Result = 'Ready'; Started = [datetime]'2026-11-01T09:05:00'; LogPath = 'C:\x\S1.log' },
+    [pscustomobject]@{ ComputerName = 'PC1'; Serial = 'S1'; Model = 'Dell Latitude 5521'; State = 'Succeeded'; Result = 'Ready'; Started = [datetime]'2026-11-01T09:05:00'; LogPath = [IO.Path]::Combine('x','S1.log') },
     [pscustomobject]@{ ComputerName = 'PC2'; Serial = 'S2'; State = 'Failed'; Started = [datetime]'2026-11-20T14:00:00'; IsHistory = $true }))
 Assert-Equal "$($rep.Count)|$($rep[0].Computer)|$($rep[1].Started)|$($rep[1].Log)|$($rep[0].Model)" '2|PC2|2026-11-01 09:05|S1.log|' 'export: newest first, dates and log names'
 Assert-Equal (($rep[0].PSObject.Properties | ForEach-Object Name) -join ',') 'Computer,Serial,Model,State,Result,Template,Image,Driver pack,Started,Duration,IP address,MAC address,Tool version,Log' 'export: the columns'

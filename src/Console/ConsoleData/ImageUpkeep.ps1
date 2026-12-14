@@ -129,14 +129,6 @@ function Get-ImageServicingHistoryPath {
     Join-Path (Split-Path $ImagePath -Parent) ([IO.Path]::GetFileNameWithoutExtension($ImagePath) + '.updates.json')
 }
 
-function Get-ImageFileKey {
-    # The image file's size and last write time (as the inventory uses): history is only trusted for the very same file.
-    param([Parameter(Mandatory)][string]$ImagePath)
-    $f = New-Object IO.FileInfo $ImagePath
-    if (-not $f.Exists) { return '' }
-    "$($f.Length)|$($f.LastWriteTimeUtc.ToString('o'))"
-}
-
 function Get-ImageServicingHistory {
     <#
     .SYNOPSIS
@@ -152,7 +144,7 @@ function Get-ImageServicingHistory {
     $file = New-Object IO.FileInfo $ImagePath
     if (-not $file.Exists -or -not $history) { return $history }
     if ("$($data.key)") {
-        if ("$($data.key)" -ne (Get-ImageFileKey -ImagePath $ImagePath)) { return @() }
+        if ("$($data.key)" -ne (Get-ImageInventoryKey -ImagePath $ImagePath)) { return @() }
         return $history
     }
     $last = [datetime]::MinValue
@@ -260,7 +252,7 @@ function Add-ImageServicingRecord {
         packages  = @($Results | ForEach-Object { [pscustomobject]@{ index = $_.index; package = $_.package; result = $_.result } })
     }
     Save-JsonFile -Path (Get-ImageServicingHistoryPath -ImagePath $ImagePath) -InputObject ([pscustomobject]@{
-        key = Get-ImageFileKey -ImagePath $ImagePath; history = @($history) }) -Depth 5
+        key = Get-ImageInventoryKey -ImagePath $ImagePath; history = @($history) }) -Depth 5
 }
 
 function ConvertTo-PsLiteral([string]$Value) {

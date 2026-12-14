@@ -863,7 +863,7 @@ function Get-MediaAppDownloads {
         $rel = "$relDir\$($def.installer)"
         if ($inPlan.ContainsKey($rel.ToLowerInvariant())) { continue }   # the installer is already in the folder
         if ($OnApp) { & $OnApp $name $n $jsons.Count }
-        $cacheDir = [IO.Path]::Combine($CacheRoot, $relDir)
+        $cacheDir = [IO.Path]::Combine($CacheRoot, $relDir.Replace('\', [IO.Path]::DirectorySeparatorChar))
         $cached = [IO.Path]::Combine($cacheDir, $def.installer)
         if ([IO.File]::Exists($cached)) {
             $keep = if ($def.downloadSha256) { (Get-FileHash -LiteralPath $cached -Algorithm SHA256).Hash -eq $def.downloadSha256.ToUpperInvariant() }

@@ -10,6 +10,7 @@ function Get-ImageInventoryKey {
     # The image file's size and last write time: a cached inventory is only used for the very same file.
     param([Parameter(Mandatory)][string]$ImagePath)
     $f = New-Object IO.FileInfo $ImagePath
+    if (-not $f.Exists) { return '' }
     "$($f.Length)|$($f.LastWriteTimeUtc.ToString('o'))"
 }
 
