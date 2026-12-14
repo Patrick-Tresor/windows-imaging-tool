@@ -205,6 +205,19 @@ foreach ($call in 'Update-Dashboard', 'Update-UsbDisks', 'Get-DeploymentStatus')
     Assert-Equal ($timerBody -match "(?m)^\s*[^#\r\n]*\b$call\b") $false "the refresh timer does not call $call on the screen's thread"
 }
 Assert-Equal "$($timerBody -match 'Start-DashboardRefresh')|$($timerBody -match 'Start-UsbDiskRefresh')" 'True|True' 'the timer starts the background refreshes'
+# Switching to the Media tab was slow (2026-12-14): opening it looked at the disks on the screen's thread, and every
+# background look failed with 'Format-ByteSize is not recognized' (MediaContent imports Format.psm1 for itself only).
+$media = Get-Content -Raw -LiteralPath (Join-Path $console 'Tabs/Media.ps1')
+$usbWork = $media.Substring($media.IndexOf('function Start-UsbDiskRefresh'))
+$usbWork = $usbWork.Substring(0, $usbWork.IndexOf('-Done'))
+Assert-Equal ($usbWork -match "'Format\.psm1'") $true 'the background USB look loads Format-ByteSize'
+$tabOpen = $dash.Substring($dash.IndexOf('$ui.Tabs.Add_SelectionChanged'))
+Assert-Equal ($tabOpen -match '(?m)^\s*[^#\r\n]*\b(Get-UsbDiskChoices|Update-UsbDisks|Get-Disk)\b') $false 'opening the Media tab does not read the disks on the screen''s thread'
+Assert-Equal ($tabOpen -match 'Start-UsbDiskRefresh') $true 'opening the Media tab starts the background USB look'
+# The Media tab's pack sizes walk every driver file: read in the background, not when the Driver Library opens.
+$packWork = $media.Substring($media.IndexOf('function Update-MediaPacks'))
+$packWork = $packWork.Substring(0, $packWork.IndexOf('function Show-MediaPacks'))
+Assert-Equal ($packWork -match '-Work \{[\s\S]*Get-MediaDriverPacks[\s\S]*-Done') $true 'driver pack sizes are read in the background'
 foreach ($f in 'Tabs/Dashboard.ps1', 'Tabs/Media.ps1', 'Common/AgentUpdates.ps1') {
     $text = Get-Content -Raw -LiteralPath (Join-Path $console $f)
     Assert-Equal ($text -match 'Start-ConsoleCall -Runspace \(Get-ConsoleRunspace') $true "$f reuses an open runspace for its timed refresh"
