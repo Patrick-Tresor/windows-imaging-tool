@@ -9,15 +9,15 @@ function Get-ImageVersionRows {
     $path = Join-ContentPath $ContentRoot "Images\$ImageName"
     $usage = Get-ImageVersionUsage -ContentRoot $ContentRoot -ImageName $ImageName
     $pinnedBy = { param($v) if ($usage.ContainsKey($v)) { $usage[$v] -join ', ' } else { '' } }
-    $parts = @(Get-ImageFileItem -ImagePath $path)
-    if ($parts) {
+    $file = Get-ImageFileItem -ImagePath $path
+    if ($file) {
         [pscustomobject]@{
             Version   = ''
             Label     = 'Current'
-            Date      = $parts[0].LastWriteTime
+            Date      = $file.LastWriteTime
             Reason    = 'In use by templates without a version'
             Note      = ''
-            SizeGB    = [Math]::Round((($parts | Measure-Object Length -Sum).Sum) / 1GB, 2)
+            SizeGB    = [Math]::Round($file.Length / 1GB, 2)
             UsedBy    = & $pinnedBy ''
             ImagePath = $path
         }
@@ -61,33 +61,6 @@ function Get-ImageEditions {
     @(Get-WindowsImage -ImagePath $ImagePath -ErrorAction Stop | ForEach-Object { "$($_.ImageIndex): $($_.ImageName)" })
 }
 
-function Get-ImageCompareArguments {
-    # Command line for Compare-ImageVersions.ps1 (an earlier version against the current image), run hidden.
-    # -ReportPath: where the changes are saved; the console then shows them itself (-NoOpen, no Notepad).
-    param([Parameter(Mandatory)][string]$ScriptPath, [Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ImageName, [string]$Version,
-        [string]$ReportPath)
-    if (-not (Test-ImageVersionName $Version)) { throw 'Select one earlier version to compare with the current image.' }
-    $q = { param($v) '"' + ($v -replace '"', "'") + '"' }
-    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (& $q $ScriptPath), '-ImagePath', (& $q (Join-ContentPath $ContentRoot "Images\$ImageName")), '-Version', $Version)
-    if ($ReportPath) { $a += @('-NoOpen', '-ReportPath', (& $q $ReportPath)) }
-    $a
-}
-
-function Get-ImageVersionArguments {
-    # Command line for Invoke-ImageVersion.ps1 (roll back), run by the console hidden, with a card in
-    # the Progress window (Start-ConsoleJob adds -ProgressFile and -LogPath), because copying an image takes minutes.
-    param(
-        [Parameter(Mandatory)][string]$ScriptPath,
-        [Parameter(Mandatory)][string]$ContentRoot,
-        [Parameter(Mandatory)][string]$ImageName,
-        [string]$Version
-    )
-    if (-not (Test-ImageVersionName $Version)) { throw 'Select an earlier version to roll back to.' }
-    $q = { param($v) '"' + ($v -replace '"', "'") + '"' }
-    $cmd = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (& $q $ScriptPath),
-        '-ImagePath', (& $q (Join-ContentPath $ContentRoot "Images\$ImageName")), '-Version', $Version, '-NoPrompt')
-    $cmd
-}
 
 #endregion
 
@@ -144,7 +117,7 @@ function Get-ImageServicingHistory {
     $file = New-Object IO.FileInfo $ImagePath
     if (-not $file.Exists -or -not $history) { return $history }
     if ("$($data.key)") {
-        if ("$($data.key)" -ne (Get-ImageInventoryKey -ImagePath $ImagePath)) { return @() }
+        if ("$($data.key)" -ne (Get-ImageFileKey -ImagePath $ImagePath)) { return @() }
         return $history
     }
     $last = [datetime]::MinValue
@@ -252,7 +225,7 @@ function Add-ImageServicingRecord {
         packages  = @($Results | ForEach-Object { [pscustomobject]@{ index = $_.index; package = $_.package; result = $_.result } })
     }
     Save-JsonFile -Path (Get-ImageServicingHistoryPath -ImagePath $ImagePath) -InputObject ([pscustomobject]@{
-        key = Get-ImageInventoryKey -ImagePath $ImagePath; history = @($history) }) -Depth 5
+        key = Get-ImageFileKey -ImagePath $ImagePath; history = @($history) }) -Depth 5
 }
 
 function ConvertTo-PsLiteral([string]$Value) {
@@ -264,6 +237,24 @@ function ConvertTo-EncodedArguments([string]$Command) {
     # powershell.exe arguments that run -Command. -File cannot pass an array to a [string[]] parameter, and
     # command-line quoting strips the quotes in -Command, so the command goes in encoded.
     @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Command)))
+}
+
+function Get-ImageVersionArguments {
+    # Command line for Invoke-ImageVersion.ps1 (roll back), run by the console hidden, with its steps in the image's
+    # row, because copying an image takes minutes.
+    param(
+        [Parameter(Mandatory)][string]$ScriptPath,
+        [Parameter(Mandatory)][string]$ContentRoot,
+        [Parameter(Mandatory)][string]$ImageName,
+        [string]$Version,
+        [string]$ProgressFile,
+        [string]$LogPath
+    )
+    if (-not (Test-ImageVersionName $Version)) { throw 'Select an earlier version to roll back to.' }
+    $cmd = "& $(ConvertTo-PsLiteral $ScriptPath) -ImagePath $(ConvertTo-PsLiteral (Join-ContentPath $ContentRoot "Images\$ImageName")) -Version $(ConvertTo-PsLiteral $Version)"
+    if ($ProgressFile) { $cmd += " -ProgressFile $(ConvertTo-PsLiteral $ProgressFile)" }
+    if ($LogPath) { $cmd += " -LogPath $(ConvertTo-PsLiteral $LogPath)" }
+    ConvertTo-EncodedArguments $cmd
 }
 
 function Get-ImageUpdateArguments {
@@ -291,7 +282,6 @@ function Get-ImageUpdateArguments {
     if ($Reinstall) { $cmd += ' -Reinstall' }
     if ($ProgressFile) { $cmd += " -ProgressFile $(ConvertTo-PsLiteral $ProgressFile)" }
     if ($LogPath) { $cmd += " -LogPath $(ConvertTo-PsLiteral $LogPath)" }
-    $cmd += ' -NoPrompt'   # the console already asked
     ConvertTo-EncodedArguments $cmd
 }
 
@@ -334,7 +324,6 @@ function Get-VMCaptureArguments {
     if ($ReuseConvertedDisk) { $cmd += " -ReuseConvertedDisk $(ConvertTo-PsLiteral $ReuseConvertedDisk)" }
     if ($ProgressFile) { $cmd += " -ProgressFile $(ConvertTo-PsLiteral $ProgressFile)" }
     if ($LogPath) { $cmd += " -LogPath $(ConvertTo-PsLiteral $LogPath)" }
-    $cmd += ' -NoPrompt'   # the console already asked
     ConvertTo-EncodedArguments $cmd
 }
 

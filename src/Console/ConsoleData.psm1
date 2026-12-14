@@ -3,7 +3,6 @@
 
 $script:RepoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'AnswerFile.psm1') -Force
-Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'ImageInventory.psm1')
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'ImageVersions.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'AppPack.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'TaskPack.psm1') -Force
@@ -44,7 +43,7 @@ function Initialize-ContentRoot {
     $templates = Get-TemplateFolder -Root $Path
     $sample = [IO.Path]::Combine($templates, 'Default.xml')
     if (-not @(Get-ChildItem -LiteralPath $templates -Filter *.xml).Count) {
-        Copy-Item (Join-ContentPath $script:RepoRoot 'config\answer-files\Default.xml') $sample
+        Copy-Item (Join-ContentPath $script:RepoRoot 'config\templates\Default.xml') $sample
     }
     Update-ContentTools -ContentRoot $Path
 }
@@ -136,9 +135,8 @@ function Get-ImageList {
     $files = Get-ChildItem -Path $dir -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Extension -in '.wim', '.esd' }
     foreach ($f in $files) {
-        $parts = @(Get-ImageFileItem -ImagePath $f.FullName)
         $editions = @()
-        $key = Get-ImageInventoryKey -ImagePath $f.FullName
+        $key = Get-ImageFileKey -ImagePath $f.FullName
         $hit = $script:editionCache[$f.FullName]
         if ($hit -and $hit.Key -eq $key) { $editions = $hit.Editions }
         elseif (Get-Command Get-WindowsImage -ErrorAction SilentlyContinue) {
@@ -152,7 +150,7 @@ function Get-ImageList {
         $summary = Get-ImageUpdateSummary -File $f -Versions $versions -Now $Now
         [pscustomobject]@{
             Name     = $f.Name
-            SizeGB   = [Math]::Round((($parts | Measure-Object Length -Sum).Sum) / 1GB, 2)
+            SizeGB   = [Math]::Round($f.Length / 1GB, 2)
             Indexes  = $choices -join '; '
             EditionChoices = $choices
             Release  = if ($SkipRelease) { '' } else { Get-ImageReleaseLabel -File $f -Editions $editions }
@@ -417,7 +415,7 @@ function Get-AnswerFileRows {
 function Get-NewAnswer {
     # A fresh answer object for the editor: the repo sample's defaults, with password files named after it.
     param([Parameter(Mandatory)][string]$Name)
-    $a = Read-AnswerFile -Path (Join-ContentPath $script:RepoRoot 'config\answer-files\Default.xml') -SkipValidation
+    $a = Read-AnswerFile -Path (Join-ContentPath $script:RepoRoot 'config\templates\Default.xml') -SkipValidation
     $a.Name = $Name
     $a.Path = $null
     $a.JoinPasswordFile = "config\secrets\$Name-join.txt"
@@ -866,13 +864,13 @@ foreach ($part in 'ImageUpkeep.ps1', 'DeploySettingsPage.ps1') { . ([IO.Path]::C
 Export-ModuleMember -Function Format-ImageRelease, Test-VirtualMachineModel, Get-ImageFreshness, Filter-ConsoleRows, Get-ListFilterSource, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot,
     Get-ImageList, Get-DriverCatalog, Repair-DriverCatalogModels, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
     Get-DeploySettings, Save-DeploySettings, Get-WinPEPasswordPath, Save-WinPEPassword, Read-WinPEPassword,
-    Get-UncRoot, Test-ExampleShare, ConvertTo-NotifySettings, Get-DeploySettingsView, Get-SharePasswordState, Get-SharePassword, Get-DeploySettingsProblems, Save-DeploySettingsPage, Get-ShareErrorText, Test-ShareConnection,
+    Get-UncRoot, Test-ExampleShare, Get-DeploySettingsView, Get-SharePasswordState, Get-SharePassword, Get-DeploySettingsProblems, Save-DeploySettingsPage, Get-ShareErrorText, Test-ShareConnection,
     Get-DeploymentLogs, Get-DeploymentHistoryRows, Set-DashboardRowDisplay, Get-ImageLogPath,
     Update-ContentTools, Test-ImageName,
     Get-AnswerFilePath, Get-AnswerFileIssues, Get-AnswerFileRows, Get-ImageUsage,
     Get-NewAnswer, Test-SavedPassword, Save-AnswerFromEditor, Split-JoinAccount, Get-DomainJoinProblem, Get-ApplicationList, New-Application,
     Get-TaskUsage, Get-TaskList, Get-LibraryRows, Save-Task, Remove-LibraryItem,
-    Get-ImageVersionRows, Remove-ImageVersions, Get-ImageVersionArguments, Get-ImageCompareArguments,
+    Get-ImageVersionRows, Remove-ImageVersions, Get-ImageVersionArguments,
     Get-ImageEditions,
     Get-UpdateKB, Get-UpdatePackageRows, Get-ImageServicingHistory, Get-ImageInstalledKBs, Add-ImageServicingRecord, Get-ImageUpdateArguments,
     Get-ApplicationUsage, Save-Application,

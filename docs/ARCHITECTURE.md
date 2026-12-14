@@ -37,8 +37,8 @@ effect without rebuilding media.
 Row actions live in right-click menus built by `Add-RowMenu` (`RowProgress.ps1`): an item has a Header, a Click
 script block (no closures: they would not see the console's functions), an optional When test that greys it out,
 and Items for a submenu. `Add-ColumnChooser` gives a grid's column headers a menu of columns to show, saved as
-`hiddenColumns.<grid>` in `console.json`. Results to read or copy (BitLocker key, LAPS, deploy history, a deploy
-preview) open in `DetailsWindow.xaml` (`Show-DetailsWindow`), not a message box; the window has no
+`hiddenColumns.<grid>` in `console.json`. Results to read or copy (BitLocker key, LAPS, deploy
+history) open in `DetailsWindow.xaml` (`Show-DetailsWindow`), not a message box; the window has no
 status line: a click with nothing selected does nothing, and a refused action (an image another job is changing)
 shows a message box.
 

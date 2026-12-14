@@ -15,15 +15,7 @@ function Update-Settings {
     $ui.ChkNetworkSignIn.IsChecked = Test-WiredSignInEnabled $s
     $ui.TxtRadiusServerNames.Text = @($s.network.serverNames) -join '; '
     $ui.TxtRadiusRootThumbprint.Text = "$($s.network.trustedRootThumbprint)"
-    # Message when a deploy fails: the Teams webhook (this PC's notification is always on).
-    $ui.TxtNotifyTeams.Text = if ($s.PSObject.Properties['notify'] -and $s.notify -and $s.notify.PSObject.Properties['teamsWebhook']) { "$($s.notify.teamsWebhook)" } else { '' }
-    $ui.TxtNotifyTest.Text = ''
     Update-SettingsState
-}
-
-function Get-NotifyPage {
-    # The Teams box as deploy-settings "notify" (ConvertTo-NotifySettings): Settings and Problems. Empty: Save drops "notify".
-    ConvertTo-NotifySettings -TeamsUrl $ui.TxtNotifyTeams.Text
 }
 
 function Update-SettingsState {
@@ -73,9 +65,8 @@ $ui.BtnShareTest.Add_Click({ Invoke-Safely {
 
 $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     if (-not (Test-RootReady)) { return }
-    $notifyPage = Get-NotifyPage
-    $problems = @(@(Get-DeploySettingsProblems -SharePath $ui.TxtSharePath.Text -ShareUser $ui.TxtShareUser.Text `
-        -PasswordSaved $script:sharePwSaved -NewPassword $ui.PwdShare.Password) + @($notifyPage.Problems) | Where-Object { $_ })
+    $problems = @(Get-DeploySettingsProblems -SharePath $ui.TxtSharePath.Text -ShareUser $ui.TxtShareUser.Text `
+        -PasswordSaved $script:sharePwSaved -NewPassword $ui.PwdShare.Password | Where-Object { $_ })
     if ($problems) { $ui.TxtSettingsProblem.Text = $problems[0]; return }
     $ui.TxtSettingsProblem.Text = ''
     $network = $null
@@ -91,38 +82,14 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
         # Both boxes blank: sign in without checking the server (Get-WiredSignInTrust gives $null).
         $network = [pscustomobject]@{ signIn = $true; serverNames = @(if ($trust) { $trust.ServerNames }); trustedRootThumbprint = $(if ($trust) { $trust.TrustedRootThumbprint } else { '' }) }
     }
-    $options = @{
-        Network = $network
-        Notify = $notifyPage.Settings
-    }
+    $options = @{ Network = $network }
     $r = Save-DeploySettingsPage -ContentRoot $script:root -SharePath $ui.TxtSharePath.Text -ShareUser $ui.TxtShareUser.Text `
         -NewPassword $ui.PwdShare.Password -Options $options
 
     # The Computers tab uses this account and share: show the change there too.
     Update-Answers; Update-Settings; Update-Dashboard; Update-Computers
     $script:settingsChangedCache = $null
-    Update-StickButton
+    Update-StaleStickNote
     if ($r.MediaOutOfDate) { $ui.TxtSettingsProblem.Text = 'Open Media to update existing USB sticks.' }
 } })
 
-$ui.BtnNotifyTest.Add_Click({ Invoke-Safely {
-    # Sends a sample from this PC, the same way the PCs will (Send-DeployNotice).
-    $page = Get-NotifyPage
-    if ($page.Problems) { $ui.TxtNotifyTest.Text = $page.Problems[0]; return }
-    $n = if ($page.Settings) { Get-DeployNotifySettings ([pscustomobject]@{ notify = $page.Settings }) }
-    if (-not $n) { $ui.TxtNotifyTest.Text = 'Type the Teams webhook first.'; return }
-    $ui.BtnNotifyTest.IsEnabled = $false
-    $ui.TxtNotifyTest.Text = 'Sending a test...'
-    $null = Start-ConsoleCall -Arguments @((Join-Path $srcDir 'DeployStatus.psm1'), $n, $env:COMPUTERNAME) -Context $script:root -Work {
-        param($module, $settings, $computer)
-        Import-Module $module -DisableNameChecking -ErrorAction Stop
-        Send-DeployNotice -Notify $settings -Subject "$computer - Test message from the imaging console" -Body 'This is a test deployment notification.'
-    } -Done {
-        param($result, $root)
-        $ui.BtnNotifyTest.IsEnabled = $true
-        if ($root -ne $script:root) { return }
-        $ui.TxtNotifyTest.Text = if ($result.Error) { $result.Error }
-            elseif ($result.Output) { $result.Output -join '; ' }
-            else { 'Test sent. Use Save to keep this configuration.' }
-    }
-} })

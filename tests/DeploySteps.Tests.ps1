@@ -194,22 +194,13 @@ try {
     Assert-Equal ($null -eq $t) $true 'status: a network deploy with the status share down reports nowhere, and goes on'
 
     # --- The end of a run (Deploy-Image.Status.ps1) -------------------------------------------------------------------
-    $script:notices = @()
-    function Get-DeployNotifySettings { param($Settings) if ($Settings -and $Settings.PSObject.Properties['notify']) { $Settings.notify } }
-    function Send-DeployNotice { param($Notify, [string]$Subject, [string]$Body) $script:notices += "$Subject|$Body" }
-    $notifySettings = [pscustomobject]@{ notify = [pscustomobject]@{ teamsWebhook = 'https://example.invalid/hook' } }
     Reset-Records
-    $onStick = Complete-DeployRun -Status 'FAILED' -Failure 'Image not found: E:\Images\Lab.wim' -Root '' -Hardware $hw -Answer $workgroup -Plan $null -Settings $notifySettings -ComputerName 'PC1' -Job $null
+    $onStick = Complete-DeployRun -Status 'FAILED' -Failure 'Image not found: E:\Images\Lab.wim' -Root '' -Hardware $hw -Answer $workgroup -Plan $null -Job $null
     Assert-Equal "$($script:statusCalls[0].State)|$($script:statusCalls[0].Message)" 'Failed|Image not found: E:\Images\Lab.wim' 'end: a failure reaches the dashboard with its message'
-    Assert-Equal ($script:notices[0] -like 'PC1 (Dell Latitude 5521, serial ABC1234) - Deployment failed in WinPE|Error: Image not found*') $true 'end: and the failure message is sent'
     Assert-Equal $onStick $false 'end: a failed run waits for no stick'
-    function Send-DeployNotice { throw 'Teams did not answer' }
-    Reset-Records
-    $null = Complete-DeployRun -Status 'FAILED' -Failure 'x' -Root '' -Hardware $hw -Answer $null -Plan $null -Settings $notifySettings -ComputerName '' -Job $null
-    Assert-Equal @(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*message not sent*' }).Count 1 'end: a message that cannot be sent only warns'
     Reset-Records
     $jobAnswer = [pscustomobject]@{ Name = 'Lab'; Shutdown = $false; Reboot = $false }
-    $null = Complete-DeployRun -Status 'OK' -Failure $null -Root '' -Hardware $hw -Answer $jobAnswer -Plan ([pscustomobject]@{}) -Settings $null -ComputerName 'PC1' -Job ([pscustomobject]@{ answerFile = 'Lab' })
+    $null = Complete-DeployRun -Status 'OK' -Failure $null -Root '' -Hardware $hw -Answer $jobAnswer -Plan ([pscustomobject]@{}) -Job ([pscustomobject]@{ answerFile = 'Lab' })
     Assert-Equal $jobAnswer.Reboot $true 'end: a PC reimaged from the console restarts by itself'
     Assert-Equal (@($script:statusCalls | Where-Object { $_.State -eq 'Succeeded' -and $_.Percent -eq 100 }).Count -ge 1) $true 'end: with no first boot reporting the dashboard shows it done'
 

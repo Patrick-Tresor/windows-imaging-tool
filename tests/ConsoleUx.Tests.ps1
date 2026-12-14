@@ -119,8 +119,8 @@ Assert-Equal ($code -match 'Show-DriverImportDialog -Owner \$window') $true 'Imp
 
 # Second round (Patrick, 2026-12-01): grouped Computers menu, a column chooser, one Details window for lookups,
 # folding Deploy Settings sections, hints on the status line, Erase this PC set apart in red.
-Assert-Equal ($rowSrc -match 'if \(\$Item\.Items\)' -and $rowSrc -match 'Add-RowMenuItem -Menu \$Menu -Item \$c -Parent \$m') $true 'right-click menus can have submenus'
-Assert-Equal ($code -match "Header = 'On the PC'; When = \`$computerHasAgent" -and $code -match "Header = 'Look up'; Items = @\(") $true 'computers: agent jobs under On the PC, lookups under Look up'
+Assert-Equal ($code -match "Header = 'On the PC'") $false 'computers: no On the PC jobs (removed 2026-12-14)'
+Assert-Equal ($code -match "Header = 'Deploy history'; Click = \{ Show-ComputerDeployHistory \}") $true 'computers: Deploy history in the right-click menu'
 Assert-Equal ($rowSrc -match 'function Add-ColumnChooser' -and $rowSrc -match 'hiddenColumns') $true 'a column chooser keeps hidden columns in console.json'
 Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridImages -Key 'imageList' -DefaultHidden 'Editions'") $true 'images: Editions starts hidden'
 # Short Images list headers (third cleanup, 2026-12-14): a header never wraps, so a long one held room for a 1-digit value.
@@ -129,7 +129,7 @@ Assert-Equal (@('Size (GB)', 'Earlier versions', 'Last updated', 'Editions (inde
 Assert-Equal ([bool]((Get-Content -Raw -LiteralPath (Join-Path $console 'Styles.xaml')) -match '(?s)x:Key="DetailsPanel".{0,400}?Property="VerticalAlignment" Value="Top"')) $true 'details panels end after their content'
 Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridDrivers -Key 'drivers' -DefaultHidden 'Model pattern'") $true 'drivers: Model pattern starts hidden'
 Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridComputers -Key 'ad'") $true 'computers: right-click a column header to hide or show columns'
-foreach ($f in 'Show-DeployPreview', 'Show-PcDeployHistory') {
+foreach ($f in 'Show-PcDeployHistory') {
     $body = [regex]::Match($code, "(?s)function $f \{.*?\n\}").Value
     Assert-Equal ($body -match 'Show-DetailsWindow' -and $body -notmatch 'MessageBox') $true "${f}: its result opens in the Details window (selectable, Copy all)"
 }
@@ -148,15 +148,13 @@ Assert-Equal ($shareCard -match 'x:Name="TxtSharePath"' -and $shareCard -match '
 $rootCard = $byName['ExpSettingsRoot'].OuterXml
 Assert-Equal (($rootCard -match 'x:Name="TxtRoot"') -and ($rootCard -match 'x:Name="BtnBrowseRoot"') -and ($rootCard -match 'x:Name="BtnOpenRoot"')) $true 'Deploy Settings: content root, Change... and Open in one card'
 Assert-Equal ($byName['BtnShowProgress'].ParentNode.OuterXml -match 'TxtRoot|BtnBrowseRoot') $false 'Top bar: no content root'
-foreach ($e in 'ExpSettingsRoot', 'ExpSettingsShare', 'ExpSettingsMore') {
+foreach ($e in 'ExpSettingsRoot', 'ExpSettingsShare') {
     Assert-Equal ($byName.ContainsKey($e) -and $byName[$e].LocalName -eq 'Expander') $true "Deploy Settings: $e folds"
 }
-Assert-Equal $byName['ExpSettingsMore'].GetAttribute('IsExpanded') 'False' 'More settings starts folded and Save leaves its state alone'
-# Fewer settings (Patrick "all", 2026-12-12): wired sign-in with the share and account, only a Teams box under More
-# settings; PCs at once, Ignore devices, mail and Versions to keep are gone.
+# Fewer settings: wired sign-in with the share and account; PCs at once, Ignore devices, mail, Teams and Versions
+# to keep are gone.
 Assert-Equal ($byName['ExpSettingsShare'].OuterXml.Contains('x:Name="ChkNetworkSignIn"')) $true 'Deploy Settings: wired sign-in is in the share and account card'
-Assert-Equal ($byName['ExpSettingsMore'].OuterXml.Contains('x:Name="TxtNotifyTeams"')) $true 'Deploy Settings: the Teams box is under More settings'
-foreach ($n in 'TxtMaxAtOnce', 'TxtCheckIgnore', 'TxtVersionsToKeep', 'CmbNotifyWhere', 'CmbNotifyOnly', 'TxtNotifyTo', 'TxtNotifySmtp', 'TxtNotifyFrom', 'LstSettingsNav') {
+foreach ($n in 'TxtMaxAtOnce', 'TxtCheckIgnore', 'TxtVersionsToKeep', 'CmbNotifyWhere', 'CmbNotifyOnly', 'TxtNotifyTo', 'TxtNotifySmtp', 'TxtNotifyFrom', 'LstSettingsNav', 'ExpSettingsMore', 'TxtNotifyTeams', 'BtnNotifyTest') {
     Assert-Equal $byName.ContainsKey($n) $false "Deploy Settings: no $n"
 }
 
@@ -164,32 +162,16 @@ Assert-Equal ($code -match "Show-Error '(Select |Choose the )") $false 'no pop-u
 $wizSrc = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/DeployWizard.psm1')
 Assert-Equal ($wizSrc -match "\bTroubleshooting\b" -and $wizSrc -match '\$maintenance\.DropDownItems\.Add\(\$eraseItem\)' -and $wizSrc -match '\$w\.EraseConfirm\.Checked') $true 'WinPE: Erase this PC is behind Troubleshooting and Maintenance and still requires confirmation'
 
-# Rename asks in a console-style box that checks the name as it is typed, not the plain Visual Basic input box.
+# No plain Visual Basic input box.
 Assert-Equal ($code -match 'Microsoft\.VisualBasic|InputBox\(') $false 'no Visual Basic input box in the console'
-$rename = [regex]::Match($code, "(?s)'rename' \{.*?\n        \}").Value
-Assert-Equal ($rename -match 'Show-NamePrompt') $true 'Rename asks in the name box'
-$prompt = [regex]::Match($code, "(?s)function Show-NamePrompt \{.*?\n\}").Value
-Assert-Equal ($prompt -match 'Add_TextChanged' -and $prompt -match 'Test-UnattendComputerName' -and $prompt -match 'MaxLength = 15') $true 'the name box checks the name as it is typed (15 at most, answer file rules)'
 
-# Installed apps: double-click a PC or right-click > Look up; no button of its own beside Search.
-Assert-Equal $byName.ContainsKey('BtnAdInstalledApps') $false 'Computers tab: no Installed apps button (double-click or Look up)'
-Assert-Equal ($code -match "Header = 'Installed apps'; Click = \{ Show-ComputerInstalledApps \}" -and $code -match 'GridComputers\.Add_MouseDoubleClick') $true 'Installed apps opens from Look up and by double-click'
+# Installed apps and the Health column were removed (2026-12-14).
+Assert-Equal ($code -match 'Show-ComputerInstalledApps|Format-PcHealth') $false 'Computers tab: no Installed apps window or Health column'
 
-# One Check / Update the stick button (Patrick, 2026-12-06): no banner; an old stick turns the button into the update.
-Assert-Equal ($byName.ContainsKey('BdrStickOld') -or $byName.ContainsKey('BtnStickOldUpdate')) $false 'no old-stick banner'
-Assert-Equal ($byName['BtnStickCheck'].GetAttribute('Content')) 'Check selected stick' 'Media tab: one button checks or updates the selected stick'
-$fused = [regex]::Match($code, '(?s)function Invoke-StickCheckOrUpdate \{.*?\n\}').Value
-Assert-Equal ($fused -match 'Get-SelectedDeployStickRoot' -and $fused -match 'Start-UsbMediaBuild' -and $fused -match 'Show-StickCheck') $true 'the button updates an old stick, else checks it'
-# Check the stick and Compare with current: their results in the Details window, not Notepad.
-$stickCheck = [regex]::Match($code, "(?s)function Show-StickCheck \{.*?\n\}").Value
-Assert-Equal ($stickCheck -match 'Show-DetailsWindow' -and $stickCheck -notmatch '(?i)notepad|MessageBox') $true 'Check the stick: its list in the Details window, WinPE-only stick in the status line'
-$versionsCode = Get-Content -Raw -LiteralPath (Join-Path $console 'ImageVersions.ps1')
-Assert-Equal ($versionsCode -match '(?s)function Show-FinishedImageCompares.*?Show-DetailsWindow' -and $versionsCode -match '-ReportPath \$report' -and $versionsCode -match 'OnFinished \{ try \{ Show-FinishedImageCompares') $true 'Compare with current: the changes open in the Details window when it ends'
-Import-Module (Join-Path $console 'ConsoleData.psm1') -Force
-$cmpArgs = Get-ImageCompareArguments -ScriptPath 'C:\t\Compare-ImageVersions.ps1' -ContentRoot 'C:\Root' -ImageName 'Win11.wim' -Version '20261022-1530' -ReportPath 'C:\Root\Logs\COMPARE-Win11_x.txt'
-Assert-Equal (($cmpArgs -join ' ') -match '-NoOpen -ReportPath "C:\\Root\\Logs\\COMPARE-Win11_x\.txt"$') $true 'the console names the report and tells the script not to open Notepad'
-$cmpScript = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Compare-ImageVersions.ps1')
-Assert-Equal ($cmpScript -match '\$report = if \(\$ReportPath\) \{ \$ReportPath \}') $true 'Compare-ImageVersions.ps1 saves to -ReportPath'
+# One Update USB button (2026-12-14): no Check selected stick; an old stick is named in the title band.
+Assert-Equal ($byName.ContainsKey('BdrStickOld') -or $byName.ContainsKey('BtnStickOldUpdate') -or $byName.ContainsKey('BtnStickCheck')) $false 'Media tab: no stick banner or Check selected stick button'
+Assert-Equal ($code -match '(?s)function Update-StaleStickNote \{.*?Get-StaleStickMessage.*?TxtUsbMode\.Text = \$msg') $true 'Media tab: an old stick is named in the title band'
+Assert-Equal ($code -match "(?s)'stick-update' \{.*?Start-UsbMediaBuild -Disk \`$stale\.Disk -ExistingStickRoot \`$stick") $true 'Home: Update the stick keeps what is on it'
 
 # Reimage: one window (PCs, answer file, when, what happens) from the right-click menu; no panel under the list.
 foreach ($n in 'CmbAdAnswer', 'CmbAdWhen', 'BtnAdReimage') { Assert-Equal $byName.ContainsKey($n) $false "Computers tab: no $n (the Reimage window has it)" }

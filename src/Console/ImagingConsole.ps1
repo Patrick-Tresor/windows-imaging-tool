@@ -115,14 +115,12 @@ Import-Module (Join-Path $srcDir 'UsbDisk.psm1') -Force
 Import-Module (Join-Path $srcDir 'BuildSteps.psm1') -Force
 Import-Module (Join-Path $srcDir 'RemoteReimage.psm1') -Force
 Import-Module (Join-Path $srcDir 'ImagingAgent.psm1') -Force
-Import-Module (Join-Path $srcDir 'PcHealth.psm1') -Force
 Import-Module (Join-Path $srcDir 'ToolVersion.psm1') -Force
 Import-Module (Join-Path $srcDir 'LogProblems.psm1') -Force      # What happened windows (ProblemWindow.ps1)
 Import-Module (Join-Path $srcDir 'NetworkSignIn.psm1') -Force   # Test-WiredSignInEnabled (Deploy Settings)
 . (Join-Path $PSScriptRoot 'CaptureWizard.ps1')
 . (Join-Path $PSScriptRoot 'AnswerEditor.ps1')
 . (Join-Path $PSScriptRoot 'ImageVersions.ps1')
-. (Join-Path $PSScriptRoot 'InstalledApps.ps1')
 . (Join-Path $PSScriptRoot 'UpdateImage.ps1')
 . (Join-Path $PSScriptRoot 'DriverDownloader.ps1')
 . (Join-Path $PSScriptRoot 'DriverImport.ps1')
@@ -153,10 +151,9 @@ $window.Add_SourceInitialized({
     } catch { }
 })
 
-# This copy's version in the header; a stick built with an older one turns the Media tab's stick button into Update (Update-StickButton).
+# This copy's version in the header; the Media tab says when a stick was built with an older one (Update-StaleStickNote).
 $script:toolVersion = Get-ToolVersion -SourceRoot $srcDir
 $ui.TxtToolVersion.Text = if ($script:toolVersion.Release) { $script:toolVersion.Release } else { "version $($script:toolVersion.Text)" }
-$script:stickOld = ''   # why the selected stick needs updating
 
 $config = Get-ConsoleConfig
 $script:root = $config.contentRoot
@@ -167,7 +164,6 @@ $script:drivers = New-Object 'Collections.ObjectModel.ObservableCollection[Imagi
 $script:rowsImages = @(); $script:rowsAnswers = @(); $script:rowsLibrary = @()
 $script:rowsDrivers = $null; $script:rowsComputers = @(); $script:rowsDash = @()
 $script:dashboardLive = @(); $script:dashboardHistory = @()
-$script:imageCompares = @()
 
 # Shared helpers, the agents and the content root bar (src\Console\Common), then one file per tab.
 . (Join-Path $PSScriptRoot 'Common\Helpers.ps1')

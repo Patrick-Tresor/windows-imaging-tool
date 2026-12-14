@@ -5,6 +5,7 @@
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 Import-Module (Join-Path $repo 'src/BuildSteps.psm1') -Force
+Import-Module (Join-Path $repo 'src/DeployStatus.psm1') -Function Format-Duration
 
 . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
 
@@ -27,9 +28,9 @@ try {
 $epoch = [DateTime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
 function ConvertTo-Ms([DateTime]$Time) { [int64]($Time.ToUniversalTime() - $epoch).TotalMilliseconds }
 
-Assert-Equal (Format-BuildElapsed 0) '00:00' 'elapsed: zero'
-Assert-Equal (Format-BuildElapsed 82.7) '01:22' 'elapsed: minutes and seconds, rounded down'
-Assert-Equal (Format-BuildElapsed 3725) '1:02:05' 'elapsed: over an hour'
+Assert-Equal (Format-Duration 0) '0s' 'elapsed: zero'
+Assert-Equal (Format-Duration 82.4) '1m 22s' 'elapsed: minutes and seconds'
+Assert-Equal (Format-Duration 3725) '1h 02m' 'elapsed: over an hour'
 
 Assert-Equal (Format-TimeLeft -ElapsedSeconds 10 -Percent 50) '' 'time left: nothing in the first 15 seconds'
 Assert-Equal (Format-TimeLeft -ElapsedSeconds 60 -Percent 1) '' 'time left: nothing below 2%'
@@ -94,10 +95,10 @@ try {
         )
     }
     $view = Get-BuildStepView -Data $fixed -Now $t0.AddSeconds(88)
-    Assert-Equal $view.Rows[0].Time '00:22' 'a done step keeps its own time'
-    Assert-Equal $view.Rows[1].Time '01:06' 'a running step counts up'
+    Assert-Equal $view.Rows[0].Time '22s' 'a done step keeps its own time'
+    Assert-Equal $view.Rows[1].Time '1m 06s' 'a running step counts up'
     Assert-Equal $view.Rows[1].Indeterminate $true 'a step without a percent shows a busy bar'
-    Assert-Equal $view.Elapsed '01:28' 'total elapsed'
+    Assert-Equal $view.Elapsed '1m 28s' 'total elapsed'
     $fixed.steps[1].percent = 25
     $view = Get-BuildStepView -Data $fixed -Now $t0.AddSeconds(142)
     Assert-Equal $view.Rows[1].Status '25%, about 6 min left' 'a running step with a percent says how long it still needs'

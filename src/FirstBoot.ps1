@@ -404,19 +404,6 @@ if (Test-Path $agentScript) {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $agentScript -Register
     Write-Log "Agent task ImagingTool\Agent made and started: exit $LASTEXITCODE"
 }
-try {
-    $notify = if ($plan.PSObject.Properties['notify']) { Get-DeployNotifySettings ([pscustomobject]@{ notify = $plan.notify }) }
-    if ((Test-DeployNotifyWanted $notify $summary.Result) -and (Get-FirstBootStepState -Progress $progress -Step 'notification') -eq 'New') {
-        # Persist the attempt before sending so a restart cannot send the same result again.
-        Start-FirstBootStep -Progress $progress -Step 'notification'
-        Save-FirstBootProgress -Progress $progress -Path $progressPath -StagingDirectory $checkpointStage
-        $notice = New-DeployNotice -Summary $summary
-        $failedSends = @(Send-DeployNotice -Notify $notify -Subject $notice.Subject -Body $notice.Body)
-        foreach ($e in $failedSends) { Write-Log $e }
-        if (-not $failedSends) { Write-Log "Deployment message sent: $($notice.Subject)" }
-    }
-} catch { Write-Log "Deployment message not sent: $($_.Exception.Message)" }
-
 # Keep the recovery task and staged files until the completion checkpoint is durable.
 try {
     Complete-FirstBootStep -Progress $progress -Step 'finished'

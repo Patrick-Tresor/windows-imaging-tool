@@ -304,14 +304,14 @@ try {
     $ua = Get-ImageUpdateArguments -ScriptPath 'C:\Imaging Tool\src\Update-OfflineImage.ps1' -ImagePath "\\srv\Deploy\Images\O'Brien.wim" `
         -Packages @('D:\Up dates\a.msu', 'D:\b.msu') -Cleanup
     $decoded = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($ua[-1]))
-    Assert-Equal $decoded "& 'C:\Imaging Tool\src\Update-OfflineImage.ps1' -ImagePath '\\srv\Deploy\Images\O''Brien.wim' -PackagePath 'D:\Up dates\a.msu','D:\b.msu' -Cleanup -NoPrompt" 'update command quotes paths and lists packages in order'
+    Assert-Equal $decoded "& 'C:\Imaging Tool\src\Update-OfflineImage.ps1' -ImagePath '\\srv\Deploy\Images\O''Brien.wim' -PackagePath 'D:\Up dates\a.msu','D:\b.msu' -Cleanup" 'update command quotes paths and lists packages in order'
     $parsed = [System.Management.Automation.Language.Parser]::ParseInput($decoded, [ref]$null, [ref]$null)
     $cmdAst = $parsed.EndBlock.Statements[0].PipelineElements[0]
     Assert-Equal ($cmdAst.CommandElements[4].Elements.Count) 2 'update command passes the packages as one array'
     $ua = Get-ImageUpdateArguments -ScriptPath 'x.ps1' -ImagePath 'y.wim' -Packages @() -LatestUpdate
-    Assert-Equal ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($ua[-1]))) "& 'x.ps1' -ImagePath 'y.wim' -LatestUpdate -NoPrompt" 'latest update alone: no package list'
+    Assert-Equal ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($ua[-1]))) "& 'x.ps1' -ImagePath 'y.wim' -LatestUpdate" 'latest update alone: no package list'
     $ua = Get-ImageUpdateArguments -ScriptPath 'x.ps1' -ImagePath 'y.wim' -Packages @() -LatestUpdate -Reinstall
-    Assert-Equal ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($ua[-1]))) "& 'x.ps1' -ImagePath 'y.wim' -LatestUpdate -Reinstall -NoPrompt" 'Reinstall anyway is passed on'
+    Assert-Equal ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($ua[-1]))) "& 'x.ps1' -ImagePath 'y.wim' -LatestUpdate -Reinstall" 'Reinstall anyway is passed on'
     Assert-Throws { Get-ImageUpdateArguments -ScriptPath 'x.ps1' -ImagePath 'y.wim' -Packages @() } '*latest cumulative update*' 'nothing to apply is rejected'
     $threw = $false
     try { Get-ImageUpdateArguments -ScriptPath 'x.ps1' -ImagePath 'y.wim' -Packages @('a.msu') -ResetBase | Out-Null } catch { $threw = $true }
@@ -320,18 +320,18 @@ try {
     $vc = Get-VMCaptureArguments -ScriptPath 'C:\Imaging Tool\src\Capture-VMImage.ps1' -ContentRoot 'D:\Deploy Share' -DiskPath "D:\VMs\Win11's Ref\Ref.vmdk" `
         -Name 'Win11-24H2' -Description 'Lab build'
     $vcDecoded = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($vc[-1]))
-    Assert-Equal $vcDecoded "& 'C:\Imaging Tool\src\Capture-VMImage.ps1' -DiskPath 'D:\VMs\Win11''s Ref\Ref.vmdk' -Name 'Win11-24H2' -ContentRoot 'D:\Deploy Share' -Compression max -Description 'Lab build' -NoPrompt" 'VM capture command quotes the disk path and adds the options'
+    Assert-Equal $vcDecoded "& 'C:\Imaging Tool\src\Capture-VMImage.ps1' -DiskPath 'D:\VMs\Win11''s Ref\Ref.vmdk' -Name 'Win11-24H2' -ContentRoot 'D:\Deploy Share' -Compression max -Description 'Lab build'" 'VM capture command quotes the disk path and adds the options'
     $threw = $false
     try { Get-VMCaptureArguments -ScriptPath 'x.ps1' -ContentRoot 'y' -DiskPath 'v.vmdk' -Name 'bad name' | Out-Null } catch { $threw = $true }
     Assert-Equal $threw $true 'VM capture rejects an image name with spaces'
     $vcp = Get-VMCaptureArguments -ScriptPath 'x.ps1' -ContentRoot 'D:\Share' -DiskPath 'D:\VMs\a.vmdk' -Name 'W11' `
         -ReuseConvertedDisk 'C:\Temp\capture-check-1.vhd' -ProgressFile 'C:\Temp\p.json' -LogPath 'C:\Logs\c.log'
-    Assert-Equal ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($vcp[-1]))) "& 'x.ps1' -DiskPath 'D:\VMs\a.vmdk' -Name 'W11' -ContentRoot 'D:\Share' -Compression max -ReuseConvertedDisk 'C:\Temp\capture-check-1.vhd' -ProgressFile 'C:\Temp\p.json' -LogPath 'C:\Logs\c.log' -NoPrompt" 'VM capture command passes the checked copy, progress file and log'
+    Assert-Equal ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($vcp[-1]))) "& 'x.ps1' -DiskPath 'D:\VMs\a.vmdk' -Name 'W11' -ContentRoot 'D:\Share' -Compression max -ReuseConvertedDisk 'C:\Temp\capture-check-1.vhd' -ProgressFile 'C:\Temp\p.json' -LogPath 'C:\Logs\c.log'" 'VM capture command passes the checked copy, progress file and log'
 
     $vcs = Get-VMCaptureArguments -ScriptPath 'x.ps1' -ContentRoot 'D:\Share' -DiskPath 'D:\VMs\a.vmdk' -Name 'W11' -SysprepAtDeploy
-    Assert-Equal ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($vcs[-1]))) "& 'x.ps1' -DiskPath 'D:\VMs\a.vmdk' -Name 'W11' -ContentRoot 'D:\Share' -Compression max -SysprepAtDeploy -NoPrompt" 'VM capture command passes sysprep on each PC'
+    Assert-Equal ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($vcs[-1]))) "& 'x.ps1' -DiskPath 'D:\VMs\a.vmdk' -Name 'W11' -ContentRoot 'D:\Share' -Compression max -SysprepAtDeploy" 'VM capture command passes sysprep on each PC'
     $vci = Get-VMCaptureArguments -ScriptPath 'x.ps1' -ContentRoot 'D:\Share' -DiskPath 'D:\VMs\a.vmdk' -Name 'W11' -ImagesDir '\\SERVER\Deploy\Images'
-    Assert-Equal ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($vci[-1]))) "& 'x.ps1' -DiskPath 'D:\VMs\a.vmdk' -Name 'W11' -ContentRoot 'D:\Share' -Compression max -ImagesDir '\\SERVER\Deploy\Images' -NoPrompt" 'VM capture command passes the chosen Save to folder'
+    Assert-Equal ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($vci[-1]))) "& 'x.ps1' -DiskPath 'D:\VMs\a.vmdk' -Name 'W11' -ContentRoot 'D:\Share' -Compression max -ImagesDir '\\SERVER\Deploy\Images'" 'VM capture command passes the chosen Save to folder'
     Assert-Equal ([bool](Get-CaptureSaveFolderProblem -Path '')) $true 'Save to: an empty folder is refused'
     Assert-Equal ([bool](Get-CaptureSaveFolderProblem -Path 'Images')) $true 'Save to: a relative folder is refused'
     Assert-Equal ([bool](Get-CaptureSaveFolderProblem -Path '\\SERVER')) $true 'Save to: a server name without a share is refused'
@@ -408,9 +408,5 @@ Assert-Equal (Read-WinPEPassword -Path $pwPath) '' 'WinPE password: an unreadabl
 Remove-Item ([IO.Path]::GetDirectoryName($pwPath)) -Recurse -Force
 
 # Deploy Settings: message when a deploy ends.
-$ns = ConvertTo-NotifySettings -TeamsUrl ' https://t.example/hook '
-Assert-Equal "$(@($ns.Problems).Count)|$($ns.Settings.teamsWebhook)" '0|https://t.example/hook' 'notify page: the Teams webhook'
-Assert-Equal (ConvertTo-NotifySettings).Settings $null 'notify page: an empty box sends nothing'
-Assert-Equal @((ConvertTo-NotifySettings -TeamsUrl 'teams').Problems)[0] 'The Teams webhook must be the https:// link Teams gave you.' 'notify page: Teams needs its link'
 
 Complete-Tests 'All tests passed'

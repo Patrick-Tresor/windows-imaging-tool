@@ -101,10 +101,9 @@ try {
     Assert-Equal $r.Verdict 'Failed' 'reads a log still open for writing'
 } finally { $fs.Dispose(); Remove-Item -LiteralPath $tmp -Force }
 
-# Nothing opens a log in Notepad any more except Open full log in the What happened windows (and the command-line
-# Compare-ImageVersions without -NoOpen).
+# Nothing opens a log in Notepad any more except Open full log in the What happened windows.
 foreach ($f in Get-ChildItem -LiteralPath (Join-Path $repo 'src') -Recurse -File | Where-Object { $_.Extension -in '.ps1', '.psm1' }) {
-    if ($f.Name -in 'ProblemWindow.ps1', 'DeployProgress.psm1', 'Compare-ImageVersions.ps1', 'Requirements.psm1', 'AppPack.psm1') { continue }
+    if ($f.Name -in 'ProblemWindow.ps1', 'DeployProgress.psm1', 'Requirements.psm1', 'AppPack.psm1') { continue }
     $code = Get-Content -Raw -LiteralPath $f.FullName
     Assert-Equal ($code -match '(?i)notepad(\.exe)?[''"]?\s+-ArgumentList|Start-Process\s+(-FilePath\s+)?[''"]?notepad|Invoke-Item\s+-LiteralPath\s+\$path') $false "$($f.Name): no log opened in Notepad"
 }

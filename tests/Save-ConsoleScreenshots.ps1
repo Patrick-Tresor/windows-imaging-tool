@@ -40,9 +40,9 @@ $c['GridAnswers'].ItemsSource = @(
     [pscustomobject]@{ Name = 'Windows 11 Lab'; Mode = 'Interactive'; Image = 'Win11-24H2-Base.wim'; Apps = 2; Joins = 'Workgroup LAB'; Status = 'Ready' })
 $c['GridComputers'].ItemsSource = @(
     [pscustomobject]@{ Name = 'GWHZLG3'; IpAddress = '10.10.64.51'; OUPath = 'Workstations/Finance'; OperatingSystem = 'Win 11 Enterprise'; OperatingSystemDetail = 'Microsoft Windows 11 Enterprise 10.0.26100'; LastSeenText = '2 min ago'
-        Agent = 'v1.71'; AgentDetail = ''; Health = 'OK, battery 92%'; HealthWarn = $false; Reimage = ''; Model = 'Dell Latitude 5521' }
+        Agent = 'v1.71'; AgentDetail = ''; Reimage = ''; Model = 'Dell Latitude 5521' }
     [pscustomobject]@{ Name = 'DPF5VT945'; IpAddress = '10.10.64.77'; OUPath = 'Workstations/Lab'; OperatingSystem = 'Win 10 Pro'; OperatingSystemDetail = 'Microsoft Windows 10 Pro 10.0.19045'; LastSeenText = 'Yesterday 16:40'
-        Agent = 'v1.71, off'; AgentDetail = ''; Health = 'C: 6 GB free, updates behind'; HealthWarn = $true; Reimage = ''; Model = 'HP EliteBook 840 G8' })
+        Agent = 'v1.71, off'; AgentDetail = ''; Reimage = ''; Model = 'HP EliteBook 840 G8' })
 Import-Module (Join-Path $console 'ConsoleData.psm1') -DisableNameChecking
 $deployments = @(
     [pscustomobject]@{ ComputerName = 'GWHZLG3'; Model = 'Dell Latitude 5521'; IpAddress = '10.10.64.51'; State = 'Running'; Percent = 40; Step = 'Applying the image'; Result = ''; ResultText = ''; ResultState = ''; Started = [datetime]'2026-12-04 10:00'; Duration = '12 min' }
@@ -172,11 +172,10 @@ try {
         try { $png.Save($fs) } finally { $fs.Dispose() }
         Write-Host "Saved $file"
     }
-    # Deploy Settings scrolled to the end with More settings open: the wired sign-in and the Teams box.
+    # Deploy Settings scrolled to the end: the wired sign-in.
     $c['Tabs'].SelectedItem = $c['TabSettings']
-    $c['ExpSettingsMore'].IsExpanded = $true
     $win.UpdateLayout(); $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
-    $c['BtnNotifyTest'].BringIntoView()
+    $c['TxtRadiusRootThumbprint'].BringIntoView()
     Start-Sleep -Milliseconds 400
     $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle); $win.UpdateLayout()
     $w = [int]($win.Content.ActualWidth); $h = [int]($win.Content.ActualHeight)
@@ -188,7 +187,6 @@ try {
     $fs = [IO.File]::Create($file)
     try { $png.Save($fs) } finally { $fs.Dispose() }
     Write-Host "Saved $file"
-    $c['ExpSettingsMore'].IsExpanded = $false
 
 } finally { $win.Close() }
 

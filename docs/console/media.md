@@ -24,14 +24,11 @@ Choose **Offline USB** to copy images, drivers, and apps. **Network USB** contai
 WinPE maps the share from Deploy Settings and shows every template there, like the network boot
 image, so the PC needs a network cable. To build sticks on another PC from your server, run the console
 there with the server's share (`\\SERVER\Share`, never a mapped letter) as the content root: either
-kind of stick then takes everything from the server. **Check selected stick** compares the selected
-stick this tool built with the content root, for the templates and driver packs it holds,
-and shows the list in a Details window (select or **Copy all**): files missing on the stick, older or different there, and left over (a driver
-pack on the stick as one `.wim` counts as there, but only for the folders a build packs; its contents are not compared;
-parts of the content root that could not be read are listed and the stick is never called up to date), then offers to update it.
+kind of stick then takes everything from the server. **Update USB** copies only
+what changed to a stick this tool built and deletes what is no longer needed.
 When the selected stick was built with an older version of the tool or before the last change to a setting WinPE
-reads (share, account, password, wired sign-in), the button becomes **Update selected stick** and its tooltip
-explains why. The update keeps the stick's existing selection of templates and driver packs.
+reads (share, account, password, wired sign-in), the title band says why. **Update the stick** on Home updates it
+with the templates and driver packs already on it.
 
 ## Building from the command line
 

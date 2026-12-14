@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     The agent on an imaged PC: checks in with the imaging console and takes the jobs it signed (reimage, and
-    install apps: Install an app on the Computers tab).
+    update: the agent's own new files).
 .DESCRIPTION
     Runs as SYSTEM from the scheduled task ImagingTool\Agent (at startup, and every 15 minutes in case it stopped),
     from C:\ProgramData\ImagingTool\Agent (administrators and SYSTEM only). Deploy-Image.ps1 puts it there with
@@ -62,12 +62,10 @@ Write-Log "Agent starting: PowerShell $($PSVersionTable.PSVersion) as $([Securit
 # RemoteReimage.psm1 here too, not only inside ImagingAgent.psm1: a module's own imports stay inside it, so this
 # script could not see Invoke-LocalDiskBoot (a reimage job failed with "Invoke-LocalDiskBoot is not recognized").
 # DeployStatus.psm1 the same way, before ImagingAgent.psm1 (which then reuses it): Update-LocalDeployResult.
-# AppPack.psm1: install apps jobs run the same app pack code first boot runs (Invoke-AppReinstall).
-# PcHealth.psm1: the Health column (Get-PcHealth, Get-PatchLevel).
-# TaskPack.psm1: run task jobs run a task library script as first boot does (Invoke-TaskPack).
+# AppPack.psm1: the hourly retry of failed apps runs the same app pack code first boot runs.
 # AnswerFile.psm1: Test-UsableSerial (the check-in refuses a serial many PCs share).
 # Each one stops the agent with its reason in the log (an antivirus blocking a module says so here).
-foreach ($m in 'JsonFile.psm1', 'AnswerFile.psm1', 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1', 'PcHealth.psm1', 'TaskPack.psm1') {
+foreach ($m in 'JsonFile.psm1', 'AnswerFile.psm1', 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1') {
     try { Import-Module ([IO.Path]::Combine($dir, $m)) -Force -ErrorAction Stop }
     catch { Write-Log "Could not load ${m}: $($_.Exception.Message). The agent stops."; exit 1 }
 }
@@ -165,7 +163,7 @@ function Send-CheckIn {
     # A problem building the record is logged (once) and tried again at the next check-in: the agent keeps running.
     $record = try { New-AgentCheckIn -Identity $identity -Network $net -Deploy $deploy -AgentId $state.agentId -AgentVersion $script:agentVersion -AgentCode $script:agentCode -KeyIds $script:keyIds -InstallId $installId -CheckInSeconds $every `
         -Account $script:account -AccountSid $script:accountSid -OU (Get-AgentComputerOU) -Os $(if ($os) { "$($os.Caption) $($os.Version)".Trim() }) -UserSignedIn "$($cs.UserName)" `
-        -BootTime $(if ($os) { $os.LastBootUpTime }) -FreeC $free -Result (Get-DeployResultLine) -Job $state.lastJob -UserFiles $script:userFiles -Health $script:health -Patch $script:patch -ErrorAction Stop
+        -BootTime $(if ($os) { $os.LastBootUpTime }) -FreeC $free -Result (Get-DeployResultLine) -Job $state.lastJob -ErrorAction Stop
     } catch {
         $m = "Could not make the check-in: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
         if ($script:lastError -ne $m) { Write-Log $m }
@@ -209,92 +207,6 @@ function Copy-JobPayload($Job, [string]$JobDir, [string]$Part, [string]$Destinat
     Copy-AgentFolder -Source ([IO.Path]::Combine($JobDir, $Part)) -Destination $Destination
     $hash = Get-AgentPayloadHash $Destination
     if ($hash -ne "$($Job.payloadSha256)".ToUpperInvariant()) { throw "$What SHA-256 ($hash) is not the one the console signed" }
-}
-
-function Invoke-RestartJob($Job) {
-    # Computers tab: Restart... and Rename...; Rename takes the new name now (Windows uses it
-    # after the restart); in a domain the computer account renames itself, which the domain may refuse: the job then
-    # fails with Windows' reason and nothing changes.
-    $delay = [Math]::Max(0, [int]$Job.delaySeconds)
-    try {
-        if ($Job.action -eq 'rename') {
-            $new = "$($Job.newName)"
-            Set-JobState $Job 'Running' "Renaming to $new"
-            Rename-Computer -NewName $new -Force -ErrorAction Stop -WarningAction SilentlyContinue
-            Write-Log "Renamed to $new; restarting in $delay s"
-        }
-        $msg = "$($Job.message)"
-        & shutdown.exe /r /t $delay /c $(if ($msg) { $msg } else { 'IT is restarting this PC.' }) /d p:4:1 2>&1 | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "shutdown.exe exit code $LASTEXITCODE" }
-        Set-JobState $Job 'Restarting' "Restarting in $delay s$(if ($Job.action -eq 'rename') { " as $($Job.newName)" })"
-    } catch {
-        Set-JobFailed $Job $_
-    }
-}
-
-function Invoke-AppsJob($Job, [string]$JobDir) {
-    # Install an app (Computers tab): copy the packs the console put next to the job, check them against the
-    # signed hash, install each one as first boot does, and put the results on the Dashboard row, in
-    # DeployResult.txt, and out of the hourly retry (so they are not installed again).
-    $names = @(Get-AgentJobApps $Job)
-    Set-JobState $Job 'Running' "Copying $($names -join ', ')"
-    $work = [IO.Path]::Combine($dir, 'Work\Apps')
-    $lock = $null
-    try {
-        if ([IO.Directory]::Exists($work)) { [IO.Directory]::Delete($work, $true) }
-        Copy-JobPayload $Job $JobDir 'Apps' $work "the application packs'"
-        # Not while the hourly retry installs (two installers at once fail with 1618).
-        Set-JobState $Job 'Running' 'Waiting for another install to end'
-        $lock = Enter-AppInstallLock -Minutes 30
-        if (-not $lock) { throw 'another application install on this PC did not end within 30 minutes' }
-        $results = @(Invoke-AppReinstall -AppRoot $work -Names $names -Log { param($m) Write-Log $m } -OnApp { param($n) Set-JobState $Job 'Running' "Installing $n" })
-        try { $null = Update-AgentDeployStatus -StatusFolder $statusFolder -Serial $identity.serial -Results $results }
-        catch { Write-Log "Could not update the Dashboard: $($_.Exception.Message)" }
-        try { $v = Update-LocalDeployResult -Results @(ConvertTo-AppChecks -Results $results -By 'the agent') -AppResults $results; if ($v) { Write-Log "DeployResult.txt now: $v" } }
-        catch { Write-Log "Could not update DeployResult.txt: $($_.Exception.Message)" }
-        try {
-            $ok = @($results | Where-Object ok | ForEach-Object name)
-            if ($ok) { $waiting = @(Remove-AppRetry -Names $ok); Write-Log "Hourly retry: $(if ($waiting) { "still to install $($waiting -join ', ')" } else { 'nothing left' })" }
-        } catch { Write-Log "Could not update the hourly retry: $($_.Exception.Message)" }
-        $bad = @($results | Where-Object { -not $_.ok })
-        $text = if ($bad) { (($bad | ForEach-Object { "$($_.name) failed ($($_.status))" }) -join '; ') } else { "Installed $($names -join ', ')" }
-        Set-JobState $Job $(if ($bad) { 'Failed' } else { 'Done' }) $text
-    } catch {
-        Set-JobFailed $Job $_
-    } finally {
-        Exit-AppInstallLock $lock
-        try { [IO.Directory]::Delete($JobDir, $true) } catch { }
-        try { if ([IO.Directory]::Exists($work)) { [IO.Directory]::Delete($work, $true) } } catch { }
-    }
-}
-
-function Invoke-TaskJob($Job, [string]$JobDir) {
-    # Computers tab, Run a task...: copy the task's folder the console put next to the job, check it against the signed
-    # hash, and run it as SYSTEM with its timeout and success codes, as first boot does. Its output goes to
-    # C:\ProgramData\ImagingTool\Agent\Logs\Task-<name>.log; the last line shows in the Computers tab.
-    $name = "$($Job.task)"
-    $work = [IO.Path]::Combine($dir, 'Work\Task', $name)
-    try {
-        Set-JobState $Job 'Running' "Copying task $name"
-        $parent = [IO.Path]::GetDirectoryName($work)
-        if ([IO.Directory]::Exists($parent)) { [IO.Directory]::Delete($parent, $true) }
-        Copy-JobPayload $Job $JobDir 'Task' $work "the task's"
-        $def = Read-TaskPack -TaskRoot $parent -Name $name
-        $problems = @(Test-TaskPack -Definition $def -Folder $work)
-        if ($problems) { throw $problems[0] }
-        $logs = [IO.Path]::Combine($dir, 'Logs')
-        [void][IO.Directory]::CreateDirectory($logs)
-        $log = [IO.Path]::Combine($logs, "Task-$name.log")
-        Set-JobState $Job 'Running' "Running task $name"
-        $r = Invoke-TaskPack -Definition $def -Folder $work -LogPath $log -Log { param($m) Write-Log $m }
-        Write-Log "Task ${name}: $($r.Status), $($r.Message)"
-        Set-JobState $Job $(if ($r.Status -eq 'Succeeded') { 'Done' } else { 'Failed' }) "Task ${name}: $($r.Message)"
-    } catch {
-        Set-JobFailed $Job $_
-    } finally {
-        try { [IO.Directory]::Delete($JobDir, $true) } catch { }
-        try { $p = [IO.Path]::Combine($dir, 'Work\Task'); if ([IO.Directory]::Exists($p)) { [IO.Directory]::Delete($p, $true) } } catch { }
-    }
 }
 
 function Invoke-UpdateJob($Job, [string]$JobDir) {
@@ -342,18 +254,9 @@ $script:lastSlowRound = [datetime]::MinValue
 # boot runs them itself), then every 24 hours.
 $script:nextRecheck = (Get-Date).AddHours(1)
 function Invoke-SlowRound {
-    # Every 5 minutes, not at each check-in (every 30 s): the BitLocker check and the failed apps.
+    # Every 5 minutes, not at each check-in (every 30 s): the failed apps, and the checks once a day.
     if (((Get-Date) - $script:lastSlowRound).TotalMinutes -lt 5) { return }
     $script:lastSlowRound = Get-Date
-    # BitLocker again while the result says it is off: a FIRSTLOGON task may have turned it on after first boot.
-    try {
-        $bl = Sync-AgentBitLockerCheck -StatusFolder $statusFolder -Serial $identity.serial
-        if ($bl) { Write-Log "BitLocker is on now ($($bl.detail)): deploy result and Dashboard updated"; Send-CheckIn }
-    } catch {
-        $m = "Could not update the BitLocker result: $($_.Exception.Message)"
-        if ($script:lastBitLockerError -ne $m) { Write-Log $m }
-        $script:lastBitLockerError = $m
-    }
     Invoke-FailedAppsRetry
     if ((Get-Date) -ge $script:nextRecheck) {
         $script:nextRecheck = (Get-Date).AddHours(24)
@@ -362,26 +265,7 @@ function Invoke-SlowRound {
             if ($fixed) { Write-Log "Checks run again: $(@($fixed | ForEach-Object { "$($_.name) $($_.result)" }) -join ', '): deploy result and Dashboard updated"; Send-CheckIn }
         } catch { Write-Log "Could not run the checks again: $($_.Exception.Message)" }
     }
-    # The files people keep only on this PC, counted about once an hour (the Reimage confirmation warns about them).
-    if (((Get-Date) - $script:lastUserFiles).TotalMinutes -ge 55) {
-        $script:lastUserFiles = Get-Date
-        try { $script:userFiles = Get-UserFilesSummary } catch { $script:userFiles = $null }
-    }
-    # Disk wear, battery and the last Windows update, every 6 hours (they change slowly).
-    if (((Get-Date) - $script:lastHealth).TotalHours -ge 6) {
-        $script:lastHealth = Get-Date
-        try { $script:health = Get-PcHealth } catch { $script:health = $null }
-        try { $script:patch = Get-PatchLevel } catch { $script:patch = $null }
-        # The installed programs, for the Computers tab's Installed apps window (their own file: they don't change often).
-        try { Save-AgentPrograms -StatusFolder $statusFolder -Serial $identity.serial -ComputerName $env:COMPUTERNAME -Programs @(Get-InstalledPrograms) }
-        catch { Write-Log "Could not save the list of programs: $($_.Exception.Message)" }
-    }
 }
-$script:lastUserFiles = [datetime]::MinValue
-$script:userFiles = $null
-$script:lastHealth = [datetime]::MinValue
-$script:health = $null
-$script:patch = $null
 
 function Invoke-FailedAppsRetry {
     # The applications that failed at first boot (C:\ProgramData\ImagingTool\RetryApps): installed again an hour
@@ -419,10 +303,7 @@ function Invoke-AgentJob {
     $state.doneJobs = @(@($state.doneJobs) + "$($job.id)" | Select-Object -Last 20)
     Remove-AgentJob -StatusFolder $statusFolder -Serial $identity.serial -JobFileOnly
     Write-Log "Job $($job.id): $($job.action) asked by $($job.requestedBy) at $($job.createdAt)"
-    if ($job.action -eq 'installapps') { Invoke-AppsJob $job $jobDir; return }
     if ($job.action -eq 'update') { Invoke-UpdateJob $job $jobDir; return }
-    if ($job.action -in 'restart', 'rename') { Invoke-RestartJob $job; return }
-    if ($job.action -eq 'runtask') { Invoke-TaskJob $job $jobDir; return }
     Set-JobState $job 'Running' 'Copying the boot image'
     $work = [IO.Path]::Combine($dir, 'Work')
     $wim = [IO.Path]::Combine($work, 'boot.wim')

@@ -322,19 +322,6 @@ $ui.LstDashStatus.Add_SelectionChanged({
         Show-DashboardRows
     }
 })
-$ui.BtnDashExport.Add_Click({ Invoke-Safely {
-    # Every deployment, on the Dashboard and in History, to a CSV for Excel (its list separator: ; on a French PC).
-    if (-not (Test-RootReady)) { return }
-    $deployments = Get-ConsoleDeploymentRows
-    $report = @(ConvertTo-DeploymentReportRows -Rows (@($deployments.Live) + @($deployments.History)))
-    if (-not $report) { Show-Error 'There is no deployment to export yet.'; return }
-    $dlg = New-Object Microsoft.Win32.SaveFileDialog
-    $dlg.Filter = 'CSV file (*.csv)|*.csv'
-    $dlg.FileName = 'Deployments-{0:yyyy-MM-dd}.csv' -f (Get-Date)
-    if (-not $dlg.ShowDialog($window)) { return }
-    $report | Export-Csv -LiteralPath $dlg.FileName -NoTypeInformation -UseCulture -Encoding UTF8
-} })
-
 function Open-DashLog {
     # What happened: the PC's log read for problems, with why and what to do (ProblemWindow.ps1), not Notepad.
     $r = $ui.GridDash.SelectedItem
@@ -377,7 +364,7 @@ $dashLive = { param($r) [bool]($r -and -not $r.PSObject.Properties['IsHistory'])
 [void](Add-RowMenu -DataGrid $ui.GridDash -Items @(
     @{ Header = 'What happened'; Click = { Open-DashLog }; When = { param($r) [bool]($r -and $r.LogPath) } }
     @{ Header = 'Deploy history'; Click = { Show-DashDeployHistory }; When = { param($r) [bool]($r -and ($r.Serial -or $r.ComputerName)) }
-       ToolTip = 'Every deployment of this PC: date, result, template, image and time. The same window as Look up > Deploy history on the Computers tab.' }
+       ToolTip = 'Every deployment of this PC: date, result, template, image and time. The same window as Deploy history on the Computers tab.' }
     @{ Header = 'Open in Computers'; Click = { Show-DashPcOnComputers }; Data = $dashLive
        ToolTip = 'Opens this PC on the Computers tab, where you choose the template and reimage it.'
        When = { param($r, $live) [bool]((& $live $r) -and $r.ComputerName -and $r.State -ne 'Running') } }

@@ -169,9 +169,6 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
             $win.UpdateLayout()
             $right = $last.TranslatePoint([Windows.Point]::new($last.ActualWidth,0), $tiles).X
             Assert-Equal ($last.IsVisible -and $right -le $tiles.ActualWidth + 1) $true "scale $scale - History fits"
-            $export = $ui.Controls.BtnDashExport
-            $gap = $ui.Controls.BtnDashActions.TranslatePoint([Windows.Point]::new(0,0),$export).X - $export.ActualWidth
-            Assert-Equal ($gap -ge 10) $true "scale $scale - space between dashboard actions"
         }
         $win.Content.LayoutTransform = [Windows.Media.Transform]::Identity
         $win.Width = 960; $win.Height = 560

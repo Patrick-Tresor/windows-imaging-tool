@@ -4,6 +4,7 @@
 # FirstBoot.ps1 on the deployed PC (detection). PowerShell 5.1 compatible; nothing Windows-only runs at import.
 
 Import-Module (Join-Path $PSScriptRoot 'LibraryPack.psm1')   # what applications and tasks share
+Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')      # ConvertFrom-IsoTime
 
 $script:InstallerTypes = 'msi', 'msix', 'nsis', 'inno', 'installshield', 'burn', 'advancedinstaller', 'squirrel', 'exe', 'script'
 $script:RuleTypes = 'msi', 'uninstall', 'file', 'registry', 'appx', 'script'
@@ -988,7 +989,7 @@ function Invoke-AppReinstall {
     <#
     .SYNOPSIS
         PC: installs applications again after first boot, each the way first boot does (Invoke-AppInstall): the agent's
-        hourly retry and its install apps job. -AppRoot holds a folder per app; -Definitions
+        hourly retry. -AppRoot holds a folder per app; -Definitions
         (name -> app.json fields) when the packs' app.json is not there. -OnApp runs before each one.
         Returns { name, ok, status, message } per app.
     #>
@@ -1009,8 +1010,8 @@ function Invoke-AppReinstall {
 function Enter-AppInstallLock {
     <#
     .SYNOPSIS
-        PC: one install at a time between the agent's hourly retry and its install apps job (two installers at
-        once fail with 1618). Waits up to -Minutes; returns the mutex to release, or $null when the other one still runs.
+        PC: one application install at a time for the agent's hourly retry (two installers at once fail with
+        1618). Waits up to -Minutes; returns the mutex to release, or $null when the other one still runs.
     #>
     param([int]$Minutes = 30)
     $m = New-Object Threading.Mutex($false, 'Global\ImagingToolAppInstall')
@@ -1057,7 +1058,7 @@ function Invoke-AppRetryPlan {
         if (-not [IO.File]::Exists($planPath)) { return & $out $false @() @() 'no applications to install again' }
         $plan = [IO.File]::ReadAllText($planPath) | ConvertFrom-Json
         $last = $null
-        foreach ($n in 'lastAttempt', 'created') { if (-not $last -and $plan.PSObject.Properties[$n] -and $plan.$n) { $last = try { [datetime]::Parse("$($plan.$n)", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind) } catch { $null } } }
+        foreach ($n in 'lastAttempt', 'created') { if (-not $last -and $plan.PSObject.Properties[$n] -and $plan.$n) { $last = ConvertFrom-IsoTime $plan.$n } }
         if ($MinMinutes -gt 0 -and $last -and ($Now - $last.ToLocalTime()).TotalMinutes -lt $MinMinutes) {
             return & $out $false @($plan.apps | ForEach-Object { "$($_.name)" }) @() 'not yet: tried less than an hour ago'
         }
@@ -1085,28 +1086,6 @@ function Invoke-AppRetryPlan {
     } finally { Exit-AppInstallLock $lock }
 }
 
-function Remove-AppRetry {
-    <#
-    .SYNOPSIS
-        PC: takes applications that are installed now (the agent's install apps job) out of the hourly retry
-        (C:\ProgramData\ImagingTool\RetryApps\retry.json), so they are not installed again. With none left, the
-        folder goes. Returns the apps still waiting there.
-    #>
-    param([string[]]$Names = @(), [string]$Dir = (Get-AppRetryFolder))
-    $planPath = [IO.Path]::Combine($Dir, 'retry.json')
-    if (-not [IO.File]::Exists($planPath)) { return @() }
-    $plan = [IO.File]::ReadAllText($planPath) | ConvertFrom-Json
-    $left = @(@($plan.apps) | Where-Object { $_ -and @($Names) -notcontains "$($_.name)" })
-    if ($left.Count -eq @(@($plan.apps) | Where-Object { $_ }).Count) { return @($left | ForEach-Object { "$($_.name)" }) }
-    if (-not $left) {
-        try { [IO.Directory]::Delete($Dir, $true) } catch { }
-        return @()
-    }
-    $plan.apps = @($left)
-    [IO.File]::WriteAllText($planPath, (ConvertTo-Json -InputObject $plan -Depth 8), (New-Object Text.UTF8Encoding $true))
-    @($left | ForEach-Object { "$($_.name)" })
-}
-
 #endregion
 
 Export-ModuleMember -Function ConvertTo-AppDefinition, Get-UninstallNameStem, ConvertTo-DetectionRule, Read-AppPack, Get-AppPackNames, ConvertTo-AppJson, Test-AppPack,
@@ -1116,4 +1095,4 @@ Export-ModuleMember -Function ConvertTo-AppDefinition, Get-UninstallNameStem, Co
     Get-MediaAppDownloads, Add-MediaCopyItems,
     Save-AppPack,
     Compare-AppVersion, Get-UninstallEntries, Test-DetectionRule, Test-AppDetection, Update-MsiDetectionRule, Invoke-AppInstall,
-    ConvertTo-AppInstallOutcome, Invoke-AppReinstall, Enter-AppInstallLock, Exit-AppInstallLock, Remove-AppRetry, Get-AppRetryFolder, Invoke-AppRetryPlan
+    ConvertTo-AppInstallOutcome, Invoke-AppReinstall, Enter-AppInstallLock, Exit-AppInstallLock, Get-AppRetryFolder, Invoke-AppRetryPlan

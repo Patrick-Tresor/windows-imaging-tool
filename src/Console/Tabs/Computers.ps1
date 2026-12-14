@@ -12,9 +12,10 @@ function Get-ShareAccount {
     $v
 }
 
-function Get-ShareCredential {
+function Get-ConsoleShareCredential {
     # The Deploy Settings account with the password saved there, never asked; $null (the account the console runs
-    # as) when Deploy Settings has no account. Reinstall agent uses it.
+    # as) when Deploy Settings has no account. Reinstall agent uses it. (Get-ShareCredential in DeployCommon is the
+    # deploy's own: it reads the password from the media.)
     $share = Get-ShareAccount
     if (-not $share) { return $null }
     $pw = Get-SharePassword -ContentRoot $script:root
@@ -92,7 +93,7 @@ function Update-ComputerRowsLive {
 
 # The columns Set-ComputerRowValues writes on each Computers row. They are added once per row, then only set: Add-Member
 # for each value of each row made the tab slow with hundreds of PCs.
-$script:computerRowColumns = @('IpAddress', 'Agent', 'AgentDetail', 'HasAgent', 'Health', 'HealthDetail', 'HealthWarn',
+$script:computerRowColumns = @('IpAddress', 'Agent', 'AgentDetail', 'HasAgent',
     'Serial', 'AgentOtherKey', 'Reimage', 'ReimagePending')
 
 function Set-ComputerRowValues($CheckIns) {
@@ -110,11 +111,6 @@ function Set-ComputerRowValues($CheckIns) {
         $row.Agent = $view.Agent
         $row.AgentDetail = $view.AgentDetail
         $row.HasAgent = [bool]($agent -and $agent.Online)
-        # Health column: disk, battery, C: space and updates from the agent's check-in, worst first.
-        $h = Format-PcHealth $(if ($agent -and $agent.PSObject.Properties['health']) { $agent.health }) -FreeC $(if ($agent -and $agent.PSObject.Properties['freeC']) { $agent.freeC })
-        $u = Format-PatchLevel $(if ($agent -and $agent.PSObject.Properties['patch']) { $agent.patch })
-        $hv = Join-PcHealthView -Health $h -Patch $u
-        $row.Health = $hv.Text; $row.HealthDetail = $hv.Detail; $row.HealthWarn = $hv.Warn
         $row.Serial = $(if ($agent) { "$($agent.serial)" } else { '' })
         # An agent that trusts another console key refuses this console's jobs: Reimage installs it again first.
         $row.AgentOtherKey = [bool]($agent -and $agent.Online -and (Test-AgentKeyMismatch -Agent $agent -KeyId $keyId))

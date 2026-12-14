@@ -581,11 +581,7 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="10"/><RowDefinition/></Grid.RowDefinitions>
                 <Label Content="_USB disk" Target="{Binding ElementName=CmbUsb}"/>
-                <ComboBox x:Name="CmbUsb" Grid.Column="1" DisplayMemberPath="Label" AutomationProperties.Name="USB destination"/>
-                <StackPanel Grid.Column="2" Orientation="Horizontal">
-                  <Button x:Name="BtnStickCheck" Content="Check selected stick" Margin="8,0,0,0"
-                          ToolTip="Compares a plugged-in stick built by this tool with the content root (files missing, older or no longer needed), and offers to update it. Blue when a plugged-in stick is out of date: a click updates it."/>
-                </StackPanel>
+                <ComboBox x:Name="CmbUsb" Grid.Column="1" Grid.ColumnSpan="2" DisplayMemberPath="Label" AutomationProperties.Name="USB destination"/>
                 <Label Grid.Row="2" Content="Deployment mode" VerticalAlignment="Top"/>
                 <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2">
                   <RadioButton x:Name="RdoMediaFull" GroupName="MediaKind" IsChecked="True" Content="Offline USB (images, drivers and apps)"/>
@@ -692,13 +688,6 @@
                       <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding AgentDetail}"/></Style>
                     </DataGridTextColumn.ElementStyle>
                   </DataGridTextColumn>
-                  <DataGridTextColumn Header="Health" Binding="{Binding Health}" Width="150">
-                    <DataGridTextColumn.ElementStyle>
-                      <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding HealthDetail}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-                        <Style.Triggers><DataTrigger Binding="{Binding HealthWarn}" Value="True"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger></Style.Triggers>
-                      </Style>
-                    </DataGridTextColumn.ElementStyle>
-                  </DataGridTextColumn>
                   <DataGridTextColumn Header="Reimage" Binding="{Binding Reimage}" Width="*">
                     <DataGridTextColumn.ElementStyle>
                       <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding Reimage}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style>
@@ -721,7 +710,6 @@
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                   <TextBox x:Name="TxtFilterDash" Style="{StaticResource FilterBox}" Width="240" Margin="0,0,22,0" Tag="Filter deployments"
                            AutomationProperties.Name="Filter the shown deployments" ToolTip="Filter by computer, model, status or other row text. Press Esc to clear."/>
-                  <Button x:Name="BtnDashExport" Style="{StaticResource LinkButton}" Content="Export CSV" Margin="0,0,20,0" ToolTip="Export current and historical deployments."/>
                   <Button x:Name="BtnDashActions" Style="{StaticResource LinkButton}" Content="Status folder" Margin="0" ToolTip="Open the deployment status folder in File Explorer."/>
                 </StackPanel>
                 <TextBlock Style="{StaticResource SectionTitle}" Text="Dashboard" VerticalAlignment="Center"/>
@@ -959,31 +947,6 @@
                     <Label Grid.Row="2" Content="Root CA"/>
                     <TextBox x:Name="TxtRadiusRootThumbprint" Grid.Row="2" Grid.Column="1" ToolTip="The trusted root CA's 40-digit SHA-1 certificate thumbprint. The build adds that CA to WinPE from config\wired-root.cer or this PC&apos;s Trusted Root certificates. Empty with no server names: no server check."/>
                   </Grid>
-                </StackPanel>
-              </Grid>
-            </Expander>
-
-            <!-- 4. Settings few people change, together and folded. -->
-            <!-- 3. Settings few people change (the newest 2 image versions are kept, without a setting). -->
-            <Expander x:Name="ExpSettingsMore" Style="{StaticResource SettingsSection}" IsExpanded="False">
-              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="More settings"/></Expander.Header>
-              <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
-                <StackPanel>
-                  <TextBlock FontWeight="SemiBold" Text="Message when a deploy fails"/>
-                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Posts in a Teams channel when a deploy fails. This PC always shows a notification."/>
-                </StackPanel>
-                <StackPanel Grid.Column="2">
-                  <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <Label Content="Teams link"/>
-                    <TextBox x:Name="TxtNotifyTeams" Grid.Column="1"
-                             ToolTip="In Teams: the channel's ... menu > Workflows > 'Post to a channel when a webhook request is received', then copy its URL here. Empty: no Teams message."/>
-                  </Grid>
-                  <StackPanel Margin="120,8,0,0" Orientation="Horizontal">
-                    <Button x:Name="BtnNotifyTest" Content="Send a test"/>
-                    <TextBlock x:Name="TxtNotifyTest" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="360"/>
-                  </StackPanel>
                 </StackPanel>
               </Grid>
             </Expander>

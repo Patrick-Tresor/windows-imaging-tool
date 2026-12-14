@@ -22,9 +22,10 @@ below the list. Select **What happened** to review the log and troubleshooting g
 Right-click a PC to open **Deploy history**, **Open in Computers** or **Remove from the Dashboard**.
 The Delete key also removes a record from the dashboard. Its final log stays in **History** when available.
 
-**Status folder** opens the reporting folder in File Explorer. **Export CSV** includes current and
-historical deployments, even when the list is filtered. The file includes computer and network details,
-deployment state and result, template, image, driver pack, dates, duration, tool version and log.
+**Status folder** opens the reporting folder in File Explorer.
+
+When a deploy ends while the console is open but not showing the Dashboard, the console shows a Windows
+notification and flashes its taskbar button; click it to open the Dashboard on that PC.
 
 ## Deployment states
 
@@ -48,8 +49,7 @@ BitLocker, total time and tool version. The Dashboard's Status column and the
 PC's details show it, and the PC keeps it in `C:\Windows\Temp\DeployResult.txt`
 (and `FirstBoot.log`). An application that failed at first boot is installed again silently by the
 PC's agent an hour later, then hourly (up to 3 tries); a PC without the agent (deployed with no network
-share) is not retried. To install one again at once, right-click the PC on the Computers
-tab, **On the PC** > **Install an app...**. Either way, and when a first-logon task turns
+share) is not retried. When a retry works, and when a first-logon task turns
 BitLocker on, the result, the Dashboard and the Computers tab are updated together.
 
 After WinPE the PC restarts into Windows, and `FirstBoot.ps1` carries on from
@@ -89,9 +89,9 @@ each install, and the check reports what it found.
 
 The checks stay on the PC in `C:\ProgramData\ImagingTool`. While one did not pass, the
 PC's agent runs them all again once a day (the first time an hour after it starts),
-so after fixing something (adding a missing driver, re-joining the domain) the
-Dashboard row updates by itself within a day, and the warning clears when everything
-passes. BitLocker is checked every 5 minutes while it is off. A PC that ended
+so after fixing something (adding a missing driver, re-joining the domain, BitLocker
+turned on by a first-logon task) the Dashboard row updates by itself within a day, and
+the warning clears when everything passes. A PC that ended
 **Not ready** keeps that verdict; its checks still update.
 
 **Remove** takes one PC off the dashboard; succeeded, warning and cancelled PCs

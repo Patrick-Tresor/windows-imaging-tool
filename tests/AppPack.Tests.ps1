@@ -426,18 +426,6 @@ Installers:
     $again = ConvertTo-AppDefinition -Name $plan.applications[0].name -Json $plan.applications[0]
     Assert-Equal "$($again.detection.rules[0].type)|$($again.detection.rules[0].target)|$($again.timeoutMinutes)" "file|$($vlc.detection.rules[0].target)|15" 'definition survives the first boot plan JSON'
 
-    # The agent's install apps job takes what it installed out of the hourly retry; with nothing left, the folder goes.
-    $rdir = Join-Path $tmp 'RetryApps'
-    New-Item -ItemType Directory -Path $rdir -Force | Out-Null
-    [pscustomobject]@{ apps = @([pscustomobject]@{ name = 'Chrome'; command = 'c.cmd' }, [pscustomobject]@{ name = 'Zoom'; command = 'z.cmd' }); attempts = 1; maxAttempts = 3 } |
-        ConvertTo-Json -Depth 5 | Set-Content (Join-Path $rdir 'retry.json')
-    Assert-Equal ((Remove-AppRetry -Names @('Teams') -Dir $rdir) -join ',') 'Chrome,Zoom' 'an app the retry does not hold changes nothing'
-    Assert-Equal ((Remove-AppRetry -Names @('Chrome') -Dir $rdir) -join ',') 'Zoom' 'Chrome installed by the agent: only Zoom is left'
-    Assert-Equal ((@((Get-Content -Raw (Join-Path $rdir 'retry.json') | ConvertFrom-Json).apps) | ForEach-Object name) -join ',') 'Zoom' 'retry.json holds Zoom only'
-    Assert-Equal (@(Remove-AppRetry -Names @('Zoom') -Dir $rdir).Count) 0 'nothing left'
-    Assert-Equal "$(Test-Path $rdir)" 'False' 'the folder goes'
-    Assert-Equal (@(Remove-AppRetry -Names @('Zoom') -Dir $rdir).Count) 0 'no retry on this PC: nothing to do'
-
     # One retry for the apps that failed at first boot (Invoke-AppRetryPlan): the agent, hourly.
     $rdir = Join-Path $tmp 'RetryPlan'
     New-Item -ItemType Directory -Path (Join-Path $rdir 'Apps\Bad') -Force | Out-Null

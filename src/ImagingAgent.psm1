@@ -24,26 +24,18 @@
 Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'RemoteReimage.psm1')   # ConvertTo-SerialKey, Invoke-LocalDiskBoot
 Import-Module (Join-Path $PSScriptRoot 'DeployStatus.psm1')     # Update-DeployAppResults, Update-DeployCheckResults, Update-LocalDeployResult
-Import-Module (Join-Path $PSScriptRoot 'PostDeployChecks.psm1') # Get-BitLockerCheck (BitLocker checked again)
-Import-Module (Join-Path $PSScriptRoot 'PcHealth.psm1')         # Get-PcHealth, Get-PatchLevel (Health column)
-Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')       # Test-UnattendComputerName (rename jobs)
+Import-Module (Join-Path $PSScriptRoot 'PostDeployChecks.psm1') # Start-PostDeployCheck (the checks run again daily)
+Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')       # Test-UsableSerial, Join-ContentPath
 
 $script:AgentDir = 'C:\ProgramData\ImagingTool\Agent'
 # The files the agent runs from (copied into C:\ProgramData\ImagingTool\Agent, administrators and SYSTEM only).
 $script:AgentFiles = @('ImagingAgent.ps1', 'ImagingAgent.psm1', 'RemoteReimage.psm1', 'JsonFile.psm1', 'AnswerFile.psm1', 'AppPack.psm1',
-    'LibraryPack.psm1', 'ScriptLog.psm1', 'DeployStatus.psm1', 'PostDeployChecks.psm1', 'PcHealth.psm1', 'TaskPack.psm1')
+    'LibraryPack.psm1', 'ScriptLog.psm1', 'DeployStatus.psm1', 'PostDeployChecks.psm1')
 # What a PC needs to install the agent by itself (Publish-AgentInstaller puts them in <share>\Agent).
 $script:AgentInstallerFiles = @('Install-RemoteAgent.ps1', 'Install-Agent.cmd')
 $script:KeyFile = 'config\secrets\agent-key.xml'
 $script:PublicKeyFile = 'config\agent-public-key.xml'
 
-function ConvertFrom-AgentTime($Value) {
-    # ConvertFrom-Json may already have made a date of it.
-    if ($Value -is [datetime]) { return $Value }
-    $d = [datetime]::MinValue
-    if ([datetime]::TryParse("$Value", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind, [ref]$d)) { return $d }
-    $null
-}
 
 #region Where things are
 
@@ -170,14 +162,13 @@ function Test-AgentKeyMismatch {
 # The fields a signature covers, in this order. A job is signed as these lines (name=value), so nothing in it can be
 # changed or added without breaking the signature.
 $script:JobFields = @('version', 'id', 'action', 'serial', 'uuid', 'agentId', 'computerName', 'createdAt', 'expiresAt', 'bootWimSha256', 'delaySeconds', 'message', 'requestedBy')
-# Fields added later (install apps jobs): signed too, but only when the job has them, so a reimage job reads the same
-# as before and agents installed before them still take it.
-# startAt: a reimage scheduled for later; an agent from before it can't check the signature
-# of such a job and refuses it, so the console only schedules on agents that report the 'startAt' feature.
-# newName: a rename job.
-$script:OptionalJobFields = @('apps', 'payloadSha256', 'startAt', 'newName', 'task')
+# Fields added later: signed too, but only when the job has them, so a reimage job reads the same as before.
+# payloadSha256: the agent files of an update job. startAt: a reimage scheduled for later; an agent from before it
+# can't check the signature of such a job and refuses it, so the console only schedules on agents that report the
+# 'startAt' feature.
+$script:OptionalJobFields = @('payloadSha256', 'startAt')
 # What this agent knows beyond the first version, in its check-in, so the console only asks for what it can do.
-$script:AgentFeatures = @('startAt', 'userFiles', 'restart', 'rename', 'programs', 'runtask')
+$script:AgentFeatures = @('startAt')
 
 function Get-AgentJobText {
     param([Parameter(Mandatory)]$Job)
@@ -271,14 +262,9 @@ function New-AgentJob {
         [Parameter(Mandatory)][string]$StatusFolder,
         [Parameter(Mandatory)][string]$PrivateKey,
         [Parameter(Mandatory)]$CheckIn,                  # the PC's check-in (Get-AgentCheckIns row or the raw record)
-        [ValidateSet('reimage', 'installapps', 'update', 'restart', 'rename', 'runtask')][string]$Action = 'reimage',
-        [string]$NewName,                                # rename: the PC's new name (it restarts to take it)
-        [string]$Task,                                   # runtask: the task library's task; its folder is in -TaskRoot
-        [string]$TaskRoot,
+        [ValidateSet('reimage', 'update')][string]$Action = 'reimage',
         [string]$SourceDir,                              # update: the console's src folder (the agent's new files)
         [string]$BootWim,
-        [string[]]$Apps,                                 # installapps: the app names; their packs are in -AppRoot
-        [string]$AppRoot,
         [string]$BootWimSha256,                          # when known already (several PCs, one image)
         [int]$DelaySeconds = 60,
         [string]$Message = 'IT is reinstalling Windows on this PC. Save your work: it restarts shortly.',
@@ -312,32 +298,6 @@ function New-AgentJob {
             [void][IO.Directory]::CreateDirectory($agentDir)
             foreach ($f in $script:AgentFiles) { [IO.File]::Copy((Join-ContentPath $SourceDir $f), (Join-ContentPath $agentDir $f), $true) }
             $payload = Get-AgentPayloadHash $agentDir
-        } elseif ($Action -eq 'runtask') {
-            # The task's folder goes next to the job, and its hash into the signed job, like an app pack.
-            $Task = "$Task".Trim()
-            if (-not $Task) { throw 'No task to run.' }
-            if ($Task -match '[\\/:*?"<>|]|\.\.') { throw "'$Task' is not a task folder name." }
-            $src = Join-ContentPath $TaskRoot $Task
-            if (-not [IO.Directory]::Exists($src)) { throw "The task $Task is not in $TaskRoot." }
-            $taskDir = Join-ContentPath $dir 'Task'
-            Copy-AgentFolder -Source $src -Destination $taskDir
-            $payload = Get-AgentPayloadHash $taskDir
-        } elseif ($Action -in 'restart', 'rename') {
-            if ($Action -eq 'rename') {
-                $why = Test-UnattendComputerName $NewName
-                if ($why) { throw $why }
-            }
-        } else {
-            # The app packs go next to the job (that PC's account only), and one hash of them all into the signed job.
-            $Apps = @($Apps | Where-Object { $_ } | Select-Object -Unique)
-            if (-not $Apps) { throw 'No application to install.' }
-            $appsDir = Join-ContentPath $dir 'Apps'
-            foreach ($a in $Apps) {
-                $src = Join-ContentPath $AppRoot $a
-                if (-not [IO.Directory]::Exists($src)) { throw "The application pack $a is not in $AppRoot." }
-                Copy-AgentFolder -Source $src -Destination (Join-ContentPath $appsDir $a)
-            }
-            $payload = Get-AgentPayloadHash $appsDir
         }
         $job = [pscustomobject][ordered]@{
             version       = 1
@@ -354,10 +314,7 @@ function New-AgentJob {
             message       = $Message
             requestedBy   = "$env:USERDOMAIN\$env:USERNAME".Trim('\')
         }
-        if ($Action -eq 'installapps') { $job | Add-Member -NotePropertyName apps -NotePropertyValue ($Apps -join ', ') }
-        if ($Action -eq 'runtask') { $job | Add-Member -NotePropertyName task -NotePropertyValue $Task }
-        if ($Action -in 'installapps', 'update', 'runtask') { $job | Add-Member -NotePropertyName payloadSha256 -NotePropertyValue $payload }
-        if ($Action -eq 'rename') { $job | Add-Member -NotePropertyName newName -NotePropertyValue $NewName.Trim().ToUpperInvariant() }
+        if ($Action -eq 'update') { $job | Add-Member -NotePropertyName payloadSha256 -NotePropertyValue $payload }
         if ($StartAt -and $Action -eq 'reimage' -and ([datetime]$StartAt) -gt $Now) {
             $at = ([datetime]$StartAt).ToUniversalTime()
             $job | Add-Member -NotePropertyName startAt -NotePropertyValue $at.ToString('o')
@@ -385,12 +342,6 @@ function Copy-AgentFolder {
     foreach ($f in [IO.Directory]::GetFiles($base, '*', [IO.SearchOption]::AllDirectories)) {
         [IO.File]::Copy($f, (Join-ContentPath $Destination $f.Substring($base.Length + 1)), $true)
     }
-}
-
-function Get-AgentJobApps {
-    # The app names of an install apps job.
-    param([Parameter(Mandatory)]$Job)
-    @("$(if ($Job.PSObject.Properties['apps']) { $Job.apps })" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 }
 
 function Set-AgentJobFolderAccess {
@@ -449,38 +400,21 @@ function Test-AgentJob {
         return "it is not signed by the console (this PC trusts key $($mine -join ', ')$(if ($problem) { "; check failed: $problem" }))"
     }
     if ("$($Job.version)" -ne '1') { return "job version $($Job.version) is not known to this agent" }
-    if ($Job.action -notin 'reimage', 'installapps', 'update', 'restart', 'rename', 'runtask') { return "action '$($Job.action)' is not known to this agent" }
+    if ($Job.action -notin 'reimage', 'update') { return "action '$($Job.action)' is not known to this agent" }
     if ("$($Job.serial)".Trim().ToUpperInvariant() -ne "$($Identity.serial)".Trim().ToUpperInvariant()) { return "it is for serial $($Job.serial)" }
     if ($Job.uuid -and $Identity.uuid -and "$($Job.uuid)".Trim() -ne "$($Identity.uuid)".Trim()) { return "it is for UUID $($Job.uuid)" }
     # The agent id is new after each deploy, so a job signed for this PC before it was reimaged never runs again.
     if ("$($Job.agentId)" -ne "$($Identity.agentId)") { return 'it was made for an earlier install of this PC' }
     if (@($DoneIds) -contains "$($Job.id)") { return 'it ran here already' }
-    $created = ConvertFrom-AgentTime $Job.createdAt
-    $expires = ConvertFrom-AgentTime $Job.expiresAt
+    $created = ConvertFrom-IsoTime $Job.createdAt
+    $expires = ConvertFrom-IsoTime $Job.expiresAt
     if (-not $created -or -not $expires) { return 'its times can''t be read' }
     $utc = $Now.ToUniversalTime()
     if ($expires.ToUniversalTime() -lt $utc.AddMinutes(-$ClockSkewMinutes)) { return "it expired at $($expires.ToLocalTime().ToString('yyyy-MM-dd HH:mm'))" }
     if ($created.ToUniversalTime() -gt $utc.AddMinutes($ClockSkewMinutes)) { return 'it was made in the future (is this PC''s clock right?)' }
     if ($Job.action -eq 'reimage' -and "$($Job.bootWimSha256)" -notmatch '^[0-9A-Fa-f]{64}$') { return 'it has no boot image checksum' }
-    if ($Job.PSObject.Properties['startAt'] -and "$($Job.startAt)" -and -not (ConvertFrom-AgentTime $Job.startAt)) { return 'its start time can''t be read' }
+    if ($Job.PSObject.Properties['startAt'] -and "$($Job.startAt)" -and -not (ConvertFrom-IsoTime $Job.startAt)) { return 'its start time can''t be read' }
     if ($Job.action -eq 'update' -and "$(if ($Job.PSObject.Properties['payloadSha256']) { $Job.payloadSha256 })" -notmatch '^[0-9A-Fa-f]{64}$') { return 'it has no checksum for the agent files' }
-    if ($Job.action -eq 'rename') {
-        $n = if ($Job.PSObject.Properties['newName']) { "$($Job.newName)" } else { '' }
-        $bad = Test-UnattendComputerName $n
-        if ($bad) { return $bad }
-    }
-    if ($Job.action -eq 'runtask') {
-        $t = if ($Job.PSObject.Properties['task']) { "$($Job.task)" } else { '' }
-        if (-not $t) { return 'it names no task' }
-        if ($t -match '[\\/:*?"<>|]|\.\.') { return 'the task name is not a folder name' }
-        if ("$(if ($Job.PSObject.Properties['payloadSha256']) { $Job.payloadSha256 })" -notmatch '^[0-9A-Fa-f]{64}$') { return 'it has no checksum for the task' }
-    }
-    if ($Job.action -eq 'installapps') {
-        if (-not (Get-AgentJobApps $Job)) { return 'it names no application' }
-        if ("$(if ($Job.PSObject.Properties['payloadSha256']) { $Job.payloadSha256 })" -notmatch '^[0-9A-Fa-f]{64}$') { return 'it has no checksum for the application packs' }
-        # App names become folder names here.
-        if (@(Get-AgentJobApps $Job | Where-Object { $_ -match '[\\/:*?"<>|]|\.\.' })) { return 'an application name is not a folder name' }
-    }
     $null
 }
 
@@ -488,119 +422,26 @@ function Get-AgentJobStartTime {
     # PC: when a scheduled job starts (local time), while that is still to come; $null when it runs now.
     param([Parameter(Mandatory)]$Job, [datetime]$Now = (Get-Date))
     if (-not $Job.PSObject.Properties['startAt'] -or -not "$($Job.startAt)") { return $null }
-    $at = ConvertFrom-AgentTime $Job.startAt
+    $at = ConvertFrom-IsoTime $Job.startAt
     if ($at -and $at.ToUniversalTime() -gt $Now.ToUniversalTime()) { return $at.ToLocalTime() }
     $null
 }
 
-function Get-UserFilesSummary {
-    <#
-    .SYNOPSIS
-        PC (the agent, about hourly): the files people keep only on this PC, in each profile's Desktop, Documents and
-        Downloads, so the console can warn before a reimage erases them. Nothing is copied.
-        Shortcuts, desktop.ini and folders that are links (OneDrive's known folder move puts the real ones in OneDrive)
-        don't count; system and service profiles are skipped. Stops counting after -MaxSeconds.
-        Returns { files, mb, users = @('jdoe: 34 files, 120 MB'), checkedAt } or files 0.
-    #>
-    param([string]$UsersRoot = $(if ($env:SystemDrive) { "$env:SystemDrive\Users" } else { 'C:\Users' }), [int]$MaxSeconds = 30, [datetime]$Now = (Get-Date))
-    $skip = @('Public', 'Default', 'Default User', 'All Users', 'defaultuser0', 'WDAGUtilityAccount')
-    $until = (Get-Date).AddSeconds($MaxSeconds)
-    $total = 0; $bytes = [int64]0; $users = @(); $partial = $false
-    $profiles = @(if ([IO.Directory]::Exists($UsersRoot)) { [IO.Directory]::GetDirectories($UsersRoot) })
-    foreach ($p in $profiles) {
-        $name = [IO.Path]::GetFileName($p)
-        if ($skip -contains $name -or $name -like 'defaultuser*' -or $name -like '.*') { continue }
-        $n = 0; $b = [int64]0
-        foreach ($sub in 'Desktop', 'Documents', 'Downloads') {
-            $dir = [IO.Path]::Combine($p, $sub)
-            $stack = [Collections.Generic.Stack[string]]::new()
-            $stack.Push($dir)
-            while ($stack.Count) {
-                $d = $stack.Pop()
-                try { $info = New-Object IO.DirectoryInfo $d; if (-not $info.Exists -or ($info.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue } } catch { continue }
-                try {
-                    foreach ($f in $info.GetFiles()) {
-                        if ($f.Name -eq 'desktop.ini' -or $f.Extension -in '.lnk', '.url') { continue }
-                        # Cloud-only files (OneDrive placeholders) are safe in the cloud already.
-                        if ($f.Attributes -band [IO.FileAttributes]::Offline -or ([int]$f.Attributes -band 0x400000)) { continue }
-                        $n++; $b += $f.Length
-                    }
-                    foreach ($s in $info.GetDirectories()) { $stack.Push($s.FullName) }
-                } catch { }
-                if ((Get-Date) -gt $until) { $partial = $true; break }
-            }
-            if ($partial) { break }
-        }
-        if ($n) { $users += '{0}: {1} file(s), {2} MB' -f $name, $n, [Math]::Round($b / 1MB) ; $total += $n; $bytes += $b }
-        if ($partial) { break }
-    }
-    [pscustomobject][ordered]@{ files = $total; mb = [Math]::Round($bytes / 1MB); users = @($users); partial = $partial; checkedAt = $Now.ToUniversalTime().ToString('o') }
-}
-
-function Get-UserFilesWarning {
-    # Console: one line per PC whose agent reports files kept only on it, for the Reimage confirmation. Empty when none.
-    param([object[]]$Rows, [object[]]$CheckIns)
-    $index = Get-AgentCheckInIndex -CheckIns $CheckIns
-    @(foreach ($r in @($Rows)) {
-        $a = Find-AgentCheckIn -Index $index -ComputerName $r.Name
-        if (-not $a -or -not $a.PSObject.Properties['userFiles'] -or -not $a.userFiles -or -not [int]$a.userFiles.files) { continue }
-        "$($r.Name): $(@($a.userFiles.users) -join '; ')$(if ($a.userFiles.partial) { ' (or more)' })"
-    })
-}
-
 function Test-AgentFeature {
-    # Console: does this agent (its check-in) know -Feature ('startAt', 'userFiles')?
+    # Console: does this agent (its check-in) know -Feature (such as 'startAt')?
     param($Agent, [Parameter(Mandatory)][string]$Feature)
     [bool]($Agent -and $Agent.PSObject.Properties['features'] -and @($Agent.features) -contains $Feature)
 }
 
-function Update-AgentDeployStatus {
-    # PC: after an install apps job, each app's new result on this PC's Dashboard row (Update-DeployAppResults).
-    param([Parameter(Mandatory)][string]$StatusFolder, [Parameter(Mandatory)][string]$Serial, [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Results, [datetime]$Now = (Get-Date))
-    Update-DeployAppResults -StatusFolder $StatusFolder -Id (Get-StatusId -Serial $Serial) -Results $Results -By 'the agent' -Now $Now
-}
-
 function Save-AgentCheckResults {
     # Commit to the Dashboard first. If the share is unavailable the old local
-    # result remains eligible for the next BitLocker or daily check.
+    # result remains eligible for the next daily check.
     param([string]$StatusFolder, [string]$Serial, [object[]]$Results, [datetime]$Now, [string]$DataPath, [string]$ResultPath)
     if ($StatusFolder -and $Serial) {
         $null = Update-DeployCheckResults -StatusFolder $StatusFolder -Id (Get-StatusId -Serial $Serial) -Results $Results -By 'the agent' -Now $Now `
             -CheckWarning { param($all) ConvertTo-CheckWarning (Get-PostDeployCheckSummary -Results @($all)) }
     }
     $null = Update-LocalDeployResult -Results $Results -DataPath $DataPath -ResultPath $ResultPath
-}
-
-function Sync-AgentBitLockerCheck {
-    <#
-    .SYNOPSIS
-        PC: checks BitLocker again while the deploy result still says it is off. First boot's checks run before the
-        first logon, so a FIRSTLOGON task that turns BitLocker on ("Ready, with warnings: BitLocker") was
-        never seen. Once the drive is protected (or encrypting with a protector), the BitLocker check passes in
-        deploy-result.json, C:\Windows\Temp\DeployResult.txt
-        and this PC's Dashboard row. Returns the new check when it changed, else $null. A share it can't reach is
-        tried again next time (the PC's own file is saved last).
-    #>
-    param(
-        [string]$ToolDir = "$env:ProgramData\ImagingTool",
-        [string]$ResultPath = "$env:WINDIR\Temp\DeployResult.txt",
-        [string]$StatusFolder,
-        [string]$Serial,
-        $BitLocker,                  # Get-BitLockerFacts' answer; read from the PC when not given (tests give it)
-        [datetime]$Now = (Get-Date)
-    )
-    $dataPath = [IO.Path]::Combine($ToolDir, 'deploy-result.json')
-    # Only deploy-result.json: last-check.json (PCs deployed before 2026-11-27) is no longer read.
-    $data = Read-LocalDeployResult -Path $dataPath
-    if (-not $data) { return $null }
-    $old = @(@(if ($data.PSObject.Properties['checks']) { $data.checks }) | Where-Object { $_ -and $_.name -eq 'BitLocker' }) | Select-Object -First 1
-    if (-not $old -or "$($old.result)" -eq 'Passed') { return $null }
-    if (-not $PSBoundParameters.ContainsKey('BitLocker')) { $BitLocker = Get-BitLockerFacts }
-    $check = Get-BitLockerCheck -BitLocker $BitLocker -Outcome "$($old.result)"
-    if ($check.result -ne 'Passed') { return $null }
-
-    Save-AgentCheckResults -StatusFolder $StatusFolder -Serial $Serial -Results @($check) -Now $Now -DataPath $dataPath -ResultPath $ResultPath
-    $check
 }
 
 function Sync-AgentFirstBootReport {
@@ -622,7 +463,7 @@ function Sync-AgentFirstBootReport {
     )
     $data = Read-LocalDeployResult -Path ([IO.Path]::Combine($ToolDir, 'deploy-result.json'))
     $deploy = if ($data -and $data.PSObject.Properties['deploy']) { $data.deploy }
-    $finished = if ($deploy -and $deploy.PSObject.Properties['finished']) { ConvertFrom-AgentTime $deploy.finished }
+    $finished = if ($deploy -and $deploy.PSObject.Properties['finished']) { ConvertFrom-IsoTime $deploy.finished }
     if (-not $finished) { return 'Done' }
     $status = if ($data.PSObject.Properties['status'] -and $data.status) { $data.status }
     $folder = if ($status -and $status.folder) { "$($status.folder)" } else { $StatusFolder }
@@ -635,7 +476,7 @@ function Sync-AgentFirstBootReport {
     $r = [IO.File]::ReadAllText($path) | ConvertFrom-Json
     if ("$($r.state)" -ne 'Running') { return 'Done' }
     # A row started after first boot finished is a new deploy of this PC: not this result.
-    $started = if ($r.PSObject.Properties['started']) { ConvertFrom-AgentTime $r.started }
+    $started = if ($r.PSObject.Properties['started']) { ConvertFrom-IsoTime $r.started }
     if ($started -and $started.ToUniversalTime() -gt $finished.ToUniversalTime()) { return 'Done' }
 
     $checks = @(@(if ($data.PSObject.Properties['checks']) { $data.checks }) | Where-Object { $_ })
@@ -673,8 +514,8 @@ function Sync-AgentDeployChecks {
     <#
     .SYNOPSIS
         PC: once a day, while a check in the deploy result did not pass, runs every post-deploy check again (instead
-        of running Test-Deployment.ps1 by hand). A driver added later, a domain join fixed or an
-        app installed by hand then shows on the Dashboard without anyone on the PC. Only checks whose result
+        of running Test-Deployment.ps1 by hand). A driver added later, a domain join fixed, an app installed by hand
+        or BitLocker turned on by a FIRSTLOGON task then shows on the Dashboard without anyone on the PC. Only checks whose result
         changed are written: deploy-result.json, C:\Windows\Temp\DeployResult.txt and this PC's Dashboard row.
         Returns those checks (empty when nothing changed or nothing is left to check). -Run: Start-PostDeployCheck's
         answer, read from the PC when not given (tests give it).
@@ -736,9 +577,6 @@ function New-AgentCheckIn {
         [Nullable[int64]]$FreeC,
         [string]$Result,
         $Job,
-        $UserFiles,
-        $Health,
-        $Patch,
         [datetime]$Now = (Get-Date)
     )
     $get = { param($o, $n) if ($o -and $o.PSObject.Properties[$n]) { $o.$n } else { $null } }
@@ -779,11 +617,6 @@ function New-AgentCheckIn {
         lastSeen       = $Now.ToUniversalTime().ToString('o')
         job            = $Job
         features       = @($script:AgentFeatures)
-        # Files kept only on this PC (Get-UserFilesSummary): the console warns before a reimage erases them.
-        userFiles      = $UserFiles
-        # Disk wear, battery and the last Windows update (PcHealth.psm1): the Health column.
-        health         = $Health
-        patch          = $Patch
     }
 }
 
@@ -827,7 +660,7 @@ function Get-AgentCheckIns {
         $r = $entry.Record.PSObject.Copy()
         if (-not $r) { continue }
         if (-not $r.serial -or -not $r.lastSeen) { continue }
-        $seen = ConvertFrom-AgentTime $r.lastSeen
+        $seen = ConvertFrom-IsoTime $r.lastSeen
         if (-not $seen) { continue }
         $seen = $seen.ToLocalTime()
         # A check-in with a missing or broken interval is skipped, so it can't hide every other PC's row.
@@ -879,7 +712,7 @@ function Test-AgentInstallCheckIn {
     # Keep the clock tolerance for the installed PC and file server. The unique installation ID rules out older attempts.
     $earliest = $Since.ToUniversalTime().AddMinutes(-1)
     if ($PSBoundParameters.ContainsKey('ReceivedAt') -and $ReceivedAt.ToUniversalTime() -lt $earliest) { return $false }
-    $seen = ConvertFrom-AgentTime $Agent.lastSeen
+    $seen = ConvertFrom-IsoTime $Agent.lastSeen
     if (-not $seen -or $seen.ToUniversalTime() -lt $earliest) { return $false }
     foreach ($key in $KeyIds) { if ($key -notin @($Agent.keyIds)) { return $false } }
     $true
@@ -1215,6 +1048,6 @@ function Publish-AgentInstaller {
 
 Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
-    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Get-AgentJobApps, Update-AgentDeployStatus, Sync-AgentFirstBootReport, Sync-AgentBitLockerCheck, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature, Get-UserFilesSummary, Get-UserFilesWarning,
+    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Sync-AgentFirstBootReport, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature,
     New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Get-AgentCheckInIndex, Find-AgentCheckIn, ConvertTo-ComputerOU, Get-AgentComputerOU, Test-AgentInstallCheckIn, Get-LocalAgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, ConvertTo-ShortOsName, Get-AgentRowView,
     New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem

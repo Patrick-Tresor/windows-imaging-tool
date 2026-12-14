@@ -42,23 +42,9 @@ function Remove-SelectedAnswerFile {
     [void](Remove-AnswerFile -ContentRoot $script:root -Name $row.Name)
     Update-Answers; Update-Images; Update-Library
 }
-function Show-DeployPreview {
-    # Preview a deploy: pick a model, see the driver pack, apps, tasks and name that answer file gives it.
-    $row = $ui.GridAnswers.SelectedItem
-    if (-not $row -or -not (Test-RootReady)) { return }
-    $answer = Read-AnswerFile -Path $row.FullName -SkipValidation
-    $catalog = Get-DriverCatalog -ContentRoot $script:root
-    $models = @(Get-DeployPreviewModels -Catalog $catalog)
-    $pick = Show-PickList -Title 'Preview a deploy' -Prompt "Which PC would $($row.Name) deploy? The models come from the driver catalog (Driver Library tab)." -Items @($models | ForEach-Object Label)
-    if (-not $pick) { return }
-    $model = @($models | Where-Object { $_.Label -eq $pick })[0]
-    $lines = @(Get-DeployPreview -Answer $answer -Identity $model.Identity -Catalog $catalog -ContentRoot $script:root)
-    Show-DetailsWindow -Owner $window -Title 'Preview a deploy' -Heading "$($row.Name) on $pick" -Lines $lines
-}
-# Right-click an answer file: Edit, Preview a deploy, Delete (also the Delete key). Double-click edits.
+# Right-click an answer file: Edit, Delete (also the Delete key). Double-click edits.
 [void](Add-RowMenu -DataGrid $ui.GridAnswers -Items @(
     @{ Header = 'Edit...'; Click = { param($g) Edit-AnswerFile -Path $g.SelectedItem.FullName } }
-    @{ Header = 'Preview a deploy...'; Click = { Show-DeployPreview }; ToolTip = 'Pick a model to see the driver pack, applications, tasks and computer name this template gives it.' }
     @{ Separator = $true }
     @{ Header = 'Delete'; Click = { Remove-SelectedAnswerFile } }
 ))

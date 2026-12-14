@@ -29,7 +29,6 @@ param(
     [string]$ContentRoot,
     [string]$Description,
     [ValidateSet('max', 'recovery')][string]$Compression = 'max',   # recovery = Smallest: an .esd about a quarter smaller than max
-    [switch]$NoPrompt,
     [switch]$CheckOnly,          # only read the disk and write what was found to -ResultPath
     [string]$ResultPath,
     [string]$ReuseConvertedDisk, # a temporary VHD the check made; used when the disk has not changed since
@@ -335,12 +334,6 @@ try {
         [IO.File]::ReadAllLines("$ReuseConvertedDisk.source")[0] -ine $DiskPath) {
         throw 'The active snapshot changed after the disk check. Check the disk again before capture.'
     }
-    if (-not $NoPrompt -and (Read-Host "Type YES to capture $(Split-Path $DiskPath -Leaf) (its VM must be shut down)") -ne 'YES') {
-        Write-DeployLog 'Cancelled by operator' -Level WARN
-        $status = 'CANCELLED'
-        Stop-BuildProgress -Message 'Cancelled'
-        return
-    }
     if ($ReuseConvertedDisk -and (Test-ConvertedDiskReusable -ConvertedPath $ReuseConvertedDisk -SourcePath $DiskPath)) {
         Write-DeployLog "Reusing $ReuseConvertedDisk, the copy the disk check made (the disk has not changed since)."
         $disk = [pscustomobject]@{ Path = $ReuseConvertedDisk; Temp = $ReuseConvertedDisk }
@@ -462,10 +455,7 @@ finally {
     if ($ReuseConvertedDisk) { Remove-ConvertedDisk $ReuseConvertedDisk }
     # Once the swap has started the staging folder may hold the only copy of the new capture, so keep it then.
     if ($staging -and -not $swap.Swapping) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
-    if ($status -ne 'CANCELLED') {
-        New-Item -ItemType Directory -Path $logDir -Force -ErrorAction SilentlyContinue | Out-Null
-        Copy-Item $logPath (Join-Path $logDir ("CAPTURE-VM-{0}_{1:yyyyMMdd-HHmm}_{2}.log" -f $Name, (Get-Date), $status)) -ErrorAction SilentlyContinue
-    }
+    Save-ImageJobLog -LogPath $logPath -Folder $logDir -Kind 'CAPTURE-VM' -Name $Name -Status $status
 }
 
 if ($status -eq 'FAILED') { exit 1 }

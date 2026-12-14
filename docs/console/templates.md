@@ -8,11 +8,7 @@ setting is a form field: General, Image and disk, Applications (pick and order
 them, or add a new installer), Windows settings, Computer name (with a live example),
 Domain or workgroup, Tasks, BitLocker and Advanced (the product key, language packs and built-in
 Administrator, which most templates leave empty). Passwords are typed into password
-boxes and saved in the template, encrypted (see Passwords below). Right-click **Preview a
-deploy...** and pick a model (from the driver catalog, or "another Dell/HP/Lenovo model") to see what a
-deploy would give that PC before you deploy: the image, the driver pack the deploy would pick (same
-matching), language packs, applications, tasks by phase, an example computer name, the join and BitLocker;
-anything missing from the content root is marked **Problem**. Right-click **Delete**
+boxes and saved in the template, encrypted (see Passwords below). Right-click **Delete**
 (or the Delete key) deletes one after asking. A red box under the list shows only while the selected
 template has a problem.
 
@@ -24,7 +20,7 @@ rename looks for `AnswerFiles` on the share, so update it once.
 
 A template (`Templates\<name>.xml`) is one deployment profile (it used to be called an answer file). Edit it in
 the console; the format is documented in the commented
-[config/answer-files/Default.xml](../../config/answer-files/Default.xml). It sets:
+[config/templates/Default.xml](../../config/templates/Default.xml). It sets:
 
 - **mode**: `Interactive` (the deploy wizard opens on the PC) or `Unattended`
   (start after a 10 second countdown; a key pressed during it opens the wizard

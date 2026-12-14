@@ -37,7 +37,6 @@ param(
     [switch]$ResetBase,                               # with -Cleanup: smaller, but the updates can no longer be removed
     [switch]$Reinstall,                               # add updates again even when the image's history says it has them
     [string]$WorkDir = (Join-Path $env:ProgramData 'ImagingConsole\Servicing'), # parent for per-job folders and the update cache
-    [switch]$NoPrompt,
     [string]$ProgressFile,                            # step-by-step progress for the console's Progress window
     [string]$LogPath                                  # default: a job-specific log under -WorkDir
 )
@@ -47,6 +46,7 @@ Import-Module (Join-Path $PSScriptRoot 'DeployCommon.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Console\ConsoleData.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImageVersions.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'BuildSteps.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Format.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'UpdateCatalog.psm1') -Force
 
 function Copy-ImageFileLive {
@@ -64,7 +64,7 @@ function Copy-ImageFileLive {
                 $out.Write($buffer, 0, $read)
                 $copied += $read
                 if ($clock.ElapsedMilliseconds -ge 1000 -or $copied -eq $total) {
-                    Set-BuildStepProgress $StepId -Percent (99 * $copied / $total) -Detail ('{0:N1} of {1:N1} GB' -f ($copied / 1GB), ($total / 1GB))
+                    Set-BuildStepProgress $StepId -Percent (99 * $copied / $total) -Detail "$(Format-ByteSize $copied) of $(Format-ByteSize $total)"
                     $clock.Restart()
                 }
             }
@@ -94,13 +94,11 @@ $assertUnchanged = {
 }
 $name = $image.BaseName
 $imagesDir = $image.DirectoryName
-if ($image.Extension -eq '.swm') { throw "$($image.Name) is a split image (.swm), which this tool no longer uses. Join it into one .wim first (dism /Export-Image /SWMFile)." }
 # An .esd (Smallest compression) cannot be mounted: it is exported to a .wim to service, and back to .esd at the end.
 $isEsd = $image.Extension -eq '.esd'
 
-# Logs go to the content root's Logs folder when the image is in <root>\Images, so the console shows them.
 $contentRoot = Split-Path $imagesDir -Parent
-$logDir = if ((Split-Path $imagesDir -Leaf) -eq 'Images' -and (Test-Path (Join-Path $contentRoot 'Logs'))) { Join-Path $contentRoot 'Logs' } else { $WorkDir }
+$logDir = Get-ImageJobLogFolder -ImagePath $image.FullName -Fallback $WorkDir
 New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
 $logPath = if ($LogPath) { $LogPath } else { Join-Path $WorkDir "Update-OfflineImage-$([guid]::NewGuid().ToString('N')).log" }
 Set-DeployLogPath -Path $logPath -New
@@ -273,8 +271,7 @@ try {
 
     $drive = Get-PSDrive -Name (Get-Item -LiteralPath $jobDir).PSDrive.Name
     if ($drive.Free -lt ($imageBytes * 3 + 10GB)) {
-        throw ('{0} has {1:N0} GB free; servicing this {2:N1} GB image needs about {3:N0} GB. Use -WorkDir on a bigger drive.' -f `
-            $drive.Root, ($drive.Free / 1GB), ($imageBytes / 1GB), (($imageBytes * 3 + 10GB) / 1GB))
+        throw "$($drive.Root) has $(Format-ByteSize $drive.Free) free; servicing this $(Format-ByteSize $imageBytes) image needs about $(Format-ByteSize ($imageBytes * 3 + 10GB)). Use -WorkDir on a bigger drive."
     }
 
     # Work on a local copy.
@@ -302,7 +299,6 @@ try {
     if (-not $targets) { throw "Index $($Index -join ', ') is not in $($image.Name)." }
 
     Write-DeployLog ("Updating {0} ({1}) with: {2}" -f $image.Name, (($targets | ForEach-Object { "$($_.ImageIndex): $($_.ImageName)" }) -join '; '), ($packages.Name -join ', '))
-    if (-not $NoPrompt -and (Read-Host 'Type YES to start') -ne 'YES') { Write-DeployLog 'Cancelled by operator' -Level WARN; $status = 'CANCELLED'; return }
 
     Start-BuildStep 'update'
     $done = 0
@@ -460,9 +456,7 @@ finally {
     if ($publishPath) { Remove-Item -LiteralPath $publishPath -Force -ErrorAction SilentlyContinue }
     if ($jobDir -and -not $mounted) { Remove-Item -LiteralPath $jobDir -Recurse -Force -ErrorAction SilentlyContinue }
     if ($mounted) { Write-DeployLog "DISM still has an image mounted at $mountDir. The job directory was kept for recovery." -Level WARN }
-    if ($status -ne 'CANCELLED') {
-        Copy-Item $logPath (Join-Path $logDir ("SERVICE-{0}_{1:yyyyMMdd-HHmm}_{2}.log" -f $name, (Get-Date), $status)) -ErrorAction SilentlyContinue
-    }
+    Save-ImageJobLog -LogPath $logPath -Folder $logDir -Kind 'SERVICE' -Name $name -Status $status
 }
 
 if ($status -eq 'FAILED') { exit 1 }

@@ -11,11 +11,11 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ("answer-test-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
     # The shipped sample is valid as is.
-    $default = Read-AnswerFile -Path (Join-Path $repo 'config/answer-files/Default.xml')
+    $default = Read-AnswerFile -Path (Join-Path $repo 'config/templates/Default.xml')
     Assert-Equal "$($default.Mode)|$($default.ImageFile)|$($default.Membership)|$($default.NamingMode)" 'Interactive|Images\Win11-Enterprise.wim|Workgroup|WMI' 'sample answer file parses'
     Assert-Equal $default.Applications.Count 0 'commented-out applications are ignored'
     $promptXml = Join-Path $tmp 'Prompt.xml'
-    (Get-Content -Raw (Join-Path $repo 'config/answer-files/Default.xml')) -replace '<naming mode="WMI">', '<naming mode="Prompt">' | Set-Content -LiteralPath $promptXml
+    (Get-Content -Raw (Join-Path $repo 'config/templates/Default.xml')) -replace '<naming mode="WMI">', '<naming mode="Prompt">' | Set-Content -LiteralPath $promptXml
     Assert-Equal (Read-AnswerFile -Path $promptXml).NamingMode 'Prompt' 'an answer file that asks the technician keeps Prompt'
     $p = [pscustomobject]@{ NamingMode = 'Prompt'; Prefix = ''; CustomScheme = '' }
     Assert-Equal (Resolve-ComputerName -Answer $p -WmiValue 'SER1' -Typed 'kiosk 01') 'KIOSK01' 'typed name wins in prompt mode'
@@ -41,7 +41,7 @@ try {
     Assert-Equal $problems.Count 2 'validation lists every problem (join creds, phase)'
     # Extra network shares were removed: an older answer file's <shares> is ignored.
     $sharesXml = Join-Path $tmp 'Shares.xml'
-    (Get-Content -Raw (Join-Path $repo 'config/answer-files/Default.xml')) -replace '</deployment>', '<shares><share><localName>Y:</localName><remoteName>\\srv\apps</remoteName></share></shares></deployment>' | Set-Content -LiteralPath $sharesXml
+    (Get-Content -Raw (Join-Path $repo 'config/templates/Default.xml')) -replace '</deployment>', '<shares><share><localName>Y:</localName><remoteName>\\srv\apps</remoteName></share></shares></deployment>' | Set-Content -LiteralPath $sharesXml
     $withShares = Read-AnswerFile -Path $sharesXml
     Assert-Equal "$($null -eq $withShares.PSObject.Properties['Shares'])" 'True' 'an older answer file with shares still reads, without them'
     $bad.Tasks = @(); $bad.JoinPasswordFile = 'x'; $bad.DiskOption = 'KeepUserData'

@@ -23,9 +23,7 @@ $ui.BtnBrowseRoot.Add_Click({ Invoke-Safely {
     Save-ConsoleConfig $cfg
     if ($path -ne $script:root) {
         Stop-ConsoleCall $script:pendingAgentRefresh
-        Stop-ConsoleCall $script:stickComparison
         $script:pendingAgentRefresh = $null
-        $script:stickComparison = $null
         $script:agentRetryAt = [datetime]::MinValue
         $script:dashLocation = $null
         $script:agentCache = $null
@@ -39,5 +37,5 @@ $ui.BtnBrowseRoot.Add_Click({ Invoke-Safely {
     $script:root = $path
     Update-TemplateFolder
     Update-All
-    Update-StickButton
+    Update-StaleStickNote
 } })

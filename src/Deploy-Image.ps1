@@ -242,8 +242,7 @@ catch {
     Write-DeployLog $failure -Level ERROR
 }
 finally {
-    $onStick = Complete-DeployRun -Status $status -Failure $failure -Root $root -Hardware $hw -Answer $answer -Plan $plan `
-        -Settings $settings -ComputerName $ComputerName -Job $job
+    $onStick = Complete-DeployRun -Status $status -Failure $failure -Root $root -Hardware $hw -Answer $answer -Plan $plan -Job $job
 }
 
 # Let the window show the result before the screen goes dark. From a USB stick, give the operator time to pull it

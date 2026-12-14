@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
 $src = Join-Path (Split-Path $PSScriptRoot -Parent) 'src'
-foreach ($module in 'DeployCommon', 'Console/ConsoleData', 'ImageVersions', 'BuildSteps', 'UpdateCatalog', 'LogProblems') {
+foreach ($module in 'DeployCommon', 'Console/ConsoleData', 'ImageVersions', 'BuildSteps', 'UpdateCatalog', 'LogProblems', 'Format') {
     Import-Module (Join-Path $src "$module.psm1") -Force -DisableNameChecking
 }
 . (Join-Path $src 'Console/RowProgress.ps1')
@@ -77,7 +77,6 @@ function Test-ServicingRun([string]$Case, [int]$Code) {
         @{ kb = 'KB5143899'; files = @($cp,$cu); saved = '2026-12-12' } | ConvertTo-Json | Set-Content -LiteralPath $record -Encoding UTF8
     }
     $LatestUpdate = $true
-    $NoPrompt = $true
     $PackagePath = @($manual)
     if ($Case -eq 'duplicate') {
         $other = Join-Path $updates $cu
@@ -150,7 +149,6 @@ function Test-AlreadyInstalled([string]$Case) {
     $index = if ($Case -eq 'otherEdition') { 2 } else { 1 }
     Add-ImageServicingRecord -ImagePath $ImagePath -Results @([pscustomobject]@{ index = $index; package = $cu; result = 'Installed' }) -Date ([datetime]'2026-12-13 13:05')
     $LatestUpdate = $Case -ne 'manual'
-    $NoPrompt = $true
     $PackagePath = @()
     if ($Case -eq 'manual') {
         $PackagePath = @(Join-Path $updates $cu)
@@ -232,7 +230,7 @@ try {
     $lockFile = Join-Path $folder 'Images/Example.lock'
     ConvertTo-Json -InputObject ([pscustomobject]@{ computer = 'OTHER-PC'; user = 'CORP\pat'; operation = 'Rollback'; started = (Get-Date).ToUniversalTime().ToString('o'); pid = 1; processStart = 0; token = 'theirs' }) |
         Set-Content -LiteralPath $lockFile -Encoding ascii
-    $LatestUpdate = $true; $NoPrompt = $true; $PackagePath = @(); $Index = @(); $Cleanup = $false; $ResetBase = $false; $Reinstall = $false
+    $LatestUpdate = $true; $PackagePath = @(); $Index = @(); $Cleanup = $false; $ResetBase = $false; $Reinstall = $false
     & $worker
     $view = Get-BuildStepView (Read-BuildProgress $ProgressFile)
     Assert-Equal $view.Failed $true 'locked - an image another console is changing is not updated'

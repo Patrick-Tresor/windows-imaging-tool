@@ -2,6 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $src = Join-Path (Split-Path $PSScriptRoot -Parent) 'src'
 Import-Module (Join-Path $src 'ImageVersions.psm1') -Force
+Import-Module (Join-Path $src 'Format.psm1') -Force   # Format-ByteSize, which Update-OfflineImage.ps1 imports
 . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ('image-export-' + [guid]::NewGuid().ToString('N'))
@@ -74,7 +75,7 @@ try {
     }
     $stage = Join-Path $root '.serviced-test.tmp'
     Copy-ImageFileLive -Source $esd -Destination $stage -StepId save
-    Assert-Equal ($mock.LastCopy -like 'save|99|* GB') $true 'staging reserves completion for publication'
+    Assert-Equal ($mock.LastCopy -like 'save|99|* of *') $true 'staging reserves completion for publication'
     Assert-Equal ([IO.File]::ReadAllText($stage)) 'indexindex' 'all bytes are staged'
     Assert-Throws { Copy-ImageFileLive $esd $stage save } 'a copy never overwrites an existing file'
     Assert-Equal ([IO.File]::ReadAllText($stage)) 'indexindex' 'a staging conflict preserves the existing file'

@@ -38,13 +38,15 @@ Import-Module (Join-Path $PSScriptRoot 'RemoteReimage.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1') -Force   # Get-TemplateFolder
 Import-Module (Join-Path $PSScriptRoot 'BuildSteps.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImagingAgent.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1') -Force    # ConvertFrom-IsoTime
 
 $LogPath = Start-BuildLog -LogPath $LogPath
 $RestartDelay = 60          # seconds of warning for anyone logged on
 $AgentPickupMinutes = 10   # how long an agent has to take its job
 $startTime = $null
 if ($StartAt) {
-    $startTime = [datetime]::Parse($StartAt, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime()
+    $startTime = ConvertFrom-IsoTime $StartAt -Local
+    if (-not $startTime) { throw "-StartAt '$StartAt' is not a time (yyyy-MM-ddTHH:mm:ss)." }
     if ($startTime -le (Get-Date)) { $startTime = $null }
 }
 $whenText = if ($startTime) { Format-ReimageStartTime $startTime } else { '' }
