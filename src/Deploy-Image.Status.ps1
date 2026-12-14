@@ -90,7 +90,7 @@ function Connect-StatusFolder([string]$Root, $Settings, [string]$SettingsPath) {
     }
 }
 
-function Complete-DeployRun([string]$Status, [string]$Failure, [string]$Root, $Hardware, $Answer, $Plan, $Settings, [string]$ComputerName, $Job) {
+function Complete-DeployRun([string]$Status, [string]$Failure, [string]$Root, $Hardware, $Answer, $Plan, $Job) {
     # The end of every run, whatever happened: the log kept, the dashboard's final state, a failure message sent.
     # Returns whether the content is on a USB stick (a finished deploy waits for it to be pulled out).
     $logName = $null; $onStick = $false
@@ -115,17 +115,6 @@ function Complete-DeployRun([string]$Status, [string]$Failure, [string]$Root, $H
         'CANCELLED' { Set-DeployStatus -Step 'Cancelled by operator' -State Cancelled -Fields $final }
         'ERASED'    { Set-DeployStatus -Step 'PC erased (no Windows installed): turn it off' -Percent 100 -State Succeeded -Fields $final }
         default     { Set-DeployStatus -Message $failure -State Failed -Fields $final }
-    }
-    if ($status -eq 'FAILED') {
-        # The Teams or mail message (deploy-settings "notify"): a failure in WinPE is always sent. Best effort.
-        try {
-            $notify = Get-DeployNotifySettings $settings
-            if ($notify) {
-                $who = @($(if ($ComputerName) { $ComputerName }), $(if ($Hardware) { "($($Hardware.Maker) $($Hardware.Model), serial $($Hardware.Serial))" })) -join ' '
-                $body = @("Error: $failure", $(if ($answer) { "Template: $($answer.Name)" }), $(if ($logName) { "Log: $(Join-Path $root "Logs\$logName")" })) | Where-Object { $_ }
-                foreach ($e in @(Send-DeployNotice -Notify $notify -Subject "$("$who".Trim()) - Deployment failed in WinPE" -Body ($body -join [Environment]::NewLine))) { Write-DeployLog $e -Level WARN }
-            }
-        } catch { Write-DeployLog "Deployment message not sent: $($_.Exception.Message)" -Level WARN }
     }
     if ($status -eq 'OK') {
         # A PC reimaged from the console restarts into Windows by itself: nobody may be there to do it.

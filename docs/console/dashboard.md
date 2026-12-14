@@ -24,6 +24,9 @@ The Delete key also removes a record from the dashboard. Its final log stays in 
 
 **Status folder** opens the reporting folder in File Explorer.
 
+When a deploy ends while the console is open but not showing the Dashboard, the console shows a Windows
+notification and flashes its taskbar button; click it to open the Dashboard on that PC.
+
 ## Deployment states
 
 Each PC updates `Status\<serial>.json` and a live copy of its log as it works. During image application,

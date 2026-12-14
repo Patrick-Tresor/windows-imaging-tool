@@ -2,7 +2,7 @@
 
 [Back to the README](../../README.md)
 
-Three sections; click a section's title to fold it. **Save** is at the top right of the tab, always visible. Save refuses
+Two sections; click a section's title to fold it. **Save** is at the top right of the tab, always visible. Save refuses
 the example values (`\\deploy-server`, `DOMAIN\...`), a share not written `\\server\share` and an account not
 written `DOMAIN\user` or `user@domain`. After a change WinPE reads (share, account, password, wired sign-in),
 the Media tab's **Check selected stick** button turns blue as **Update selected stick** for a stick built before it.
@@ -36,21 +36,11 @@ One card for the server, the account and the wired network:
   profile; filling only one of them is refused. Save the settings and rebuild existing boot media before
   using it on ports that require 802.1X. `Deploy.log` shows the sign-in results.
 
-## 2. More settings
-
-Folded by default.
-
-- **Message when a deploy fails**: this console PC always shows a Windows notification and flashes its taskbar
-  button when a deploy ends while the console is open and not showing the Dashboard; click it to open the
-  Dashboard on that PC. Add a **Teams webhook** (a Workflows "Post to a channel when a webhook request is
-  received" link) and each PC also sends one message to that channel when its deploy fails, is not ready or has
-  warnings. The message is the first lines of `DeployResult.txt`: the PC, the verdict and one line per part.
-  First boot sends it; a deploy that fails in WinPE sends its error from there. **Send a test** sends one from
-  the console PC. A message that can't be sent is a line in the log, never a failed deploy.
-
 Removed on 2026-12-12 to keep the page short: **PCs at once** (no limit now), **Ignore devices** for the driver
 check (a driver problem is only a warning), mail messages, and **Versions to keep**: each image keeps its
-newest 2 earlier versions (see [Image versions and rollback](images.md#image-versions-and-rollback)).
+newest 2 earlier versions (see [Image versions and rollback](images.md#image-versions-and-rollback)). The Teams
+message when a deploy fails was removed on 2026-12-14; the console still shows a Windows notification when a
+deploy ends (see [Dashboard](dashboard.md)).
 
 ## The content root
 

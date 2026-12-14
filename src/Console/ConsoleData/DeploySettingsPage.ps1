@@ -114,7 +114,6 @@ function Save-DeploySettingsPage {
             Network = $o.network
             ChecksEnabled = if ($o.checks -and $o.checks.PSObject.Properties['enabled']) { [bool]$o.checks.enabled } else { $true }
             IgnoreDevices = @($o.checks.ignoreDevices | Where-Object { $_ })
-            Notify = $o.notify
         } | ConvertTo-Json -Depth 5 -Compress
     }
     $oldWinpe = & $winpe $s
@@ -133,10 +132,6 @@ function Save-DeploySettingsPage {
     if ($Options.ContainsKey('Network')) {
         if ($Options.Network) { & $set $s 'network' $Options.Network }
         else { $s.PSObject.Properties.Remove('network') }
-    }
-    if ($Options.ContainsKey('Notify')) {
-        if ($Options.Notify) { & $set $s 'notify' $Options.Notify }
-        else { $s.PSObject.Properties.Remove('notify') }
     }
     $outOfDate = [bool]$NewPassword -or (& $winpe $s) -ne $oldWinpe
     # When it changed something WinPE reads: a stick built before then turns the Media tab's Check / Update the stick button blue.
@@ -212,21 +207,4 @@ function Test-ShareConnection {
 
 #endregion
 
-#region Message when a deploy ends
 
-function ConvertTo-NotifySettings {
-    <#
-    .SYNOPSIS
-        deploy-settings.json "notify" from the Deploy Settings page's Teams box (Get-DeployNotifySettings in
-        DeployStatus.psm1 reads it on the PCs). Problems: what stops it from saving. Settings is $null when the box is
-        empty.
-    #>
-    param([string]$TeamsUrl)
-    $TeamsUrl = "$TeamsUrl".Trim()
-    $problems = @()
-    if ($TeamsUrl -and $TeamsUrl -notmatch '^https://\S+$') { $problems += 'The Teams webhook must be the https:// link Teams gave you.' }
-    $settings = if ($TeamsUrl) { [pscustomobject]@{ teamsWebhook = $TeamsUrl } } else { $null }
-    [pscustomobject]@{ Settings = $settings; Problems = @($problems) }
-}
-
-#endregion

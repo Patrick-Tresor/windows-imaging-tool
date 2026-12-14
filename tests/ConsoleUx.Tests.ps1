@@ -148,15 +148,13 @@ Assert-Equal ($shareCard -match 'x:Name="TxtSharePath"' -and $shareCard -match '
 $rootCard = $byName['ExpSettingsRoot'].OuterXml
 Assert-Equal (($rootCard -match 'x:Name="TxtRoot"') -and ($rootCard -match 'x:Name="BtnBrowseRoot"') -and ($rootCard -match 'x:Name="BtnOpenRoot"')) $true 'Deploy Settings: content root, Change... and Open in one card'
 Assert-Equal ($byName['BtnShowProgress'].ParentNode.OuterXml -match 'TxtRoot|BtnBrowseRoot') $false 'Top bar: no content root'
-foreach ($e in 'ExpSettingsRoot', 'ExpSettingsShare', 'ExpSettingsMore') {
+foreach ($e in 'ExpSettingsRoot', 'ExpSettingsShare') {
     Assert-Equal ($byName.ContainsKey($e) -and $byName[$e].LocalName -eq 'Expander') $true "Deploy Settings: $e folds"
 }
-Assert-Equal $byName['ExpSettingsMore'].GetAttribute('IsExpanded') 'False' 'More settings starts folded and Save leaves its state alone'
-# Fewer settings (Patrick "all", 2026-12-12): wired sign-in with the share and account, only a Teams box under More
-# settings; PCs at once, Ignore devices, mail and Versions to keep are gone.
+# Fewer settings: wired sign-in with the share and account; PCs at once, Ignore devices, mail, Teams and Versions
+# to keep are gone.
 Assert-Equal ($byName['ExpSettingsShare'].OuterXml.Contains('x:Name="ChkNetworkSignIn"')) $true 'Deploy Settings: wired sign-in is in the share and account card'
-Assert-Equal ($byName['ExpSettingsMore'].OuterXml.Contains('x:Name="TxtNotifyTeams"')) $true 'Deploy Settings: the Teams box is under More settings'
-foreach ($n in 'TxtMaxAtOnce', 'TxtCheckIgnore', 'TxtVersionsToKeep', 'CmbNotifyWhere', 'CmbNotifyOnly', 'TxtNotifyTo', 'TxtNotifySmtp', 'TxtNotifyFrom', 'LstSettingsNav') {
+foreach ($n in 'TxtMaxAtOnce', 'TxtCheckIgnore', 'TxtVersionsToKeep', 'CmbNotifyWhere', 'CmbNotifyOnly', 'TxtNotifyTo', 'TxtNotifySmtp', 'TxtNotifyFrom', 'LstSettingsNav', 'ExpSettingsMore', 'TxtNotifyTeams', 'BtnNotifyTest') {
     Assert-Equal $byName.ContainsKey($n) $false "Deploy Settings: no $n"
 }
 

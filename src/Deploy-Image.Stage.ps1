@@ -141,8 +141,6 @@ function Copy-FirstBootContent([string]$Root, $Answer, [string]$ComputerName, $D
         started = $Started.ToString('o'); toolVersion = $ToolVersionText; answerFile = $answer.Name; image = $answer.ImageFile
         maker = $Hardware.Maker; model = $Hardware.Model; serial = $Hardware.Serial; computerName = $ComputerName
         driverPack = $driverPackName; driversAdded = $script:DriversInjected })
-    # A Teams or mail message when first boot ends (deploy-settings "notify"); first boot sends it.
-    if (Get-DeployNotifySettings $settings) { $plan | Add-Member -NotePropertyName notify -NotePropertyValue $settings.notify }
     # The new Windows can keep reporting only to a UNC path (as the computer account), not to WinPE's drive letters.
     if ($statusTarget -and $statusTarget.Unc) {
         $plan | Add-Member -NotePropertyName status -NotePropertyValue ([pscustomobject]@{ folder = $statusTarget.Unc; id = $StatusId })

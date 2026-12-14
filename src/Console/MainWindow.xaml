@@ -962,31 +962,6 @@
               </Grid>
             </Expander>
 
-            <!-- 4. Settings few people change, together and folded. -->
-            <!-- 3. Settings few people change (the newest 2 image versions are kept, without a setting). -->
-            <Expander x:Name="ExpSettingsMore" Style="{StaticResource SettingsSection}" IsExpanded="False">
-              <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="More settings"/></Expander.Header>
-              <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
-                <StackPanel>
-                  <TextBlock FontWeight="SemiBold" Text="Message when a deploy fails"/>
-                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Posts in a Teams channel when a deploy fails. This PC always shows a notification."/>
-                </StackPanel>
-                <StackPanel Grid.Column="2">
-                  <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <Label Content="Teams link"/>
-                    <TextBox x:Name="TxtNotifyTeams" Grid.Column="1"
-                             ToolTip="In Teams: the channel's ... menu > Workflows > 'Post to a channel when a webhook request is received', then copy its URL here. Empty: no Teams message."/>
-                  </Grid>
-                  <StackPanel Margin="120,8,0,0" Orientation="Horizontal">
-                    <Button x:Name="BtnNotifyTest" Content="Send a test"/>
-                    <TextBlock x:Name="TxtNotifyTest" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="360"/>
-                  </StackPanel>
-                </StackPanel>
-              </Grid>
-            </Expander>
-
           </StackPanel>
         </ScrollViewer>
         </DockPanel>

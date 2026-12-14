@@ -102,13 +102,11 @@ try {
     $share = @{ ContentRoot = $root; SharePath = '\\SRV01\Deploy'; ShareUser = 'CORP\svc-deploy' }
     $options = @{
         Network = [pscustomobject]@{ signIn = $true; serverNames = @('radius.corp.example.com'); trustedRootThumbprint = 'A' * 40 }
-        Notify = (ConvertTo-NotifySettings -TeamsUrl 'https://corp.example.com/hook').Settings
     }
     $r = Save-DeploySettingsPage @share -Options $options
     $s = Get-DeploySettings -ContentRoot $root
     Assert-Equal $r.MediaOutOfDate $true 'changes read by WinPE mark the media outdated'
     Assert-Equal $s.network.serverNames[0] 'radius.corp.example.com' 'the wired network server name is saved'
-    Assert-Equal $s.notify.teamsWebhook 'https://corp.example.com/hook' 'the Teams webhook is saved'
 
     $knownWriteTime = [datetime]::new(2024, 1, 1, 12, 0, 0, [DateTimeKind]::Utc)
     [IO.File]::SetLastWriteTimeUtc($settingsFile, $knownWriteTime)

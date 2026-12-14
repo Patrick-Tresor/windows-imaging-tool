@@ -81,7 +81,7 @@ The Latitude 5521 with Intel VMD was used previously. Each new candidate needs f
 | 2.18 | Deploy a PC with an app that fails (agent on), wait an hour | `ImagingAgent.log` has "Retry 1 of 3 by the agent"; once it installs, the Dashboard row and `DeployResult.txt` say Ready, BitLocker stays OK if a first-logon task turned it on; no `ImagingTool\RetryApps` task on that PC |
 | 2.19 | After updating the console, open the Computers tab with a PC whose agent is from the previous version (but has automatic updates) | The Agent column says "v1.x updating, ...", then "v1.y, seen ..." within a few minutes; `ImagingAgent.log` says "Agent updated from ... to ..." and the agent checks in again |
 | 2.20 | Turn a PC with the agent off for over a day, open the Dashboard | A line above the list names it ("have not checked in for over a day") |
-| 2.25 | Deploy Settings, More settings: enable **Wired network sign-in**, enter the matching RADIUS names and CA thumbprint, save, rebuild the WinPE-only stick, deploy on a bench port where WinPE got a restricted address before | Deploy.log: "Network sign-in on Ethernet as ...: trusted profile added, account set", "Network sign-in succeeded", "Network after sign-in:" with a normal address, then "Using network content at Z:\" |
+| 2.25 | Deploy Settings, Network share and account: enable **Wired network sign-in**, enter the matching RADIUS names and CA thumbprint, save, rebuild the WinPE-only stick, deploy on a bench port where WinPE got a restricted address before | Deploy.log: "Network sign-in on Ethernet as ...: trusted profile added, account set", "Network sign-in succeeded", "Network after sign-in:" with a normal address, then "Using network content at Z:\" |
 | 2.26 | Same, with a wrong password for the account | Deploy.log: "Network sign-in did not succeed ..."; the deploy goes on and fails on the share as before (no hang) |
 
 ## 3. Features on the deployed PC
@@ -121,7 +121,6 @@ The Latitude 5521 with Intel VMD was used previously. Each new candidate needs f
 | 5.5 | Point at the (i) beside each page's title | The details show in a wrapped tooltip; no how-to line sits under the titles |
 | 5.6 | Computers tab with agents that checked in for 6 hours | **Health** shows the worst problem, or OK; on a PC whose last Windows update is over 45 days old it says "Updates behind" in orange; the tooltip has the disk, battery and last update |
 | 5.9 | Right-click a PC on the Computers tab: **Look up** > **Deploy history**; then on the Dashboard, right-click the same PC > **Deploy history** | Both open the same Details window, which lists every deployment of that PC, newest first; **Copy all** puts them on the clipboard |
-| 5.11 | Deploy Settings 2. More settings: fill in **Teams webhook**, click **Send a test**, Save | The Teams channel gets the test message |
 | 5.12 | Template Advanced page: **Add language packs** `en-US` with `LanguagePacks\en-US\*.cab` for the image's build; deploy | The deploy log lists each .cab added; Windows offers English in Settings > Language |
 | 5.14 | Computers tab: double-click a PC with an agent, type `Chrome` in Search, **Copy list** | The PC's apps with version and publisher, narrowed to Chrome; the copy pastes into Excel |
 | 5.15 | Right-click a PC: **On the PC** > **Install an app...** (pick Zoom), then **Restart...**, then **Rename...** | Zoom installs without a restart; the PC restarts after 2 minutes with the notice; the rename restarts it with the new name (on a domain PC: renamed, or a clear reason in the row) |
@@ -132,7 +131,7 @@ The Latitude 5521 with Intel VMD was used previously. Each new candidate needs f
 | 5.21 | Images tab with an image captured or updated more than 45 days ago | **Last updated** says "N days old: update it" in orange; after Update image... it is back to normal |
 | 5.22 | Computers tab: right-click a column header, untick **Health** and **IP**; close and reopen the console | Those columns stay hidden; ticking them brings them back; Name cannot be hidden |
 | 5.23 | Computers tab: right-click with no PC selected, **Reimage...** | Nothing happens (no pop-up) |
-| 5.24 | Deploy Settings | Three cards: Content root, Network share and account (with wired sign-in), More settings (folded, Teams webhook only); a click on a title opens or folds that card; Save stays at the top right |
+| 5.24 | Deploy Settings | Two cards: Content root and Network share and account (with wired sign-in); a click on a title opens or folds that card; Save stays at the top right |
 | 5.25 | WinPE wizard, first page | **Erase this PC...** is in red, set apart to the right of Command prompt and Copy logs, not touching Back |
 | 5.27 | Media tab open, plug in a USB stick, then pull it out; install the ADK while the console runs, open another tab and come back to Media | The USB disk list adds then drops the stick within 5 seconds, with the picked stick kept; the ADK line goes away once it is installed |
 | 5.28 | Finish a deploy with the console on another tab | A notification shows and the taskbar button flashes |

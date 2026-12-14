@@ -835,73 +835,7 @@ function Format-Duration($Span) {
 
 #endregion
 
-#region Messages when a deploy ends
 
-function Get-DeployNotifySettings {
-    <#
-    .SYNOPSIS
-        Where a PC sends one message when its deployment ends with a problem (nobody has to watch
-        the Dashboard during a long deploy): deploy-settings.json "notify" = { teamsWebhook }, a Teams channel's
-        incoming webhook or Workflows "When a Teams webhook request is received" URL. Mail was removed to keep fewer
-        settings; older settings with mail fields send to Teams only. $null when no webhook is set.
-    #>
-    param($Settings)
-    $n = if ($Settings -and $Settings.PSObject.Properties['notify']) { $Settings.notify } else { $null }
-    if (-not $n -or -not $n.PSObject.Properties['teamsWebhook'] -or -not "$($n.teamsWebhook)".Trim()) { return $null }
-    [pscustomobject]@{ TeamsUrl = "$($n.teamsWebhook)".Trim() }
-}
-
-function Test-DeployNotifyWanted {
-    # Is a message sent for this result (Ready, Warning, NotReady, Failed)? Only problems: Ready sends nothing.
-    param($Notify, [string]$Result)
-    [bool]($Notify -and $Result -ne 'Ready')
-}
-
-function New-DeployNotice {
-    # The message: a subject (the PC and the verdict, the first line of DeployResult.txt) and the result's lines.
-    param([Parameter(Mandatory)]$Summary)
-    $lines = @("$($Summary.Text)" -split "`r?`n")
-    [pscustomobject]@{ Subject = $lines[0].Trim(); Body = (@($lines | Select-Object -Skip 1 | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join [Environment]::NewLine); Result = $Summary.Result }
-}
-
-function ConvertTo-TeamsMessage {
-    # One Teams message for both kinds of webhook: an Adaptive Card (Workflows) and plain text (older connectors).
-    param([Parameter(Mandatory)][string]$Subject, [string]$Body)
-    $blocks = @(@{ type = 'TextBlock'; text = $Subject; weight = 'Bolder'; wrap = $true; size = 'Medium' })
-    foreach ($l in @("$Body" -split "`r?`n" | Where-Object { $_ })) { $blocks += @{ type = 'TextBlock'; text = $l; wrap = $true; spacing = 'None' } }
-    $card = @{ type = 'AdaptiveCard'; '$schema' = 'http://adaptivecards.io/schemas/adaptive-card.json'; version = '1.4'; body = $blocks }
-    @{
-        type = 'message'
-        text = "**$Subject**`n`n" + (@("$Body" -split "`r?`n" | Where-Object { $_ }) -join "`n`n")
-        attachments = @(@{ contentType = 'application/vnd.microsoft.card.adaptive'; contentUrl = $null; content = $card })
-    } | ConvertTo-Json -Depth 10
-}
-
-function Send-DeployNotice {
-    <#
-    .SYNOPSIS
-        Sends the message to Teams. Never throws: returns a line when it failed (empty when it worked), for the log.
-        -Poster { param($Url, $Json) } replaces the real sending in tests.
-    #>
-    param(
-        [Parameter(Mandatory)]$Notify, [Parameter(Mandatory)][string]$Subject, [string]$Body,
-        [scriptblock]$Poster = {
-            param($Url, $Json)
-            # Windows PowerShell 5.1 and WinPE may not offer TLS 1.2 by themselves; Teams needs it.
-            try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
-            $bytes = [Text.Encoding]::UTF8.GetBytes($Json)
-            [void](Invoke-WebRequest -Uri $Url -Method Post -ContentType 'application/json; charset=utf-8' -Body $bytes -UseBasicParsing -TimeoutSec 30)
-        }
-    )
-    $failed = @()
-    if ($Notify.TeamsUrl) {
-        try { & $Poster $Notify.TeamsUrl (ConvertTo-TeamsMessage -Subject $Subject -Body $Body) }
-        catch { $failed += "Teams message not sent: $($_.Exception.Message)" }
-    }
-    $failed
-}
-
-#endregion
 
 function Get-PcDeployHistory {
     <#
@@ -943,5 +877,4 @@ Export-ModuleMember -Function Get-PcDeployHistory, Get-StatusId, Resolve-StatusT
     Get-PrimaryNetworkAddress, Get-StatusFolder, Get-DeploymentStatus, Get-DeploymentSummary,
     Get-DeployChecklist, Get-DeployNotices, Update-DeployAppResults, Update-DeployCheckResults, Update-DeployResultText,
     Merge-CheckResults, ConvertTo-AppChecks, Get-LocalDeployResultPath, Read-LocalDeployResult, Save-LocalDeployResult, Update-LocalDeployResult, Publish-AppRetryResults,
-    Remove-DeploymentStatus, Get-ExpiredDeployments, Import-StickDeployStatus, Get-DeployStickRoots, Format-Duration, Get-DeployResultSummary,
-    Get-DeployNotifySettings, Test-DeployNotifyWanted, New-DeployNotice, ConvertTo-TeamsMessage, Send-DeployNotice
+    Remove-DeploymentStatus, Get-ExpiredDeployments, Import-StickDeployStatus, Get-DeployStickRoots, Format-Duration, Get-DeployResultSummary

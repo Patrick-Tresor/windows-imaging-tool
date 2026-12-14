@@ -172,11 +172,10 @@ try {
         try { $png.Save($fs) } finally { $fs.Dispose() }
         Write-Host "Saved $file"
     }
-    # Deploy Settings scrolled to the end with More settings open: the wired sign-in and the Teams box.
+    # Deploy Settings scrolled to the end: the wired sign-in.
     $c['Tabs'].SelectedItem = $c['TabSettings']
-    $c['ExpSettingsMore'].IsExpanded = $true
     $win.UpdateLayout(); $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
-    $c['BtnNotifyTest'].BringIntoView()
+    $c['TxtRadiusRootThumbprint'].BringIntoView()
     Start-Sleep -Milliseconds 400
     $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle); $win.UpdateLayout()
     $w = [int]($win.Content.ActualWidth); $h = [int]($win.Content.ActualHeight)
@@ -188,7 +187,6 @@ try {
     $fs = [IO.File]::Create($file)
     try { $png.Save($fs) } finally { $fs.Dispose() }
     Write-Host "Saved $file"
-    $c['ExpSettingsMore'].IsExpanded = $false
 
 } finally { $win.Close() }
 

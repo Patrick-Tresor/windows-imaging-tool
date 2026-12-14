@@ -408,9 +408,5 @@ Assert-Equal (Read-WinPEPassword -Path $pwPath) '' 'WinPE password: an unreadabl
 Remove-Item ([IO.Path]::GetDirectoryName($pwPath)) -Recurse -Force
 
 # Deploy Settings: message when a deploy ends.
-$ns = ConvertTo-NotifySettings -TeamsUrl ' https://t.example/hook '
-Assert-Equal "$(@($ns.Problems).Count)|$($ns.Settings.teamsWebhook)" '0|https://t.example/hook' 'notify page: the Teams webhook'
-Assert-Equal (ConvertTo-NotifySettings).Settings $null 'notify page: an empty box sends nothing'
-Assert-Equal @((ConvertTo-NotifySettings -TeamsUrl 'teams').Problems)[0] 'The Teams webhook must be the https:// link Teams gave you.' 'notify page: Teams needs its link'
 
 Complete-Tests 'All tests passed'
