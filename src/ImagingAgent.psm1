@@ -36,13 +36,6 @@ $script:AgentInstallerFiles = @('Install-RemoteAgent.ps1', 'Install-Agent.cmd')
 $script:KeyFile = 'config\secrets\agent-key.xml'
 $script:PublicKeyFile = 'config\agent-public-key.xml'
 
-function ConvertFrom-AgentTime($Value) {
-    # ConvertFrom-Json may already have made a date of it.
-    if ($Value -is [datetime]) { return $Value }
-    $d = [datetime]::MinValue
-    if ([datetime]::TryParse("$Value", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind, [ref]$d)) { return $d }
-    $null
-}
 
 #region Where things are
 
@@ -413,14 +406,14 @@ function Test-AgentJob {
     # The agent id is new after each deploy, so a job signed for this PC before it was reimaged never runs again.
     if ("$($Job.agentId)" -ne "$($Identity.agentId)") { return 'it was made for an earlier install of this PC' }
     if (@($DoneIds) -contains "$($Job.id)") { return 'it ran here already' }
-    $created = ConvertFrom-AgentTime $Job.createdAt
-    $expires = ConvertFrom-AgentTime $Job.expiresAt
+    $created = ConvertFrom-IsoTime $Job.createdAt
+    $expires = ConvertFrom-IsoTime $Job.expiresAt
     if (-not $created -or -not $expires) { return 'its times can''t be read' }
     $utc = $Now.ToUniversalTime()
     if ($expires.ToUniversalTime() -lt $utc.AddMinutes(-$ClockSkewMinutes)) { return "it expired at $($expires.ToLocalTime().ToString('yyyy-MM-dd HH:mm'))" }
     if ($created.ToUniversalTime() -gt $utc.AddMinutes($ClockSkewMinutes)) { return 'it was made in the future (is this PC''s clock right?)' }
     if ($Job.action -eq 'reimage' -and "$($Job.bootWimSha256)" -notmatch '^[0-9A-Fa-f]{64}$') { return 'it has no boot image checksum' }
-    if ($Job.PSObject.Properties['startAt'] -and "$($Job.startAt)" -and -not (ConvertFrom-AgentTime $Job.startAt)) { return 'its start time can''t be read' }
+    if ($Job.PSObject.Properties['startAt'] -and "$($Job.startAt)" -and -not (ConvertFrom-IsoTime $Job.startAt)) { return 'its start time can''t be read' }
     if ($Job.action -eq 'update' -and "$(if ($Job.PSObject.Properties['payloadSha256']) { $Job.payloadSha256 })" -notmatch '^[0-9A-Fa-f]{64}$') { return 'it has no checksum for the agent files' }
     $null
 }
@@ -429,7 +422,7 @@ function Get-AgentJobStartTime {
     # PC: when a scheduled job starts (local time), while that is still to come; $null when it runs now.
     param([Parameter(Mandatory)]$Job, [datetime]$Now = (Get-Date))
     if (-not $Job.PSObject.Properties['startAt'] -or -not "$($Job.startAt)") { return $null }
-    $at = ConvertFrom-AgentTime $Job.startAt
+    $at = ConvertFrom-IsoTime $Job.startAt
     if ($at -and $at.ToUniversalTime() -gt $Now.ToUniversalTime()) { return $at.ToLocalTime() }
     $null
 }
@@ -470,7 +463,7 @@ function Sync-AgentFirstBootReport {
     )
     $data = Read-LocalDeployResult -Path ([IO.Path]::Combine($ToolDir, 'deploy-result.json'))
     $deploy = if ($data -and $data.PSObject.Properties['deploy']) { $data.deploy }
-    $finished = if ($deploy -and $deploy.PSObject.Properties['finished']) { ConvertFrom-AgentTime $deploy.finished }
+    $finished = if ($deploy -and $deploy.PSObject.Properties['finished']) { ConvertFrom-IsoTime $deploy.finished }
     if (-not $finished) { return 'Done' }
     $status = if ($data.PSObject.Properties['status'] -and $data.status) { $data.status }
     $folder = if ($status -and $status.folder) { "$($status.folder)" } else { $StatusFolder }
@@ -483,7 +476,7 @@ function Sync-AgentFirstBootReport {
     $r = [IO.File]::ReadAllText($path) | ConvertFrom-Json
     if ("$($r.state)" -ne 'Running') { return 'Done' }
     # A row started after first boot finished is a new deploy of this PC: not this result.
-    $started = if ($r.PSObject.Properties['started']) { ConvertFrom-AgentTime $r.started }
+    $started = if ($r.PSObject.Properties['started']) { ConvertFrom-IsoTime $r.started }
     if ($started -and $started.ToUniversalTime() -gt $finished.ToUniversalTime()) { return 'Done' }
 
     $checks = @(@(if ($data.PSObject.Properties['checks']) { $data.checks }) | Where-Object { $_ })
@@ -667,7 +660,7 @@ function Get-AgentCheckIns {
         $r = $entry.Record.PSObject.Copy()
         if (-not $r) { continue }
         if (-not $r.serial -or -not $r.lastSeen) { continue }
-        $seen = ConvertFrom-AgentTime $r.lastSeen
+        $seen = ConvertFrom-IsoTime $r.lastSeen
         if (-not $seen) { continue }
         $seen = $seen.ToLocalTime()
         # A check-in with a missing or broken interval is skipped, so it can't hide every other PC's row.
@@ -719,7 +712,7 @@ function Test-AgentInstallCheckIn {
     # Keep the clock tolerance for the installed PC and file server. The unique installation ID rules out older attempts.
     $earliest = $Since.ToUniversalTime().AddMinutes(-1)
     if ($PSBoundParameters.ContainsKey('ReceivedAt') -and $ReceivedAt.ToUniversalTime() -lt $earliest) { return $false }
-    $seen = ConvertFrom-AgentTime $Agent.lastSeen
+    $seen = ConvertFrom-IsoTime $Agent.lastSeen
     if (-not $seen -or $seen.ToUniversalTime() -lt $earliest) { return $false }
     foreach ($key in $KeyIds) { if ($key -notin @($Agent.keyIds)) { return $false } }
     $true

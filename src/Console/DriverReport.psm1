@@ -8,7 +8,7 @@ Import-Module (Join-Path $PSScriptRoot 'DriverPacks.psm1')
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployCommon.psm1') -Function Find-DriverCatalogMatch, ConvertTo-MakerName
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployStatus.psm1') -Function Get-StatusFolder
 # The same cached reader as the Dashboard: a status or check-in file that did not change is not read again.
-Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'JsonFile.psm1') -Function Get-JsonFileSnapshot
+Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'JsonFile.psm1') -Function Get-JsonFileSnapshot, ConvertFrom-IsoTime
 $script:recordCache = @{}
 
 function Get-DriverReportDir {
@@ -28,7 +28,8 @@ function ConvertFrom-AgentCheckInIdentity {
     $model = "$($CheckIn.model)".Trim()
     $type = ''
     if ($maker -eq 'Lenovo') { $type = $model.Substring(0, [Math]::Min(4, $model.Length)).ToUpperInvariant(); $model = '' }
-    $seen = try { ([datetime]$CheckIn.lastSeen).ToString('yyyy-MM-dd HH:mm') } catch { '' }
+    $seen = ConvertFrom-IsoTime $CheckIn.lastSeen -Local
+    $seen = if ($seen) { $seen.ToString('yyyy-MM-dd HH:mm') } else { '' }
     [pscustomobject]@{
         serial = "$($CheckIn.serial)"; computerName = "$($CheckIn.computerName)"; maker = $maker; model = $model
         sku = ''; machineType = $type; driverStatus = 'Agent'; date = $seen
@@ -55,7 +56,8 @@ function Get-DriverReportRecords {
         foreach ($entry in Get-JsonFileSnapshot -Folder $StatusFolder -Cache $script:recordCache) {
             $s = $entry.Record
             if (-not $s.PSObject.Properties['driverStatus'] -or -not $s.driverStatus -or $s.state -eq 'Cancelled') { continue }
-            $when = try { ([datetime]$s.started).ToString('yyyy-MM-dd HH:mm') } catch { '' }
+            $when = ConvertFrom-IsoTime $s.started -Local
+            $when = if ($when) { $when.ToString('yyyy-MM-dd HH:mm') } else { '' }
             [pscustomobject]@{
                 serial = $s.serial; computerName = $s.computerName; maker = $s.maker; model = $s.model
                 sku = $s.sku; machineType = $s.machineType; driverStatus = $s.driverStatus; date = $when

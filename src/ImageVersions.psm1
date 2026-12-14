@@ -475,7 +475,8 @@ function Get-ImageLock {
         return [pscustomobject]@{ Path = $path; Computer = ''; User = ''; Operation = ''; Started = $written; Pid = 0; Token = ''
             Stale = $stale; StaleWhy = 'the lock file is unreadable'; Text = "$([IO.Path]::GetFileName($path)) can't be read" }
     }
-    $started = try { [datetime]::Parse("$($data.started)", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime() } catch { $written }
+    $started = ConvertFrom-IsoTime $data.started -Local
+    if (-not $started) { $started = $written }
     $here = "$($data.computer)" -ieq "$env:COMPUTERNAME"
     $stale = $false; $why = ''
     if ($here) {

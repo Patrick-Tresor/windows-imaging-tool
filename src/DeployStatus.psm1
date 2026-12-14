@@ -275,9 +275,9 @@ function Get-DeploymentStatus {
     $rows = foreach ($entry in Get-JsonFileSnapshot -Folder $Folder -Cache $Cache) {
         $file = $entry.File
         $s = $entry.Record
-        $started  = ConvertTo-StatusDate $s.started
-        $updated  = ConvertTo-StatusDate $s.updated
-        $finished = ConvertTo-StatusDate $s.finished
+        $started  = (ConvertFrom-IsoTime $s.started -Local)
+        $updated  = (ConvertFrom-IsoTime $s.updated -Local)
+        $finished = (ConvertFrom-IsoTime $s.finished -Local)
         $state = $s.state
         $percent = 0
         $badPercent = $null -ne $s.percent -and -not [int]::TryParse("$($s.percent)", [ref]$percent)
@@ -317,7 +317,7 @@ function Get-DeploymentStatus {
             Message      = $s.message
             Warnings     = $warnings -join '; '
             CheckResults = if ($s.PSObject.Properties['checks']) { @($s.checks | Where-Object { $_ }) } else { @() }
-            Checked      = if ($s.PSObject.Properties['checked']) { ConvertTo-StatusDate $s.checked } else { $null }
+            Checked      = if ($s.PSObject.Properties['checked']) { (ConvertFrom-IsoTime $s.checked -Local) } else { $null }
             Started      = $started
             Updated      = $updated
             Duration     = if ($started -and $end) { Format-Duration ($end - $started) } else { '' }
@@ -367,8 +367,8 @@ function Remove-DeploymentStatus {
                 $text = $reader.ReadToEnd()
                 $current = $text | ConvertFrom-Json -ErrorAction Stop
                 if ($current.id -ne $r.Id -or $current.state -ne $r.RecordedState -or
-                    (ConvertTo-StatusDate $current.started) -ne $r.Started -or
-                    (ConvertTo-StatusDate $current.updated) -ne $r.Updated) { continue }
+                    ((ConvertFrom-IsoTime $current.started -Local)) -ne $r.Started -or
+                    ((ConvertFrom-IsoTime $current.updated -Local)) -ne $r.Updated) { continue }
                 if ($log -and [IO.File]::Exists($log)) {
                     [IO.File]::Move($log, $log + $suffix)
                     $heldLog = $log + $suffix
@@ -422,7 +422,7 @@ function Import-StickDeployStatus {
             if ([IO.File]::Exists($target)) {
                 try {
                     $old = [IO.File]::ReadAllText($target) | ConvertFrom-Json
-                    $a = ConvertTo-StatusDate $s.updated; $b = ConvertTo-StatusDate $old.updated
+                    $a = (ConvertFrom-IsoTime $s.updated -Local); $b = (ConvertFrom-IsoTime $old.updated -Local)
                     $newer = -not $b -or ($a -and $a -gt $b)
                 } catch { }
             }
@@ -500,8 +500,8 @@ function Get-DeployResultSummary {
         if ($c) { & $add $name (& $fromCheck $c.result) $c.detail }
     }
 
-    $started = ConvertTo-StatusDate (& $get 'started')
-    $finished = ConvertTo-StatusDate (& $get 'finished')
+    $started = (ConvertFrom-IsoTime (& $get 'started') -Local)
+    $finished = (ConvertFrom-IsoTime (& $get 'finished') -Local)
     $state = "$(& $get 'state')"
     if ($started) {
         $end = if ($finished) { $finished } else { $Now }
@@ -813,14 +813,6 @@ function Get-DeployStickRoots {
     } | ForEach-Object { $_.RootDirectory.FullName })
 }
 
-function ConvertTo-StatusDate($Value) {
-    # ConvertFrom-Json in PowerShell 7 already turns ISO strings into dates; 5.1 leaves them as strings.
-    if (-not $Value) { return $null }
-    if ($Value -is [datetime]) { return $Value.ToLocalTime() }
-    $d = [datetime]::MinValue
-    if ([datetime]::TryParse([string]$Value, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind, [ref]$d)) { return $d.ToLocalTime() }
-    $null
-}
 
 function Format-Duration($Span) {
     # The one duration formatter (dashboard, WinPE progress window, media build and USB copy): a timespan or a

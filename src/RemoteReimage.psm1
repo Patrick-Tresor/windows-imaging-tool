@@ -37,11 +37,6 @@ function ConvertTo-SerialKey {
 
 function Get-JobFolder { param([string]$ContentRoot) Join-ContentPath $ContentRoot 'Reimage' }
 
-function ConvertFrom-JobTime($Value) {
-    if ($Value -is [datetime]) { return $Value }
-    [datetime]::Parse($Value, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
-}
-
 function New-ReimageJob {
     # Queues a reimage for one PC. WinPE takes it by BIOS serial (and checks the UUID) once it is due,
     # uses its answer file without asking, and moves it to Started. Jobs expire.
@@ -80,7 +75,9 @@ function New-ReimageJob {
 
 function Test-JobExpired {
     param([Parameter(Mandatory)]$Job, [datetime]$Now = (Get-Date))
-    (ConvertFrom-JobTime $Job.expiresAt) -lt $Now
+    # A job without a readable expiry counts as expired: it is never used.
+    $at = ConvertFrom-IsoTime $Job.expiresAt
+    -not $at -or $at -lt $Now
 }
 
 function Remove-ReimageJob {
@@ -118,8 +115,8 @@ function Receive-ReimageJob {
         return $null
     }
     if ($job.PSObject.Properties['startAt']) {
-        try { $startAt = ConvertFrom-JobTime $job.startAt }
-        catch { & $OnNote 'The scheduled reimage has an invalid start time; not used.'; return $null }
+        $startAt = ConvertFrom-IsoTime $job.startAt
+        if (-not $startAt) { & $OnNote 'The scheduled reimage has an invalid start time; not used.'; return $null }
         if ($Now.ToUniversalTime() -lt $startAt.ToUniversalTime()) {
             & $OnNote "The reimage is scheduled for $($job.startAt); it stays queued."
             return $null
@@ -148,10 +145,10 @@ function Get-StartedJob {
         try {
             if ($RequestedAt) {
                 # ConvertFrom-Json may already have turned the timestamps into dates.
-                if ((ConvertFrom-JobTime $job.requestedAt) -eq (ConvertFrom-JobTime $RequestedAt)) { return $job }
+                if ((ConvertFrom-IsoTime $job.requestedAt) -eq (ConvertFrom-IsoTime $RequestedAt)) { return $job }
                 continue
             }
-            if ((ConvertFrom-JobTime $job.startedAt) -ge $Since) { return $job }
+            if ((ConvertFrom-IsoTime $job.startedAt) -ge $Since) { return $job }
             break
         } catch { continue }
     }
@@ -180,14 +177,14 @@ function Get-ReimageStates {
     if (-not $Index) { $Index = Get-ReimageJobIndex -ContentRoot $ContentRoot -Cache $Cache }
     foreach ($j in $Index.Started) {
         if (-not $j.computerName -or -not $j.startedAt) { continue }
-        try { $at = (ConvertFrom-JobTime $j.startedAt).ToLocalTime() } catch { continue }
+        try { $at = (ConvertFrom-IsoTime $j.startedAt).ToLocalTime() } catch { continue }
         if ($at -lt $Now.AddDays(-1)) { continue }
         $states[$j.computerName] = "Started $($at.ToString('HH:mm'))"
     }
     foreach ($j in $Index.Pending) {
         if (-not $j.computerName) { continue }
         try {
-            $at = if ($j.PSObject.Properties['startAt'] -and $j.startAt) { ConvertFrom-JobTime $j.startAt } else { $null }
+            $at = if ($j.PSObject.Properties['startAt'] -and $j.startAt) { ConvertFrom-IsoTime $j.startAt } else { $null }
             $states[$j.computerName] = if (Test-JobExpired -Job $j -Now $Now) { 'Expired' }
                 elseif ($at -and $at -gt $Now) { "Scheduled $(Format-ReimageStartTime $at -Now $Now): $($j.answerFile)" }
                 else { "Waiting: $($j.answerFile)" }

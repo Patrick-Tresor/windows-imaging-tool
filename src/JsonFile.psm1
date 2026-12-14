@@ -103,4 +103,18 @@ function Get-JsonFileSnapshot {
     }
 }
 
-Export-ModuleMember -Function Save-JsonFile, Save-AtomicTextFile, Read-JsonFile, Get-JsonFileSnapshot
+function ConvertFrom-IsoTime {
+    # A time from a JSON file (written with ToString('o')), or $null when empty or unreadable. ConvertFrom-Json in
+    # PowerShell 7 already makes dates of such strings; 5.1 leaves them as strings. -Local: in local time.
+    param($Value, [switch]$Local)
+    $d = $null
+    if ($Value -is [datetime]) { $d = $Value }
+    elseif ("$Value") {
+        $p = [datetime]::MinValue
+        if ([datetime]::TryParse("$Value", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind, [ref]$p)) { $d = $p }
+    }
+    if ($null -eq $d) { return $null }
+    if ($Local) { $d.ToLocalTime() } else { $d }
+}
+
+Export-ModuleMember -Function Save-JsonFile, Save-AtomicTextFile, Read-JsonFile, Get-JsonFileSnapshot, ConvertFrom-IsoTime

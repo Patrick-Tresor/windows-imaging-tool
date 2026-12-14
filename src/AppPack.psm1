@@ -4,6 +4,7 @@
 # FirstBoot.ps1 on the deployed PC (detection). PowerShell 5.1 compatible; nothing Windows-only runs at import.
 
 Import-Module (Join-Path $PSScriptRoot 'LibraryPack.psm1')   # what applications and tasks share
+Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')      # ConvertFrom-IsoTime
 
 $script:InstallerTypes = 'msi', 'msix', 'nsis', 'inno', 'installshield', 'burn', 'advancedinstaller', 'squirrel', 'exe', 'script'
 $script:RuleTypes = 'msi', 'uninstall', 'file', 'registry', 'appx', 'script'
@@ -1057,7 +1058,7 @@ function Invoke-AppRetryPlan {
         if (-not [IO.File]::Exists($planPath)) { return & $out $false @() @() 'no applications to install again' }
         $plan = [IO.File]::ReadAllText($planPath) | ConvertFrom-Json
         $last = $null
-        foreach ($n in 'lastAttempt', 'created') { if (-not $last -and $plan.PSObject.Properties[$n] -and $plan.$n) { $last = try { [datetime]::Parse("$($plan.$n)", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind) } catch { $null } } }
+        foreach ($n in 'lastAttempt', 'created') { if (-not $last -and $plan.PSObject.Properties[$n] -and $plan.$n) { $last = ConvertFrom-IsoTime $plan.$n } }
         if ($MinMinutes -gt 0 -and $last -and ($Now - $last.ToLocalTime()).TotalMinutes -lt $MinMinutes) {
             return & $out $false @($plan.apps | ForEach-Object { "$($_.name)" }) @() 'not yet: tried less than an hour ago'
         }
