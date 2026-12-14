@@ -4,6 +4,7 @@
 
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'ImageVersions.psm1')
+Import-Module (Join-Path $PSScriptRoot 'Format.psm1')     # Format-ByteSize
 
 function Get-MediaBuildMode {
     # Interpret the existing CLI switches before the builder opens a password file or touches a disk.
@@ -218,7 +219,7 @@ function Get-MediaAnswerChoices {
         $c = Read-MediaAnswer -ContentRoot $ContentRoot -Name $name
         $r = $c.Row
         $image = if (-not $r) { '(unreadable)' } elseif (-not $r.Image) { '(no image)' } elseif ($r.Version) { "$($r.Image) version $($r.Version)" } else { $r.Image }
-        $size = if ($r -and $r.Size) { ' ({0:N1} GB)' -f ($r.Size / 1GB) } else { '' }
+        $size = if ($r -and $r.Size) { " ($(Format-ByteSize $r.Size))" } else { '' }
         $state = if ($c.Problems) { "  - $($c.Problems[0])" } else { '' }
         [pscustomobject]@{ Name = $name; Label = "$name  ->  $image$size$state"; Ready = -not $c.Problems }
     }
@@ -298,7 +299,7 @@ function Get-MediaDriverPacks {
         # A maker fallback with no folder is left out: there is nothing to copy, and the deploy gives unlisted
         # models the WinPE driver packs on the stick instead (Find-WinPEFallbackPack).
         if ($row.Fallback -and -not $exists) { continue }
-        $state = if (-not $exists) { '  - folder missing, nothing to copy' } else { '  ({0:N1} GB)' -f ($size / 1GB) }
+        $state = if (-not $exists) { '  - folder missing, nothing to copy' } else { "  ($(Format-ByteSize $size))" }
         [pscustomobject]@{
             Path     = $row.Path
             Maker    = $row.Maker

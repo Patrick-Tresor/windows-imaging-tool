@@ -3,6 +3,7 @@
 # WinPE-PowerShell component).
 
 Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
+Import-Module (Join-Path $PSScriptRoot 'Format.psm1')     # Format-ByteSize
 Import-Module (Join-Path $PSScriptRoot 'NetworkSignIn.psm1')   # Connect-WiredSignIn (802.1X) for Find-ContentRoot
 
 $script:LogPath = 'X:\Windows\Temp\Deploy.log'

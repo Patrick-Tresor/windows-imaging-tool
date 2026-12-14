@@ -22,7 +22,7 @@ function Update-MediaPackTotal {
     $picked = @($ui.LstMediaPacks.SelectedItems)
     $size = [int64](($picked | Measure-Object Size -Sum).Sum)
     $ui.TxtMediaPacks.Text = if (-not $all) { 'No driver packs in the catalog yet.' }
-                             else { '{0} of {1} packs, {2:N1} GB' -f $picked.Count, $all.Count, ($size / 1GB) }
+                             else { "$($picked.Count) of $($all.Count) packs, $(Format-ByteSize $size)" }
 }
 
 function Update-MediaAnswers {
@@ -59,7 +59,7 @@ function Get-UsbDiskChoices {
             UniqueId = "$($disk.UniqueId)".Trim()
             Ours = Test-ToolStickLabels @($volumes | ForEach-Object FileSystemLabel)
             DeployRoot = if ($deploy) { "$($deploy.DriveLetter):\" } else { '' }
-            Label = '{0}: {1} ({2:N1} GB)' -f $disk.Number, $disk.FriendlyName, ($disk.Size / 1GB)
+            Label = "$($disk.Number): $($disk.FriendlyName) ($(Format-ByteSize $disk.Size))"
         }
     }
 }

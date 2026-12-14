@@ -24,11 +24,11 @@ function Get-DeployHardwareCheck {
     }
     if ($RamBytes -gt 0 -and $RamBytes -lt [int64]3.5GB) {
         # 3.5: a "4 GB" PC reports a little less (memory the firmware and graphics keep).
-        $warnings += "This PC has $('{0:N1}' -f ($RamBytes / 1GB)) GB of memory: Windows is slow with less than 4 GB."
+        $warnings += "This PC has $(Format-ByteSize $RamBytes) of memory: Windows is slow with less than 4 GB."
     }
     $space = if ($needed) { "disk $(& $gb $DiskBytes), image $(& $gb $ImageBytes), minimum $(& $gb $needed)" }
              else { 'image size unknown, capacity not checked' }
-    $memory = if ($RamBytes -gt 0) { '{0:N1} GB' -f ($RamBytes / 1GB) } else { 'unknown' }
+    $memory = if ($RamBytes -gt 0) { Format-ByteSize $RamBytes } else { 'unknown' }
     [pscustomobject]@{ Stop = $stop; Warnings = @($warnings); Summary = "$space, RAM $memory" }
 }
 
@@ -89,7 +89,7 @@ function Test-ImageFile {
             if ($r.Offset -lt 208 -or $r.Offset + $r.Size -gt $length) { return & $fail "the image file is incomplete: its $k is past the end of the file (copy cut short?)" }
         }
         if ($named['lookup table'].Size -le 0 -or $named['XML data'].Size -le 0) { return & $fail 'the image file has no lookup table or XML data (incomplete capture?)' }
-        $checked = "header, $count edition(s), $('{0:N1}' -f ($length / 1GB)) GB"
+        $checked = "header, $count edition(s), $(Format-ByteSize $length)"
         $table = $named['integrity table']
         if ($table.Size -lt 12) { return [pscustomobject]@{ Ok = $true; Problem = ''; Checked = "$checked; no integrity table, chunk hashes not checked" } }
         [void]$stream.Seek($table.Offset, [IO.SeekOrigin]::Begin)

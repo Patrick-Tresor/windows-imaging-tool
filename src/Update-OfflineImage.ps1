@@ -46,6 +46,7 @@ Import-Module (Join-Path $PSScriptRoot 'DeployCommon.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Console\ConsoleData.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImageVersions.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'BuildSteps.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Format.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'UpdateCatalog.psm1') -Force
 
 function Copy-ImageFileLive {
@@ -63,7 +64,7 @@ function Copy-ImageFileLive {
                 $out.Write($buffer, 0, $read)
                 $copied += $read
                 if ($clock.ElapsedMilliseconds -ge 1000 -or $copied -eq $total) {
-                    Set-BuildStepProgress $StepId -Percent (99 * $copied / $total) -Detail ('{0:N1} of {1:N1} GB' -f ($copied / 1GB), ($total / 1GB))
+                    Set-BuildStepProgress $StepId -Percent (99 * $copied / $total) -Detail "$(Format-ByteSize $copied) of $(Format-ByteSize $total)"
                     $clock.Restart()
                 }
             }
@@ -270,8 +271,7 @@ try {
 
     $drive = Get-PSDrive -Name (Get-Item -LiteralPath $jobDir).PSDrive.Name
     if ($drive.Free -lt ($imageBytes * 3 + 10GB)) {
-        throw ('{0} has {1:N0} GB free; servicing this {2:N1} GB image needs about {3:N0} GB. Use -WorkDir on a bigger drive.' -f `
-            $drive.Root, ($drive.Free / 1GB), ($imageBytes / 1GB), (($imageBytes * 3 + 10GB) / 1GB))
+        throw "$($drive.Root) has $(Format-ByteSize $drive.Free) free; servicing this $(Format-ByteSize $imageBytes) image needs about $(Format-ByteSize ($imageBytes * 3 + 10GB)). Use -WorkDir on a bigger drive."
     }
 
     # Work on a local copy.

@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
 $src = Join-Path (Split-Path $PSScriptRoot -Parent) 'src'
-foreach ($module in 'DeployCommon', 'Console/ConsoleData', 'ImageVersions', 'BuildSteps', 'UpdateCatalog', 'LogProblems') {
+foreach ($module in 'DeployCommon', 'Console/ConsoleData', 'ImageVersions', 'BuildSteps', 'UpdateCatalog', 'LogProblems', 'Format') {
     Import-Module (Join-Path $src "$module.psm1") -Force -DisableNameChecking
 }
 . (Join-Path $src 'Console/RowProgress.ps1')
