@@ -364,7 +364,7 @@ $dashLive = { param($r) [bool]($r -and -not $r.PSObject.Properties['IsHistory'])
 [void](Add-RowMenu -DataGrid $ui.GridDash -Items @(
     @{ Header = 'What happened'; Click = { Open-DashLog }; When = { param($r) [bool]($r -and $r.LogPath) } }
     @{ Header = 'Deploy history'; Click = { Show-DashDeployHistory }; When = { param($r) [bool]($r -and ($r.Serial -or $r.ComputerName)) }
-       ToolTip = 'Every deployment of this PC: date, result, template, image and time. The same window as Look up > Deploy history on the Computers tab.' }
+       ToolTip = 'Every deployment of this PC: date, result, template, image and time. The same window as Deploy history on the Computers tab.' }
     @{ Header = 'Open in Computers'; Click = { Show-DashPcOnComputers }; Data = $dashLive
        ToolTip = 'Opens this PC on the Computers tab, where you choose the template and reimage it.'
        When = { param($r, $live) [bool]((& $live $r) -and $r.ComputerName -and $r.State -ne 'Running') } }

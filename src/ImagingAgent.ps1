@@ -63,10 +63,9 @@ Write-Log "Agent starting: PowerShell $($PSVersionTable.PSVersion) as $([Securit
 # script could not see Invoke-LocalDiskBoot (a reimage job failed with "Invoke-LocalDiskBoot is not recognized").
 # DeployStatus.psm1 the same way, before ImagingAgent.psm1 (which then reuses it): Update-LocalDeployResult.
 # AppPack.psm1: the hourly retry of failed apps runs the same app pack code first boot runs.
-# PcHealth.psm1: the Health column (Get-PcHealth, Get-PatchLevel).
 # AnswerFile.psm1: Test-UsableSerial (the check-in refuses a serial many PCs share).
 # Each one stops the agent with its reason in the log (an antivirus blocking a module says so here).
-foreach ($m in 'JsonFile.psm1', 'AnswerFile.psm1', 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1', 'PcHealth.psm1') {
+foreach ($m in 'JsonFile.psm1', 'AnswerFile.psm1', 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1') {
     try { Import-Module ([IO.Path]::Combine($dir, $m)) -Force -ErrorAction Stop }
     catch { Write-Log "Could not load ${m}: $($_.Exception.Message). The agent stops."; exit 1 }
 }
@@ -164,7 +163,7 @@ function Send-CheckIn {
     # A problem building the record is logged (once) and tried again at the next check-in: the agent keeps running.
     $record = try { New-AgentCheckIn -Identity $identity -Network $net -Deploy $deploy -AgentId $state.agentId -AgentVersion $script:agentVersion -AgentCode $script:agentCode -KeyIds $script:keyIds -InstallId $installId -CheckInSeconds $every `
         -Account $script:account -AccountSid $script:accountSid -OU (Get-AgentComputerOU) -Os $(if ($os) { "$($os.Caption) $($os.Version)".Trim() }) -UserSignedIn "$($cs.UserName)" `
-        -BootTime $(if ($os) { $os.LastBootUpTime }) -FreeC $free -Result (Get-DeployResultLine) -Job $state.lastJob -UserFiles $script:userFiles -Health $script:health -Patch $script:patch -ErrorAction Stop
+        -BootTime $(if ($os) { $os.LastBootUpTime }) -FreeC $free -Result (Get-DeployResultLine) -Job $state.lastJob -UserFiles $script:userFiles -ErrorAction Stop
     } catch {
         $m = "Could not make the check-in: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
         if ($script:lastError -ne $m) { Write-Log $m }
@@ -280,21 +279,9 @@ function Invoke-SlowRound {
         $script:lastUserFiles = Get-Date
         try { $script:userFiles = Get-UserFilesSummary } catch { $script:userFiles = $null }
     }
-    # Disk wear, battery and the last Windows update, every 6 hours (they change slowly).
-    if (((Get-Date) - $script:lastHealth).TotalHours -ge 6) {
-        $script:lastHealth = Get-Date
-        try { $script:health = Get-PcHealth } catch { $script:health = $null }
-        try { $script:patch = Get-PatchLevel } catch { $script:patch = $null }
-        # The installed programs, for the Computers tab's Installed apps window (their own file: they don't change often).
-        try { Save-AgentPrograms -StatusFolder $statusFolder -Serial $identity.serial -ComputerName $env:COMPUTERNAME -Programs @(Get-InstalledPrograms) }
-        catch { Write-Log "Could not save the list of programs: $($_.Exception.Message)" }
-    }
 }
 $script:lastUserFiles = [datetime]::MinValue
 $script:userFiles = $null
-$script:lastHealth = [datetime]::MinValue
-$script:health = $null
-$script:patch = $null
 
 function Invoke-FailedAppsRetry {
     # The applications that failed at first boot (C:\ProgramData\ImagingTool\RetryApps): installed again an hour

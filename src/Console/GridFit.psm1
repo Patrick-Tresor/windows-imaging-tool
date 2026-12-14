@@ -120,7 +120,7 @@ function Set-DataGridFit {
             $style.Setters.Add([Windows.Setter]::new([Windows.Controls.TextBlock]::TextWrappingProperty, [Windows.TextWrapping]::NoWrap))
             $style.Setters.Add([Windows.Setter]::new([Windows.Controls.TextBlock]::TextTrimmingProperty, [Windows.TextTrimming]::CharacterEllipsis))
             $style.Setters.Add([Windows.Setter]::new([Windows.FrameworkElement]::VerticalAlignmentProperty, [Windows.VerticalAlignment]::Center))
-            # The whole text on hover, unless the column already shows its own tooltip (Agent, Health, Last updated).
+            # The whole text on hover, unless the column already shows its own tooltip (Agent, Last updated).
             if (-not (Test-StyleSetsProperty $base ([Windows.FrameworkElement]::ToolTipProperty))) {
                 $tip = [Windows.Data.Binding]::new('Text')
                 $tip.RelativeSource = [Windows.Data.RelativeSource]::new([Windows.Data.RelativeSourceMode]::Self)

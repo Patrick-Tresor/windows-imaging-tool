@@ -692,13 +692,6 @@
                       <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding AgentDetail}"/></Style>
                     </DataGridTextColumn.ElementStyle>
                   </DataGridTextColumn>
-                  <DataGridTextColumn Header="Health" Binding="{Binding Health}" Width="150">
-                    <DataGridTextColumn.ElementStyle>
-                      <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding HealthDetail}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-                        <Style.Triggers><DataTrigger Binding="{Binding HealthWarn}" Value="True"><Setter Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger></Style.Triggers>
-                      </Style>
-                    </DataGridTextColumn.ElementStyle>
-                  </DataGridTextColumn>
                   <DataGridTextColumn Header="Reimage" Binding="{Binding Reimage}" Width="*">
                     <DataGridTextColumn.ElementStyle>
                       <Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding Reimage}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style>

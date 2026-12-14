@@ -7,16 +7,10 @@ The PCs whose agent checks in, to reimage them over the network (see
 agents' check-ins on the share. A PC shows up once its agent has checked in: every PC deployed while a network
 share is set gets the agent; for an older PC, run `Install-Agent.cmd` from the share's `Agent` folder on it as
 administrator (see [The agent on imaged PCs](#the-agent-on-imaged-pcs)).
-Right-click PCs for **Reimage...**, **Cancel reimage**, **Look up** (**Deploy history**: every deployment of that PC with date, result, template, image and
-time; **Installed apps**), **Reinstall agent**,
+Right-click PCs for **Reimage...**, **Cancel reimage**, **Deploy history** (every deployment of that PC with date, result, template, image and
+time), **Reinstall agent**,
 **What happened** and **Clear the message**. Lookups open in a Details window whose text you can select, with
 **Copy all**. Right-click a column header to hide or show columns (remembered).
-**Installed apps** (double-click a PC, or right-click > **Look up**) lists every app installed on that
-PC with its version and publisher, a search box and **Copy list**: from the list its agent sends every 6 hours.
-A click with no PC selected does nothing (no pop-up). From the PC's agent, a **Health**
-column (point at it for the details; orange when it needs a look) names the worst problem: a disk Windows calls
-unhealthy or 80% worn, a battery under 60%, less than 10 GB free on C:, or **Updates behind** when the last
-Windows update installed is more than 45 days old.
 
 ### Reimage computers
 
@@ -27,7 +21,7 @@ on the ones you pick, with nobody at the PCs.
    **Search name or IP** box over it shows only the PCs whose name, IP address or any other column contains
    what you type. Each row shows the IP address its agent reported, the OU it is in (read by the agent on the PC),
    Windows version in short (**Win 11 Enterprise**; point at it for the full name and build), model, when its agent
-   last checked in, the agent and its health. The **Agent** column says
+   last checked in and the agent. The **Agent** column says
    the agent's version, for example **v1.35** (when it last checked in is in **Last seen**)
    (**updating** while the console sends it the new agent, **old** when it needs
    **Reinstall agent** once, or **off** after three missed check-ins plus a 30-second grace period).
@@ -93,9 +87,7 @@ the share, written as the computer account, like first boot's status.
 
 - **Check-in**: every 30 seconds by default it writes `Status\Agents\<serial>.json`: name,
   serial, IP addresses, model, image and template, deploy result, who is
-  signed in, free space on C:, and about every 6 hours the disk and battery health and the last Windows
-  update (the **Health** column), plus its installed programs in
-  `Status\Agents\Programs\<serial>.json` (for **Installed apps**). The Computers tab's **Agent** column says its
+  signed in and free space on C:. The Computers tab's **Agent** column says its
   version and **Last seen** when it last checked in (point at Agent for the details), and the IP column the agent's address. The Dashboard's **Last seen** column shows the same for each
   deployment, and a line above its list names the agents that have not checked
   in for over a day (up to two weeks): those PCs are off or their agent stopped.

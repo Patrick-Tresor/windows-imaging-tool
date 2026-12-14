@@ -118,15 +118,13 @@ The Latitude 5521 with Intel VMD was used previously. Each new candidate needs f
 | 5.3 | Driver Library: **Add a driver pack...**, From Dell, HP or Lenovo: type `Latitude 5521`, Search, Download; then One I already have, with a folder, then with a .cab | The pack downloads in its row; the import checks the model and source in one red line; both packs appear in the library |
 | 5.4 | Make the console window small on Media and Deploy Settings | **Erase and build...** (or **Update USB**) and **Save** stay visible at the top right; the rest scrolls |
 | 5.5 | Point at the (i) beside each page's title | The details show in a wrapped tooltip; no how-to line sits under the titles |
-| 5.6 | Computers tab with agents that checked in for 6 hours | **Health** shows the worst problem, or OK; on a PC whose last Windows update is over 45 days old it says "Updates behind" in orange; the tooltip has the disk, battery and last update |
-| 5.9 | Right-click a PC on the Computers tab: **Look up** > **Deploy history**; then on the Dashboard, right-click the same PC > **Deploy history** | Both open the same Details window, which lists every deployment of that PC, newest first; **Copy all** puts them on the clipboard |
+| 5.9 | Right-click a PC on the Computers tab: **Deploy history**; then on the Dashboard, right-click the same PC > **Deploy history** | Both open the same Details window, which lists every deployment of that PC, newest first; **Copy all** puts them on the clipboard |
 | 5.12 | Template Advanced page: **Add language packs** `en-US` with `LanguagePacks\en-US\*.cab` for the image's build; deploy | The deploy log lists each .cab added; Windows offers English in Settings > Language |
 | 5.14 | Computers tab: double-click a PC with an agent, type `Chrome` in Search, **Copy list** | The PC's apps with version and publisher, narrowed to Chrome; the copy pastes into Excel |
 | 5.17 | Media tab: plug in a stick built before, change an image, click **Check selected stick** | A Details window lists the image as older on the stick and offers to update it; after the update, Check says it matches |
 | 5.18 | Deploy a template to a PC whose disk is smaller than the image (or a VM with a 30 GB disk and a 28 GB image) | The wizard stops with "The disk is ... but this image needs at least ...", nothing erased; on a 4 GB PC the summary shows the memory warning only when it reports under 3.5 GB |
-| 5.20 | Fill a test PC's C: to under 10 GB free, wait 5 minutes | Its **Health** says "C: N GB free" in orange; the tooltip says how much is free |
 | 5.21 | Images tab with an image captured or updated more than 45 days ago | **Last updated** says "N days old: update it" in orange; after Update image... it is back to normal |
-| 5.22 | Computers tab: right-click a column header, untick **Health** and **IP**; close and reopen the console | Those columns stay hidden; ticking them brings them back; Name cannot be hidden |
+| 5.22 | Computers tab: right-click a column header, untick **IP address** and **Agent**; close and reopen the console | Those columns stay hidden; ticking them brings them back; Name cannot be hidden |
 | 5.23 | Computers tab: right-click with no PC selected, **Reimage...** | Nothing happens (no pop-up) |
 | 5.24 | Deploy Settings | Two cards: Content root and Network share and account (with wired sign-in); a click on a title opens or folds that card; Save stays at the top right |
 | 5.25 | WinPE wizard, first page | **Erase this PC...** is in red, set apart to the right of Command prompt and Copy logs, not touching Back |

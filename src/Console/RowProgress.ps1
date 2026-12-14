@@ -364,22 +364,14 @@ function Add-RowMenu {
 
 function Add-RowMenuItem {
     # One entry of an Add-RowMenu menu (see there for -Item). Item.Data goes to When, Text and Click as their last
-    # argument (no closures: they would not see the console's functions). Item.Items makes a submenu of those entries
-    # (Computers tab: Look up); -Parent is the menu item they go under.
-    param([Parameter(Mandatory)]$Menu, [Parameter(Mandatory)]$Item, $Parent)
-    # Not "$into = if (...) { ...Items }": an if statement unrolls a collection, so an empty menu gave $null and the
-    # console stopped at start ("Impossible d'appeler une methode dans une expression Null").
+    # argument (no closures: they would not see the console's functions).
+    param([Parameter(Mandatory)]$Menu, [Parameter(Mandatory)]$Item)
     $into = $Menu.Items
-    if ($Parent) { $into = $Parent.Items }
     if ($Item.Separator) { [void]$into.Add((New-Object Windows.Controls.Separator)); return }
     $m = New-Object Windows.Controls.MenuItem -Property @{ Header = $Item.Header }
     if ($Item.ToolTip) { $m.ToolTip = $Item.ToolTip; [Windows.Controls.ToolTipService]::SetShowOnDisabled($m, $true) }
     [void]$into.Add($m)
     [void]$Menu.Tag.Entries.Add(@{ MenuItem = $m; Header = $Item.Header; When = $Item.When; VisibleWhen = $Item.VisibleWhen; Text = $Item.Text; Data = $Item.Data })
-    if ($Item.Items) {
-        foreach ($c in @($Item.Items | Where-Object { $_ })) { Add-RowMenuItem -Menu $Menu -Item $c -Parent $m }
-        return
-    }
     $m.Tag = @{ DataGrid = $Menu.Tag.DataGrid; Click = $Item.Click; Data = $Item.Data }
     $m.Add_Click({ param($sender, $e) $e.Handled = $true; Invoke-Safely { & $sender.Tag.Click $sender.Tag.DataGrid $sender.Tag.Data } })
 }

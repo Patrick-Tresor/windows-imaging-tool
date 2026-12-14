@@ -119,9 +119,8 @@ Assert-Equal ($code -match 'Show-DriverImportDialog -Owner \$window') $true 'Imp
 
 # Second round (Patrick, 2026-12-01): grouped Computers menu, a column chooser, one Details window for lookups,
 # folding Deploy Settings sections, hints on the status line, Erase this PC set apart in red.
-Assert-Equal ($rowSrc -match 'if \(\$Item\.Items\)' -and $rowSrc -match 'Add-RowMenuItem -Menu \$Menu -Item \$c -Parent \$m') $true 'right-click menus can have submenus'
 Assert-Equal ($code -match "Header = 'On the PC'") $false 'computers: no On the PC jobs (removed 2026-12-14)'
-Assert-Equal ($code -match "Header = 'Look up'; Items = @\(") $true 'computers: lookups under Look up'
+Assert-Equal ($code -match "Header = 'Deploy history'; Click = \{ Show-ComputerDeployHistory \}") $true 'computers: Deploy history in the right-click menu'
 Assert-Equal ($rowSrc -match 'function Add-ColumnChooser' -and $rowSrc -match 'hiddenColumns') $true 'a column chooser keeps hidden columns in console.json'
 Assert-Equal ($code -match "Add-ColumnChooser -DataGrid \`$ui\.GridImages -Key 'imageList' -DefaultHidden 'Editions'") $true 'images: Editions starts hidden'
 # Short Images list headers (third cleanup, 2026-12-14): a header never wraps, so a long one held room for a 1-digit value.
@@ -166,9 +165,8 @@ Assert-Equal ($wizSrc -match "\bTroubleshooting\b" -and $wizSrc -match '\$mainte
 # No plain Visual Basic input box.
 Assert-Equal ($code -match 'Microsoft\.VisualBasic|InputBox\(') $false 'no Visual Basic input box in the console'
 
-# Installed apps: double-click a PC or right-click > Look up; no button of its own beside Search.
-Assert-Equal $byName.ContainsKey('BtnAdInstalledApps') $false 'Computers tab: no Installed apps button (double-click or Look up)'
-Assert-Equal ($code -match "Header = 'Installed apps'; Click = \{ Show-ComputerInstalledApps \}" -and $code -match 'GridComputers\.Add_MouseDoubleClick') $true 'Installed apps opens from Look up and by double-click'
+# Installed apps and the Health column were removed (2026-12-14).
+Assert-Equal ($code -match 'Show-ComputerInstalledApps|Format-PcHealth') $false 'Computers tab: no Installed apps window or Health column'
 
 # One Check / Update the stick button (Patrick, 2026-12-06): no banner; an old stick turns the button into the update.
 Assert-Equal ($byName.ContainsKey('BdrStickOld') -or $byName.ContainsKey('BtnStickOldUpdate')) $false 'no old-stick banner'

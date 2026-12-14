@@ -86,7 +86,7 @@ function Start-AgentInstall {
     $true
 }
 
-# Right-click a PC: Reimage, Cancel reimage, then Look up (history and installed apps), Reinstall agent, then What
+# Right-click a PC: Reimage, Cancel reimage, then Deploy history, Reinstall agent, then What
 # happened and Clear the message.
 # Right-click a column header: tick the columns to show (kept in console.json).
 # Key 'ad': the name console.json has kept the hidden columns under since the Active Directory list.
@@ -95,35 +95,15 @@ Add-RowJobMenu -DataGrid $ui.GridComputers -Grid 'computers' -Items @(
     @{ Header = 'Reimage...'; Click = { Start-ComputerReimage } }
     @{ Header = 'Cancel reimage'; Click = { Stop-ComputerReimage }; VisibleWhen = { param($grid) [bool](@($grid.SelectedItems | Where-Object ReimagePending).Count) } }
     @{ Separator = $true }
-    @{ Header = 'Look up'; Items = @(
-        @{ Header = 'Deploy history'; Click = { Show-ComputerDeployHistory }; ToolTip = 'Every deployment of this PC: date, result, template, image and time.' }
-        @{ Header = 'Installed apps'; Click = { Show-ComputerInstalledApps }; ToolTip = 'Every app installed on this PC, with a search box. Double-clicking the PC opens it too.' }
-    ) }
+    @{ Header = 'Deploy history'; Click = { Show-ComputerDeployHistory }; ToolTip = 'Every deployment of this PC: date, result, template, image and time.' }
     @{ Header = 'Reinstall agent'; Click = { Install-AgentOnSelected }
        ToolTip = 'Puts the agent on the selected PCs again over PowerShell remoting or file sharing (an agent that stopped checking in, or trusts another console key). A PC is listed here once its agent checks in: newly deployed PCs get it at deploy; for an older PC, run Install-Agent.cmd from the share''s Agent folder on it as administrator.' }
 )
-function Show-ComputerInstalledApps {
-    # Every app installed on the selected PC (InstalledApps.ps1), from the list its agent sends every 6 hours.
-    $row = $ui.GridComputers.SelectedItem
-    if (-not $row -or -not $row.Name) { return }
-    $folder = $(if (Test-ContentRoot $script:root) { Get-DashboardFolder })
-    Show-InstalledAppsDialog -Owner $window -ComputerName "$($row.Name)" -Serial "$($row.Serial)" -StatusFolder "$folder" `
-        -HasAgent:([bool]$row.HasAgent)
-}
-# Double-click a PC (or right-click > Look up > Installed apps): its installed apps.
-$ui.GridComputers.Add_MouseDoubleClick({
-    param($s, $e)
-    Invoke-Safely {
-        $hit = $e.OriginalSource -as [Windows.DependencyObject]
-        while ($hit -and -not ($hit -is [Windows.Controls.DataGridRow])) { $hit = [Windows.Media.VisualTreeHelper]::GetParent($hit) }
-        if ($hit) { Show-ComputerInstalledApps }
-    }
-})
 
 function Show-PcDeployHistory {
     param([string]$Serial, [string]$Name)
     # One deploy history window for a PC: every deployment on the Dashboard and in History,
-    # opened from the Computers tab (Look up > Deploy history) and from the Dashboard (right-click > Deploy history).
+    # opened from the Computers tab (right-click > Deploy history) and from the Dashboard (right-click > Deploy history).
     if (-not (Test-ContentRoot $script:root)) { return }
     $deployments = Get-ConsoleDeploymentRows
     $lines = @(Get-PcDeployHistory -Rows (@($deployments.Live) + @($deployments.History)) -Serial $Serial -ComputerName $Name)
