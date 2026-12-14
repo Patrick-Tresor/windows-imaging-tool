@@ -25,7 +25,7 @@ try {
     Assert-Equal ($plan.Missing -join ',') 'de-DE' 'plan: a language without files is reported'
 
     # The answer file keeps the list, and the stick gets each language's folder.
-    $a = Read-AnswerFile -Path (Join-Path $repo 'config/answer-files/Default.xml')
+    $a = Read-AnswerFile -Path (Join-Path $repo 'config/templates/Default.xml')
     $a | Add-Member -NotePropertyName LanguagePacks -NotePropertyValue @('fr-CA', 'de-DE') -Force
     [void][IO.Directory]::CreateDirectory((Join-Path $root 'Templates'))
     $xmlPath = Join-Path $root 'Templates/Lang.xml'

@@ -140,7 +140,7 @@ jobs:
           $files = @(
             'ImagingConsole.cmd', 'README.md', 'winpe/startnet.cmd',
             'src/Install-Agent.cmd', 'src/version.txt',
-            'src/Assets/logo.ico', 'src/Assets/logo.png', 'config/answer-files/Default.xml',
+            'src/Assets/logo.ico', 'src/Assets/logo.png', 'config/templates/Default.xml',
             'config/deploy-settings.json', 'config/driver-catalog.json', 'config/task-templates.json'
           )
           $files += @(git ls-tree -r --name-only HEAD -- src docs | Where-Object { $_ -match '^src/.*\.(ps1|psm1|xaml)$|^docs/.*\.md$' })

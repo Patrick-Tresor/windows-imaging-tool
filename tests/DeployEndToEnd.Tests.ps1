@@ -56,7 +56,7 @@ try {
     $settings.share.path = ''; $settings.share.user = ''
     $settings | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $root 'config\deploy-settings.json')
     Copy-Item (Join-Path $root 'config\deploy-settings.json') 'X:\Deploy\config\deploy-settings.json'
-    $xml = Get-Content -Raw (Join-Path $repo 'config\answer-files\Default.xml')
+    $xml = Get-Content -Raw (Join-Path $repo 'config\templates\Default.xml')
     $xml = $xml -replace '<file>Images\\Win11-Enterprise\.wim</file>', '<file>Images\E2E.wim</file>' `
                 -replace '<!-- <application order="1">Dell-Command-Update</application> -->', '<application order="1">E2E-App</application>' `
                 -replace '<reboot>true</reboot>', '<reboot>false</reboot>'

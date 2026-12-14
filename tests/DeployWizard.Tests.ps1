@@ -80,7 +80,7 @@ Assert-Equal (($choices | ForEach-Object { "$($_.Name)=$($_.Checked)" }) -join '
 Assert-Equal @(Get-AppChoices -Selected @() -Available @()).Count 0 'no applications gives no choices'
 
 # Summary.
-$answer = Read-AnswerFile -Path (Join-Path $repo 'config/answer-files/Default.xml')
+$answer = Read-AnswerFile -Path (Join-Path $repo 'config/templates/Default.xml')
 $plan = [pscustomobject]@{ ImagePath = 'D:\Images\Win11-Enterprise.wim'; DriverPack = $null }
 $lines = @(Get-DeploySummary -Answer $answer -Plan $plan -ComputerName 'LAB-01' -Disk $disk -Applications @())
 Assert-Equal $lines.Count 7 'summary has seven lines'

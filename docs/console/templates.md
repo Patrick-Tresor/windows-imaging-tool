@@ -20,7 +20,7 @@ rename looks for `AnswerFiles` on the share, so update it once.
 
 A template (`Templates\<name>.xml`) is one deployment profile (it used to be called an answer file). Edit it in
 the console; the format is documented in the commented
-[config/answer-files/Default.xml](../../config/answer-files/Default.xml). It sets:
+[config/templates/Default.xml](../../config/templates/Default.xml). It sets:
 
 - **mode**: `Interactive` (the deploy wizard opens on the PC) or `Unattended`
   (start after a 10 second countdown; a key pressed during it opens the wizard

@@ -43,7 +43,7 @@ function Initialize-ContentRoot {
     $templates = Get-TemplateFolder -Root $Path
     $sample = [IO.Path]::Combine($templates, 'Default.xml')
     if (-not @(Get-ChildItem -LiteralPath $templates -Filter *.xml).Count) {
-        Copy-Item (Join-ContentPath $script:RepoRoot 'config\answer-files\Default.xml') $sample
+        Copy-Item (Join-ContentPath $script:RepoRoot 'config\templates\Default.xml') $sample
     }
     Update-ContentTools -ContentRoot $Path
 }
@@ -415,7 +415,7 @@ function Get-AnswerFileRows {
 function Get-NewAnswer {
     # A fresh answer object for the editor: the repo sample's defaults, with password files named after it.
     param([Parameter(Mandatory)][string]$Name)
-    $a = Read-AnswerFile -Path (Join-ContentPath $script:RepoRoot 'config\answer-files\Default.xml') -SkipValidation
+    $a = Read-AnswerFile -Path (Join-ContentPath $script:RepoRoot 'config\templates\Default.xml') -SkipValidation
     $a.Name = $Name
     $a.Path = $null
     $a.JoinPasswordFile = "config\secrets\$Name-join.txt"

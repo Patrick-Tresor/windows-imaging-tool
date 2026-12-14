@@ -661,7 +661,7 @@ function Export-AnswerFile {
     $bl = if ($a.BitLocker) { $a.BitLocker } else { Read-BitLockerNode ([xml]'<deployment/>').DocumentElement }
     $text = @"
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Template. See config\answer-files\Default.xml in the repo for what each setting does. -->
+<!-- Template. See config\templates\Default.xml in the repo for what each setting does. -->
 <deployment version="1.0">
   <mode>$(& $x $a.Mode)</mode>
   <image>
