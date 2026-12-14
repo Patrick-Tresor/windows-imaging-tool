@@ -126,8 +126,8 @@ function Add-DeployLanguagePacks($Answer, [string]$Root) {
     }
 }
 
-function Write-DeployBootFiles($Hardware, $Answer, [string]$ComputerName) {
-    # 6. Boot files and the next start, then the marker that tells a second WinPE start this Windows never started.
+function Write-DeployBootFiles {
+    # 6. Boot files and the next start.
     Set-DeployStatus -Step 'Writing boot files' -Percent 88
     $bcdArgs = @('W:\Windows', '/s', 'S:', '/f', 'UEFI')
     $bcdExit = Invoke-Native -FilePath 'W:\Windows\System32\bcdboot.exe' -ArgumentList $bcdArgs -NoThrow
@@ -141,6 +141,4 @@ function Write-DeployBootFiles($Hardware, $Answer, [string]$ComputerName) {
     # and would start WinPE again. BootNext makes the restart start Windows; it never fails the deployment.
     $bootNext = Set-WindowsBootNext -SystemDrive 'S:'
     Write-DeployLog $bootNext.Message -Level $(if ($bootNext.Ok) { 'INFO' } else { 'WARN' })
-    Save-JsonFile -Path 'W:\Temp\deployed.json' -InputObject (New-DeployedMarker -Identity $Hardware -AnswerFile $answer.Name -ComputerName $ComputerName)
-    Protect-StagedItem -Path 'W:\Temp\deployed.json'
 }

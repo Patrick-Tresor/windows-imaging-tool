@@ -170,7 +170,7 @@ function Copy-FirstBootContent([string]$Root, $Answer, [string]$ComputerName, $D
     if ($LASTEXITCODE -ne 0) { throw 'Could not protect the first-boot staging directory.' }
     Set-Content -Path 'W:\Temp\firstboot-progress.json' -Value '{}' -Encoding ascii
     Set-Content -Path 'W:\Temp\firstboot.lock' -Value '' -Encoding ascii
-    foreach ($f in Get-FirstBootFileNames | Where-Object { $_ -ne 'deployed.json' }) { Protect-StagedItem -Path "W:\Temp\$f" }
+    foreach ($f in Get-FirstBootFileNames) { Protect-StagedItem -Path "W:\Temp\$f" }
     New-Item -ItemType Directory -Path 'W:\Windows\Setup\Scripts' -Force | Out-Null
     # Return to Windows Setup as soon as the task is requested. An interrupted installer must not interrupt Setup.
     @('@echo off', (Get-FirstBootTaskCommand -Run)) |

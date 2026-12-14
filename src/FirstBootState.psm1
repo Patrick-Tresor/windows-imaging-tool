@@ -12,7 +12,7 @@ $script:MaxRuns = 5   # the first run and 4 restarts; an installer that restarts
 # FirstBoot.ps1's cleanup, so a file added here is copied, locked and deleted alike.
 $script:FirstBootScripts = @('FirstBoot.ps1', 'FirstBootState.psm1', 'DeployStatus.psm1', 'PostDeployChecks.psm1',
     'AppPack.psm1', 'TaskPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1', 'JsonFile.psm1')
-$script:FirstBootDataFiles = @('firstboot.json', 'firstboot-progress.json', 'firstboot.lock', 'deployed.json')
+$script:FirstBootDataFiles = @('firstboot.json', 'firstboot-progress.json', 'firstboot.lock')
 
 function Get-FirstBootFileNames {
     # -Scripts: the code copied from src; otherwise that plus the files deploy writes (plan, progress, lock, marker).

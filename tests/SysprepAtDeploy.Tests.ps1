@@ -96,7 +96,7 @@ try {
 $deploy = Get-DeployImageCode
 $detect = $deploy.IndexOf('$sysprepOnPC = -not $imageState.Generalized')
 $hook = $deploy.IndexOf('Set-SysprepAtDeploy -UnattendXml $content.UnattendXml')
-$boot = $deploy.IndexOf('Write-DeployBootFiles -Hardware $hw')
+$boot = $deploy.IndexOf("`n    Write-DeployBootFiles")
 Assert-Equal ($detect -gt 0 -and $hook -gt $detect -and $boot -gt $hook) $true 'deploy: detect, then hook, then boot files'
 $bootFn = $deploy.Substring($deploy.IndexOf('function Write-DeployBootFiles'))
 Assert-Equal ($bootFn.Contains("Invoke-Native -FilePath 'W:\Windows\System32\bcdboot.exe'")) $true 'deploy: the boot files step runs bcdboot'

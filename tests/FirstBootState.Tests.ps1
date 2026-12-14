@@ -79,14 +79,13 @@ $deploy = Get-DeployImageCode
 $lockApps = $deploy.IndexOf("Protect-StagedItem -Path `$f -Folder")
 Assert-Equal ($lockApps -gt 0 -and $lockApps -lt $deploy.IndexOf("Copy-Item -Path `$appSource -Destination 'W:\Temp\Apps\'")) $true 'Apps and Tasks are locked before anything is copied in'
 $staged = @(Get-FirstBootFileNames)
-foreach ($f in 'FirstBoot.ps1', 'FirstBootState.psm1', 'AppPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1', 'JsonFile.psm1', 'firstboot.json', 'firstboot-progress.json', 'firstboot.lock', 'deployed.json') {
+foreach ($f in 'FirstBoot.ps1', 'FirstBootState.psm1', 'AppPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1', 'JsonFile.psm1', 'firstboot.json', 'firstboot-progress.json', 'firstboot.lock') {
     Assert-Equal ($staged -contains $f) $true "the first boot file list has $f"
 }
 Assert-Equal (@(Get-FirstBootFileNames -Scripts | Where-Object { $_ -notmatch '\.ps1$|\.psm1$' }).Count) 0 '-Scripts lists only code'
 foreach ($f in Get-FirstBootFileNames -Scripts) { Assert-Equal (Test-Path (Join-Path $repo "src/$f")) $true "staged script $f is in src" }
 Assert-Equal ($deploy.Contains("Copy-Item (Get-FirstBootFileNames -Scripts | ForEach-Object")) $true 'deploy copies the listed scripts'
 Assert-Equal ($deploy.Contains('foreach ($f in Get-FirstBootFileNames')) $true 'deploy locks the listed files'
-Assert-Equal ($deploy.Contains("Protect-StagedItem -Path 'W:\Temp\deployed.json'")) $true 'deploy locks deployed.json'
 
 # FirstBoot.ps1: the startup task stays until first boot has finished, and the PIN file goes at the end.
 $fb = [IO.File]::ReadAllText((Join-Path $repo 'src/FirstBoot.ps1'))

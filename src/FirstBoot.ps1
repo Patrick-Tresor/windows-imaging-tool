@@ -113,8 +113,6 @@ if ((Get-ItemProperty -Path $noticeKey -Name legalnoticecaption -ErrorAction Sil
     Set-ItemProperty -Path $noticeKey -Name legalnoticetext -Value '' -ErrorAction SilentlyContinue
     Write-Log 'Removed the sysprep failure notice from the logon screen: sysprep finished after all.'
 }
-# Windows has started, so WinPE may wipe this disk again on a later Unattended deploy (see Find-UnstartedDeployment).
-Remove-Item (Join-Path $deployDir 'deployed.json') -Force -ErrorAction SilentlyContinue
 
 $reporting = $false
 if ($plan.PSObject.Properties['status'] -and $plan.status.folder) {

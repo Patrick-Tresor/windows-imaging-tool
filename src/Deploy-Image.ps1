@@ -138,18 +138,6 @@ try {
     # -NoPrompt and Unattended answer files start without the wizard. A key pressed during
     # the countdown opens the wizard instead, so the operator can change anything.
     $deployPlan = $null; $confirmed = $false; $wizardNotice = $null; $waitStep = 'Waiting for the operator'
-    # A Windows deployed here that never started means the PC came back to WinPE after the restart, usually because
-    # the USB stick is still first in the boot order. Ask instead of counting down, or it would be wiped again.
-    # Only a safety check: if it fails, log it and carry on, so it can never stop a deploy.
-    $unstarted = $null
-    if (-not $NoPrompt -and -not $job) {
-        try { $unstarted = Find-UnstartedDeployment -Serial "$($hw.Serial)" -ExcludeRoots @($root) }
-        catch { Write-DeployLog "Could not check this PC's disks for an earlier deployment: $($_.Exception.Message)" -Level WARN }
-    }
-    if ($unstarted) {
-        Write-DeployLog ("Windows was deployed to this PC at {0} ({1}) and has not started yet: no countdown. Remove the USB stick and restart to start Windows." -f $unstarted.deployed, $unstarted.path) -Level WARN
-        $wizardNotice = 'Windows is already installed here but has not started. Remove the USB stick and restart, or deploy again.'
-    }
     if ($AnswerFile) {
         $answer = & $readAnswer $AnswerFile
         # Passwords are typed only on the wizard's Passwords page: an Unattended answer file that needs one opens the
@@ -160,7 +148,7 @@ try {
             if (-not $wizardNotice) { $wizardNotice = 'Some passwords are not on this USB stick: type them on the Passwords page.' }
         }
         if ($NoPrompt) { $confirmed = $true }
-        elseif (($answer.Mode -eq 'Unattended' -and -not $unstarted -and -not $needsPasswords) -or $job) {
+        elseif (($answer.Mode -eq 'Unattended' -and -not $needsPasswords) -or $job) {
             $deployPlan = & $preparePlan $answer
             if (@($deployPlan.SameLookingDisks).Count) {
                 # Disks that can't be told apart: no countdown, the operator picks the disk in the wizard.
@@ -232,7 +220,7 @@ try {
     # 6. POSTIMAGE tasks, then boot files.
     Set-DeployStatus -Step 'Running post-image tasks' -Percent 86
     Invoke-Phase -Phase 'POSTIMAGE' -Tasks $content.Tasks -Root $root
-    Write-DeployBootFiles -Hardware $hw -Answer $answer -ComputerName $ComputerName
+    Write-DeployBootFiles
 
     Write-DeployLog 'Deployment finished'
     $status = 'OK'

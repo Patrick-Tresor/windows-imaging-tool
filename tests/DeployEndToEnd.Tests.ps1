@@ -150,7 +150,7 @@ function Set-WindowsBootNext { param([string]$SystemDrive) Add-E2ECall "bootnext
     Assert-Equal (@($fb.applications | ForEach-Object name) -join ',') 'E2E-App' 'first boot installs the answer file''s application'
     Assert-Equal $fb.deploy.driversAdded 1 'first boot plan knows how many drivers were added'
     Assert-Equal $fb.deploy.computerName 'E2E-PC01' 'first boot plan has the computer name'
-    foreach ($f in 'FirstBoot.ps1', 'DeployStatus.psm1', 'PostDeployChecks.psm1', 'AppPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1', 'FirstBootState.psm1', 'JsonFile.psm1', '.firstboot-state', 'Apps\E2E-App\app.json', 'deployed.json') {
+    foreach ($f in 'FirstBoot.ps1', 'DeployStatus.psm1', 'PostDeployChecks.psm1', 'AppPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1', 'FirstBootState.psm1', 'JsonFile.psm1', '.firstboot-state', 'Apps\E2E-App\app.json') {
         Assert-Equal (Test-Path (Join-Path 'W:\Temp' $f)) $true "staged: C:\Temp\$f"
     }
     $setupComplete = @(Get-Content -LiteralPath 'W:\Windows\Setup\Scripts\SetupComplete.cmd')
