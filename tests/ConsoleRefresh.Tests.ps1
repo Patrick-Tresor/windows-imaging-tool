@@ -43,6 +43,7 @@ try {
     $data = Invoke-TestQuery $next
     & $next.Done @{ Output=@($data) } $next.Context
     Assert-Equal $script:displayed 'Succeeded' 'the new snapshot and settings reach the dashboard'
+    Assert-Equal $data.Live[0].Tone 'Success' 'the worker prepares the Home and Dashboard badge'
     Start-ConsoleAgentRefresh
     $snapshot = Invoke-TestQuery $script:pendingAgentRefresh
     Assert-Equal $snapshot.Rows.Count 0 'the agent worker reads the same empty fixture'
@@ -50,4 +51,18 @@ try {
 } finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 }
+Import-Module (Join-Path $srcDir 'Console/ConsoleData.psm1') -DisableNameChecking
+$rows = @(
+    [pscustomobject]@{ State='Running'; Percent=12; Result='Still deploying' }
+    [pscustomobject]@{ State='Stalled'; Step='Installing'; Percent=53; Result='Still deploying' }
+    [pscustomobject]@{ State='Not ready'; Result='Not ready: VPN failed'; ResultText='VPN failed with exit code 1'; IpAddress='10.0.0.5' }
+    [pscustomobject]@{ State='Failed'; IsHistory=$true; Step='Removed from the Dashboard'; Percent=100 }
+)
+Set-DashboardRowDisplay -Rows $rows
+Assert-Equal ($rows.StatusText -join '|') 'Running|Stalled: Installing|Not ready: VPN failed|Failed' 'status has a fallback and keeps the full verdict'
+Assert-Equal $rows[0].StatusTip 'Running (12%)' 'no stray punctuation for a missing step'
+Assert-Equal $rows[1].StatusTip 'Stalled: Installing (53%)' 'stalled status keeps the step and progress'
+Assert-Equal $rows[2].StatusTip 'VPN failed with exit code 1' 'finished status keeps the diagnostic tooltip'
+Assert-Equal $rows[2].ReportedIpAddress '10.0.0.5' 'an agent refresh can restore the deployment address'
+Assert-Equal $rows[3].Tone 'Error' 'history rows share live status colors'
 Complete-Tests
