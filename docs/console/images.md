@@ -59,6 +59,8 @@ capture while updates are installing), and sysprep shuts the VM down. Then the t
 `src\Capture-VMImage.ps1 -DiskPath <disk file>` on the admin PC. VHD and VHDX files are
 mounted directly. A VMDK is first converted to a temporary VHD of the whole disk with qemu-img,
 so the admin PC needs free space for it. Other disk formats (VDI, qcow2, raw) are refused.
+Only one check or capture can use the mount folder at a time. Reuse requires a matching
+source chain and a nonempty temporary VHD with the recorded path, size and modification time.
 For a VMware disk with snapshots, select the disk descriptor. The tool looks for a single
 active disk named by a readable `.vmx` in the same directory on the selected branch. If
 none matches, the branch must have a single end point. For ambiguous branches, select
@@ -138,7 +140,8 @@ For Windows 11 24H2, 25H2 and 26H2, include KB5043080 alongside the target updat
 required. The job stages the bundle in a private directory and passes only the target
 cumulative update to DISM, which can read the checkpoint there. The catalog identifies
 the target by KB and bundle membership. Duplicate copies, a lone checkpoint and ambiguous
-manual targets stop the job.
+manual targets stop the job. If some editions install the update and others report it as
+inapplicable, the tool keeps the bundle and its checkpoints for an offline retry.
 
 Follow copy, per-edition servicing, export and save progress on the Images tab. For an
 `.esd`, the job first exports all editions to a temporary WIM and shows compression
@@ -148,8 +151,8 @@ choose **Clear the message** to dismiss it.
 
 Before replacing the original, the job compares the SHA-256 of the local output with the copy
 in the destination folder. The saved image keeps its name so templates continue to work. The previous version
-goes to `Images\Previous`. Only after the replacement is saved does the job remove installed
-packages and their associated checkpoints from the update folder or its build cache.
+goes to `Images\Previous`. After saving the replacement, the job removes a package and
+its checkpoints only if every selected edition recorded a successful installation.
 Unrelated files, packages that did not apply and files outside those folders stay in place.
 When nothing applies the job records the attempt, leaves the image untouched and creates
 no backup. A failure before publication preserves the original and the package files.

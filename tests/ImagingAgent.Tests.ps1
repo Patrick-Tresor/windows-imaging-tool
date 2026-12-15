@@ -30,6 +30,22 @@ try {
     # A PC's check-in.
     $now = [datetime]::new(2026, 11, 23, 15, 0, 0, [DateTimeKind]::Local)
     $identity = [pscustomobject]@{ serial = 'abc123'; uuid = '4C4C4544-0001'; maker = 'Dell Inc.'; model = 'Latitude 5521'; firmware = 'UEFI' }
+    $timing = @{ QueuedAt = $now; IdleMinutes = 10; TimeoutMinutes = 20 }
+    Assert-Equal (Test-AgentCopyTimeout @timing -ReceivedAt $now -Now $now.AddMinutes(11)) $true 'repeated stale Running status expires'
+    Assert-Equal (Test-AgentCopyTimeout @timing -ReceivedAt $now.AddMinutes(9) -Now $now.AddMinutes(11)) $false 'a recent update keeps copying alive'
+    Assert-Equal (Test-AgentCopyTimeout @timing -ReceivedAt $now.AddMinutes(19) -Now $now.AddMinutes(21)) $true 'the copy deadline bounds even a live agent'
+    $clocks = Join-Path $status 'clock-test'
+    foreach ($id in 'OLD11', 'NEW11') {
+        $time = if ($id -eq 'OLD11') { $now.AddMinutes(7) } else { $now }
+        $pc = New-AgentCheckIn -Identity ([pscustomobject]@{serial=$id; uuid=$id}) -AgentId $id -ComputerName 'DUPLICATE' -Now $time
+        Save-AgentCheckIn -StatusFolder $clocks -Record $pc
+        $received = if ($id -eq 'OLD11') { $now.AddHours(-1) } else { $now }
+        [IO.File]::SetLastWriteTime((Join-Path $clocks "Agents/$id.json"), $received)
+    }
+    $current = @(Get-AgentCheckIns -StatusFolder $clocks -Now $now)[0]
+    Assert-Equal "$($current.serial)|$($current.AmbiguousName)" 'NEW11|False' 'a fast clock cannot hide a replacement PC'
+    [IO.File]::SetLastWriteTime((Join-Path $clocks 'Agents/OLD11.json'), $now.AddSeconds(-1))
+    Assert-Equal (@(Get-AgentCheckIns -StatusFolder $clocks -Now $now)[0].AmbiguousName) $true 'two live agents sharing a name block reimaging'
     $record = New-AgentCheckIn -Identity $identity -Network ([pscustomobject]@{ ipAddresses = @('10.1.2.34', '192.168.56.1'); macAddress = 'AA-BB' }) `
         -Deploy ([pscustomobject]@{ answerFile = 'Staff-W11'; image = 'Win11.wim'; toolVersion = 'abc1234'; deployedAt = '2026-11-20T10:00:00' }) `
         -AgentId 'agent-1' -ComputerName 'pc01' -Account 'CORP\PC01$' -AccountSid 'S-1-5-21-1-2-3-1104' -FreeC 50GB -Result 'Result: Ready' -CheckInSeconds 120 -Now $now
@@ -359,6 +375,19 @@ try {
     Assert-Equal "$($saved.state)|$(@($saved.warnings).Count)" 'Succeeded|0' 'the Dashboard row is Ready again'
     Assert-Equal ((Get-Content -Raw $txt3) -like 'GWHZLG3 (Dell Inc. Latitude 5521) - Ready*') $true 'DeployResult.txt says Ready'
     Assert-Equal @(Sync-AgentDeployChecks @re -Run $fixed).Count 0 'everything passes: not run again'
+    $incomplete = [pscustomobject]@{ name = 'Deployment verification'; result = 'Failed'; detail = 'Incomplete' }
+    Assert-Equal (Get-DeployResultSummary -Deploy $dep2 -Checks @($incomplete)).Result 'NotReady' 'failed verification alone prevents Ready'
+    $saved.checks = @($incomplete)
+    $saved | Add-Member -NotePropertyName driverPack -NotePropertyValue $dep2.driverPack -Force
+    $saved | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $status 'GWHZLG3.json')
+    $dashboard = { Get-DeploymentStatus -Folder $status -Now $now | Where-Object Serial -eq 'GWHZLG3' }
+    Assert-Equal (& $dashboard).ResultState 'NotReady' 'incomplete verification with a driver pack blocks Ready on the Dashboard'
+    Save-LocalDeployResult -Checks @($incomplete) -Path (Join-Path $tool3 'deploy-result.json')
+    Assert-Equal @(Sync-AgentDeployChecks @re -Run ([pscustomobject]@{ Results = @() })).Count 0 'empty retry cannot clear incomplete verification'
+    $changed = @(Sync-AgentDeployChecks @re -Run $fixed)
+    Assert-Equal ($changed | Where-Object name -eq 'Deployment verification').result 'Passed' 'a completed retry resolves verification'
+    Assert-Equal (& $dashboard).ResultState 'Ready' 'a successful verification retry also updates the Dashboard'
+    Assert-Equal ((Get-Content -Raw $txt3) -like 'GWHZLG3 (Dell Inc. Latitude 5521) - Ready*') $true 'verified result is Ready again'
     $agentScript = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/ImagingAgent.ps1')
     Assert-Equal ($agentScript -match '(?s)nextRecheck = \(Get-Date\)\.AddHours\(24\).{0,80}Sync-AgentDeployChecks') $true 'the agent runs them once a day'
 

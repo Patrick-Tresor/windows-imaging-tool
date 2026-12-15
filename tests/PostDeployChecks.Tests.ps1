@@ -34,7 +34,7 @@ $good = [pscustomobject]@{
     InstalledPrograms = @('Google Chrome', 'Zoom Workplace')
     BitLocker = [pscustomobject]@{ VolumeStatus = 'FullyEncrypted'; ProtectionStatus = 'On'; EncryptionPercentage = 100; Protectors = @('Tpm', 'RecoveryPassword') }
 }
-$appRuns = @([pscustomobject]@{ name = 'Chrome'; exitCode = 0; ok = $true }, [pscustomobject]@{ name = 'Zoom'; exitCode = 3010; ok = $true })
+$appRuns = @([pscustomobject]@{ name = 'Chrome'; exitCode = 0; ok = $true }, [pscustomobject]@{ name = 'Zoom'; exitCode = 0; ok = $true })
 $r = Invoke-PostDeployCheck -Plan $plan -Facts $good -AppResults $appRuns
 Assert-Equal (($r | ForEach-Object { "$($_.name)=$($_.result)" }) -join ';') 'Computer name=Passed;Domain join=Passed;Device drivers=Passed;App: Chrome=Passed;App: Zoom=Passed;BitLocker=Passed' 'healthy PC passes every check (name cut to 15, disabled device ignored)'
 $sum = Get-PostDeployCheckSummary -Results $r
@@ -96,6 +96,8 @@ Assert-Equal (($r | Where-Object name -eq 'Domain join').detail) 'Not joined to 
 $joined = $good.PSObject.Copy(); $joined.Domain = 'CORP'; $joined.SecureChannel = $false
 $r = Invoke-PostDeployCheck -Plan $plan -Facts $joined -AppResults $appRuns
 Assert-Equal (Get-Result $r 'Domain join') 'Warning' 'joined (NetBIOS name matches) but no DC answered is a warning'
+$joined.Domain = 'corp.different.example'
+Assert-Equal (Get-Result (Invoke-PostDeployCheck -Plan $plan -Facts $joined) 'Domain join') 'Failed' 'two DNS names must match beyond their first label'
 $enc = $good.PSObject.Copy(); $enc.BitLocker = [pscustomobject]@{ VolumeStatus = 'EncryptionInProgress'; ProtectionStatus = 'Off'; EncryptionPercentage = 40; Protectors = @('Tpm') }
 $req = $plan.PSObject.Copy(); $req.bitLocker = 'Required'
 $r = Invoke-PostDeployCheck -Plan $req -Facts $enc -AppResults $appRuns
@@ -104,11 +106,30 @@ $enc.BitLocker = $null
 Assert-Equal (Get-Result (Invoke-PostDeployCheck -Plan $req -Facts $enc -AppResults $appRuns) 'BitLocker') 'Failed' 'required BitLocker with no status fails'
 $wg = [pscustomobject]@{ membership = 'Workgroup'; workgroup = 'LAB'; deviceErrors = 'Off'; applications = @() }
 Assert-Equal (Get-Result (Invoke-PostDeployCheck -Plan $wg -Facts $good) 'Workgroup') 'Failed' 'a workgroup PC that joined a domain fails'
+$local = $good.PSObject.Copy(); $local.PartOfDomain = $false; $local.Domain = 'lab'
+Assert-Equal (Get-Result (Invoke-PostDeployCheck -Plan $wg -Facts $local) 'Workgroup') 'Passed' 'expected workgroup is case insensitive'
+$local.Domain = 'STAFF'
+Assert-Equal (Get-Result (Invoke-PostDeployCheck -Plan $wg -Facts $local) 'Workgroup') 'Failed' 'wrong workgroup'
+$local.PartOfDomain = $null; $local.Domain = 'LAB'
+Assert-Equal (Get-Result (Invoke-PostDeployCheck -Plan $wg -Facts $local) 'Workgroup') 'Failed' 'unknown membership cannot pass'
 Assert-Equal (Get-PostDeployCheckSummary -Results @()).Result 'None' 'no checks, no result'
 
 # Dashboard: results on the status record, and a re-run that passes clears the warning
 $root = Join-Path ([IO.Path]::GetTempPath()) ("checks-test-" + [guid]::NewGuid())
 try {
+    Import-Module (Join-Path $repo 'src/AppPack.psm1') -Force
+    $file = Join-Path $root 'example.exe'
+    $app = ConvertTo-AppDefinition -Name 'Example' -Json @{ command = 'setup'; detection = @{ match = 'all'; rules = @(@{ type = 'file'; target = $file }) } }
+    $restartPlan = New-PostDeployCheckPlan -Answer $answer -AppDefinitions @($app) | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+    $restart = [pscustomobject]@{ name = 'Example'; ok = $true; exitCode = 3010; rebootNeeded = $true }
+    $retry = ConvertTo-AppInstallOutcome -Name 'Example' -Result ([pscustomobject]@{ Status = 'Installed'; ExitCode = 3010; RebootNeeded = $true; Message = 'restart required' })
+    Assert-Equal (ConvertTo-AppChecks -Results @($retry)).result 'Warning' 'a retry with a restart code also waits for verification'
+    $noRules = New-PostDeployCheckPlan -Answer $answer -AppDefinitions @([pscustomobject]@{ name = 'Example' })
+    Assert-Equal (Get-Result (Invoke-PostDeployCheck -Plan $noRules -Facts $good -AppResults @($restart)) 'App: Example') 'Warning' 'restart with no detection rule remains unverified'
+    $params = @{ Plan = $restartPlan; Facts = $good; AppResults = @($restart) }
+    Assert-Equal (Get-Result (Invoke-PostDeployCheck @params) 'App: Example') 'Warning' 'restart code without detection is pending'
+    New-Item -Path $file -ItemType File -Force | Out-Null
+    Assert-Equal (Get-Result (Invoke-PostDeployCheck @params) 'App: Example') 'Passed' 'recheck after restart detects the installed file'
     $folder = Join-Path $root 'Status'
     $hw = [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5440'; Serial = 'ABC123' }
     $null = Start-DeployStatus -Folder $folder -Identity $hw -LogPath @()

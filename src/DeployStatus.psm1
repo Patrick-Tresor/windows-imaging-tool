@@ -495,7 +495,7 @@ function Get-DeployResultSummary {
         }
         & $add $kind[0] $(if (@($bad | Where-Object result -eq 'Failed')) { 'Failed' } elseif ($bad) { 'Warning' } else { 'OK' }) $text
     }
-    foreach ($name in 'Computer name', 'Domain join', 'Workgroup', 'BitLocker', 'First boot') {
+    foreach ($name in 'Computer name', 'Domain join', 'Workgroup', 'BitLocker', 'First boot', 'Deployment verification') {
         $c = @($Checks | Where-Object name -eq $name) | Select-Object -First 1
         if ($c) { & $add $name (& $fromCheck $c.result) $c.detail }
     }
@@ -550,7 +550,7 @@ function ConvertTo-AppChecks {
     @(foreach ($x in @($Results | Where-Object { $_ })) {
         [pscustomobject]@{
             name   = "App: $($x.name)"
-            result = $(if ($x.ok) { 'Passed' } else { 'Failed' })
+            result = $(if (-not $x.ok) { 'Failed' } elseif ($x.PSObject.Properties['rebootNeeded'] -and $x.rebootNeeded) { 'Warning' } else { 'Passed' })
             detail = $(if ($x.ok) { "Installed by $By $($Now.ToString('yyyy-MM-dd HH:mm'))$(if ($x.message) { ": $($x.message)" })" } else { "$($x.status): $($x.message)" })
         }
     })
@@ -671,7 +671,7 @@ function Update-LocalDeployResult {
     if ($data -and @($AppResults | Where-Object { $_ })) {
         $runs = [Collections.Generic.List[object]]::new()
         foreach ($a in @(if ($data.PSObject.Properties['appResults']) { @($data.appResults) })) { if ($a -and @($AppResults | Where-Object { $_ -and "$($_.name)" -eq "$($a.name)" }).Count -eq 0) { $runs.Add($a) } }
-        foreach ($a in @($AppResults | Where-Object { $_ })) { $runs.Add([pscustomobject]@{ name = "$($a.name)"; status = "$($a.status)"; ok = [bool]$a.ok; exitCode = $null; message = "$($a.message)" }) }
+        foreach ($a in @($AppResults | Where-Object { $_ })) { $runs.Add($a) }
         $fields.appResults = $runs.ToArray()
     }
     if ($data) {

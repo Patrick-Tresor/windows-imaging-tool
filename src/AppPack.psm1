@@ -968,7 +968,9 @@ function Invoke-AppInstall {
         if ($reboot) { return & $out 'Installed' $code $true "exit $code (restart needed); not detected yet: $(($after.Details | ForEach-Object Detail) -join '; ')" }
         return & $out 'Failed' $code $false "exit $code but not detected: $(($after.Details | ForEach-Object Detail) -join '; ')"
     }
-    & $out 'Installed' $code $reboot "exit $code$(if ($reboot) { ' (restart needed)' })$(if (-not $after.HasRules) { ', no detection rule to check' })"
+    $outcome = & $out 'Installed' $code $reboot "exit $code$(if ($reboot) { ' (restart needed)' })$(if (-not $after.HasRules) { ', no detection rule to check' })"
+    if ($reboot -and $after.Detected) { $outcome | Add-Member -NotePropertyName detected -NotePropertyValue $true }
+    $outcome
 }
 
 #endregion
@@ -978,9 +980,10 @@ function Invoke-AppInstall {
 function ConvertTo-AppInstallOutcome {
     param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)]$Result, [switch]$IncludeExitDetails)
     $record = [ordered]@{ name = $Name; ok = $Result.Status -in 'Installed', 'AlreadyInstalled'; status = "$($Result.Status)"; message = "$($Result.Message)" }
-    if ($IncludeExitDetails) {
+    if ($IncludeExitDetails -or $Result.RebootNeeded) {
         $record.exitCode = $Result.ExitCode
         $record.rebootNeeded = $Result.RebootNeeded
+        if ($Result.PSObject.Properties['detected']) { $record.detected = $Result.detected }
     }
     [pscustomobject]$record
 }
@@ -1002,6 +1005,7 @@ function Invoke-AppReinstall {
             Invoke-AppInstall -Definition $app -AppFolder ([IO.Path]::Combine($AppRoot, $name)) -LogPath ([IO.Path]::Combine($LogFolder, "App-$name.log")) -Log $Log
         } catch { [pscustomobject]@{ Status = 'Failed'; ExitCode = $null; RebootNeeded = $false; Message = $_.Exception.Message } }
         $result = ConvertTo-AppInstallOutcome -Name $name -Result $r
+        if ($r.RebootNeeded) { $result | Add-Member -NotePropertyName detection -NotePropertyValue $app.detection }
         & $Log "  $name $(if ($result.ok) { 'OK' } else { 'FAILED' }) ($($result.status)): $($result.message)"
         $result
     }

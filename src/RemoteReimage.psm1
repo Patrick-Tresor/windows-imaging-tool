@@ -110,7 +110,12 @@ function Receive-ReimageJob {
     if (-not [IO.File]::Exists($path)) { return $null }
     $job = [IO.File]::ReadAllText($path) | ConvertFrom-Json
     if (Test-JobExpired -Job $job -Now $Now.AddHours(-$ClockSkewHours)) { & $OnNote "A reimage job for this PC expired at $($job.expiresAt); not used."; return $null }
-    if ($job.uuid -and $Uuid -and $job.uuid.Trim() -ne $Uuid.Trim()) {
+    # The filename is lossy. Match the original serial and require any identity supplied by the console.
+    if ("$($job.serial)".Trim() -ne $Serial.Trim()) {
+        & $OnNote 'The queued reimage belongs to a different serial. It stays queued.'
+        return $null
+    }
+    if ($job.uuid -and (-not $Uuid.Trim() -or $job.uuid.Trim() -ne $Uuid.Trim())) {
         & $OnNote "A reimage job for serial $Serial is for another PC (UUID $($job.uuid), this PC has $Uuid); not used."
         return $null
     }

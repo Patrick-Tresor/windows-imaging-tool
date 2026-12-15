@@ -28,7 +28,11 @@ function New-PostDeployCheckPlan {
         deviceErrors  = 'Report'
         ignoreDevices = @(& $get 'ignoreDevices' @())
         applications  = @($AppDefinitions | ForEach-Object {
-            [pscustomobject]@{ name = $_.name; detect = if ($_.PSObject.Properties['detect']) { $_.detect } else { $null } }
+            [pscustomobject]@{
+                name = $_.name
+                detect = if ($_.PSObject.Properties['detect']) { $_.detect } else { $null }
+                detection = if ($_.PSObject.Properties['detection']) { $_.detection } else { $null }
+            }
         })
     }
 }
@@ -46,7 +50,7 @@ function Get-PostDeployFacts {
     try {
         $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
         $facts.ComputerName = $cs.Name
-        $facts.PartOfDomain = [bool]$cs.PartOfDomain
+        if ($null -ne $cs.PartOfDomain) { $facts.PartOfDomain = [bool]$cs.PartOfDomain }
         $facts.Domain = $cs.Domain       # the domain's DNS name when joined, the workgroup name otherwise
     } catch { }
     if ($facts.PartOfDomain) {
@@ -145,7 +149,13 @@ function Invoke-PostDeployCheck {
 
     # Domain or workgroup membership.
     if ($Plan.membership -eq 'Domain') {
-        $short = { param($d) "$d".Split('.')[0] }
+        $actual = "$($Facts.Domain)".Trim().TrimEnd('.')
+        $expected = "$($Plan.domain)".Trim().TrimEnd('.')
+        # NetBIOS names can match a DNS label, but two DNS names must match in full.
+        if (-not ($actual.Contains('.') -and $expected.Contains('.'))) {
+            $actual = $actual.Split('.')[0]
+            $expected = $expected.Split('.')[0]
+        }
         if ($null -eq $Facts.PartOfDomain) { & $add 'Domain join' 'Failed' 'Could not read domain membership' }
         elseif (-not $Facts.PartOfDomain) {
             $why = if ($Facts.PSObject.Properties['JoinError'] -and $Facts.JoinError) {
@@ -154,13 +164,19 @@ function Invoke-PostDeployCheck {
             } else { " (in workgroup $($Facts.Domain))" }
             & $add 'Domain join' 'Failed' "Not joined to $($Plan.domain)$why; see C:\Windows\Debug\NetSetup.log"
         }
-        elseif ($Facts.Domain -ine $Plan.domain -and (& $short $Facts.Domain) -ine (& $short $Plan.domain)) {
+        elseif (-not $actual -or $actual -ine $expected) {
             & $add 'Domain join' 'Failed' "Joined to $($Facts.Domain), expected $($Plan.domain)"
         }
         elseif ($Facts.SecureChannel -eq $false) { & $add 'Domain join' 'Warning' "Joined to $($Facts.Domain), but no domain controller answered (secure channel test failed)" }
         else { & $add 'Domain join' 'Passed' "Joined to $($Facts.Domain)" }
     } elseif ($Plan.membership) {
-        if ($Facts.PartOfDomain) { & $add 'Workgroup' 'Failed' "Joined to domain $($Facts.Domain), expected workgroup $($Plan.workgroup)" }
+        if ($null -eq $Facts.PartOfDomain -or [string]::IsNullOrWhiteSpace($Facts.Domain)) {
+            & $add 'Workgroup' 'Failed' 'Could not read workgroup membership'
+        }
+        elseif ($Facts.PartOfDomain) { & $add 'Workgroup' 'Failed' "Joined to domain $($Facts.Domain), expected workgroup $($Plan.workgroup)" }
+        elseif ("$($Facts.Domain)".Trim() -ine "$($Plan.workgroup)".Trim()) {
+            & $add 'Workgroup' 'Failed' "In workgroup $($Facts.Domain), expected $($Plan.workgroup)"
+        }
         else { & $add 'Workgroup' 'Passed' "In workgroup $($Facts.Domain)" }
     }
 
@@ -191,6 +207,26 @@ function Invoke-PostDeployCheck {
             $why = if ($run.PSObject.Properties['message'] -and $run.message) { "$($run.status): $($run.message)" } else { "Installer exit code $($run.exitCode)" }
             & $add $name 'Failed' $why; continue
         }
+        # A restart code alone does not confirm installation. Recheck the rules on
+        # later agent runs too, using the actual MSI product code discovered at install.
+        $restart = $run -and ($run.rebootNeeded -or $run.exitCode -in 3010, 1641)
+        $rules = if ($run.detection) { $run.detection } else { $app.detection }
+        if ($restart -and $rules -and $rules.rules) {
+            # Script rules require the original pack folder. Never resolve them
+            # against an agent's current working directory after staging is gone.
+            if (@($rules.rules | Where-Object type -eq 'script')) {
+                if ($run.detected) { & $add $name 'Passed' 'Detected by the installer check' }
+                else { & $add $name 'Warning' 'Restart requested, detection script requires the original app pack' }
+                continue
+            }
+            if (-not (Get-Command Test-AppDetection -ErrorAction SilentlyContinue)) {
+                Import-Module (Join-Path $PSScriptRoot 'AppPack.psm1') -ErrorAction Stop
+            }
+            $test = Test-AppDetection -Definition ([pscustomobject]@{ detection = $rules })
+            if ($test.Detected) { & $add $name 'Passed' 'Installation detected' }
+            else { & $add $name 'Warning' "Restart requested, installation not detected yet: $(($test.Details | ForEach-Object Detail) -join '; ')" }
+            continue
+        }
         $detect = $app.detect
         if ($detect -and $detect.PSObject.Properties['displayName'] -and $detect.displayName) {
             $hit = @($Facts.InstalledPrograms | Where-Object { $_ -like $detect.displayName }) | Select-Object -First 1
@@ -198,7 +234,8 @@ function Invoke-PostDeployCheck {
         } elseif ($detect -and $detect.PSObject.Properties['path'] -and $detect.path) {
             $path = [Environment]::ExpandEnvironmentVariables($detect.path)
             if (Test-Path -LiteralPath $path) { & $add $name 'Passed' "Found $path" } else { & $add $name 'Failed' "Missing $path" }
-        } elseif ($run) { & $add $name 'Passed' "Installer exit code $($run.exitCode)" }
+        } elseif ($restart) { & $add $name 'Warning' 'Restart requested, no detection rule to verify installation' }
+        elseif ($run) { & $add $name 'Passed' "Installer exit code $($run.exitCode)" }
         else { & $add $name 'Failed' 'Did not run' }
     }
 

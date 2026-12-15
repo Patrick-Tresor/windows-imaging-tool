@@ -90,6 +90,10 @@ try {
             Write-Host "$($p.Name): no agent has checked in from it. Select it and click Reinstall agent on the Computers tab (or run <share>\Agent\Install-Agent.cmd on it as administrator), then reimage it."
             Stop-PcStep $p 'Not reimaged: it has no agent; click Reinstall agent first'; continue
         }
+        if ($agent.AmbiguousName) {
+            Stop-PcStep $p 'Not reimaged: multiple active agents report this computer name. Verify their serial numbers.'
+            continue
+        }
         if (-not $agent.Online) {
             Write-Host "$($p.Name): its agent last checked in $($agent.LastSeenText): the PC is off, asleep or off the network."
             Stop-PcStep $p "Not reimaged: its agent last checked in $($agent.LastSeenText); turn the PC on and try again"; continue
@@ -150,18 +154,23 @@ try {
                     Complete-BuildStep $p.Id -Detail "Scheduled for ${whenText}: follow it on the Dashboard then"
                     continue
                 }
-                if ($js -and $js.state -in 'Running', 'Restarting') {
-                    if ($js.state -eq 'Restarting') {
-                        $p.State = 'Restarting'; $p.RestartAt = (Get-Date).AddSeconds($RestartDelay)
-                        Write-Host "$($p.Name): its agent restarts it into WinPE in $RestartDelay s"
-                        Set-BuildStepProgress $p.Id -Percent 70 -Detail 'Restarting into WinPE'
-                    } else { Set-BuildStepProgress $p.Id -Percent 55 -Detail 'Its agent is copying WinPE' }
-                    # Copying 500 MB can take a while: the agent has its pickup time again.
-                    if ($js.state -eq 'Running') { $p.QueuedAt = Get-Date }
+                if ($js -and $js.state -eq 'Restarting') {
+                    $p.State = 'Restarting'; $p.RestartAt = (Get-Date).AddSeconds($RestartDelay)
+                    Write-Host "$($p.Name): its agent restarts it into WinPE in $RestartDelay s"
+                    Set-BuildStepProgress $p.Id -Percent 70 -Detail 'Restarting into WinPE'
                     continue
                 }
-                if (($js -and $js.state -in 'Refused', 'Failed') -or (Get-Date) -gt $p.QueuedAt.AddMinutes($AgentPickupMinutes)) {
-                    $why = if ($js) { "its agent: $($js.state), $($js.message)" } else { "its agent did not take the job within $AgentPickupMinutes min" }
+                $copyExpired = $false
+                if ($js -and $js.state -eq 'Running') {
+                    $copyExpired = Test-AgentCopyTimeout -QueuedAt $p.QueuedAt -ReceivedAt $now.ReceivedAt -IdleMinutes $AgentPickupMinutes -TimeoutMinutes $TimeoutMinutes
+                    if (-not $copyExpired) {
+                        Set-BuildStepProgress $p.Id -Percent 55 -Detail 'Its agent is copying WinPE'
+                        continue
+                    }
+                }
+                if ($copyExpired -or ($js -and $js.state -in 'Refused', 'Failed') -or (Get-Date) -gt $p.QueuedAt.AddMinutes($AgentPickupMinutes)) {
+                    $why = if ($copyExpired) { 'Timed out waiting for the agent to finish copying WinPE. Check the PC and share.' }
+                           elseif ($js) { "its agent: $($js.state), $($js.message)" } else { "its agent did not take the job within $AgentPickupMinutes min" }
                     Write-Host "$($p.Name): $why"
                     if ($js -and "$($js.message)" -match 'not signed by the console|another console key') {
                         Write-Host "$($p.Name): its agent does not trust this console's key $keyId (agent put there by another console or content root, or before a key change). Select the PC and click Reinstall agent, then reimage it. Its log: C:\Windows\Temp\ImagingAgent.log."

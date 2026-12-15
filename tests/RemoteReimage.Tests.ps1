@@ -40,6 +40,11 @@ try {
     Assert-Equal ($null -eq (Receive-ReimageJob -ContentRoot $root -Serial 'ABC123' -Now $now.AddHours(17) -OnNote $note)) $true 'an expired job is not taken'
     Assert-Equal ($null -eq (Receive-ReimageJob -ContentRoot $root -Serial 'To be filled by O.E.M.' -Now $now)) $true 'a shared serial never takes a job'
 
+    Assert-Equal ($null -eq (Receive-ReimageJob -ContentRoot $root -Serial 'ABC123' -Now $now)) $true 'missing UUID cannot claim a UUID-bound job'
+    $null = New-ReimageJob -ContentRoot $root -Serial 'AB.1234' -AnswerFile 'Staff-W11' -Now $now
+    Assert-Equal ($null -eq (Receive-ReimageJob -ContentRoot $root -Serial 'AB 1234' -Now $now)) $true 'different serials can share a filename'
+    Assert-Equal (Receive-ReimageJob -ContentRoot $root -Serial 'ab.1234' -Now $now).serial 'AB.1234' 'the original job remains available'
+
     # WinPE's clock hours ahead (an older stick reads the PC's Toronto clock as Pacific time): the job is still taken.
     $taken = Receive-ReimageJob -ContentRoot $root -Serial 'ABC123' -Uuid '4C4C4544-0001' -Now $now.AddHours(3)
     Assert-Equal $taken.answerFile 'Staff-W11' 'WinPE takes the job for its serial'

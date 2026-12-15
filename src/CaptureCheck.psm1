@@ -2,7 +2,7 @@
 # helpers Capture-VMImage.ps1 -CheckOnly uses to report what it found: which Windows is on the disk, how big it is,
 # and whether sysprep has run. The check copies a VMDK disk to a temporary VHD to read it; that copy
 # is kept and reused by the capture, as long as the VM's disk files have not changed since.
-# PowerShell 5.1 compatible. Only Get-CaptureDiskChecklist touches the disk files; the rest is plain data.
+# PowerShell 5.1 compatible.
 
 Import-Module (Join-Path $PSScriptRoot 'VMwareVM.psm1')
 Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
@@ -26,29 +26,78 @@ function Get-DiskSourceSignature {
         $info = New-Object IO.FileInfo($f)
         '{0}|{1}|{2}' -f $info.FullName.ToLowerInvariant(), $info.Length, $info.LastWriteTimeUtc.Ticks
     }
-    "$([IO.Path]::GetFullPath($Path).ToLowerInvariant())`n$(@($lines) -join "`n")"
+    "$([IO.Path]::GetFullPath($Path))`n$(@($lines) -join "`n")"
+}
+
+function Lock-CaptureMount {
+    # All check and capture processes share this mount point, even for different image names.
+    param([Parameter(Mandatory)][string]$Folder)
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Folder))
+    try { [IO.File]::Open("$Folder.lock", 'OpenOrCreate', 'ReadWrite', 'None') }
+    catch { throw "Cannot reserve the VM mount folder. Wait for other disk checks and captures to finish. $($_.Exception.Message)" }
+}
+
+function Get-ConversionStamp([string]$Path) {
+    $file = [IO.FileInfo]::new($Path)
+    if (-not $file.Exists -or $file.Length -le 0 -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
+    'copy|{0}|{1}|{2}' -f $file.FullName.ToLowerInvariant(), $file.Length, $file.LastWriteTimeUtc.Ticks
+}
+
+function New-ConversionPath {
+    # Mark the unique destination before starting qemu. The wizard can then
+    # validate ownership even if cancellation stops the worker mid-conversion.
+    param([Parameter(Mandatory)][string]$SourcePath, [string]$ResultPath)
+    $prefix = if ($ResultPath) { 'capture-check' } else { 'capture' }
+    $path = Join-Path $env:TEMP ("{0}-{1}.vhd" -f $prefix, [guid]::NewGuid().ToString('N'))
+    if (Test-Path -LiteralPath $path) { throw 'Temporary conversion path already exists.' }
+    $owner = [IO.Path]::GetFullPath($SourcePath) + [char]10 + "pending|$path|$ResultPath"
+    [IO.File]::WriteAllText("$path.source", $owner, (New-Object Text.UTF8Encoding($false)))
+    $path
 }
 
 function Save-ConvertedDiskSource {
-    # Notes which disk a temporary VHD was copied from, next to it (<vhd>.source), for Test-ConvertedDiskReusable.
     param([Parameter(Mandatory)][string]$ConvertedPath, [Parameter(Mandatory)][string]$SourcePath)
-    [IO.File]::WriteAllText("$ConvertedPath.source", (Get-DiskSourceSignature -Path $SourcePath), (New-Object Text.UTF8Encoding($false)))
+    $stamp = Get-ConversionStamp $ConvertedPath
+    if (-not $stamp) { throw 'The converted disk is missing, empty or invalid.' }
+    $note = (Get-DiskSourceSignature -Path $SourcePath) + [char]10 + $stamp
+    [IO.File]::WriteAllText("$ConvertedPath.source", $note, (New-Object Text.UTF8Encoding($false)))
+}
+
+function Test-ConversionPath([string]$Path) {
+    if (-not $Path -or -not $env:TEMP) { return $false }
+    $file = [IO.FileInfo]::new($Path)
+    $file.DirectoryName -eq [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\','/') -and
+        $file.Name -match '^capture-(check-)?[0-9a-f]{32}\.vhd$'
 }
 
 function Test-ConvertedDiskReusable {
-    # True when the temporary VHD exists and the disk it was copied from has not changed since.
     param([Parameter(Mandatory)][string]$ConvertedPath, [Parameter(Mandatory)][string]$SourcePath)
-    if (-not [IO.File]::Exists($ConvertedPath) -or -not [IO.File]::Exists("$ConvertedPath.source")) { return $false }
-    try { [IO.File]::ReadAllText("$ConvertedPath.source") -ceq (Get-DiskSourceSignature -Path $SourcePath) } catch { $false }
+    try {
+        if (-not (Test-ConversionPath $ConvertedPath) -or -not [IO.File]::Exists("$ConvertedPath.source")) { return $false }
+        $stamp = Get-ConversionStamp $ConvertedPath
+        if (-not $stamp -or [IO.Path]::GetFullPath($ConvertedPath) -in (Get-DiskSourceFiles $SourcePath)) { return $false }
+        [IO.File]::ReadAllText("$ConvertedPath.source") -ceq ((Get-DiskSourceSignature $SourcePath) + [char]10 + $stamp)
+    } catch { $false }
 }
 
 function Remove-ConvertedDisk {
-    # Deletes a temporary VHD and its .source note. Never fails.
-    param([string]$ConvertedPath)
-    if (-not $ConvertedPath) { return }
-    foreach ($f in $ConvertedPath, "$ConvertedPath.source") {
-        try { if ([IO.File]::Exists($f)) { [IO.File]::Delete($f) } } catch { }
-    }
+    # A generated-looking name alone never authorizes cleanup.
+    param([string]$ConvertedPath, [string]$SourcePath, [switch]$Unfinished, [string]$ResultPath)
+    try {
+        if (-not (Test-ConversionPath $ConvertedPath)) { return }
+        $note = [IO.File]::ReadAllLines("$ConvertedPath.source")
+        if ($note.Count -lt 2 -or -not $note[0]) { return }
+        if ($SourcePath -and $note[0] -ne [IO.Path]::GetFullPath($SourcePath)) { return }
+        if ([IO.Path]::GetFullPath($ConvertedPath) -in (Get-DiskSourceFiles $note[0])) { return }
+        if ($Unfinished) {
+            if ($note[1] -cne "pending|$ConvertedPath|$ResultPath") { return }
+        } else {
+            $stamp = Get-ConversionStamp $ConvertedPath
+            if (-not $stamp -or $note.Count -lt 3 -or $note[-1] -cne $stamp) { return }
+        }
+        [IO.File]::Delete($ConvertedPath)
+        [IO.File]::Delete("$ConvertedPath.source")
+    } catch { return }
 }
 
 function New-CheckRow([string]$Id, [string]$Name, $Ok, [string]$Detail) {
@@ -239,6 +288,6 @@ function Test-SlowImageTarget {
     ($DriveType -in 'Removable', 'Network') -or ($BusType -in 'USB', 'SD', 'MMC', 'iSCSI')
 }
 
-Export-ModuleMember -Function Test-SlowImageTarget, Get-DiskSourceFiles, Get-DiskSourceSignature, Save-ConvertedDiskSource,
+Export-ModuleMember -Function Lock-CaptureMount, New-ConversionPath, Test-SlowImageTarget, Get-DiskSourceFiles, Get-DiskSourceSignature, Save-ConvertedDiskSource,
     Test-ConvertedDiskReusable, Remove-ConvertedDisk, Get-CaptureDiskChecklist, ConvertFrom-RegQuery, Get-WindowsDisplayName,
     Write-CaptureCheckResult, Read-CaptureCheckResult, Get-CaptureCheckView

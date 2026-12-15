@@ -523,13 +523,20 @@ switch ($Target) {
             Set-BuildStepProgress 'content' -Percent $p.Percent -Detail ('{0} of {1}, {2}/s, about {3} left' -f
                 (Format-ByteSize $p.BytesDone), (Format-ByteSize $p.TotalBytes), (Format-ByteSize ([int64]$p.BytesPerSecond)), (Format-Duration $p.SecondsLeft))
         }
-        $stageUpdate = [bool]$UpdateOnly
+        # Measure the final boot tree, including the serviced boot.wim. Vendor
+        # packs are a separate copy step and must fit before any content is changed.
+        $bootBytes = [int64]0
+        foreach ($file in Get-ChildItem -LiteralPath "$WorkDir\media" -Force -Recurse -File -ErrorAction Stop) { $bootBytes += $file.Length }
+        if ($ContentFromShare) { $vendorPacks = @() }
+        $packPlans = @(foreach ($pack in $vendorPacks) { Get-WinPEPackCopyPlan -PackPath $pack.Path })
+        $stageUpdate = $false
         if ($UpdateOnly) {
             # Plan the differential copy before changing the stick.
             Start-BuildStep 'stick'
             $sticks = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
             $bootLetter = $sticks.Boot.Letter
             $dataLetter = $sticks.Data.Letter
+            Assert-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -Volumes $sticks
             $stickDetail = ''
             if ($copyPlan) {
                 $update = Get-MediaUpdatePlan -Plan $copyPlan -Destination "${dataLetter}:\" -VerifyChecksum:$VerifyContent
@@ -540,28 +547,22 @@ switch ($Target) {
                     Write-Warning $update.DeletionSkipped
                 }
                 Write-Host "Update: $stickDetail"
-                $usable = $sticks.Data.FreeBytes - 64MB
-                if ($update.StagingBytes -and $update.StagingBytes -gt $usable) {
-                    if ($update.InPlaceBytes -gt $usable) {
-                        throw ('The update needs {0} free on DEPLOY but it has {1}. Use a bigger stick or select fewer templates and drivers.' -f
-                            (Format-ByteSize $update.InPlaceBytes), (Format-ByteSize $sticks.Data.FreeBytes))
-                    }
-                    # Not enough room to copy each changed file next to the old one: overwrite in place instead.
-                    # A stopped copy then leaves a half-written file, which the next update sees and copies again.
-                    $stageUpdate = $false
-                    Write-Warning ('DEPLOY has {0} free, too little to keep the old files until the new ones are copied ({1}). Files are overwritten in place: if the update stops, run Update the stick again before using the stick.' -f
-                        (Format-ByteSize $sticks.Data.FreeBytes), (Format-ByteSize $update.StagingBytes))
-                }
+            }
+            $packUpdates = @(foreach ($plan in $packPlans) {
+                Get-MediaUpdatePlan -Plan $plan -Destination ("{0}:\" -f $dataLetter) -VerifyChecksum:$VerifyContent
+            })
+            $space = Get-UsbCopySpace -BootBytes $bootBytes -BootCapacity $sticks.Boot.SizeBytes -DataCapacity $sticks.Data.FreeBytes -Plans (@($update) + $packUpdates) -UpdateOnly
+            $packPlans = @($packUpdates | ForEach-Object { $_.Copy })
+            $stageUpdate = $space.StageFiles
+            if (-not $stageUpdate -and $space.StagingBytes) {
+                Write-Warning ('DEPLOY has {0} free, too little to keep the old files until the new ones are copied ({1}). Files are overwritten in place: if the update stops, run Update the stick again before using the stick.' -f
+                    (Format-ByteSize $sticks.Data.FreeBytes), (Format-ByteSize $space.StagingBytes))
             }
             Complete-BuildStep 'stick' -Detail $stickDetail
         } else {
-            if ($copyPlan) {
-                # 2 GB WINPE partition, plus a little for NTFS itself.
-                $room = [int64]$disk.Size - 2GB - [int64]($disk.Size * 0.02)
-                if ($copyPlan.TotalBytes -gt $room) {
-                    throw ('The content is {0} but USB disk {1} only has room for about {2}. Use a bigger stick, or put fewer templates or driver packs on it.' -f (Format-ByteSize $copyPlan.TotalBytes), $UsbDiskNumber, (Format-ByteSize ([Math]::Max(0, $room))))
-                }
-            }
+            # Reserve the 2 GB WINPE partition and space for NTFS metadata.
+            $room = [int64]$disk.Size - 2GB - [int64]($disk.Size * 0.02)
+            $null = Get-UsbCopySpace -BootBytes $bootBytes -BootCapacity 2GB -DataCapacity $room -Plans (@($copyPlan) + $packPlans)
             if (-not $Force -and (Read-Host "ERASE disk $UsbDiskNumber ($($disk.FriendlyName))? Type YES") -ne 'YES') {
                 Stop-BuildProgress -Message 'Cancelled: the stick was not erased.'
                 Close-MediaBuild
@@ -577,14 +578,14 @@ switch ($Target) {
             $data = New-Partition -InputObject $disk -UseMaximumSize -AssignDriveLetter
             Format-Volume -Partition $data -FileSystem NTFS -NewFileSystemLabel 'DEPLOY' -Confirm:$false | Out-Null
 
-            $partitions = @(Get-Partition -Disk $disk)
-            $bootLetter = ($partitions | Where-Object PartitionNumber -eq $boot.PartitionNumber).DriveLetter
-            $dataLetter = ($partitions | Where-Object PartitionNumber -eq $data.PartitionNumber).DriveLetter
+            $sticks = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+            $bootLetter = $sticks.Boot.Letter
+            $dataLetter = $sticks.Data.Letter
             Complete-BuildStep 'stick' -Detail "WINPE on ${bootLetter}:, DEPLOY on ${dataLetter}:"
         }
 
-        $null = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
-        if (-not $bootLetter -or -not $dataLetter) { throw 'The USB partitions need drive letters before files can be written.' }
+        $binding = @{ DiskNumber = $UsbDiskNumber; ExpectedUniqueId = $UsbDiskUniqueId; Volumes = $sticks }
+        Assert-UsbStickVolumes @binding
         $destination = "${dataLetter}:\"
         if (-not $UpdateOnly -or $update) { Disable-ShortNames $dataLetter }
         # An Images folder identifies offline media to Find-ContentRoot.
@@ -593,49 +594,49 @@ switch ($Target) {
         }
         if ($payload) {
             Start-BuildStep 'content'
+            Assert-UsbStickVolumes @binding
             $copied = Copy-MediaContent -Plan $payload -Destination $destination -OnProgress $onCopy -StageFiles:$stageUpdate
             $copyDetail = '{0} files, {1}, in {2}' -f $copied.FileCount, (Format-ByteSize $copied.Bytes), (Format-Duration $copied.Seconds)
             Write-Host "Copied $copyDetail"
             Complete-BuildStep 'content' -Detail $copyDetail
         }
-        $null = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
         Start-BuildStep 'bootfiles' -Detail "${bootLetter}:"
         $bootCopyMode = if ($UpdateOnly) { '/MIR' } else { '/E' }
+        Assert-UsbStickVolumes @binding
         robocopy "$WorkDir\media" "${bootLetter}:\" $bootCopyMode /R:2 /W:1 /NFL /NDL /NJH /NJS | Out-Null
         if ($LASTEXITCODE -ge 8) { throw "Writing the WinPE boot files on ${bootLetter}: failed (robocopy exit code $LASTEXITCODE)." }
         Complete-BuildStep 'bootfiles'
         # Remove old content after its replacements and the boot files have been written.
-        $null = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+        Assert-UsbStickVolumes @binding
         if ($update) { Remove-StaleMediaFiles -UpdatePlan $update -Destination $destination }
         if ($ContentFromShare -and $UpdateOnly) {
             $freed = Clear-StickContent -Destination $destination
             if ($freed) { Write-Host "Deleted the content on the stick ($(Format-ByteSize $freed)): it now loads everything from $stickShare" }
         }
         if ($content) { Write-Host "Templates on the stick: $(($content.AnswerFiles | ForEach-Object Name) -join ', ')" }
-        # A WinPE-only stick needs no copy of the vendor WinPE packs: they are in boot.wim, and the rest comes from the share.
-        if ($ContentFromShare) { $vendorPacks = @() }
         # The vendor WinPE packs on the stick too, so WinPE can load them with drvload when boot.wim lacks a driver.
         # Only the x64 drivers, with progress, and on an update only the files that changed.
         if ($vendorPacks) { Start-BuildStep 'packs' }
         $packCopied = 0
         for ($n = 0; $n -lt $vendorPacks.Count; $n++) {
             $pack = $vendorPacks[$n]
-            $packPlan = (Get-MediaUpdatePlan -Plan (Get-WinPEPackCopyPlan -PackPath $pack.Path) -Destination $destination -VerifyChecksum:$VerifyContent).Copy
+            $packPlan = $packPlans[$n]
             if (-not $packPlan.FileCount) { Write-Host "$($pack.Source) is already on the stick."; continue }
             Write-Host ('Copying {0} to the stick: {1} files, {2}' -f $pack.Source, $packPlan.FileCount, (Format-ByteSize $packPlan.TotalBytes))
             $packBase = 100 * $n / $vendorPacks.Count; $packShare = 100 / $vendorPacks.Count; $packName = $pack.Source
             $onPack = { param($p) Set-BuildStepProgress 'packs' -Percent ($packBase + $packShare * $p.Percent / 100) -Detail ('{0}: {1} of {2}' -f $packName, (Format-ByteSize $p.BytesDone), (Format-ByteSize $p.TotalBytes)) }
-            $null = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
-            $copied = Copy-MediaContent -Plan $packPlan -Destination $destination -OnProgress $onPack -StageFiles:$UpdateOnly
+            Assert-UsbStickVolumes @binding
+            $copied = Copy-MediaContent -Plan $packPlan -Destination $destination -OnProgress $onPack -StageFiles:$stageUpdate
             $packCopied++
             Write-Host ('Copied in {0}' -f (Format-Duration $copied.Seconds))
         }
         if ($vendorPacks) { Complete-BuildStep 'packs' -Detail $(if ($packCopied) { "$packCopied pack(s) copied" } else { 'Already on the stick' }) }
-        $null = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+        Assert-UsbStickVolumes @binding
         # Write the mode and version at the end, so the console sees a finished build.
         $marker = Join-Path $destination 'network-stick.json'
         if ($ContentFromShare) { Save-JsonFile -Path $marker -InputObject ([ordered]@{ share = $stickShare; built = (Get-Date).ToString('yyyy-MM-dd HH:mm') }) }
         elseif (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
+        Assert-UsbStickVolumes @binding
         Save-JsonFile -Path (Join-Path $destination 'tool-version.json') -InputObject $versionRecord
         Write-Host ''
         Write-Host '==============================================' -ForegroundColor Green

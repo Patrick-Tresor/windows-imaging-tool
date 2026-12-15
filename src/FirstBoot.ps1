@@ -171,6 +171,7 @@ foreach ($plain in $plan.applications) {
              catch { [pscustomobject]@{ Status = 'Failed'; ExitCode = $null; RebootNeeded = $false; Message = $_.Exception.Message } }
     }
     $result = ConvertTo-AppInstallOutcome -Name $app.name -Result $r -IncludeExitDetails
+    if ($r.RebootNeeded) { $result | Add-Member -NotePropertyName detection -NotePropertyValue $app.detection }
     Write-Log "  $($app.name) $(if ($result.ok) { 'OK' } else { 'FAILED' }) ($($result.status)): $($result.message)"
     $appResults += $result
     $progress.appResults = @($appResults)
@@ -283,25 +284,30 @@ if ($plan.bitlocker -and $giveUp -and (Get-FirstBootStepState -Progress $progres
 
 # Post-deploy checks. Their result stays in C:\ProgramData\ImagingTool (deploy-result.json) after C:\Temp is cleared:
 # the agent runs them again from it once a day while one did not pass (a missing driver added later, say).
+$run = $null
+$verificationFailure = $null
+$retryFields = @{}
 if ($plan.PSObject.Properties['checks'] -and $plan.checks) {
+    $retryFields = @{ plan = $plan.checks; status = $(if ($plan.PSObject.Properties['status']) { $plan.status } else { $null })
+        appResults = @($appResults); taskResults = @($taskResults) }
     Set-Progress 'Running post-deploy checks' 99
     try {
         $toolDir = "$env:ProgramData\ImagingTool"
         New-Item -ItemType Directory -Path $toolDir -Force | Out-Null
-        Copy-Item (Join-Path $deployDir 'PostDeployChecks.psm1'), (Join-Path $deployDir 'DeployStatus.psm1'), (Join-Path $deployDir 'JsonFile.psm1') $toolDir -Force
-        # One file for this PC's result (deploy-result.json): what the agent needs to check again, and later
-        # what DeployResult.txt is made from.
-        if (-not (Get-Command Save-LocalDeployResult -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $deployDir 'DeployStatus.psm1') }
-        Save-LocalDeployResult -Fields @{ plan = $plan.checks; status = $(if ($plan.PSObject.Properties['status']) { $plan.status } else { $null })
-            appResults = @($appResults); taskResults = @($taskResults) }
-
-        Import-Module (Join-Path $toolDir 'PostDeployChecks.psm1') -Force
+        Copy-Item (Join-Path $deployDir 'PostDeployChecks.psm1'), (Join-Path $deployDir 'DeployStatus.psm1'), (Join-Path $deployDir 'JsonFile.psm1') $toolDir -Force -ErrorAction Stop
+        Import-Module (Join-Path $toolDir 'PostDeployChecks.psm1') -Force -ErrorAction Stop
         $run = Start-PostDeployCheck -Plan $plan.checks -AppResults $appResults -TaskResults $taskResults
+        if (-not $run.Results) { throw 'No verification results returned' }
         foreach ($r in $run.Results) { Write-Log ("  check {0,-8} {1}: {2}" -f $r.result, $r.name, $r.detail) }
         Write-Log "Post-deploy checks: $($run.Summary.Text)"
         $script:nextStatusTry = Get-Date; Set-Progress 'Post-deploy checks done' 99   # one more try at the status share first
         if ($reporting) { Set-DeployCheckResult -Results $run.Results -Summary $run.Summary -Warning (ConvertTo-CheckWarning $run.Summary) }
-    } catch { Write-Log "Post-deploy checks could not run: $($_.Exception.Message)" }
+    } catch {
+        Write-Log "Post-deploy checks could not finish: $($_.Exception.Message)"
+        if (-not $run.Results) {
+            $verificationFailure = [pscustomobject]@{ name = 'Deployment verification'; result = 'Failed'; detail = 'Checks incomplete. See FirstBoot.log' }
+        }
+    }
 }
 
 # Keep C:\Windows\Panther\unattend.xml intact. A SYSTEM task runs Clear-UnattendPasswords.ps1, which waits until OOBE
@@ -339,10 +345,11 @@ try {
     $deployInfo | Add-Member -NotePropertyName state -NotePropertyValue 'Succeeded' -Force
     if (-not $deployInfo.PSObject.Properties['computerName'] -or -not $deployInfo.computerName) { $deployInfo | Add-Member -NotePropertyName computerName -NotePropertyValue $env:COMPUTERNAME -Force }
     # Without post-deploy checks, the install and task results alone.
-    $checkResults = if ((Get-Variable run -ErrorAction SilentlyContinue) -and $run) { @($run.Results) } else {
-        @(@($appResults) | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ name = "App: $($_.name)"; result = $(if ($_.ok) { 'Passed' } else { 'Failed' }); detail = "$($_.status): $($_.message)" } }) +
+    $checkResults = @(if ($run.Results) { $run.Results } else {
+        @(@($appResults) | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ name = "App: $($_.name)"; result = $(if (-not $_.ok) { 'Failed' } elseif ($_.rebootNeeded) { 'Warning' } else { 'Passed' }); detail = "$($_.status): $($_.message)" } }) +
         @(@($taskResults) | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ name = "Task: $($_.name)"; result = $(if ($_.ok) { 'Passed' } else { 'Failed' }); detail = "$($_.message)" } })
-    }
+        if ($verificationFailure) { $verificationFailure }
+    })
     if ($giveUp) {
         $unfinished = @(
             if ($plan.enableAdministrator -and (Get-FirstBootStepState -Progress $progress -Step 'options') -ne 'Done') { 'Enable local Administrator' }
@@ -354,7 +361,7 @@ try {
     Save-AtomicTextFile -Path "$env:WINDIR\Temp\DeployResult.txt" -Text ($summary.Text + [Environment]::NewLine) -StagingDirectory $checkpointStage
     Write-Log ('Deployment result:' + [Environment]::NewLine + $summary.Text)
     # What it was made from: an app installed again later (by the agent) or BitLocker turned on makes it again whole.
-    Save-LocalDeployResult -Deploy $deployInfo -Checks $checkResults
+    Save-LocalDeployResult -Deploy $deployInfo -Checks $checkResults -Fields $retryFields
 } catch {
     Write-Log "Could not write the deployment result; the startup task will retry: $($_.Exception.Message)"
     exit 1

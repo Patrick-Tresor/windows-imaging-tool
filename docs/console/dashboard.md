@@ -6,6 +6,11 @@ The Dashboard refreshes every 10 seconds while open. **Status** shows the curren
 during deployment, then the result. Select a PC to see its template, last check and individual results
 below the list. Select **What happened** to review the log and troubleshooting guidance.
 
+If the checks cannot run, **Deployment verification** shows a failure and the PC stays
+**Not ready**. A successful retry clears that failure. An installer that requests a restart
+without confirming installation shows a warning. The agent checks again using the saved
+detection rules. Apps without a detection rule can require manual verification.
+
 ## Finding a deployment
 
 - **Current** shows every deployment still on the dashboard. Select **Deploying**, **Succeeded**,

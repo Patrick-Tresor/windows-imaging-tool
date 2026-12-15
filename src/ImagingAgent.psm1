@@ -541,6 +541,9 @@ function Sync-AgentDeployChecks {
         $was = @($old | Where-Object { "$($_.name)" -eq "$($r.name)" }) | Select-Object -First 1
         if (-not $was -or "$($was.result)" -ne "$($r.result)") { $r }
     })
+    if ($Run.Results -and @($old | Where-Object { $_.name -eq 'Deployment verification' -and $_.result -eq 'Failed' })) {
+        $changed += [pscustomobject]@{ name = 'Deployment verification'; result = 'Passed'; detail = 'Checks completed on retry' }
+    }
     if (-not $changed) { return @() }
     Save-AgentCheckResults -StatusFolder $StatusFolder -Serial $Serial -Results $changed -Now $Now -DataPath $dataPath -ResultPath $ResultPath
     $changed
@@ -663,6 +666,10 @@ function Get-AgentCheckIns {
         $seen = ConvertFrom-IsoTime $r.lastSeen
         if (-not $seen) { continue }
         $seen = $seen.ToLocalTime()
+        $received = $entry.File.LastWriteTimeUtc.ToLocalTime()
+        # A fast client clock cannot extend the online period or outrank a newer report.
+        if ($seen -gt $received -or $seen -gt $Now) { $seen = $received }
+        if ($seen -gt $Now.AddSeconds(30)) { continue }
         # A check-in with a missing or broken interval is skipped, so it can't hide every other PC's row.
         $interval = 0
         if (-not [int]::TryParse("$($r.checkInSeconds)", [ref]$interval)) { continue }
@@ -675,12 +682,26 @@ function Get-AgentCheckIns {
         $r
     })
     $names = @{}
-    @(foreach ($r in @($rows | Sort-Object LastSeen -Descending)) {
-        $n = "$($r.computerName)".ToUpperInvariant()
-        if ($names.ContainsKey($n)) { continue }
-        $names[$n] = $true
-        $r
-    })
+    foreach ($r in @($rows | Sort-Object LastSeen, ReceivedAt -Descending)) {
+        $n = "$($r.computerName)".Trim().ToUpperInvariant()
+        if ($names.ContainsKey($n)) {
+            if ($r.Online -and $names[$n].Online -and $r.serial -ne $names[$n].serial) {
+                $names[$n].AmbiguousName = $true
+            }
+            continue
+        }
+        $r | Add-Member -NotePropertyName AmbiguousName -NotePropertyValue $false -Force
+        $names[$n] = $r
+    }
+    $names.Values | Sort-Object LastSeen -Descending
+}
+
+function Test-AgentCopyTimeout {
+    # A repeated poll of the same check-in never buys more time. Even a live copy has a deadline.
+    param([datetime]$QueuedAt, [datetime]$ReceivedAt, [int]$IdleMinutes, [int]$TimeoutMinutes, [datetime]$Now = (Get-Date))
+    $received = $ReceivedAt.ToLocalTime()
+    if ($received -lt $QueuedAt -or $received -gt $Now) { $received = $QueuedAt }
+    $Now -ge $received.AddMinutes($IdleMinutes) -or $Now -ge $QueuedAt.AddMinutes($TimeoutMinutes)
 }
 
 function Get-AgentCheckInIndex {
@@ -1049,5 +1070,5 @@ function Publish-AgentInstaller {
 Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
     Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Sync-AgentFirstBootReport, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature,
-    New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Get-AgentCheckInIndex, Find-AgentCheckIn, ConvertTo-ComputerOU, Get-AgentComputerOU, Test-AgentInstallCheckIn, Get-LocalAgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, ConvertTo-ShortOsName, Get-AgentRowView,
+    New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Test-AgentCopyTimeout, Get-AgentCheckInIndex, Find-AgentCheckIn, ConvertTo-ComputerOU, Get-AgentComputerOU, Test-AgentInstallCheckIn, Get-LocalAgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, ConvertTo-ShortOsName, Get-AgentRowView,
     New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem

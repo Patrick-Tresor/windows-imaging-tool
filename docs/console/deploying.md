@@ -18,10 +18,10 @@ For images without an integrity table, the tool reads the entire file to detect 
 Without checksums it cannot detect every change to the contents.
 
 Tick the erase confirmation and click **Deploy**. Immediately before erasing, the tool
-requires a verified image size and enough disk capacity. It checks the confirmed disk's identity and
-eligibility again (a disk that reports no ID and no serial number, such as some RAID/VMD volumes, is
-checked by its model, bus and size, with a warning in the log). When two or more internal disks report no ID and
-no serial number and have the same model, bus and size, the tool can't tell them apart and never guesses: the wizard
+requires a verified image size and enough disk capacity. It rechecks the model, bus, size and
+available identifiers. The tool excludes removable storage, iSCSI, Fibre Channel and unknown
+bus types from deployment and bulk erase. It ignores placeholder IDs such as 0000. When
+disks share identifiers or lack IDs and have the same model, bus and size, the wizard
 preselects none of them and asks you to pick (an `Unattended` template opens the wizard instead of counting down,
 and a reimage from the console waits in the wizard too: its status on the Dashboard says "Waiting for the operator: disks 0 and 1 look the same, pick the disk at this PC", and nothing is erased until someone there picks). A missing or replaced target, an unverifiable index or insufficient space
 stops deployment. If S: or W: is in use, it must belong to the target disk.
@@ -33,10 +33,10 @@ the elapsed time and the end of the log. At the end it shows the result, with
 **Restart**, **Shut down**, **What happened** and **Command prompt** buttons; a
 failure names the step and the error.
 To retire a PC instead, click **Erase this PC...** in the wizard (in red, apart from Command prompt and Copy logs): it wipes every internal disk
-(diskpart clean all) and saves an erase report under `Logs\Erase` on the stick or share as proof. Right before the
-erase it runs the same final disk check as a deploy on every disk you confirmed: a disk that is gone, now removable,
-holds the stick or share content, or is no longer the same disk stops the erase with nothing erased. A disk that
-appeared after you confirmed is left alone, with a warning in the log.
+(diskpart clean all) and saves a report under `Logs\Erase` on the stick or share. It checks the
+whole list before starting, then verifies each disk again immediately before erasing it.
+If a disk changes, disappears or holds deployment content, the tool skips it and all remaining
+disks. The report keeps the results of completed erases. A disk added after confirmation is left alone.
 `Unattended` templates skip the wizard after their
 countdown (the progress window's **Change settings** button, or any key on the
 console, opens it instead), and `Deploy-Image.ps1 -AnswerFile <name> -NoPrompt` skips it
