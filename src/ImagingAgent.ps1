@@ -228,7 +228,7 @@ function Invoke-UpdateJob($Job, [string]$JobDir) {
     } catch {
         Set-JobFailed $Job $_
     } finally {
-        try { [IO.Directory]::Delete($JobDir, $true) } catch { }
+        try { [IO.Directory]::Delete($JobDir, $true) } catch { Write-Log "Could not delete the job folder $($JobDir): $($_.Exception.Message)" }
         try { if ([IO.Directory]::Exists($work)) { [IO.Directory]::Delete($work, $true) } } catch { }
     }
 }

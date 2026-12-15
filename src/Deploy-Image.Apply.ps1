@@ -124,7 +124,11 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
             }
         } finally {
             # rd, not Remove-Item: W: was made by diskpart after PowerShell started, so it has no PowerShell drive.
-            if ($unpacked) { try { & cmd.exe /c "rd /s /q `"$unpacked`"" 2>&1 | Out-Null } catch { } }
+            if ($unpacked) {
+                try { & cmd.exe /c "rd /s /q `"$unpacked`"" 2>&1 | Out-Null } catch { }
+                # Left behind, the unpacked drivers stay on the new PC's disk (several GB): say so in the log.
+                if ([IO.Directory]::Exists($unpacked)) { Write-DeployLog "Could not remove the unpacked drivers in $unpacked; delete that folder on the PC" -Level WARN }
+            }
         }
     }
     if ($driverMatch -and $driverMatch.PSObject.Properties['WinPEFallback'] -and $driverMatch.WinPEFallback) {
