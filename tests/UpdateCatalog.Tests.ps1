@@ -70,6 +70,7 @@ $found26 = Find-LatestCumulativeUpdate -Build '10.0.26300.10075' -Request $fake2
 Assert-Equal "$($found26.Kb)|$($searches.Count)|$($found26.Title -like '*25H2*')" 'KB5066835|2|True' '26H2 falls back to the 25H2 update'
 Assert-Throws { Find-LatestCumulativeUpdate -Build '10.0.99999.1' -Request $fake } '*not one the tool knows*' 'unknown build: short message'
 Assert-Throws { Find-LatestCumulativeUpdate -Build '10.0.26100.1' -Request { throw 'offline' } } '*Could not reach the Microsoft Update Catalog*' 'catalog unreachable: short message'
+Assert-Throws { Find-LatestCumulativeUpdate -Build '10.0.26100.1' -Request { param($u, $b) '<html><body>new layout</body></html>' } } '*could not be read (its layout may have changed)*' 'catalog page not understood: says so, not "no update"'
 Assert-Throws { Find-LatestCumulativeUpdate -Build '10.0.26100.1' -Request { param($Url, $Body) if ($Url -like '*Search*') { $html } else { 'nothing' } }.GetNewClosure() } '*no download link*' 'no link: short message'
 
 # Download into Updates: in apply order, a file already there is not downloaded again.

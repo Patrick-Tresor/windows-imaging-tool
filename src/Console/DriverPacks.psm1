@@ -158,6 +158,28 @@ function Install-WinPEPackToCache {
         downloaded = (Get-Date).ToString('yyyy-MM-dd HH:mm') })
 }
 
+function Install-WinPEPackOrCached {
+    # Install-WinPEPackToCache, but when the download fails (a vendor link moved or the internet is down) the newest
+    # pack of that maker already in the cache is used, with a warning. With none cached the message says both why
+    # the vendor's list was not used and why the download failed.
+    param([Parameter(Mandatory)]$Pack, [Parameter(Mandatory)][string]$Maker, [Parameter(Mandatory)][string]$Destination,
+        [Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$CacheDir, [Parameter(Mandatory)][string]$Prefix, [string]$Why)
+    try {
+        Install-WinPEPackToCache -Pack $Pack -Maker $Maker -Destination $Destination -Source $Source -CacheDir $CacheDir
+        return [pscustomobject]@{ Path = $Destination; Source = $Source; Version = $Pack.Version }
+    } catch {
+        $failure = $_.Exception.Message
+        $cached = @(Get-ChildItem -LiteralPath ([IO.Path]::Combine($CacheDir, 'WinPE')) -Directory -Filter "$Prefix*" -ErrorAction SilentlyContinue |
+            Where-Object { [IO.File]::Exists([IO.Path]::Combine($_.FullName, 'pack.json')) } | Sort-Object LastWriteTime -Descending)
+        if (-not $cached) {
+            throw "$Source could not be downloaded ($failure)$(if ($Why) { "; $Why" }). No earlier $Maker WinPE pack is in the cache."
+        }
+        $version = $cached[0].Name.Substring($Prefix.Length).TrimStart('-')
+        Write-Warning "$Source could not be downloaded ($failure). Using the $Maker WinPE pack already in the cache ($($cached[0].Name))."
+        [pscustomobject]@{ Path = $cached[0].FullName; Source = "$Maker WinPE driver pack $version (cached)"; Version = $version }
+    }
+}
+
 # HP lists its WinPE 10/11 driver packs (one pack for all HP business models) on this page, newest first.
 # The fallback is the newest one known here: version 3.40, 2026-06-22.
 $script:HpWinPE = @{
@@ -195,9 +217,8 @@ function Save-HpWinPEDriverPack {
         Write-Host "HP WinPE page not used ($why); using the built-in link instead." -ForegroundColor DarkGray
     }
     $dest = Join-Path $CacheDir "WinPE\HP-WinPE-$($pack.Version)"
-    $source = "HP WinPE driver pack $($pack.Version)"
-    Install-WinPEPackToCache -Pack $pack -Maker HP -Destination $dest -Source $source -CacheDir $CacheDir
-    [pscustomobject]@{ Path = $dest; Source = $source; Version = $pack.Version; HasVmd = Test-VmdDriverPresent -Folder $dest; Fallback = $fallback }
+    $got = Install-WinPEPackOrCached -Pack $pack -Maker HP -Destination $dest -Source "HP WinPE driver pack $($pack.Version)" -CacheDir $CacheDir -Prefix 'HP-WinPE' -Why $why
+    [pscustomobject]@{ Path = $got.Path; Source = $got.Source; Version = $got.Version; HasVmd = Test-VmdDriverPresent -Folder $got.Path; Fallback = $fallback }
 }
 
 function Save-WinPEDriverPack {
@@ -223,9 +244,8 @@ function Save-WinPEDriverPack {
         Write-Host "Dell catalog not used ($why); using the built-in WinPE pack link instead." -ForegroundColor DarkGray
     }
     $dest = Join-Path $CacheDir "WinPE\Dell-WinPE$($pack.WinPEVersion)-$($pack.Version)"
-    $source = "Dell WinPE $($pack.WinPEVersion) driver pack $($pack.Version)"
-    Install-WinPEPackToCache -Pack $pack -Maker Dell -Destination $dest -Source $source -CacheDir $CacheDir
-    [pscustomobject]@{ Path = $dest; Source = $source; Version = $pack.Version; HasVmd = Test-VmdDriverPresent -Folder $dest; Fallback = $fallback }
+    $got = Install-WinPEPackOrCached -Pack $pack -Maker Dell -Destination $dest -Source "Dell WinPE $($pack.WinPEVersion) driver pack $($pack.Version)" -CacheDir $CacheDir -Prefix 'Dell-WinPE' -Why $why
+    [pscustomobject]@{ Path = $got.Path; Source = $got.Source; Version = $got.Version; HasVmd = Test-VmdDriverPresent -Folder $got.Path; Fallback = $fallback }
 }
 
 function ConvertFrom-HpDriverPackCatalog {
@@ -960,7 +980,7 @@ function Format-VendorDriverPack {
 
 #endregion
 
-Export-ModuleMember -Function Invoke-VendorExtract, Get-InnoSetupFailure, Get-InnoSetupExtractFolder, Get-DriverPackCacheDir, ConvertFrom-DellDriverPackCatalog, ConvertFrom-DellWinPEDriverPacks, Save-WinPEDriverPack, Test-VmdDriverPresent, ConvertFrom-HpWinPEPage, Save-HpWinPEDriverPack, ConvertFrom-HpDriverPackCatalog,
+Export-ModuleMember -Function Invoke-VendorExtract, Get-InnoSetupFailure, Get-InnoSetupExtractFolder, Get-DriverPackCacheDir, ConvertFrom-DellDriverPackCatalog, ConvertFrom-DellWinPEDriverPacks, Save-WinPEDriverPack, Install-WinPEPackOrCached, Test-VmdDriverPresent, ConvertFrom-HpWinPEPage, Save-HpWinPEDriverPack, ConvertFrom-HpDriverPackCatalog,
     ConvertFrom-LenovoDriverPackCatalog, Select-LatestDriverPacks, Get-DownloadKind, Get-BitsPercent, Resolve-CatalogDownload, Update-VendorCatalog, Get-VendorDriverPacks,
     Get-DriverPackFolder, Get-InstalledDriverPack, Add-DriverPackLibraryStatus, Get-DriverPackUpdates, Format-DriverPackUpdate, Register-DriverPack, Select-AutoDownloadPacks, Read-DriverPackJob,
     Expand-VendorDriverPack, Install-VendorDriverPack,
