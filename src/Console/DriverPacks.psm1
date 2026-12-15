@@ -155,7 +155,6 @@ function Install-WinPEPackToCache {
     Move-Item -LiteralPath $staging $Destination
     Remove-Item -LiteralPath $file -Force
     Save-JsonFile -Depth 10 -Path (Join-Path $Destination 'pack.json') -InputObject ([ordered]@{ maker = $Maker; version = $Pack.Version; url = $Pack.Url
->>>>>>> 3172310 (Guard against the two silent-bug patterns: Save-JsonFile without -Depth on literals, new empty catches in critical files)
         downloaded = (Get-Date).ToString('yyyy-MM-dd HH:mm') })
 }
 
