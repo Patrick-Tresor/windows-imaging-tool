@@ -76,19 +76,19 @@ $dupA = $raidA.PSObject.Copy(); $dupB = $raidB.PSObject.Copy()
 $dupA.UniqueId = '0000'; $dupB.UniqueId = '0000'
 Assert-Equal (Test-DiskHasId $dupA) $false 'placeholder ID gives no assurance'
 $dupB.FriendlyName = 'different'
-Assert-Equal (Test-SameDisk $dupA $dupB) 'identity' 'model change invalidates placeholder ID'
+Assert-Equal (Get-DiskChangeReason $dupA $dupB) 'identity' 'model change invalidates placeholder ID'
 $dupA.UniqueId = 'reused'; $dupB.UniqueId = 'reused'
 Assert-Equal @(Get-DiskLookalikes $dupA @($dupA,$dupB)).Count 1 'duplicate IDs require selection'
-Assert-Equal (Test-SameDisk $dupA $dupB) 'identity' 'a stable ID alone does not excuse a model change'
+Assert-Equal (Get-DiskChangeReason $dupA $dupB) 'identity' 'a stable ID alone does not excuse a model change'
 $raidSerial = $raidA.PSObject.Copy(); $raidSerial.SerialNumber = 'S123'
 Assert-Equal @(Get-DiskLookalikes -Disk $raidSerial -Disks $raidSerial, $raidB).Count 0 'look-alikes: none for a disk with a serial number'
-Assert-Equal (Test-SameDisk -Expected $raidA -Current $raidA.PSObject.Copy()) $null 'same disk: same model, bus and size with no ID'
+Assert-Equal (Get-DiskChangeReason -Expected $raidA -Current $raidA.PSObject.Copy()) $null 'same disk: same model, bus and size with no ID'
 $moved = $raidA.PSObject.Copy(); $moved.Size = 256GB
-Assert-Equal (Test-SameDisk -Expected $raidA -Current $moved) 'identity' 'same disk: another size is another disk'
+Assert-Equal (Get-DiskChangeReason -Expected $raidA -Current $moved) 'identity' 'same disk: another size is another disk'
 $ssdNew = $ssd.PSObject.Copy(); $ssdNew | Add-Member -NotePropertyName UniqueId -NotePropertyValue 'other' -Force
 $ssdOld = $ssd.PSObject.Copy(); $ssdOld | Add-Member -NotePropertyName UniqueId -NotePropertyValue 'first' -Force
-Assert-Equal (Test-SameDisk -Expected $ssdOld -Current $ssdNew) 'identity' 'same disk: another UniqueId is another disk'
-Assert-Equal (Test-SameDisk -Expected $ssdOld -Current $null) 'missing' 'same disk: a disk that is gone'
+Assert-Equal (Get-DiskChangeReason -Expected $ssdOld -Current $ssdNew) 'identity' 'same disk: another UniqueId is another disk'
+Assert-Equal (Get-DiskChangeReason -Expected $ssdOld -Current $null) 'missing' 'same disk: a disk that is gone'
 Assert-Equal (Get-SameLookingDisksWaitStep -Disks $raidB, $raidA) 'Waiting for the operator: disks 1 and 2 look the same, pick the disk at this PC' 'a reimage job waiting on look-alike disks says so in its status step'
 Assert-Equal ((Format-SameLookingDisks -Disks $raidB, $raidA) -like 'Disks 1 and 2 look the same (Intel Raid 0 Volume, 512 GB, RAID)*pick*') $true 'the notice names the disks, model, size and bus'
 $twins = [pscustomobject]@{ Disk = $raidA; Choices = @($raidA, $raidB) }
