@@ -237,6 +237,9 @@ function Invoke-DiskErase {
             param($ScriptPath)
             $out = [IO.Path]::Combine($env:TEMP, 'erase-diskpart.txt')
             $proc = Start-Process -FilePath 'diskpart.exe' -ArgumentList @('/s', "`"$ScriptPath`"") -RedirectStandardOutput $out -PassThru -WindowStyle Hidden
+            # Windows PowerShell 5.1 only keeps ExitCode when the handle was read before the process ends: without it
+            # a disk that was erased fine was reported as 'diskpart exited with code ' (NOT COMPLETE).
+            $null = $proc.Handle
             while (-not $proc.WaitForExit(5000)) { Send-EraseProgress }
             if ([IO.File]::Exists($out)) { foreach ($l in [IO.File]::ReadAllLines($out)) { if ($l.Trim()) { Write-DeployLog "  $($l.Trim())" } } }
             $proc.ExitCode

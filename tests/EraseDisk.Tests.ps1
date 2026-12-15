@@ -45,4 +45,11 @@ try {
 }
 finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
 
+# The real runner (diskpart): Windows PowerShell 5.1 loses ExitCode unless the handle is read before diskpart ends,
+# and a good erase was then reported NOT COMPLETE (2026-12-15 list, item 4).
+$diskText = [IO.File]::ReadAllText((Join-Path $repo 'src/DeployCommon.Disk.ps1'))
+$runner = $diskText.Substring($diskText.IndexOf('function Invoke-DiskErase'))
+$runner = $runner.Substring(0, $runner.IndexOf('$rows = @()'))
+Assert-Equal ($runner -match '\$null = \$proc\.Handle' -and $runner.IndexOf('$proc.Handle') -lt $runner.IndexOf('WaitForExit')) $true 'the erase runner reads the process handle before waiting, so its exit code is kept'
+
 Complete-Tests 'All erase tests passed'
