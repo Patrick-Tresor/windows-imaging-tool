@@ -735,6 +735,13 @@ function Set-DashboardRowDisplay {
                 elseif ($state -eq 'Stalled' -and $step) { "Stalled: $step" }
                 elseif (-not $active -and $row.Result) { $row.Result }
                 else { $state }
+        # Keep the complete verdict for sorting and search. Only the short outcome gets a colored badge.
+        $label = $text
+        $detail = ''
+        if (-not $active -and $text -match '^(Not ready|Deployment failed|Ready, with warnings):\s*(.+)$') {
+            $label = $Matches[1]
+            $detail = $Matches[2]
+        }
         $tip = if (-not $active -and $row.ResultText) { $row.ResultText }
                elseif ($active) { (@($state, $step) -ne '' -join ': ') + " ($($row.Percent)%)" }
                elseif ($row.IsHistory) { "$state - $step" }
@@ -750,6 +757,9 @@ function Set-DashboardRowDisplay {
             # Archived logs identify the PC by serial. Keep ComputerName unchanged for actions and exports.
             ComputerLabel = if ("$($row.ComputerName)".Trim()) { $row.ComputerName } else { $row.Serial }
             StatusText = $text
+            StatusLabel = $label
+            StatusDetail = $detail
+            ShowProgress = $active
             StatusTip = $tip
             Tone = $tone
             ProgressValue = [double]$row.Percent

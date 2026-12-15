@@ -21,7 +21,7 @@ $script:dashReselecting = $false
 $script:dashGeneration = 0
 $script:pendingDashRefresh = $null
 
-# Run this same query on demand (export and history) and in the refresh worker.
+# Use the same query for PC history and the dashboard refresh worker.
 $script:deploymentQuery = {
     param($srcDir, $root, $cache, $mode, $importCode, $previous)
     $ErrorActionPreference = 'Stop'
@@ -77,7 +77,7 @@ function Start-DashboardRefresh {
             Start-DashboardRefresh
             return
         }
-        if ($result.Error) { Show-RefreshProblem $result.Error; return }
+        if ($result.Error) { $script:dashFocusId = $null; Show-RefreshProblem $result.Error; return }
         $data = $result.Output | Select-Object -Last 1
         if (-not $data) { return }
         if ($script:agentCache.Folder -ne $data.Location.Folder) {
@@ -90,7 +90,8 @@ function Start-DashboardRefresh {
         if ($data.Location) { $script:settingsChangedCache = [pscustomobject]@{ Root = $context.Root; At = Get-Date; Value = $data.Location.SettingsChanged } }
         $script:deploymentStatusCache = $data.Cache
         if ($context.NoticesOnly) { Show-DashboardNotices -Rows @($data.Live); return }
-        Show-DashboardData $data
+        # A notice can name a PC that was absent from the cached list. Give it one fresh snapshot.
+        try { Show-DashboardData $data } finally { $script:dashFocusId = $null }
         if ($data.Problems) { Show-RefreshProblem ($data.Problems -join [Environment]::NewLine) }
         if ($ui.Tabs.SelectedItem -eq $ui.TabHome) { Update-Home }
     }
@@ -121,7 +122,8 @@ function Update-DashboardAgentRows([object[]]$CheckIns) {
     $silent = @(Get-SilentAgents -CheckIns @($checkIns))
     $ui.TxtDashAgents.Text = if ($silent) {
         $names = @($silent | Select-Object -First 6 | ForEach-Object { "$($_.computerName) ($("$($_.LastSeenText)".ToLowerInvariant()))" })
-        "$($silent.Count) agent(s) have not checked in for over a day: $($names -join ', ')$(if ($silent.Count -gt 6) { ', ...' }). The PC is off or its agent stopped."
+        $subject = if ($silent.Count -eq 1) { '1 agent has' } else { "$($silent.Count) agents have" }
+        "$subject not checked in for over a day: $($names -join ', ')$(if ($silent.Count -gt 6) { ', ...' })."
     } else { '' }
     $ui.TxtDashAgents.Visibility = if ($silent) { 'Visible' } else { 'Collapsed' }
     $index = Get-AgentCheckInIndex -CheckIns @($checkIns)
@@ -139,16 +141,15 @@ function Update-DashboardAgentRows([object[]]$CheckIns) {
 
 function Show-DashboardRows {
     $selectedId = if ($script:dashFocusId) { $script:dashFocusId } else { $ui.GridDash.SelectedItem.Id }
-    $rows = $script:dashboardLive
-    if ($script:dashFilter -eq 'History') { $rows = $script:dashboardHistory }
-    else {
-        $states = @(Get-DashboardFilterStates $script:dashFilter)
-        if ($states) { $rows = @($rows | Where-Object State -in $states) }
-    }
-    $script:rowsDash = @($rows)
+    $rows = @(switch ($script:dashFilter) {
+        'All'       { $script:dashboardLive }
+        'History'   { $script:dashboardHistory }
+        'Attention' { $script:dashboardLive | Where-Object State -in 'Failed', 'Stalled', 'Not ready' }
+        default     { $script:dashboardLive | Where-Object State -eq $script:dashFilter }
+    })
     $script:dashReselecting = $true
     try {
-        Set-ListFilter -Grid $ui.GridDash -Rows $script:rowsDash -Box $ui.TxtFilterDash
+        Set-ListFilter -Grid $ui.GridDash -Rows $rows -Box $ui.TxtFilterDash
         if ($selectedId) { $ui.GridDash.SelectedItem = $ui.GridDash.ItemsSource | Where-Object Id -eq $selectedId | Select-Object -First 1 }
         if ($script:dashFocusId -and $ui.GridDash.SelectedItem) {
             $script:dashFocusId = $null
@@ -156,22 +157,13 @@ function Show-DashboardRows {
         }
     } finally { $script:dashReselecting = $false }
     $hasSearch = -not [string]::IsNullOrWhiteSpace($ui.TxtFilterDash.Text)
-    $ui.TxtDashEmpty.Text = if ($hasSearch -and $script:rowsDash.Count) { 'No matches. Press Esc in the search box or try another term.' }
+    $ui.TxtDashEmpty.Text = if ($hasSearch -and $rows.Count) { 'No matches. Press Esc in the search box or try another term.' }
         elseif ($script:dashFilter -eq 'History') { 'No archived deployments yet.' }
         elseif ($script:dashFilter -ne 'All') { 'No deployments with this status.' }
         elseif (-not $script:root) { 'Choose a content root to see deployments.' }
         else { 'No deployments have reported yet.' }
     $ui.BrdDashEmpty.Visibility = if ($ui.GridDash.Items.Count) { 'Collapsed' } else { 'Visible' }
     Update-DashboardDetail
-}
-
-function Get-DashboardFilterStates([string]$Filter) {
-    switch ($Filter) {
-        'Running'   { 'Running' }
-        'Succeeded' { 'Succeeded' }
-        'Warning'   { 'Warning' }
-        'Attention' { 'Failed', 'Stalled', 'Not ready' }
-    }
 }
 
 function Set-DashDetailsShown([bool]$Shown) {
@@ -206,17 +198,20 @@ function Update-DashboardDetail {
     $ui.BtnDashOpenLog.IsEnabled = [bool]($r -and $r.LogPath)
     if (-not $r) {
         Set-DashDetailsShown $false
-        $ui.TxtDashVerdict.Text = 'Select a PC to see its details.'; $ui.TxtDashInfo.Text = ''
-        $ui.LstDashChecks.ItemsSource = $null; return
+        $ui.LstDashChecks.ItemsSource = $null
+        return
     }
     if ($ui.PnlDashDetails.Visibility -ne 'Visible') { Set-DashDetailsShown $true }
+    if ($ui.DashDetailsScroll.Tag -ne $r.Id) {
+        $ui.DashDetailsScroll.Tag = $r.Id
+        $ui.DashDetailsScroll.ScrollToTop()
+    }
+    $ui.TxtDashVerdict.Text = "$($r.ComputerLabel)$(if ($r.Model) { " ($($r.Model))" })".Trim()
     if ($history) {
         # A finished deployment: what its final log says went wrong, not the log itself (What happened has more).
-        $ui.TxtDashVerdict.Text = "$($r.Serial), $($r.State), $($r.Started.ToString('yyyy-MM-dd HH:mm'))"
-        $ui.TxtDashInfo.Text = ''
+        $ui.TxtDashInfo.Text = "$($r.State)  |  $($r.Started.ToString('yyyy-MM-dd HH:mm'))"
         $ui.LstDashChecks.ItemsSource = @(Get-DashLogRows -Row $r)
     } else {
-        $ui.TxtDashVerdict.Text = "$($r.ComputerLabel)$(if ($r.Model) { " ($($r.Model))" })".Trim()
         $info = @()
         if ($r.Serial -and $r.Serial -ne $r.ComputerLabel) { $info += "Serial $($r.Serial)" }
         if ($r.AnswerFile) { $info += "Template $($r.AnswerFile)" }
@@ -227,11 +222,11 @@ function Update-DashboardDetail {
         if ($r.Agent -and $r.Agent.PSObject.Properties['job'] -and $r.Agent.job -and $r.Agent.job.state) {
             $info += "Agent job: $($r.Agent.job.action) $($r.Agent.job.state)$(if ($r.Agent.job.message) { " ($($r.Agent.job.message))" })"
         }
-        $ui.TxtDashInfo.Text = $info -join '    '
+        $ui.TxtDashInfo.Text = $info -join '  |  '
         $lines = @(Get-DeployChecklist -Row $r)
         if ($r.Message)  { $lines = @([pscustomobject]@{ Item = 'Error'; Result = 'Failed'; Detail = "$($r.Message)" }) + $lines }
         if ($r.Warnings) { $lines += [pscustomobject]@{ Item = 'Warnings'; Result = 'Warning'; Detail = "$($r.Warnings)" } }
-        if (-not $lines) { $lines = @([pscustomobject]@{ Item = 'Progress'; Result = 'Info'; Detail = "$($r.StatusText) ($($r.Percent) %)" }) }
+        if (-not $lines) { $lines = @([pscustomobject]@{ Item = 'Progress'; Result = 'Info'; Detail = "$($r.StatusText) ($($r.Percent)%)" }) }
         $ui.LstDashChecks.ItemsSource = $lines
         # The details only; What happened reads the PC's log for problems (ProblemWindow.ps1).
     }
@@ -304,13 +299,11 @@ function Open-DashboardFromNotice {
     [void]$window.Activate()
     $ui.Tabs.SelectedItem = $ui.TabDashboard
     if ($script:dashNoticeId) {
-        $script:dashFocusId = $script:dashNoticeId
         $ui.LstDashStatus.SelectedIndex = 0
         $ui.TxtFilterDash.Clear()
+        $script:dashFocusId = $script:dashNoticeId
         Show-DashboardRows
         if ($script:dashFocusId) { Update-Dashboard }
-        # Still not listed (archived or removed): stop forcing it, or every refresh would clear the operator's selection.
-        $script:dashFocusId = $null
     }
 }
 
@@ -318,6 +311,7 @@ function Open-DashboardFromNotice {
 
 $ui.LstDashStatus.Add_SelectionChanged({
     Invoke-Safely {
+        $script:dashFocusId = $null
         $script:dashFilter = "$($ui.LstDashStatus.SelectedItem.Tag)"
         Show-DashboardRows
     }
@@ -416,7 +410,7 @@ $script:consoleRefreshTimer.Add_Tick({
 })
 $script:consoleRefreshTimer.Start()
 # The search box: narrows the list as you type; Esc clears it, as on every tab (Add-FilterBoxEscape).
-$ui.TxtFilterDash.Add_TextChanged({ Invoke-Safely { Show-DashboardRows } })
+$ui.TxtFilterDash.Add_TextChanged({ $script:dashFocusId = $null; Invoke-Safely { Show-DashboardRows } })
 Add-FilterBoxEscape $ui.TxtFilterDash
 
 $ui.Tabs.Add_SelectionChanged({
