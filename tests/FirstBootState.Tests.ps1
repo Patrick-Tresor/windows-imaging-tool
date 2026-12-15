@@ -76,6 +76,9 @@ Assert-Equal ((Get-AdminOnlyAclArgs -Path 'W:\Temp\Apps' -Folder) -join ' ') 'W:
 Assert-Equal ((Get-AdminOnlyAclArgs -Path 'W:\Temp\firstboot.json') -join ' ') 'W:\Temp\firstboot.json /inheritance:r /grant:r *S-1-5-32-544:F *S-1-5-18:F' 'a staged file is for admins and SYSTEM only'
 
 $deploy = Get-DeployImageCode
+# First boot waits for OOBE, but not forever (2026-12-15 list, item 13): after 8 hours it stops and logs why.
+$fbText = [IO.File]::ReadAllText((Join-Path $repo 'src/FirstBoot.ps1'))
+Assert-Equal ($fbText -match '(?s)OOBEInProgress.*TotalHours -ge 8\).*still running after 8 hours.*exit 0') $true 'first boot: the wait for Windows setup ends after 8 hours with a log line'
 $lockApps = $deploy.IndexOf("Protect-StagedItem -Path `$f -Folder")
 Assert-Equal ($lockApps -gt 0 -and $lockApps -lt $deploy.IndexOf("Copy-Item -LiteralPath `$appSource -Destination 'W:\Temp\Apps\'")) $true 'Apps and Tasks are locked before anything is copied in'
 $staged = @(Get-FirstBootFileNames)

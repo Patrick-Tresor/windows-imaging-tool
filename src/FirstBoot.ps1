@@ -59,10 +59,18 @@ function Complete-FirstBootCleanup {
     Start-Process -FilePath cmd.exe -ArgumentList "/c timeout /t 5 >nul & $(Get-FirstBootCleanupCommand $deployDir -KeepScript:(-not $taskDeleted))" -WindowStyle Hidden
 }
 if ($FromTask) {
-    # Keep installers out of Windows Setup even when OOBE takes a long time.
+    # Keep installers out of Windows Setup even when OOBE takes a long time. Not forever: after 8 hours this run
+    # stops and says so; the startup task runs first boot again at the next start.
+    $setupWait = [Diagnostics.Stopwatch]::StartNew()
+    $setupLogged = $false
     while ($true) {
         $setup = Get-ItemProperty 'HKLM:\SYSTEM\Setup' -ErrorAction SilentlyContinue
         if ($setup -and -not $setup.SystemSetupInProgress -and -not $setup.OOBEInProgress) { break }
+        if (-not $setupLogged) { Write-Log 'Windows setup (OOBE) is still running; first boot waits for it to finish'; $setupLogged = $true }
+        if ($setupWait.Elapsed.TotalHours -ge 8) {
+            Write-Log 'Windows setup (OOBE) is still running after 8 hours; this run stops and first boot starts again at the next start'
+            exit 0
+        }
         Start-Sleep -Seconds 30
     }
 }
