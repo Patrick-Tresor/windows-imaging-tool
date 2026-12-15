@@ -90,7 +90,7 @@ try {
 
     # Settings on the content root (edited in the console) win over the copy baked into the media.
     $rootSettings = Join-Path $root 'config\deploy-settings.json'
-    $settings = Get-Content -Raw $(if (Test-Path $rootSettings) { $rootSettings } else { $SettingsPath }) | ConvertFrom-Json
+    $settings = Get-Content -Raw $(if (Test-Path -LiteralPath $rootSettings) { $rootSettings } else { $SettingsPath }) | ConvertFrom-Json
 
     # Report to the dashboard from here on, so even the checks below show up as failures in the console.
     $statusTarget = Connect-StatusFolder -Root $root -Settings $settings

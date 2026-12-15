@@ -176,7 +176,7 @@ $rebootKeys = @(
     'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending',
     'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
 )
-if ($rebootKeys | Where-Object { Test-Path $_ }) {
+if ($rebootKeys | Where-Object { Test-Path -LiteralPath $_ }) {
     if ($SkipRebootCheck) { $warnings.Add('Windows says a restart is pending (Windows Update or servicing).') }
     else { $problems.Add('A reboot is pending (Windows Update or servicing). Reboot, then run this again.') }
 }

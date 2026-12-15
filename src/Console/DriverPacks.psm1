@@ -134,26 +134,26 @@ function Install-WinPEPackToCache {
     # Downloads a WinPE driver pack once, checks its hash (or the vendor's signature) and extracts it to Destination.
     param([Parameter(Mandatory)]$Pack, [Parameter(Mandatory)][string]$Maker, [Parameter(Mandatory)][string]$Destination,
         [Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$CacheDir)
-    if (Test-Path (Join-Path $Destination 'pack.json')) { return }
+    if (Test-Path -LiteralPath (Join-Path $Destination 'pack.json')) { return }
     $file = Join-Path $CacheDir "WinPE\$($Pack.FileName)"
     Write-Host "Downloading the $Source$(if ($Pack.SizeMB) { " ($($Pack.SizeMB) MB)" })..."
     Save-WebFile -Url $Pack.Url -Destination $file -DisplayName "$Maker WinPE driver pack"
     if ($Pack.Hash) {
         $actual = (Get-FileHash $file -Algorithm $Pack.HashType).Hash
-        if ($actual -ne $Pack.Hash) { Remove-Item $file -Force; throw "$($Pack.FileName) failed its $($Pack.HashType) check. Deleted it; build again." }
+        if ($actual -ne $Pack.Hash) { Remove-Item -LiteralPath $file -Force; throw "$($Pack.FileName) failed its $($Pack.HashType) check. Deleted it; build again." }
     } else {
-        try { Test-VendorSignature -File $file -Maker $Maker } catch { Remove-Item $file -Force; throw }
+        try { Test-VendorSignature -File $file -Maker $Maker } catch { Remove-Item -LiteralPath $file -Force; throw }
     }
     $staging = "$Destination.new"
-    if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
+    if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
     Expand-VendorDriverPack -File $file -Maker $Maker -Destination $staging
     if (-not (Get-ChildItem -Path $staging -Filter *.inf -Recurse -File | Select-Object -First 1)) {
-        Remove-Item $staging -Recurse -Force
+        Remove-Item -LiteralPath $staging -Recurse -Force
         throw "No .inf files in $($Pack.FileName)."
     }
-    if (Test-Path $Destination) { Remove-Item $Destination -Recurse -Force }
-    Move-Item $staging $Destination
-    Remove-Item $file -Force
+    if (Test-Path -LiteralPath $Destination) { Remove-Item -LiteralPath $Destination -Recurse -Force }
+    Move-Item -LiteralPath $staging $Destination
+    Remove-Item -LiteralPath $file -Force
     Save-JsonFile -Path (Join-Path $Destination 'pack.json') -InputObject ([ordered]@{ maker = $Maker; version = $Pack.Version; url = $Pack.Url
         downloaded = (Get-Date).ToString('yyyy-MM-dd HH:mm') })
 }
@@ -305,14 +305,14 @@ function Expand-CabFile {
     # folder it was downloaded to), so check that files came out and try tar.exe (Windows 10 1803 and later) next.
     param([string]$Cab, [string]$Destination)
     New-Item -ItemType Directory -Path $Destination -Force | Out-Null
-    $before = @(Get-ChildItem -Path $Destination -Recurse -File | Where-Object FullName -ne $Cab).Count
+    $before = @(Get-ChildItem -LiteralPath $Destination -Recurse -File | Where-Object FullName -ne $Cab).Count
     $out = & expand.exe $Cab -F:* $Destination 2>&1
-    $after = @(Get-ChildItem -Path $Destination -Recurse -File | Where-Object FullName -ne $Cab).Count
+    $after = @(Get-ChildItem -LiteralPath $Destination -Recurse -File | Where-Object FullName -ne $Cab).Count
     if ($LASTEXITCODE -eq 0 -and $after -gt $before) { return }
     $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
-    if ($env:SystemRoot -and (Test-Path $tar)) {
+    if ($env:SystemRoot -and (Test-Path -LiteralPath $tar)) {
         $tarOut = & $tar -xf $Cab -C $Destination 2>&1
-        $after = @(Get-ChildItem -Path $Destination -Recurse -File | Where-Object FullName -ne $Cab).Count
+        $after = @(Get-ChildItem -LiteralPath $Destination -Recurse -File | Where-Object FullName -ne $Cab).Count
         if ($LASTEXITCODE -eq 0 -and $after -gt $before) { return }
         $out = @($out) + @($tarOut)
     }
@@ -327,7 +327,7 @@ function Save-WebFile {
     # Downloads to .part and renames, so an interrupted download is never mistaken for a finished one.
     New-Item -ItemType Directory -Path (Split-Path $Destination) -Force | Out-Null
     $part = "$Destination.part"
-    Remove-Item $part -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
     $done = $false
     if (Get-Command Start-BitsTransfer -ErrorAction SilentlyContinue) {
         try {
@@ -341,7 +341,7 @@ function Save-WebFile {
         $ProgressPreference = 'SilentlyContinue'   # the progress bar makes Invoke-WebRequest many times slower in PowerShell 5.1
         try { Invoke-WebRequest -Uri $Url -OutFile $part -UseBasicParsing } finally { $ProgressPreference = $old }
     }
-    Move-Item $part $Destination -Force
+    Move-Item -LiteralPath $part $Destination -Force
 }
 
 function Get-BitsPercent {
@@ -428,12 +428,12 @@ function Resolve-CatalogDownload {
     $kind = Get-DownloadKind -Path $Download
     $seen = @()
     switch ($kind) {
-        'Xml'  { if ($Download -ne $Xml) { Copy-Item $Download $Xml -Force } }
+        'Xml'  { if ($Download -ne $Xml) { Copy-Item -LiteralPath $Download $Xml -Force } }
         'Gzip' { Expand-GzipFile -Path $Download -Destination $Xml }
         'Cab'  {
             $started = (Get-Date).AddSeconds(-5)
             $unpack = Join-Path $dir 'unpacked'
-            if (Test-Path $unpack) { Remove-Item $unpack -Recurse -Force }
+            if (Test-Path -LiteralPath $unpack) { Remove-Item -LiteralPath $unpack -Recurse -Force }
             $cabs = @($Download)
             $found = $null
             for ($level = 0; $level -lt 3 -and -not $found -and $cabs; $level++) {
@@ -443,7 +443,7 @@ function Resolve-CatalogDownload {
                     # Expand-CabFile throws when nothing lands in $to; the file may still be next to the cab.
                     try { Expand-CabFile -Cab $cab -Destination $to } catch { $seen += "extract error: $($_.Exception.Message)" }
                     # What came out: the folder it was given, plus anything new next to the cab.
-                    $files = @(Get-ChildItem -Path $to -Recurse -File -ErrorAction SilentlyContinue) + @(Get-ChildItem -Path (Split-Path $cab) -File |
+                    $files = @(Get-ChildItem -LiteralPath $to -Recurse -File -ErrorAction SilentlyContinue) + @(Get-ChildItem -LiteralPath (Split-Path $cab) -File |
                         Where-Object { $_.FullName -ne $cab -and $_.FullName -ne $Download -and $_.FullName -ne $Xml -and $_.LastWriteTime -ge $started })
                     foreach ($f in @($files | Sort-Object FullName -Unique | Sort-Object Length -Descending)) {
                         $k = Get-DownloadKind -Path $f.FullName
@@ -459,21 +459,21 @@ function Resolve-CatalogDownload {
                 }
                 $cabs = $next
             }
-            if ($found) { Move-Item $found $Xml -Force }
-            Remove-Item $unpack -Recurse -Force -ErrorAction SilentlyContinue
+            if ($found) { Move-Item -LiteralPath $found $Xml -Force }
+            Remove-Item -LiteralPath $unpack -Recurse -Force -ErrorAction SilentlyContinue
         }
         default {
-            $size = (Get-Item $Download).Length
-            Remove-Item $Download -Force
+            $size = (Get-Item -LiteralPath $Download).Length
+            Remove-Item -LiteralPath $Download -Force
             throw ("The $Maker catalog download from $Url is not a catalog ($kind, $size bytes). " +
                 $(if ($kind -eq 'Html') { 'A proxy or firewall probably answered instead of the vendor; allow that address.' } else { 'Try again later.' }))
         }
     }
-    if (-not (Test-Path $Xml)) {
+    if (-not (Test-Path -LiteralPath $Xml)) {
         $held = if ($seen) { $seen -join ', ' } else { 'no files' }
         throw "The $Maker catalog ($kind) gave no catalog XML; it held $held. The download was kept as $Download."
     }
-    if ($Download -ne $Xml) { Remove-Item $Download -Force -ErrorAction SilentlyContinue }
+    if ($Download -ne $Xml) { Remove-Item -LiteralPath $Download -Force -ErrorAction SilentlyContinue }
 }
 
 function Update-VendorCatalog {
@@ -486,7 +486,7 @@ function Update-VendorCatalog {
     $info = $script:VendorCatalogs[$Maker]
     $dir = Join-Path $CacheDir $Maker
     $xml = Join-Path $dir $info.Xml
-    if (-not $Force -and (Test-Path $xml) -and (Get-Item $xml).LastWriteTime -gt (Get-Date).AddHours(-24)) { return $xml }
+    if (-not $Force -and (Test-Path -LiteralPath $xml) -and (Get-Item -LiteralPath $xml).LastWriteTime -gt (Get-Date).AddHours(-24)) { return $xml }
 
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $download = Join-Path $dir ([IO.Path]::GetFileName($info.Url))
@@ -494,7 +494,7 @@ function Update-VendorCatalog {
     # Check what really came down: expand.exe "succeeds" on a file that is not a cab and leaves no XML behind.
     # Dell's CDN or a proxy can send the XML itself, a gzip, or an HTML page instead of the cab.
     Resolve-CatalogDownload -Download $download -Xml $xml -Maker $Maker -Url $info.Url
-    (Get-Item $xml).LastWriteTime = Get-Date
+    (Get-Item -LiteralPath $xml).LastWriteTime = Get-Date
     $xml
 }
 
@@ -534,7 +534,7 @@ function Get-InstalledDriverPack {
     # The pack.json written by Install-VendorDriverPack, or $null when the folder was not downloaded by it.
     param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)]$Pack)
     $file = Join-ContentPath $ContentRoot "Drivers\$(Get-DriverPackFolder $Pack)\pack.json"
-    if (Test-Path $file) { Get-Content -Raw $file | ConvertFrom-Json }
+    if (Test-Path -LiteralPath $file) { Get-Content -Raw $file | ConvertFrom-Json }
 }
 
 function Add-DriverPackLibraryStatus {
@@ -835,7 +835,7 @@ function Install-VendorDriverPack {
     $dest = Join-ContentPath $ContentRoot "Drivers\$relative"
     $file = Join-Path $DownloadDir $Pack.FileName
 
-    if (-not (Test-Path $file) -or ($Pack.Hash -and (Get-FileHash $file -Algorithm $Pack.HashType).Hash -ne $Pack.Hash)) {
+    if (-not (Test-Path -LiteralPath $file) -or ($Pack.Hash -and (Get-FileHash $file -Algorithm $Pack.HashType).Hash -ne $Pack.Hash)) {
         Write-Host "Downloading $($Pack.FileName) ($($Pack.SizeMB) MB)..."
         & $stage 'download' 0
         # Called from inside Save-WebFile, so $stage and $OnStage are found up the call stack.
@@ -846,7 +846,7 @@ function Install-VendorDriverPack {
     if ($Pack.Hash) {
         $actual = (Get-FileHash $file -Algorithm $Pack.HashType).Hash
         if ($actual -ne $Pack.Hash) {
-            Remove-Item $file -Force
+            Remove-Item -LiteralPath $file -Force
             throw "$($Pack.FileName) failed its $($Pack.HashType) check (expected $($Pack.Hash), got $actual). Deleted it; try again."
         }
     } else {
@@ -856,15 +856,15 @@ function Install-VendorDriverPack {
     Write-Host "Extracting to Drivers\$relative..."
     & $stage 'extract'
     $staging = "$dest.new"
-    if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
+    if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
     Expand-VendorDriverPack -File $file -Maker $Pack.Maker -Destination $staging
     $infs = @(Get-ChildItem -Path $staging -Filter *.inf -Recurse -File).Count
     if ($infs -eq 0) {
-        Remove-Item $staging -Recurse -Force
+        Remove-Item -LiteralPath $staging -Recurse -Force
         throw "No .inf files were found after extracting $($Pack.FileName)."
     }
-    if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
-    Move-Item $staging $dest
+    if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
+    Move-Item -LiteralPath $staging $dest
 
     Save-JsonFile -Path (Join-Path $dest 'pack.json') -InputObject ([ordered]@{
         maker = $Pack.Maker; model = $Pack.Model; os = $Pack.Os; release = $Pack.Release; version = $Pack.Version
@@ -874,7 +874,7 @@ function Install-VendorDriverPack {
 
     & $stage 'register'
     $entries = Register-DriverPack -ContentRoot $ContentRoot -Pack $Pack -Path $relative
-    if (-not $KeepDownload) { Remove-Item $file -Force }
+    if (-not $KeepDownload) { Remove-Item -LiteralPath $file -Force }
     [pscustomobject]@{ Path = $relative; InfCount = $infs; Entries = $entries }
 }
 

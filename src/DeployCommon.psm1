@@ -125,7 +125,7 @@ function Set-DeployLogPath {
     # Write-DeployLog writes to X:\Windows\Temp\Deploy.log (WinPE) unless a script points it somewhere else.
     # -New starts the file empty.
     param([Parameter(Mandatory)][string]$Path, [switch]$New)
-    if ($New) { Set-Content -Path $Path -Value $null }
+    if ($New) { Set-Content -LiteralPath $Path -Value $null }
     $script:LogPath = $Path
 }
 

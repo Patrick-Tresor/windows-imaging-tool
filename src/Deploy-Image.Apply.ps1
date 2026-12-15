@@ -71,7 +71,7 @@ function Install-DeployImage($Answer, $DeployPlan, [string]$Root) {
     catch { throw "Cannot hold the selected image open. Nothing was erased. $($_.Exception.Message)" }
     try {
         $dp = Join-Path $env:TEMP 'diskpart.txt'
-        New-DiskpartScript -DiskNumber $answer.DiskNumber | Set-Content -Path $dp -Encoding ascii
+        New-DiskpartScript -DiskNumber $answer.DiskNumber | Set-Content -LiteralPath $dp -Encoding ascii
         Assert-DeployTarget -Answer $Answer -DeployPlan $DeployPlan -Root $Root
         Assert-DeployLetters -DiskNumber $answer.DiskNumber
         Set-DeployStatus -LocalOnly -Step 'Partitioning the disk' -Percent 8
@@ -185,7 +185,7 @@ function Set-DeployRecovery([int]$DiskNumber) {
     $dp = [IO.Path]::Combine($env:TEMP, 'recovery-letter.txt')
     $assigned = $false
     try {
-        New-RecoveryLetterScript -DiskNumber $DiskNumber -Letter $letter | Set-Content -Path $dp -Encoding ascii
+        New-RecoveryLetterScript -DiskNumber $DiskNumber -Letter $letter | Set-Content -LiteralPath $dp -Encoding ascii
         Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
         $assigned = $true
         $reDir = "${letter}:\Recovery\WindowsRE"
@@ -200,7 +200,7 @@ function Set-DeployRecovery([int]$DiskNumber) {
     }
     finally {
         if ($assigned) {
-            New-RecoveryLetterScript -DiskNumber $DiskNumber -Letter $letter -Remove | Set-Content -Path $dp -Encoding ascii
+            New-RecoveryLetterScript -DiskNumber $DiskNumber -Letter $letter -Remove | Set-Content -LiteralPath $dp -Encoding ascii
             $null = Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp) -NoThrow
         }
     }

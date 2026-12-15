@@ -86,7 +86,7 @@ function Get-UnknownModels {
         $id = [pscustomobject]@{ Maker = $r.maker; Model = $r.model; Sku = $r.sku; MachineType = $r.machineType }
         $m = Find-DriverCatalogMatch -Identity $id -Catalog $catalog
         $now = $m.Status
-        if ($now -eq 'Matched' -and -not (Test-Path (Join-ContentPath $driverRoot $m.Path))) { $now = 'MissingFolder' }
+        if ($now -eq 'Matched' -and -not (Test-Path -LiteralPath (Join-ContentPath $driverRoot $m.Path))) { $now = 'MissingFolder' }
         if ($now -in 'Matched', 'InboxOnly') { continue }   # fixed since that deployment
         $r | Add-Member -NotePropertyName CurrentStatus -NotePropertyValue $now -Force -PassThru
     }

@@ -283,7 +283,7 @@ foreach ($vendor in 'Dell', 'HP') {
 }
 Complete-BuildStep 'pedrivers' -Detail $(if ($peProblem) { 'Some packs missing (What happened lists them)' } else { (@($vendorPacks | ForEach-Object Source) -join ', ') })
 # Other NIC/storage drivers WinPE itself needs: put them in Drivers\_WinPE.
-if ($ContentSource -and (Test-Path "$ContentSource\Drivers\_WinPE")) { $peSources += [pscustomobject]@{ Path = "$ContentSource\Drivers\_WinPE"; Name = 'Drivers\_WinPE' } }
+if ($ContentSource -and (Test-Path -LiteralPath "$ContentSource\Drivers\_WinPE")) { $peSources += [pscustomobject]@{ Path = "$ContentSource\Drivers\_WinPE"; Name = 'Drivers\_WinPE' } }
 # x64 drivers only (Dell's pack also has x86), each driver once.
 $pePlan = @(Get-WinPEDriverPlan -Sources $peSources)
 
@@ -326,7 +326,7 @@ try {
             Set-BuildStepProgress 'components' -Percent (100 * $n / $ocNames.Count) -Detail $oc
             Add-WindowsPackage -Path $mount -PackagePath "$ocs\$oc.cab" | Out-Null
             $lang = "$ocs\en-us\$($oc)_en-us.cab"
-            if (Test-Path $lang) { Add-WindowsPackage -Path $mount -PackagePath $lang | Out-Null }
+            if (Test-Path -LiteralPath $lang) { Add-WindowsPackage -Path $mount -PackagePath $lang | Out-Null }
         }
         Complete-BuildStep 'components' -Detail "$($ocNames.Count) components"
         Start-BuildStep 'drivers'
@@ -404,7 +404,7 @@ try {
     New-Item -ItemType Directory -Path "$deployDir\config" -Force | Out-Null
     Copy-Item "$repo\src\*.ps1", "$repo\src\*.psm1" $deployDir
     # The logo shown in the WinPE wizard and progress window.
-    Copy-Item "$repo\src\Assets" "$deployDir\Assets" -Recurse -Force
+    Copy-Item -LiteralPath "$repo\src\Assets" "$deployDir\Assets" -Recurse -Force
     # WinPE's desktop background, seen while it starts: the logo on the deploy windows' dark graphite instead of plain blue.
     # winpe.jpg belongs to TrustedInstaller, so Administrators (by SID: the group has another name on a French PC)
     # take it first. A failure keeps the plain blue.
@@ -417,7 +417,7 @@ try {
         }
         Copy-Item -LiteralPath $newWallpaper -Destination $wallpaper -Force
     } catch { Write-Warning "WinPE keeps its plain blue background: $($_.Exception.Message)" }
-    Copy-Item $SettingsPath "$deployDir\config\deploy-settings.json"
+    Copy-Item -LiteralPath $SettingsPath "$deployDir\config\deploy-settings.json"
     Import-Module (Join-Path $PSScriptRoot 'NetworkSignIn.psm1')
     $stagedSettings = Get-Content -Raw -LiteralPath "$deployDir\config\deploy-settings.json" | ConvertFrom-Json
     $versionRecord['winpeSettingsChangedAt'] = "$($stagedSettings.winpeChangedAt)"
@@ -466,13 +466,13 @@ try {
         # then decrypts the passwords in the answer files and the share password in the settings.
         $secrets = @{}
         if ($answerKey) { $secrets['config\secrets\answer-key.txt'] = $answerKey }
-        New-SecretVault -Password $winPEPassword -Secrets $secrets | ConvertTo-Json | Set-Content "$deployDir\config\vault.json" -Encoding ascii
+        New-SecretVault -Password $winPEPassword -Secrets $secrets | ConvertTo-Json | Set-Content -LiteralPath "$deployDir\config\vault.json" -Encoding ascii
         Write-Host "WinPE password set: WinPE asks for it at start. $(if ($answerKey) { 'The template key is' } else { 'Nothing is' }) inside boot.wim, encrypted with it." -ForegroundColor Green
         $winPEPassword = $null
         # cmd /c instead of WinPE's default cmd /k: Ctrl+C at the password prompt ends the shell, and WinPE restarts
         # instead of leaving a command prompt behind the lock.
         "[LaunchApps]`r`n%SYSTEMROOT%\System32\cmd.exe, /c %SYSTEMROOT%\System32\startnet.cmd`r`n" |
-            Set-Content "$mount\Windows\System32\winpeshl.ini" -Encoding ascii
+            Set-Content -LiteralPath "$mount\Windows\System32\winpeshl.ini" -Encoding ascii
     } elseif ($answerKey) {
         # No WinPE password: the key goes into boot.wim as it is, so the passwords in the answer files decrypt
         # without anyone typing. The answer files on the DEPLOY partition alone give nothing away, but someone with
@@ -489,7 +489,7 @@ try {
     # What WinPE drivers went in, so Deploy-Image can log it: "no internal disk" is then easy to explain.
     Save-JsonFile -Path "$deployDir\config\winpe-drivers.json" -Depth 4 -InputObject ([ordered]@{
         built = (Get-Date).ToString('yyyy-MM-dd HH:mm'); sources = @($peReport); vmd = $vmdAdded; problem = $peProblem })
-    Copy-Item "$repo\winpe\startnet.cmd" "$mount\Windows\System32\startnet.cmd" -Force
+    Copy-Item -LiteralPath "$repo\winpe\startnet.cmd" "$mount\Windows\System32\startnet.cmd" -Force
     if ($Target -eq 'Usb') {
         # Microsoft's 2011 boot certificate expired in October 2026: a stick can use the 2023-signed boot manager.
         $bootFiles = Set-MediaBootFiles -MountDir $mount -MediaDir (Join-Path $WorkDir 'media') -Certificate $BootCertificate

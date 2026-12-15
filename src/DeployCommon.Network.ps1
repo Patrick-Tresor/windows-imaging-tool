@@ -16,7 +16,7 @@ function Find-ContentRoot {
     }
     if ($networkStick) { Write-DeployLog "The USB stick at $networkStick is WinPE only: loading the templates, images, drivers and apps from the network" }
 
-    if (-not $SettingsPath -or -not (Test-Path $SettingsPath)) { throw 'No DEPLOY volume found and no settings file to locate a network share.' }
+    if (-not $SettingsPath -or -not (Test-Path -LiteralPath $SettingsPath)) { throw 'No DEPLOY volume found and no settings file to locate a network share.' }
     $settings = Get-Content -Raw $SettingsPath | ConvertFrom-Json
     if (-not $settings.share.path) { throw 'No DEPLOY volume found and no share configured.' }
 

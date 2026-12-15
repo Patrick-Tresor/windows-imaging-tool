@@ -77,14 +77,14 @@ Assert-Equal ((Get-AdminOnlyAclArgs -Path 'W:\Temp\firstboot.json') -join ' ') '
 
 $deploy = Get-DeployImageCode
 $lockApps = $deploy.IndexOf("Protect-StagedItem -Path `$f -Folder")
-Assert-Equal ($lockApps -gt 0 -and $lockApps -lt $deploy.IndexOf("Copy-Item -Path `$appSource -Destination 'W:\Temp\Apps\'")) $true 'Apps and Tasks are locked before anything is copied in'
+Assert-Equal ($lockApps -gt 0 -and $lockApps -lt $deploy.IndexOf("Copy-Item -LiteralPath `$appSource -Destination 'W:\Temp\Apps\'")) $true 'Apps and Tasks are locked before anything is copied in'
 $staged = @(Get-FirstBootFileNames)
 foreach ($f in 'FirstBoot.ps1', 'FirstBootState.psm1', 'AppPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1', 'JsonFile.psm1', 'firstboot.json', 'firstboot-progress.json', 'firstboot.lock') {
     Assert-Equal ($staged -contains $f) $true "the first boot file list has $f"
 }
 Assert-Equal (@(Get-FirstBootFileNames -Scripts | Where-Object { $_ -notmatch '\.ps1$|\.psm1$' }).Count) 0 '-Scripts lists only code'
 foreach ($f in Get-FirstBootFileNames -Scripts) { Assert-Equal (Test-Path (Join-Path $repo "src/$f")) $true "staged script $f is in src" }
-Assert-Equal ($deploy.Contains("Copy-Item (Get-FirstBootFileNames -Scripts | ForEach-Object")) $true 'deploy copies the listed scripts'
+Assert-Equal ($deploy.Contains("Copy-Item -LiteralPath (Get-FirstBootFileNames -Scripts | ForEach-Object")) $true 'deploy copies the listed scripts'
 Assert-Equal ($deploy.Contains('foreach ($f in Get-FirstBootFileNames')) $true 'deploy locks the listed files'
 
 # FirstBoot.ps1: the startup task stays until first boot has finished, and the PIN file goes at the end.
@@ -138,7 +138,7 @@ Assert-Equal ($fb -match '/SC ONLOGON /RU SYSTEM') $true 'unattend: first boot c
 $dp = Get-DeployImageCode
 Assert-Equal ($dp -match "Protect-StagedItem -Path 'W:\\ProgramData\\ImagingTool\\Clear-UnattendPasswords\.ps1'") $true 'unattend: the script is staged for admins only'
 Assert-Equal ($dp -match "(?s)\`$folder = 'W:\\ProgramData\\ImagingTool\\Sysprep'\s+New-Item[^\r\n]*\s+(#[^\r\n]*\s+)?Protect-StagedItem -Path \`$folder -Folder\s+Copy-Item") $true 'sysprep at deploy: its folder (unattend.xml with passwords) is for admins only before anything goes in'
-Assert-Equal ($dp -match "(?s)if \(\`$t\.Phase -eq 'FIRSTLOGON'\) \{ Protect-StagedItem -Path \`$dest -Folder -UsersRead \}\s+Copy-Item -Path \`$t\.Folder") $true 'FIRSTLOGON tasks: Users may read them, not change them, before they are copied'
+Assert-Equal ($dp -match "(?s)if \(\`$t\.Phase -eq 'FIRSTLOGON'\) \{ Protect-StagedItem -Path \`$dest -Folder -UsersRead \}\s+Copy-Item -LiteralPath \`$t\.Folder") $true 'FIRSTLOGON tasks: Users may read them, not change them, before they are copied'
 Assert-Equal ($dp -match "S-1-5-32-545:\`$\(if \(\`$Folder\) \{ '\(OI\)\(CI\)RX' \}") $true 'FIRSTLOGON tasks: Users get read and run only'
 
 # The scripts that run on their own write their log through ScriptLog.psm1, staged next to each of them.

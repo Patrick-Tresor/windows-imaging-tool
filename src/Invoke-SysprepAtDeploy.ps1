@@ -45,7 +45,7 @@ function Read-Plan {
 
 function Set-Notice([string]$Caption, [string]$Text) {
     try {
-        if (-not (Test-Path $noticeKey)) { New-Item -Path $noticeKey -Force -ErrorAction Stop | Out-Null }
+        if (-not (Test-Path -LiteralPath $noticeKey)) { New-Item -Path $noticeKey -Force -ErrorAction Stop | Out-Null }
         Set-ItemProperty -Path $noticeKey -Name legalnoticecaption -Value $Caption -ErrorAction Stop
         Set-ItemProperty -Path $noticeKey -Name legalnoticetext -Value $Text -ErrorAction Stop
     } catch { Write-Log "Could not set the logon notice: $($_.Exception.Message)" 'WARN' }
@@ -153,7 +153,7 @@ function Invoke-RunStage {
     $markers = @(Get-PendingRebootMarkers -ExistingKeys @(@(
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending',
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
-    ) | Where-Object { Test-Path $_ }))
+    ) | Where-Object { Test-Path -LiteralPath $_ }))
     if ($markers.Count) { Write-Log "Windows says a restart is needed: $($markers -join ', ')" }
     if (Test-RebootPendingFor -Markers $markers -Attempt $attempt) {
         # The hook (still set) starts this again after the restart, without a logon screen in between.

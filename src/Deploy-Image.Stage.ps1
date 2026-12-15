@@ -39,10 +39,10 @@ function Set-SysprepAtDeploy([string]$UnattendXml) {
     New-Item -ItemType Directory -Path $folder -Force -ErrorAction Stop | Out-Null
     # Its unattend.xml holds the passwords, and its scripts run as SYSTEM: ProgramData lets Users read and add files.
     Protect-StagedItem -Path $folder -Folder
-    Copy-Item (Join-Path $PSScriptRoot 'Invoke-SysprepAtDeploy.ps1'), (Join-Path $PSScriptRoot 'SysprepAtDeploy.psm1'), (Join-Path $PSScriptRoot 'ScriptLog.psm1'),
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Invoke-SysprepAtDeploy.ps1'), (Join-Path $PSScriptRoot 'SysprepAtDeploy.psm1'), (Join-Path $PSScriptRoot 'ScriptLog.psm1'),
         (Join-Path $PSScriptRoot 'Prepare-Reference.ps1') $folder -Force -ErrorAction Stop
     # sysprep /unattend caches its own copy in Windows\Panther; the script deletes this one as soon as sysprep returns.
-    $UnattendXml | Set-Content -Path (Join-Path $folder 'unattend.xml') -Encoding utf8 -ErrorAction Stop
+    $UnattendXml | Set-Content -LiteralPath (Join-Path $folder 'unattend.xml') -Encoding utf8 -ErrorAction Stop
     $hive = 'HKLM\ImagingToolTarget'
     # reg.exe output goes to the log only: the deploy screen shows nothing about sysprep.
     $quietReg = {
@@ -115,7 +115,7 @@ function Copy-FirstBootContent([string]$Root, $Answer, [string]$ComputerName, $D
     foreach ($app in $apps) {
         Write-DeployLog "Staging application $($app.name)"
         $appSource = Join-Path $DeployPlan.AppRoot $app.name
-        Copy-Item -Path $appSource -Destination 'W:\Temp\Apps\' -Recurse -Force
+        Copy-Item -LiteralPath $appSource -Destination 'W:\Temp\Apps\' -Recurse -Force
     }
     # Library tasks: FIRSTBOOT ones next to the applications, FIRSTLOGON ones where the first user's logon finds them.
     foreach ($t in @($deployTasks | Where-Object Phase -in 'FIRSTBOOT', 'FIRSTLOGON')) {
@@ -125,19 +125,19 @@ function Copy-FirstBootContent([string]$Root, $Answer, [string]$ComputerName, $D
         # FIRSTLOGON tasks run as the user who logs on, maybe an administrator: Users read them but can't change them
         # or add files (ProgramData lets them). Set before the copy, so what goes in gets the same rights.
         if ($t.Phase -eq 'FIRSTLOGON') { Protect-StagedItem -Path $dest -Folder -UsersRead }
-        Copy-Item -Path $t.Folder -Destination $dest -Recurse -Force
+        Copy-Item -LiteralPath $t.Folder -Destination $dest -Recurse -Force
     }
     if ($logonPlan) {
         $logonDir = 'W:\ProgramData\ImagingTool\Tasks'
-        Copy-Item (Join-Path $PSScriptRoot 'Run-LogonTask.ps1'), (Join-Path $PSScriptRoot 'TaskPack.psm1'), (Join-Path $PSScriptRoot 'LibraryPack.psm1') $logonDir -Force
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Run-LogonTask.ps1'), (Join-Path $PSScriptRoot 'TaskPack.psm1'), (Join-Path $PSScriptRoot 'LibraryPack.psm1') $logonDir -Force
         Save-JsonFile -Path (Join-Path $logonDir 'logon-tasks.json') -InputObject $logonPlan -Depth 8
         New-Item -Path (Join-Path $logonDir 'firstboot.pending') -ItemType File -Force | Out-Null
     }
-    Copy-Item (Get-FirstBootFileNames -Scripts | ForEach-Object { Join-Path $PSScriptRoot $_ }) 'W:\Temp\'
+    Copy-Item -LiteralPath (Get-FirstBootFileNames -Scripts | ForEach-Object { Join-Path $PSScriptRoot $_ }) 'W:\Temp\'
     # Removes the passwords from unattend.xml once OOBE is over (FirstBoot.ps1 sets up the logon task that runs it).
     # It runs as SYSTEM, so only Administrators and SYSTEM may change it.
     New-Item -ItemType Directory -Path 'W:\ProgramData\ImagingTool' -Force | Out-Null
-    Copy-Item (Join-Path $PSScriptRoot 'Clear-UnattendPasswords.ps1'), (Join-Path $PSScriptRoot 'ScriptLog.psm1') 'W:\ProgramData\ImagingTool\' -Force
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Clear-UnattendPasswords.ps1'), (Join-Path $PSScriptRoot 'ScriptLog.psm1') 'W:\ProgramData\ImagingTool\' -Force
     Protect-StagedItem -Path 'W:\ProgramData\ImagingTool\Clear-UnattendPasswords.ps1'
     Protect-StagedItem -Path 'W:\ProgramData\ImagingTool\ScriptLog.psm1'
     $plan = New-FirstBootPlan -Answer $answer -AppDefinitions $apps -Tasks $deployTasks

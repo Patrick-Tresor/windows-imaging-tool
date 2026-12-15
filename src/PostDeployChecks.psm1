@@ -59,7 +59,7 @@ function Get-PostDeployFacts {
     }
     elseif ($facts.PartOfDomain -eq $false) {
         # Why the join during Windows setup failed, so the dashboard says it without anyone opening the PC.
-        try { $facts.JoinError = Get-NetSetupJoinError -Lines (Get-Content -Path (Join-Path $env:windir 'Debug\NetSetup.LOG') -ErrorAction Stop) } catch { }
+        try { $facts.JoinError = Get-NetSetupJoinError -Lines (Get-Content -LiteralPath (Join-Path $env:windir 'Debug\NetSetup.LOG') -ErrorAction Stop) } catch { }
     }
     try {
         # ConfigManagerErrorCode is the Device Manager error (28 = no driver, 10 = cannot start, 43 = stopped, ...).

@@ -17,7 +17,7 @@ function Get-ConsoleConfigPath {
 
 function Get-ConsoleConfig {
     $path = Get-ConsoleConfigPath
-    if (Test-Path $path) { return Get-Content -Raw $path | ConvertFrom-Json }
+    if (Test-Path -LiteralPath $path) { return Get-Content -Raw $path | ConvertFrom-Json }
     [pscustomobject]@{ contentRoot = '' }
 }
 
@@ -38,12 +38,12 @@ function Initialize-ContentRoot {
     }
     foreach ($file in 'driver-catalog.json', 'deploy-settings.json') {
         $dest = Join-ContentPath $Path "config\$file"
-        if (-not (Test-Path $dest)) { Copy-Item (Join-ContentPath $script:RepoRoot "config\$file") $dest }
+        if (-not (Test-Path -LiteralPath $dest)) { Copy-Item -LiteralPath (Join-ContentPath $script:RepoRoot "config\$file") $dest }
     }
     $templates = Get-TemplateFolder -Root $Path
     $sample = [IO.Path]::Combine($templates, 'Default.xml')
     if (-not @(Get-ChildItem -LiteralPath $templates -Filter *.xml).Count) {
-        Copy-Item (Join-ContentPath $script:RepoRoot 'config\templates\Default.xml') $sample
+        Copy-Item -LiteralPath (Join-ContentPath $script:RepoRoot 'config\templates\Default.xml') $sample
     }
     Update-ContentTools -ContentRoot $Path
 }
@@ -53,12 +53,12 @@ function Update-ContentTools {
     param([Parameter(Mandatory)][string]$ContentRoot)
     $dest = Join-Path $ContentRoot 'Tools'
     New-Item -ItemType Directory -Path $dest -Force | Out-Null
-    Copy-Item (Join-ContentPath $script:RepoRoot 'src\Prepare-Reference.ps1') $dest -Force
+    Copy-Item -LiteralPath (Join-ContentPath $script:RepoRoot 'src\Prepare-Reference.ps1') $dest -Force
 }
 
 function Test-ContentRoot {
     param([string]$Path)
-    $Path -and (Test-Path (Join-Path $Path 'Images')) -and (Test-Path (Join-ContentPath $Path 'config\driver-catalog.json'))
+    $Path -and (Test-Path -LiteralPath (Join-Path $Path 'Images')) -and (Test-Path -LiteralPath (Join-ContentPath $Path 'config\driver-catalog.json'))
 }
 
 #region Images
@@ -132,7 +132,7 @@ $script:editionCache = @{}
 function Get-ImageList {
     param([Parameter(Mandatory)][string]$ContentRoot, [datetime]$Now = (Get-Date), [switch]$SkipRelease)
     $dir = Join-Path $ContentRoot 'Images'
-    $files = Get-ChildItem -Path $dir -File -ErrorAction SilentlyContinue |
+    $files = Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Extension -in '.wim', '.esd' }
     foreach ($f in $files) {
         $editions = @()
@@ -302,7 +302,7 @@ function Import-DriverPack {
     $dest = Join-ContentPath $ContentRoot "Drivers\$relative"
     New-Item -ItemType Directory -Path $dest -Force | Out-Null
 
-    if (Test-Path $Source -PathType Container) {
+    if (Test-Path -LiteralPath $Source -PathType Container) {
         Copy-Item -Path (Join-Path $Source '*') -Destination $dest -Recurse -Force
     } elseif ($Source -like '*.cab') {
         & expand.exe $Source -F:* $dest | Out-Null
@@ -359,11 +359,11 @@ function Get-AnswerFileIssues {
         try { Get-ImageVersionPath -ImagePath (Join-ContentPath $ContentRoot $a.ImageFile) -Version $a.ImageVersion | Out-Null }
         catch { "Version $($a.ImageVersion) of $($a.ImageFile) is no longer in Images\Previous." }
     }
-    elseif ((& $local $a.ImageFile) -and -not (Test-Path (Join-ContentPath $ContentRoot $a.ImageFile))) { "Image $($a.ImageFile) is not in the content root." }
+    elseif ((& $local $a.ImageFile) -and -not (Test-Path -LiteralPath (Join-ContentPath $ContentRoot $a.ImageFile))) { "Image $($a.ImageFile) is not in the content root." }
     if (& $local $a.AppLocation) {
         foreach ($app in $a.Applications) {
             $appRoot = Join-ContentPath $ContentRoot $a.AppLocation
-            if (-not (Test-Path (Join-ContentPath $ContentRoot "$($a.AppLocation)\$app\app.json"))) { "Application $app has no $($a.AppLocation)\$app\app.json."; continue }
+            if (-not (Test-Path -LiteralPath (Join-ContentPath $ContentRoot "$($a.AppLocation)\$app\app.json"))) { "Application $app has no $($a.AppLocation)\$app\app.json."; continue }
             try {
                 $def = Read-AppPack -AppRoot $appRoot -Name $app
                 foreach ($p in Test-AppPack -Definition $def -Folder (Join-Path $appRoot $app) | Where-Object { $_ -notlike 'Warning:*' }) { "Application ${app}: $p" }
@@ -492,7 +492,7 @@ function Save-AnswerFromEditor {
     $a = $Answer
     if ($a.Name -notmatch '^[A-Za-z0-9._-]+$') { throw "Template name '$($a.Name)' may only contain letters, digits, dot, dash and underscore." }
     $dest = Get-AnswerFilePath -ContentRoot $ContentRoot -Name $a.Name
-    if ($IsNew -and (Test-Path $dest)) { throw "A template named $($a.Name) already exists." }
+    if ($IsNew -and (Test-Path -LiteralPath $dest)) { throw "A template named $($a.Name) already exists." }
 
     if (-not $a.JoinPasswordFile) { $a.JoinPasswordFile = "config\secrets\$($a.Name)-join.txt" }
     if (-not $a.AdminPasswordFile) { $a.AdminPasswordFile = "config\secrets\$($a.Name)-admin.txt" }
@@ -529,8 +529,8 @@ function Remove-LibraryItem {
     $usage = if ($Kind -eq 'Application') { Get-ApplicationUsage -ContentRoot $ContentRoot } else { Get-TaskUsage -ContentRoot $ContentRoot }
     if ($usage.ContainsKey($Name)) { throw "$Name is still in these templates: $($usage[$Name] -join ', '). Remove it from them first." }
     $dir = Join-Path (Join-Path $ContentRoot $k.Folder) $Name
-    if (-not (Test-Path (Join-Path $dir $k.Json))) { throw "$Name is not a $($k.What) folder." }
-    Remove-Item $dir -Recurse -Force
+    if (-not (Test-Path -LiteralPath (Join-Path $dir $k.Json))) { throw "$Name is not a $($k.What) folder." }
+    Remove-Item -LiteralPath $dir -Recurse -Force
 }
 
 #endregion
@@ -546,7 +546,7 @@ function Get-ApplicationList {
     param([Parameter(Mandatory)][string]$ContentRoot)
     $root = Join-Path $ContentRoot 'Applications'
     $usage = Get-ApplicationUsage -ContentRoot $ContentRoot
-    Get-ChildItem -Path $root -Directory -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object {
+    Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object {
         $row = [ordered]@{ Name = $_.Name; DisplayName = ''; Version = ''; Type = ''; Command = $null; Detection = ''; For = 'All PCs'; Download = ''
                            UsedBy = if ($usage.ContainsKey($_.Name)) { $usage[$_.Name] -join ', ' } else { '' }
                            Status = 'Ready'; Issues = @(); Definition = $null; FullName = $_.FullName }
@@ -580,7 +580,7 @@ function New-Application {
     )
     if ($Name -notmatch '^[A-Za-z0-9._-]+$') { throw "Application name '$Name' may only contain letters, digits, dot, dash and underscore." }
     if (-not $Definition) {
-        $leaf = if ($Source -and (Test-Path $Source -PathType Leaf)) { Split-Path $Source -Leaf } else { '' }
+        $leaf = if ($Source -and (Test-Path -LiteralPath $Source -PathType Leaf)) { Split-Path $Source -Leaf } else { '' }
         $Definition = ConvertTo-AppDefinition -Name $Name -Json ([pscustomobject]@{ command = $Command; successCodes = $SuccessCodes; installer = $leaf })
     }
     $Definition.name = $Name

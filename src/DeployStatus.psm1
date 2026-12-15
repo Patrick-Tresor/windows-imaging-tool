@@ -179,7 +179,7 @@ function Start-LocalProgress {
     $script:LocalPath = $Path
     $script:Local = New-StatusRecord -Identity $Identity `
         -Extra ([ordered]@{ countdown = 0; whenDone = ''; removeMedia = 0; removableMedia = $false })
-    Remove-Item -Path (Get-ProgressCancelPath $Path) -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Get-ProgressCancelPath $Path) -Force -ErrorAction SilentlyContinue
     Save-LocalProgress
 }
 
@@ -224,7 +224,7 @@ function Save-DeployStatus {
         Save-JsonFile -Path $path -InputObject ([pscustomobject]$script:Record) -Depth 6
 
         $text = foreach ($log in $script:LogPaths) {
-            if (Test-Path $log) { [IO.File]::ReadAllText($log) }    # ReadAllText shares the file with the writer
+            if (Test-Path -LiteralPath $log) { [IO.File]::ReadAllText($log) }    # ReadAllText shares the file with the writer
         }
         $logFile = Join-Path $script:Folder "$($script:Record.id).log"
         if ($text) { Save-AtomicTextFile -Path $logFile -Text (($text -join [Environment]::NewLine) + [Environment]::NewLine) }
@@ -321,7 +321,7 @@ function Get-DeploymentStatus {
             Started      = $started
             Updated      = $updated
             Duration     = if ($started -and $end) { Format-Duration ($end - $started) } else { '' }
-            LogPath      = if (Test-Path $log) { $log } else { $null }
+            LogPath      = if (Test-Path -LiteralPath $log) { $log } else { $null }
             LogFile      = if ($s.PSObject.Properties['logFile']) { "$($s.logFile)" } else { '' }
             StatusPath   = $file.FullName
             ToolVersion  = if ($s.PSObject.Properties['toolVersion']) { $s.toolVersion } else { '' }

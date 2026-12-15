@@ -139,7 +139,7 @@ function Resolve-DriverPack {
         $full = Join-Path $DriverRoot ($m.Path -replace '[\\/]', [IO.Path]::DirectorySeparatorChar)
         # A stick carries each pack as one file, <folder>.wim (DriverPackFile.psm1); the deploy unpacks it.
         if (Test-Path -LiteralPath "$full.wim" -PathType Leaf) { $full = "$full.wim" }
-        if (-not (Test-Path $full)) {
+        if (-not (Test-Path -LiteralPath $full)) {
             Write-DeployLog "Driver folder missing: $full" -Level WARN
             $full = $null
             if ($m.Status -eq 'Matched') { $m.Status = 'MissingFolder' }

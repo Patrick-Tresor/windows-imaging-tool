@@ -228,7 +228,7 @@ function Enable-DeployBitLocker($cfg) {
         try {
             @("Computer: $env:COMPUTERNAME", "Serial: $serial", "Date: $(Get-Date -Format s)",
               "Recovery key ID: $($rp.KeyProtectorId)", "Recovery password: $($rp.RecoveryPassword)") |
-                Set-Content -Path $file -ErrorAction Stop
+                Set-Content -LiteralPath $file -ErrorAction Stop
             $saved += 'folder'
         } catch { Write-Log "  Could not write the recovery key to $($cfg.recoveryKeyFolder): $($_.Exception.Message)" }
     }
@@ -310,7 +310,7 @@ if ($plan.PSObject.Properties['checks'] -and $plan.checks) {
     try {
         $toolDir = "$env:ProgramData\ImagingTool"
         New-Item -ItemType Directory -Path $toolDir -Force | Out-Null
-        Copy-Item (Join-Path $deployDir 'PostDeployChecks.psm1'), (Join-Path $deployDir 'DeployStatus.psm1'), (Join-Path $deployDir 'JsonFile.psm1') $toolDir -Force -ErrorAction Stop
+        Copy-Item -LiteralPath (Join-Path $deployDir 'PostDeployChecks.psm1'), (Join-Path $deployDir 'DeployStatus.psm1'), (Join-Path $deployDir 'JsonFile.psm1') $toolDir -Force -ErrorAction Stop
         Import-Module (Join-Path $toolDir 'PostDeployChecks.psm1') -Force -ErrorAction Stop
         $run = Start-PostDeployCheck -Plan $plan.checks -AppResults $appResults -TaskResults $taskResults
         if (-not $run.Results) { throw 'No verification results returned' }
@@ -330,7 +330,7 @@ if ($plan.PSObject.Properties['checks'] -and $plan.checks) {
 # is over, removes every password value, then deletes itself and the task.
 # A copy with every password value removed is also kept in C:\Windows\Temp\unattend-deployed.xml.
 $clearScript = "$env:ProgramData\ImagingTool\Clear-UnattendPasswords.ps1"
-if (Test-Path $clearScript) {
+if (Test-Path -LiteralPath $clearScript) {
     & schtasks.exe /Create /F /TN 'ImagingTool\ClearUnattend' /SC ONLOGON /RU SYSTEM /RL HIGHEST /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$clearScript`"" 2>&1 | Out-Null
     Write-Log "Logon task ImagingTool\ClearUnattend (removes the passwords from unattend.xml after OOBE) created: exit $LASTEXITCODE"
     # Started by the startup task after OOBE: nobody may log on for a while, so clean now (the task stays if this fails).
@@ -340,10 +340,10 @@ if (Test-Path $clearScript) {
     }
 } else { Write-Log "No ${clearScript}: the passwords in unattend.xml are left to Windows Setup" }
 $unattend = "$env:WINDIR\Panther\unattend.xml"
-if (Test-Path $unattend) {
+if (Test-Path -LiteralPath $unattend) {
     try {
         (Get-Content -Raw $unattend) -replace '(?s)(<(Value|Password)>).*?(</\2>)', '$1*removed*$3' |
-            Set-Content "$env:WINDIR\Temp\unattend-deployed.xml" -Encoding utf8
+            Set-Content -LiteralPath "$env:WINDIR\Temp\unattend-deployed.xml" -Encoding utf8
         Write-Log 'Copy of unattend.xml without passwords kept in C:\Windows\Temp\unattend-deployed.xml'
     } catch { Write-Log "Could not keep a copy of unattend.xml: $($_.Exception.Message)" }
 }
@@ -389,7 +389,7 @@ try {
 try {
     $retry = New-AppRetryPlan -Applications @($plan.applications) -AppResults @($appResults) -Deploy $deployInfo -Checks @($checkResults) `
         -Status $(if ($plan.PSObject.Properties['status']) { $plan.status } else { $null })
-    $agentHere = Test-Path "$env:ProgramData\ImagingTool\Agent\ImagingAgent.ps1"
+    $agentHere = Test-Path -LiteralPath "$env:ProgramData\ImagingTool\Agent\ImagingAgent.ps1"
     if ($retry -and -not $agentHere) { Write-Log "$(@($retry.apps | ForEach-Object name) -join ', ') failed: no agent on this PC to install them again" }
     elseif ($retry -and (Get-FirstBootStepState -Progress $progress -Step 'retry-staged') -ne 'Done') {
         $retryDir = "$env:ProgramData\ImagingTool\RetryApps"
@@ -421,7 +421,7 @@ if ($reporting) {
 }
 # Start the staged agent after its local result and retry queue are ready.
 $agentScript = "$env:ProgramData\ImagingTool\Agent\ImagingAgent.ps1"
-if (Test-Path $agentScript) {
+if (Test-Path -LiteralPath $agentScript) {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $agentScript -Register
     Write-Log "Agent task ImagingTool\Agent made and started: exit $LASTEXITCODE"
 }

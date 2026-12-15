@@ -9,7 +9,7 @@ function Read-PackJson {
     param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$File,
           [Parameter(Mandatory)][string]$Noun)
     $json = Join-Path (Join-Path $Root $Name) $File
-    if (-not (Test-Path $json)) { throw "$Noun '$Name' has no $File in $Root\$Name." }
+    if (-not (Test-Path -LiteralPath $json)) { throw "$Noun '$Name' has no $File in $Root\$Name." }
     Get-Content -Raw $json | ConvertFrom-Json
 }
 
@@ -35,26 +35,26 @@ function Save-PackFolder {
     )
     $dest = Join-Path $Root $Name
     $article = if ($Noun -match '^[aeiou]') { 'An' } else { 'A' }
-    if ((Test-Path $dest) -and -not $Overwrite) { throw "$article $Noun named $Name already exists." }
-    if ($Source -and -not (Test-Path $Source)) { throw "$SourceNoun not found: $Source" }
+    if ((Test-Path -LiteralPath $dest) -and -not $Overwrite) { throw "$article $Noun named $Name already exists." }
+    if ($Source -and -not (Test-Path -LiteralPath $Source)) { throw "$SourceNoun not found: $Source" }
     $errors = @(& $Problems $null)
     if ($errors) { throw ($errors -join "`n") }
 
-    $isNew = -not (Test-Path $dest)
+    $isNew = -not (Test-Path -LiteralPath $dest)
     New-Item -ItemType Directory -Path $dest -Force | Out-Null
     try {
         if ($Source) {
             if (Test-Path $Source -PathType Container) { Copy-Item -Path (Join-Path $Source '*') -Destination $dest -Recurse -Force }
-            else { Copy-Item -Path $Source -Destination $dest -Force }
+            else { Copy-Item -LiteralPath $Source -Destination $dest -Force }
         }
         if ($Fill) { & $Fill $dest }
         $errors = @(& $Problems $dest)
         if ($errors) { throw ($errors -join "`n") }
     } catch {
-        if ($isNew -and (Test-Path $dest)) { Remove-Item $dest -Recurse -Force }
+        if ($isNew -and (Test-Path -LiteralPath $dest)) { Remove-Item -LiteralPath $dest -Recurse -Force }
         throw
     }
-    $JsonText | Set-Content (Join-Path $dest $File) -Encoding utf8
+    $JsonText | Set-Content -LiteralPath (Join-Path $dest $File) -Encoding utf8
     $dest
 }
 
@@ -71,7 +71,7 @@ function Get-PackTemplates {
     # config\<File> (task-templates.json): its templates list, or nothing when the file is missing.
     param([Parameter(Mandatory)][string]$File)
     $Path = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'config') $File
-    if (-not (Test-Path $Path)) { return @() }
+    if (-not (Test-Path -LiteralPath $Path)) { return @() }
     @((Get-Content -Raw $Path | ConvertFrom-Json).templates)
 }
 

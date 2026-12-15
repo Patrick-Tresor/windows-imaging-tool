@@ -369,7 +369,7 @@ function Show-DeployProgressWindow {
     })
     $ui.Change.add_Click({
         # Deploy-Image.ps1 sees the file at the next tick of its countdown and opens the wizard instead.
-        Set-Content -Path (Get-ProgressCancelPath $script:progress.Path) -Value 'change' -Encoding ascii
+        Set-Content -LiteralPath (Get-ProgressCancelPath $script:progress.Path) -Value 'change' -Encoding ascii
         $script:progress.Ui.Change.Enabled = $false
     })
     $ui.Restart.add_Click({ Start-Process -FilePath 'wpeutil.exe' -ArgumentList 'reboot' -WindowStyle Hidden })

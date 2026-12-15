@@ -276,7 +276,7 @@ function Show-DashboardNotices([object[]]$Rows) {
         if (-not $script:dashNotifyIcon) {
             $icon = New-Object Windows.Forms.NotifyIcon
             $ico = Join-Path $srcDir 'Assets\logo.ico'
-            $icon.Icon = if (Test-Path $ico) { New-Object Drawing.Icon $ico } else { [Drawing.SystemIcons]::Information }
+            $icon.Icon = if (Test-Path -LiteralPath $ico) { New-Object Drawing.Icon $ico } else { [Drawing.SystemIcons]::Information }
             $icon.Text = 'Imaging Console'
             $icon.Add_BalloonTipClicked({ Invoke-Safely { Open-DashboardFromNotice } })
             $icon.Add_MouseClick({ Invoke-Safely { Open-DashboardFromNotice } })

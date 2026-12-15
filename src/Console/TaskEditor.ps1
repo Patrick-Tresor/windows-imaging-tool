@@ -60,14 +60,14 @@ function Show-TaskEditor {
     $sourceDir = {
         # Where the script files come from: the imported folder, the imported file's folder, or the saved task folder.
         $src = $e.TxtSource.Text.Trim()
-        if ($src -and (Test-Path $src -PathType Container)) { return $src }
-        if ($src -and (Test-Path $src -PathType Leaf)) { return Split-Path $src -Parent }
+        if ($src -and (Test-Path -LiteralPath $src -PathType Container)) { return $src }
+        if ($src -and (Test-Path -LiteralPath $src -PathType Leaf)) { return Split-Path $src -Parent }
         $folder
     }
     $refreshFiles = {
         $dir = & $sourceDir
-        $e.CmbScript.ItemsSource = @(if ($dir -and (Test-Path $dir)) {
-            Get-ChildItem $dir -File | Where-Object { Get-TaskTypeFromFile $_.Name } | ForEach-Object Name
+        $e.CmbScript.ItemsSource = @(if ($dir -and (Test-Path -LiteralPath $dir)) {
+            Get-ChildItem -LiteralPath $dir -File | Where-Object { Get-TaskTypeFromFile $_.Name } | ForEach-Object Name
         })
     }
     $loadScript = {
@@ -77,7 +77,7 @@ function Show-TaskEditor {
         if (-not $dir -or -not $file) { return }
         $path = Join-Path $dir $file
         $type = Get-TaskTypeFromFile $file
-        if ($type -and $type -ne 'exe' -and (Test-Path $path -PathType Leaf)) {
+        if ($type -and $type -ne 'exe' -and (Test-Path -LiteralPath $path -PathType Leaf)) {
             $state.LoadedText = Get-Content -Raw -Path $path
             $e.TxtScript.Text = $state.LoadedText
         }
@@ -104,7 +104,7 @@ function Show-TaskEditor {
     $afterSource = {
         $src = $e.TxtSource.Text.Trim()
         & $refreshFiles
-        if ($src -and (Test-Path $src -PathType Leaf)) { $e.CmbScript.Text = Split-Path $src -Leaf }
+        if ($src -and (Test-Path -LiteralPath $src -PathType Leaf)) { $e.CmbScript.Text = Split-Path $src -Leaf }
         elseif (@($e.CmbScript.ItemsSource).Count -eq 1) { $e.CmbScript.Text = @($e.CmbScript.ItemsSource)[0] }
         if ($isNew -and $e.TxtName.Text -eq 'NewTask' -and $src) {
             $e.TxtName.Text = ([IO.Path]::GetFileNameWithoutExtension($src) -replace '[^A-Za-z0-9._-]', '-')
@@ -154,7 +154,7 @@ function Show-TaskEditor {
             $save = @{ ContentRoot = $ContentRoot; Definition = $d; Source = $src; New = $isNew }
             # The typed text is written when it was changed, or when there is no file to copy it from.
             $text = $e.TxtScript.Text
-            $fromFile = $src -or ($folder -and (Test-Path (Join-Path $folder $d.script)))
+            $fromFile = $src -or ($folder -and (Test-Path -LiteralPath (Join-Path $folder $d.script)))
             if ($d.type -ne 'exe' -and ($text -ne $state.LoadedText -or -not $fromFile)) {
                 if (-not $text.Trim() -and -not $fromFile) { throw 'Type the script, or import a file with File... or Folder....' }
                 if ($text.Trim()) { $save.ScriptText = $text }
