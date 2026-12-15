@@ -809,8 +809,8 @@ function Invoke-LocalDiskBoot {
         & $OnStage 'bootentry'
         $out = @(Invoke-RemoteChannel -Channel $ch -ScriptBlock {
             $sdi = 'C:\Windows\Boot\DVD\EFI\boot.sdi'
-            if (-not (Test-Path $sdi)) { throw "$sdi is missing on this PC." }
-            Copy-Item $sdi 'C:\_ImagingBoot\boot.sdi' -Force
+            if (-not (Test-Path -LiteralPath $sdi)) { throw "$sdi is missing on this PC." }
+            Copy-Item -LiteralPath $sdi 'C:\_ImagingBoot\boot.sdi' -Force
             $ram = (& bcdedit.exe /create /d 'Imaging RAM disk' /device) -join ' '
             $ldr = (& bcdedit.exe /create /d 'Reinstall Windows (WinPE)' /application osloader) -join ' '
             @($ram, $ldr)

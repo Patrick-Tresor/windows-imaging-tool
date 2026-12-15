@@ -176,7 +176,7 @@ $rebootKeys = @(
     'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending',
     'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
 )
-if ($rebootKeys | Where-Object { Test-Path $_ }) {
+if ($rebootKeys | Where-Object { Test-Path -LiteralPath $_ }) {
     if ($SkipRebootCheck) { $warnings.Add('Windows says a restart is pending (Windows Update or servicing).') }
     else { $problems.Add('A reboot is pending (Windows Update or servicing). Reboot, then run this again.') }
 }
@@ -236,6 +236,15 @@ else { Write-Host 'Reference machine is ready for capture.' -ForegroundColor Gre
 if ($CheckOnly -and -not $CleanupOnly) { return }
 
 Invoke-ReferenceCleanup -Keep @($PSScriptRoot)
+# Windows keeps its recovery image (winre.wim) on the Recovery partition, which a capture leaves out. 'reagentc /disable'
+# moves it back into C:\Windows\System32\Recovery so the image carries it; each deploy puts it on the PC's own
+# Recovery partition again.
+$reagentc = "$env:WINDIR\System32\reagentc.exe"
+if (Test-Path -LiteralPath $reagentc) {
+    & $reagentc /disable | Out-Null
+    if (Test-Path -LiteralPath "$env:WINDIR\System32\Recovery\Winre.wim") { Write-Host 'Windows Recovery image kept in Windows for the capture.' }
+    else { Write-Host 'WARNING: Windows has no recovery image (Winre.wim); deployed PCs will have no Windows Recovery.' -ForegroundColor Yellow }
+}
 if ($CleanupOnly) {
     if ($ShutDown) { Write-Host 'Clean-up done. Shutting down; then capture the disk.' -ForegroundColor Green; & shutdown.exe /s /t 0; return }
     Write-Host 'Clean-up done. Shut the VM down (shutdown /s /t 0), then capture its disk.' -ForegroundColor Green; return

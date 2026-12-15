@@ -41,6 +41,42 @@ $script:PublicKeyFile = 'config\agent-public-key.xml'
 
 function Get-AgentFileNames { $script:AgentFiles }
 
+function Install-AgentFiles {
+    <#
+    .SYNOPSIS
+        Puts a new agent's files (-Names, from -Source) in place of the ones in -Destination, all or none: each is
+        first copied next to its old file as <name>.new, then the old ones are set aside as <name>.old and the new
+        ones moved in. If any step fails, every file already swapped gets its old copy back and the error is thrown,
+        so the agent never runs half old and half new.
+    #>
+    param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Destination, [Parameter(Mandatory)][string[]]$Names)
+    $swapped = [Collections.Generic.List[string]]::new()
+    try {
+        foreach ($n in $Names) { [IO.File]::Copy([IO.Path]::Combine($Source, $n), [IO.Path]::Combine($Destination, "$n.new"), $true) }
+        foreach ($n in $Names) {
+            $target = [IO.Path]::Combine($Destination, $n)
+            if ([IO.File]::Exists("$target.old")) { [IO.File]::Delete("$target.old") }
+            if ([IO.File]::Exists($target)) { [IO.File]::Move($target, "$target.old") }
+            $swapped.Add($n)
+            [IO.File]::Move("$target.new", $target)
+        }
+    } catch {
+        $failure = $_
+        foreach ($n in $swapped) {
+            $target = [IO.Path]::Combine($Destination, $n)
+            try {
+                if ([IO.File]::Exists("$target.old")) {
+                    if ([IO.File]::Exists($target)) { [IO.File]::Delete($target) }
+                    [IO.File]::Move("$target.old", $target)
+                }
+            } catch { }
+        }
+        foreach ($n in $Names) { try { [IO.File]::Delete([IO.Path]::Combine($Destination, "$n.new")) } catch { } }
+        throw $failure
+    }
+    foreach ($n in $Names) { try { [IO.File]::Delete([IO.Path]::Combine($Destination, "$n.old")) } catch { } }
+}
+
 function Get-AgentFolder {
     # Where the PCs check in: <status folder>\Agents.
     param([Parameter(Mandatory)][string]$StatusFolder)
@@ -1095,7 +1131,7 @@ function Publish-AgentInstaller {
 
 #endregion
 
-Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
+Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Install-AgentFiles, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
     Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Sync-AgentFirstBootReport, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Resolve-AgentJobAccount, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature,
     New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Test-AgentCopyTimeout, Get-AgentCheckInIndex, Find-AgentCheckIn, ConvertTo-ComputerOU, Get-AgentComputerOU, Test-AgentInstallCheckIn, Get-LocalAgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, ConvertTo-ShortOsName, Get-AgentRowView,

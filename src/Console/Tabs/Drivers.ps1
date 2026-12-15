@@ -104,7 +104,7 @@ Add-ColumnChooser -DataGrid $ui.GridDrivers -Key 'drivers' -DefaultHidden 'Model
 $ui.GridDrivers.Add_CellEditEnding({ $script:driversEdited = $true })
 # A finished row edit (Enter, or another row clicked) is saved at once, after the grid has put it in the row.
 $ui.GridDrivers.Add_RowEditEnding({
-    param($sender, $e)
+    param($eventSource, $e)
     if ($e.EditAction -ne 'Commit') { return }
     [void]$window.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Background, [action]{ Invoke-Safely { Save-DriverLibrary } })
 })

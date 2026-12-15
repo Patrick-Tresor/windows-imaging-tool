@@ -45,4 +45,24 @@ try {
 }
 finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
 
+# The real runner (diskpart): Windows PowerShell 5.1 loses ExitCode unless the handle is read before diskpart ends,
+# and a good erase was then reported NOT COMPLETE (2026-12-15 list, item 4).
+$diskText = [IO.File]::ReadAllText((Join-Path $repo 'src/DeployCommon.Disk.ps1'))
+$runner = $diskText.Substring($diskText.IndexOf('function Invoke-DiskErase'))
+$runner = $runner.Substring(0, $runner.IndexOf('$rows = @()'))
+Assert-Equal ($runner -match '\$null = \$proc\.Handle' -and $runner.IndexOf('$proc.Handle') -lt $runner.IndexOf('WaitForExit')) $true 'the erase runner reads the process handle before waiting, so its exit code is kept'
+
+# Mounts left by a build or update that was stopped (2026-12-15 list, item 11): only broken ones under the work
+# folder are discarded, a healthy one (another job) is left alone, and dism /Cleanup-Mountpoints always runs.
+$work = Join-Path ([IO.Path]::GetTempPath()) 'WinPE_Build'
+$mounts = @(
+    [pscustomobject]@{ Path = (Join-Path $work 'build-old/pe/mount'); MountStatus = 'Invalid' },
+    [pscustomobject]@{ Path = (Join-Path $work 'build-now/pe/mount'); MountStatus = 'Ok' },
+    [pscustomobject]@{ Path = (Join-Path ([IO.Path]::GetTempPath()) 'OtherTool/mount'); MountStatus = 'NeedsRemount' })
+$discarded = [Collections.Generic.List[string]]::new(); $cleaned = 0
+$lines = @(Clear-StaleImageMounts -WorkRoot $work -GetMounted { $mounts } -Discard { param($p) $discarded.Add($p) } -Cleanup { $script:cleaned++; 0 })
+Assert-Equal "$($discarded.Count)|$($discarded[0] -like '*build-old*')|$cleaned|$($lines.Count)" '1|True|1|1' 'stale mounts: only a broken mount under the work folder is discarded, then cleanup runs'
+$lines = @(Clear-StaleImageMounts -WorkRoot $work -GetMounted { throw 'no DISM' } -Discard { } -Cleanup { throw 'no dism.exe' })
+Assert-Equal $lines.Count 2 'stale mounts: never throws, says what failed'
+
 Complete-Tests 'All erase tests passed'

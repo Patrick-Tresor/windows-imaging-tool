@@ -132,6 +132,8 @@ try {
         Assert-Equal $t.Message 'Could not connect to \\SRV01\Deploy: wrong user name or password.' 'a refused sign-in is one line'
         $t = Test-ShareConnection -SharePath '\\SRV01\Deploy' -User 'CORP\svc-deploy' -NetExe $fake
         Assert-Equal ($t.Message -like 'No password for*') $true 'no password: not even tried'
+        $t = Test-ShareConnection -SharePath '\\SRV01\Deploy' -User 'CORP\svc-deploy' -Password '/x' -NetExe $fake
+        Assert-Equal ($t.Message -like '*starts with /*') $true 'a password net use would read as an option: says so'
     }
 } finally { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
 

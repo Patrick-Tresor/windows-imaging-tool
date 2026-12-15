@@ -116,10 +116,10 @@ function Set-ThemeListBox {
     $List.DrawMode = 'OwnerDrawFixed'
     $List.ItemHeight = [Math]::Max(24, $List.Font.Height + 10)
     $List.add_DrawItem({
-        param($sender, $e)
-        if ($e.Index -lt 0 -or $e.Index -ge $sender.Items.Count) { return }
+        param($eventSource, $e)
+        if ($e.Index -lt 0 -or $e.Index -ge $eventSource.Items.Count) { return }
         $selected = ($e.State -band [Windows.Forms.DrawItemState]::Selected) -ne 0
-        $back = New-Object Drawing.SolidBrush $(if ($selected) { Get-ThemeColor 'AccentSoft' } else { $sender.BackColor })
+        $back = New-Object Drawing.SolidBrush $(if ($selected) { Get-ThemeColor 'AccentSoft' } else { $eventSource.BackColor })
         try { $e.Graphics.FillRectangle($back, $e.Bounds) } finally { $back.Dispose() }
         if ($selected) {
             $bar = New-Object Drawing.SolidBrush (Get-ThemeColor 'Accent')
@@ -128,7 +128,7 @@ function Set-ThemeListBox {
         $fore = if ($selected) { Get-ThemeColor 'AccentPressed' } else { Get-ThemeColor 'Text' }
         $rect = New-Object Drawing.Rectangle(($e.Bounds.X + 10), $e.Bounds.Y, [Math]::Max(0, $e.Bounds.Width - 12), $e.Bounds.Height)
         $flags = [Windows.Forms.TextFormatFlags]'VerticalCenter, Left, EndEllipsis, NoPrefix, SingleLine'
-        [Windows.Forms.TextRenderer]::DrawText($e.Graphics, $sender.GetItemText($sender.Items[$e.Index]), $sender.Font, $rect, $fore, $flags)
+        [Windows.Forms.TextRenderer]::DrawText($e.Graphics, $eventSource.GetItemText($eventSource.Items[$e.Index]), $eventSource.Font, $rect, $fore, $flags)
     })
     # Owner-drawn rows are not redrawn by themselves when the choice moves.
     $List.add_SelectedIndexChanged({ $this.Invalidate() })
@@ -360,6 +360,13 @@ function Get-TargetDisks {
     Select-TargetDisks -Disks @(Get-Disk) -Exclude $Exclude
 }
 
+function Get-ExternalDiskNumbers {
+    # Disk numbers Windows reports as external or removable media (Win32_DiskDrive MediaType): a Thunderbolt or USB4
+    # drive has bus type NVMe like the SSD inside the PC. Nothing when WMI can't say (Resolve-TargetDisk -External).
+    param([scriptblock]$Drives = { Get-CimInstance -ClassName Win32_DiskDrive -ErrorAction Stop })
+    @(try { & $Drives | Where-Object { "$($_.MediaType)" -match 'External|Removable' } | ForEach-Object { [int]$_.Index } } catch { })
+}
+
 function Get-DiskModelKey {
     # The disk's model name (FriendlyName and Model), what tells a disk with no ID or serial number from another.
     param([Parameter(Mandatory)]$Disk)
@@ -395,7 +402,7 @@ function Get-DiskLookalikes {
     })
 }
 
-function Test-SameDisk {
+function Get-DiskChangeReason {
     # Return a reason for refusing a disk, or null when every available detail still matches.
     param($Expected, $Current)
     if (-not $Expected -or -not $Current) { return 'missing' }
@@ -430,14 +437,21 @@ function Resolve-TargetDisk {
     .SYNOPSIS
         The disk Windows goes on: the first internal disk (NVMe, then SATA, then the rest), never a USB stick (they
         often take disk 0 in WinPE). -Requested (a disk the operator picked in the wizard) is kept when it is an
-        internal disk. Disk is $null when there is no internal disk; Reason says why in plain words.
+        internal disk; when it is gone or no longer a target, no other disk takes its place (Disk is $null and Short
+        says why), so a disk nobody picked is never erased. -External: disk numbers Windows reports as external or
+        removable media (a Thunderbolt or USB4 NVMe drive says NVMe like the SSD inside): picked first only when
+        there is no other internal disk. Disk is $null when there is no internal disk; Reason says why in plain words.
     #>
-    param([object[]]$Disks = @(), [int]$Requested = -1, [int[]]$Exclude = @())
+    param([object[]]$Disks = @(), [int]$Requested = -1, [int[]]$Exclude = @(), [int[]]$External = @())
     $targets = @(Select-TargetDisks -Disks $Disks -Exclude $Exclude)
     $rank = @{ NVMe = 0; SATA = 1; ATA = 1; RAID = 2; SAS = 3; SCSI = 4 }
-    $first = $targets | Sort-Object @{ Expression = { $b = "$($_.BusType)"; if ($rank.ContainsKey($b)) { $rank[$b] } else { 9 } } }, Number |
+    $first = $targets | Sort-Object @{ Expression = { if ($_.Number -in $External) { 1 } else { 0 } } },
+        @{ Expression = { $b = "$($_.BusType)"; if ($rank.ContainsKey($b)) { $rank[$b] } else { 9 } } }, Number |
         Select-Object -First 1
-    if ($Requested -lt 0 -and $first) { return [pscustomobject]@{ Disk = $first; Choices = $targets; Reason = 'the first internal disk' } }
+    if ($Requested -lt 0 -and $first) {
+        $why = if ($first.Number -in $External) { 'the only internal disk, though Windows reports it as external media' } else { 'the first internal disk' }
+        return [pscustomobject]@{ Disk = $first; Choices = $targets; Reason = $why }
+    }
     $hit = $targets | Where-Object Number -eq $Requested | Select-Object -First 1
     if ($hit) { return [pscustomobject]@{ Disk = $hit; Choices = $targets; Reason = "disk $Requested, as picked" } }
 
@@ -447,7 +461,11 @@ function Resolve-TargetDisk {
            elseif ("$($asked.BusType)" -notin $script:TargetBus) { "disk $Requested is a $($asked.BusType) disk ($(Format-DiskChoice $asked))" }
            else { "disk $Requested is empty or unreadable" }
 
-    if ($first) { return [pscustomobject]@{ Disk = $first; Choices = $targets; Reason = "disk $Requested was picked, but $why; using the internal disk $($first.Number) instead" } }
+    if ($Requested -ge 0) {
+        # Never another disk in its place: nobody confirmed erasing that one.
+        $msg = "Disk $Requested was picked, but $why. Nothing was erased: pick the disk again."
+        return [pscustomobject]@{ Disk = $null; Choices = $targets; Short = $msg; Reason = $msg }
+    }
 
     $seen = @($Disks | Where-Object { $_ } | Sort-Object Number | ForEach-Object { Format-DiskChoice $_ })
     [pscustomobject]@{
@@ -1116,5 +1134,5 @@ function Copy-DeployLogs {
     [pscustomobject]@{ Path = $folder; Count = $count }
 }
 
-Export-ModuleMember -Function Get-DeploySteps, Get-DeployWizardStepIndexes, New-DeploySidebar, Set-SummaryRows, Update-SummaryLayout, Set-FullScreen, Set-FittingFont, Get-TextHeight, Set-FittedHeight, Set-FittedButton, Set-StackLayout, Set-ButtonRow, Update-DeployWizardLayout, Get-WizardErrorText, Set-DeploySidebarStep, Format-DiskChoice, Select-TargetDisks, Get-TargetDisks, Get-DiskModelKey, Test-DiskHasId, Get-DiskLookalikes, Test-SameDisk, Format-SameLookingDisks, Get-SameLookingDisksWaitStep, Resolve-TargetDisk, Get-AppChoices, Get-DeploySummary,
+Export-ModuleMember -Function Get-DeploySteps, Get-DeployWizardStepIndexes, New-DeploySidebar, Set-SummaryRows, Update-SummaryLayout, Set-FullScreen, Set-FittingFont, Get-TextHeight, Set-FittedHeight, Set-FittedButton, Set-StackLayout, Set-ButtonRow, Update-DeployWizardLayout, Get-WizardErrorText, Set-DeploySidebarStep, Format-DiskChoice, Select-TargetDisks, Get-TargetDisks, Get-ExternalDiskNumbers, Get-DiskModelKey, Test-DiskHasId, Get-DiskLookalikes, Get-DiskChangeReason, Format-SameLookingDisks, Get-SameLookingDisksWaitStep, Resolve-TargetDisk, Get-AppChoices, Get-DeploySummary,
     Show-DeployWizard, Show-PasswordPrompt, Get-ThemeColor, Get-LogoImage, New-WinPEWallpaper, Set-ThemeButton, Set-ModernLook, Set-SecretRows, Get-LogCopyTarget, Copy-DeployLogs

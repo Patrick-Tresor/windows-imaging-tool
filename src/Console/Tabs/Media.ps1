@@ -210,6 +210,17 @@ function Update-AdkStatus {
 $ui.LstMediaPacks.Add_SelectionChanged({ Update-MediaPackTotal })
 # The stick type picked last time on this PC (console.json).
 if ($config.PSObject.Properties['mediaFromShare'] -and $config.mediaFromShare) { $ui.RdoMediaShare.IsChecked = $true }
+# The boot certificate picked last time on this PC (console.json).
+if ($config.PSObject.Properties['mediaBoot2023'] -and $config.mediaBoot2023) { $ui.ChkBoot2023.IsChecked = $true }
+$onBoot2023 = {
+    Invoke-Safely {
+        $c = Get-ConsoleConfig
+        $c | Add-Member -NotePropertyName mediaBoot2023 -NotePropertyValue ($ui.ChkBoot2023.IsChecked -eq $true) -Force
+        Save-ConsoleConfig $c
+    }
+}
+$ui.ChkBoot2023.Add_Checked($onBoot2023)
+$ui.ChkBoot2023.Add_Unchecked($onBoot2023)
 $onMediaKind = {
     Invoke-Safely {
         Update-MediaKind
@@ -298,6 +309,7 @@ function Start-UsbMediaBuild {
     $buildArgs += @('-Target', 'Usb', '-UsbDiskNumber', $disk.Number, '-UsbDiskUniqueId', (ConvertTo-Arg $disk.UniqueId), '-Force')
     if ($disk.Ours) { $buildArgs += '-UpdateOnly' }
     if ($fromShare) { $buildArgs += '-ContentFromShare' }
+    if ($ui.ChkBoot2023.IsChecked -eq $true) { $buildArgs += @('-BootCertificate', '2023') }
     else { $buildArgs += @('-ContentSource', (ConvertTo-Arg $script:root), '-AnswerFiles', ($names -join ',')) }
     if (-not $fromShare -and $packArgs.ContainsKey('DriverPacks')) {
         if ($packs) { $buildArgs += @('-DriverPacks', (ConvertTo-Arg ($packs -join '|'))) } else { $buildArgs += '-NoDriverPacks' }

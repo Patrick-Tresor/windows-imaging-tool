@@ -178,7 +178,7 @@ function Show-AnswerEditor {
     $e.BtnNewApp.Add_Click({
         # With a missing app selected in the install order (e.g. from an answer file import), build that one.
         $sel = $e.LstSelected.SelectedItem
-        $missing = if ($sel -and -not (Test-Path (Join-Path $ContentRoot "Applications\$sel\app.json"))) { $sel }
+        $missing = if ($sel -and -not (Test-Path -LiteralPath (Join-Path $ContentRoot "Applications\$sel\app.json"))) { $sel }
         $name = if ($missing) { Show-AppPackEditor -Owner $win -ContentRoot $ContentRoot -SuggestedName $missing }
                 else { Show-AppPackEditor -Owner $win -ContentRoot $ContentRoot }
         if ($name -and $selected -notcontains $name) { $selected.Add($name) }

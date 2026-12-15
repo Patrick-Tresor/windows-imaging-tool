@@ -71,7 +71,7 @@ function Install-DeployImage($Answer, $DeployPlan, [string]$Root) {
     catch { throw "Cannot hold the selected image open. Nothing was erased. $($_.Exception.Message)" }
     try {
         $dp = Join-Path $env:TEMP 'diskpart.txt'
-        New-DiskpartScript -DiskNumber $answer.DiskNumber | Set-Content -Path $dp -Encoding ascii
+        New-DiskpartScript -DiskNumber $answer.DiskNumber | Set-Content -LiteralPath $dp -Encoding ascii
         Assert-DeployTarget -Answer $Answer -DeployPlan $DeployPlan -Root $Root
         Assert-DeployLetters -DiskNumber $answer.DiskNumber
         Set-DeployStatus -LocalOnly -Step 'Partitioning the disk' -Percent 8
@@ -124,7 +124,11 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
             }
         } finally {
             # rd, not Remove-Item: W: was made by diskpart after PowerShell started, so it has no PowerShell drive.
-            if ($unpacked) { try { & cmd.exe /c "rd /s /q `"$unpacked`"" 2>&1 | Out-Null } catch { } }
+            if ($unpacked) {
+                try { & cmd.exe /c "rd /s /q `"$unpacked`"" 2>&1 | Out-Null } catch { }
+                # Left behind, the unpacked drivers stay on the new PC's disk (several GB): say so in the log.
+                if ([IO.Directory]::Exists($unpacked)) { Write-DeployLog "Could not remove the unpacked drivers in $unpacked; delete that folder on the PC" -Level WARN }
+            }
         }
     }
     if ($driverMatch -and $driverMatch.PSObject.Properties['WinPEFallback'] -and $driverMatch.WinPEFallback) {
@@ -165,6 +169,43 @@ function Add-DeployLanguagePacks($Answer, [string]$Root) {
             }
             if ($added -lt $lpPack.Cabs.Count) { Set-DeployStatus -Warning "Language $($lpPack.Language): $($lpPack.Cabs.Count - $added) of $($lpPack.Cabs.Count) file(s) not added" }
             Write-DeployLog "Language $($lpPack.Language): $added of $($lpPack.Cabs.Count) file(s) added"
+        }
+    }
+}
+
+function Set-DeployRecovery([int]$DiskNumber) {
+    # Windows Recovery (WinRE) on the Recovery partition, as Microsoft's own apply steps do: copy winre.wim there and
+    # register it with reagentc. A failure only warns: Windows starts without it, and Reset this PC / startup repair
+    # are what is missing.
+    Set-DeployStatus -Step 'Setting up Windows Recovery' -Percent 87
+    $winre = 'W:\Windows\System32\Recovery\Winre.wim'
+    if (-not [IO.File]::Exists($winre)) {
+        Write-DeployLog "No Windows Recovery in the image ($winre is missing): on the reference PC run 'reagentc /disable' before sysprep, then capture again" -Level WARN
+        Set-DeployStatus -Warning 'No Windows Recovery in the image'
+        return
+    }
+    $letter = Get-FreeDriveLetter
+    if (-not $letter) { Write-DeployLog 'Windows Recovery not set up: no free drive letter for the Recovery partition' -Level WARN; Set-DeployStatus -Warning 'Windows Recovery not set up'; return }
+    $dp = [IO.Path]::Combine($env:TEMP, 'recovery-letter.txt')
+    $assigned = $false
+    try {
+        New-RecoveryLetterScript -DiskNumber $DiskNumber -Letter $letter | Set-Content -LiteralPath $dp -Encoding ascii
+        Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
+        $assigned = $true
+        $reDir = "${letter}:\Recovery\WindowsRE"
+        [void][IO.Directory]::CreateDirectory($reDir)
+        [IO.File]::Copy($winre, [IO.Path]::Combine($reDir, 'Winre.wim'), $true)
+        Invoke-Native -FilePath 'W:\Windows\System32\Reagentc.exe' -ArgumentList @('/Setreimage', '/Path', $reDir, '/Target', 'W:\Windows')
+        Write-DeployLog "Windows Recovery set up on the Recovery partition"
+    }
+    catch {
+        Write-DeployLog "Windows Recovery not set up: $($_.Exception.Message)" -Level WARN
+        Set-DeployStatus -Warning 'Windows Recovery not set up'
+    }
+    finally {
+        if ($assigned) {
+            New-RecoveryLetterScript -DiskNumber $DiskNumber -Letter $letter -Remove | Set-Content -LiteralPath $dp -Encoding ascii
+            $null = Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp) -NoThrow
         }
     }
 }

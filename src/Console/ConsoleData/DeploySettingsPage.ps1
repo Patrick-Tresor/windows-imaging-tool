@@ -181,7 +181,8 @@ function Test-ShareConnection {
             $listed = @(& $NetExe use 2>&1 | ForEach-Object { "$_" }) -match [regex]::Escape($root)
             if ($listed) { continue }
             if (-not $Password) { return & $fail "No password for $User. Type it first." }
-            $out = @(& $NetExe use $root $Password "/user:$User" /persistent:no 2>&1)
+            $netPassword = try { ConvertTo-NetUsePassword -Password $Password } catch { return & $fail $_.Exception.Message }
+            $out = @(& $NetExe use $root $netPassword "/user:$User" /persistent:no 2>&1)
             if ($LASTEXITCODE -ne 0) {
                 $text = (@($out) | ForEach-Object { "$_" }) -join "`n"
                 $code = if ($text -match 'System error (\d+)') { [int]$Matches[1] } elseif ($text -match '\b(\d{1,5})\b') { [int]$Matches[1] } else { -1 }

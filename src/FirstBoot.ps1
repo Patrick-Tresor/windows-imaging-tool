@@ -59,10 +59,18 @@ function Complete-FirstBootCleanup {
     Start-Process -FilePath cmd.exe -ArgumentList "/c timeout /t 5 >nul & $(Get-FirstBootCleanupCommand $deployDir -KeepScript:(-not $taskDeleted))" -WindowStyle Hidden
 }
 if ($FromTask) {
-    # Keep installers out of Windows Setup even when OOBE takes a long time.
+    # Keep installers out of Windows Setup even when OOBE takes a long time. Not forever: after 8 hours this run
+    # stops and says so; the startup task runs first boot again at the next start.
+    $setupWait = [Diagnostics.Stopwatch]::StartNew()
+    $setupLogged = $false
     while ($true) {
         $setup = Get-ItemProperty 'HKLM:\SYSTEM\Setup' -ErrorAction SilentlyContinue
         if ($setup -and -not $setup.SystemSetupInProgress -and -not $setup.OOBEInProgress) { break }
+        if (-not $setupLogged) { Write-Log 'Windows setup (OOBE) is still running; first boot waits for it to finish'; $setupLogged = $true }
+        if ($setupWait.Elapsed.TotalHours -ge 8) {
+            Write-Log 'Windows setup (OOBE) is still running after 8 hours; this run stops and first boot starts again at the next start'
+            exit 0
+        }
         Start-Sleep -Seconds 30
     }
 }
@@ -198,7 +206,12 @@ function Enable-DeployBitLocker($cfg) {
     # Recovery password first and backed up before anything is encrypted, then the TPM protector.
     $mount = $env:SystemDrive
     $vol = Get-BitLockerVolume -MountPoint $mount
-    if ($vol.VolumeStatus -ne 'FullyDecrypted') { Write-Log "BitLocker: $mount is already $($vol.VolumeStatus); left as is"; return }
+    # Windows 11's own device encryption can have started already: the drive encrypts with a clear key and no
+    # protection ("waiting for activation"), and its recovery key is saved nowhere. That one is taken over below:
+    # recovery password backed up, then the TPM protector, which turns protection on.
+    $takeOver = $vol.VolumeStatus -ne 'FullyDecrypted' -and "$($vol.ProtectionStatus)" -ne 'On'
+    if ($vol.VolumeStatus -ne 'FullyDecrypted' -and -not $takeOver) { Write-Log "BitLocker: $mount is already $($vol.VolumeStatus) with protection on; left as is"; return }
+    if ($takeOver) { Write-Log "BitLocker: Windows already started encrypting $mount ($($vol.VolumeStatus), $($vol.EncryptionMethod)) with no protector: adding the recovery key and the TPM" }
     $tpm = Get-Tpm
     if (-not $tpm.TpmPresent -or -not $tpm.TpmReady) {
         Write-Log "BitLocker NOT enabled: TPM present $($tpm.TpmPresent), ready $($tpm.TpmReady). Turn the TPM on (BIOS settings) and redeploy."
@@ -216,12 +229,14 @@ function Enable-DeployBitLocker($cfg) {
     }
     if ($cfg.recoveryKeyFolder) {
         # As SYSTEM the share sees the computer account, so Domain Computers need write access to the folder.
-        $serial = (Get-CimInstance Win32_BIOS).SerialNumber.Trim()
-        $file = Join-Path $cfg.recoveryKeyFolder ("{0}_{1}.txt" -f $env:COMPUTERNAME, $serial)
+        # Some boards and VMs have no serial: the file is still written, named by the computer alone.
+        $serial = "$((Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue).SerialNumber)".Trim()
+        $fileName = Get-RecoveryKeyFileName -ComputerName $env:COMPUTERNAME -Serial $serial
+        $file = Join-Path $cfg.recoveryKeyFolder $fileName
         try {
             @("Computer: $env:COMPUTERNAME", "Serial: $serial", "Date: $(Get-Date -Format s)",
               "Recovery key ID: $($rp.KeyProtectorId)", "Recovery password: $($rp.RecoveryPassword)") |
-                Set-Content -Path $file -ErrorAction Stop
+                Set-Content -LiteralPath $file -ErrorAction Stop
             $saved += 'folder'
         } catch { Write-Log "  Could not write the recovery key to $($cfg.recoveryKeyFolder): $($_.Exception.Message)" }
     }
@@ -232,6 +247,15 @@ function Enable-DeployBitLocker($cfg) {
         return
     }
 
+    if ($takeOver) {
+        # Already encrypting: the TPM protector replaces the clear key and turns protection on. The encryption
+        # method stays the one Windows picked (changing it would mean decrypting the drive first).
+        Add-BitLockerKeyProtector -MountPoint $mount -TpmProtector -WarningAction SilentlyContinue | Out-Null
+        Resume-BitLocker -MountPoint $mount -ErrorAction SilentlyContinue | Out-Null
+        $now = Get-BitLockerVolume -MountPoint $mount
+        Write-Log "BitLocker on $mount taken over from Windows' device encryption: protection $($now.ProtectionStatus), $($now.EncryptionMethod)"
+        return
+    }
     Enable-BitLocker -MountPoint $mount -EncryptionMethod XtsAes256 -UsedSpaceOnly:([bool]$cfg.usedSpaceOnly) -SkipHardwareTest -TpmProtector | Out-Null
     Write-Log "BitLocker enabled on $mount (TPM, XtsAes256); encryption continues in the background"
 }
@@ -294,7 +318,7 @@ if ($plan.PSObject.Properties['checks'] -and $plan.checks) {
     try {
         $toolDir = "$env:ProgramData\ImagingTool"
         New-Item -ItemType Directory -Path $toolDir -Force | Out-Null
-        Copy-Item (Join-Path $deployDir 'PostDeployChecks.psm1'), (Join-Path $deployDir 'DeployStatus.psm1'), (Join-Path $deployDir 'JsonFile.psm1') $toolDir -Force -ErrorAction Stop
+        Copy-Item -LiteralPath (Join-Path $deployDir 'PostDeployChecks.psm1'), (Join-Path $deployDir 'DeployStatus.psm1'), (Join-Path $deployDir 'JsonFile.psm1') $toolDir -Force -ErrorAction Stop
         Import-Module (Join-Path $toolDir 'PostDeployChecks.psm1') -Force -ErrorAction Stop
         $run = Start-PostDeployCheck -Plan $plan.checks -AppResults $appResults -TaskResults $taskResults
         if (-not $run.Results) { throw 'No verification results returned' }
@@ -314,7 +338,7 @@ if ($plan.PSObject.Properties['checks'] -and $plan.checks) {
 # is over, removes every password value, then deletes itself and the task.
 # A copy with every password value removed is also kept in C:\Windows\Temp\unattend-deployed.xml.
 $clearScript = "$env:ProgramData\ImagingTool\Clear-UnattendPasswords.ps1"
-if (Test-Path $clearScript) {
+if (Test-Path -LiteralPath $clearScript) {
     & schtasks.exe /Create /F /TN 'ImagingTool\ClearUnattend' /SC ONLOGON /RU SYSTEM /RL HIGHEST /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$clearScript`"" 2>&1 | Out-Null
     Write-Log "Logon task ImagingTool\ClearUnattend (removes the passwords from unattend.xml after OOBE) created: exit $LASTEXITCODE"
     # Started by the startup task after OOBE: nobody may log on for a while, so clean now (the task stays if this fails).
@@ -324,10 +348,10 @@ if (Test-Path $clearScript) {
     }
 } else { Write-Log "No ${clearScript}: the passwords in unattend.xml are left to Windows Setup" }
 $unattend = "$env:WINDIR\Panther\unattend.xml"
-if (Test-Path $unattend) {
+if (Test-Path -LiteralPath $unattend) {
     try {
         (Get-Content -Raw $unattend) -replace '(?s)(<(Value|Password)>).*?(</\2>)', '$1*removed*$3' |
-            Set-Content "$env:WINDIR\Temp\unattend-deployed.xml" -Encoding utf8
+            Set-Content -LiteralPath "$env:WINDIR\Temp\unattend-deployed.xml" -Encoding utf8
         Write-Log 'Copy of unattend.xml without passwords kept in C:\Windows\Temp\unattend-deployed.xml'
     } catch { Write-Log "Could not keep a copy of unattend.xml: $($_.Exception.Message)" }
 }
@@ -373,7 +397,7 @@ try {
 try {
     $retry = New-AppRetryPlan -Applications @($plan.applications) -AppResults @($appResults) -Deploy $deployInfo -Checks @($checkResults) `
         -Status $(if ($plan.PSObject.Properties['status']) { $plan.status } else { $null })
-    $agentHere = Test-Path "$env:ProgramData\ImagingTool\Agent\ImagingAgent.ps1"
+    $agentHere = Test-Path -LiteralPath "$env:ProgramData\ImagingTool\Agent\ImagingAgent.ps1"
     if ($retry -and -not $agentHere) { Write-Log "$(@($retry.apps | ForEach-Object name) -join ', ') failed: no agent on this PC to install them again" }
     elseif ($retry -and (Get-FirstBootStepState -Progress $progress -Step 'retry-staged') -ne 'Done') {
         $retryDir = "$env:ProgramData\ImagingTool\RetryApps"
@@ -405,7 +429,7 @@ if ($reporting) {
 }
 # Start the staged agent after its local result and retry queue are ready.
 $agentScript = "$env:ProgramData\ImagingTool\Agent\ImagingAgent.ps1"
-if (Test-Path $agentScript) {
+if (Test-Path -LiteralPath $agentScript) {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $agentScript -Register
     Write-Log "Agent task ImagingTool\Agent made and started: exit $LASTEXITCODE"
 }

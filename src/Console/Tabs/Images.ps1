@@ -77,20 +77,20 @@ Add-RowJobMenu -DataGrid $ui.GridImages -Grid 'images' -FallbackLog {
 # from the default under a new key.
 Add-ColumnChooser -DataGrid $ui.GridImages -Key 'imageList' -DefaultHidden 'Editions'
 $ui.GridImages.Add_MouseDoubleClick({
-    param($sender, $e)
-    if ($e.OriginalSource -is [Windows.DependencyObject] -and [Windows.Controls.ItemsControl]::ContainerFromElement($sender, $e.OriginalSource) -is [Windows.Controls.DataGridRow]) {
+    param($eventSource, $e)
+    if ($e.OriginalSource -is [Windows.DependencyObject] -and [Windows.Controls.ItemsControl]::ContainerFromElement($eventSource, $e.OriginalSource) -is [Windows.Controls.DataGridRow]) {
         Invoke-Safely { Show-ImageVersions }
     }
 })
 # The table shares its menu with card buttons. Release their placement when returning to a table row.
 $ui.GridImages.ContextMenu.Add_Closed({
-    param($sender)
-    $sender.ClearValue([Windows.Controls.ContextMenu]::PlacementTargetProperty)
-    $sender.ClearValue([Windows.Controls.ContextMenu]::PlacementProperty)
+    param($eventSource)
+    $eventSource.ClearValue([Windows.Controls.ContextMenu]::PlacementTargetProperty)
+    $eventSource.ClearValue([Windows.Controls.ContextMenu]::PlacementProperty)
 })
 $ui.GridImages.Add_IsVisibleChanged({
-    param($sender)
-    if ($sender.IsVisible) { $sender.Items.Refresh() }
+    param($eventSource)
+    if ($eventSource.IsVisible) { $eventSource.Items.Refresh() }
 })
 
 # The image cards: each card's buttons act on its image, right-click opens the
@@ -101,7 +101,7 @@ function Open-ImageMenu($Target) {
     $m.PlacementTarget = $Target; $m.Placement = 'Bottom'; $m.IsOpen = $true
 }
 $ui.LstImageCards.AddHandler([Windows.Controls.Primitives.ButtonBase]::ClickEvent, [Windows.RoutedEventHandler]{
-    param($sender, $e)
+    param($eventSource, $e)
     $btn = $e.OriginalSource
     if (-not ($btn -is [Windows.Controls.Button]) -or -not $btn.DataContext) { return }
     $e.Handled = $true
@@ -120,14 +120,14 @@ $ui.LstImageCards.AddHandler([Windows.Controls.Primitives.ButtonBase]::ClickEven
     }
 })
 $ui.LstImageCards.Add_PreviewMouseRightButtonUp({
-    param($sender, $e)
+    param($eventSource, $e)
     $item = [Windows.Controls.ItemsControl]::ContainerFromElement($ui.LstImageCards, $e.OriginalSource)
     if (-not $item) { return }
     $e.Handled = $true
     Invoke-Safely { $ui.GridImages.SelectedItem = $item.DataContext; Open-ImageMenu $item }
 })
 $ui.LstImageCards.Add_MouseDoubleClick({
-    param($sender, $e)
+    param($eventSource, $e)
     $node = $e.OriginalSource
     while ($node -is [Windows.Media.Visual] -and $node -isnot [Windows.Controls.ListBoxItem]) {
         if ($node -is [Windows.Controls.Button]) { return }

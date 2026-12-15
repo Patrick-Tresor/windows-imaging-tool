@@ -60,6 +60,8 @@ trap { [void](Set-DeployConsoleWindow -Show); break }
 
 Unlock-DeployMedia
 
+# Thrown when the wizard was cancelled or erased the PC: the deploy steps are skipped, the end of the script still runs.
+if (-not ('ImagingTool.DeployEnded' -as [type])) { Add-Type -TypeDefinition 'namespace ImagingTool { public class DeployEnded : System.Exception { } }' }
 $root = $null; $hw = $null; $answer = $null; $plan = $null; $statusTarget = $null; $settings = $null; $statusId = $null
 $progressWindow = $false; $onStick = $false; $job = $null
 $status = 'FAILED'; $failure = $null
@@ -88,7 +90,7 @@ try {
 
     # Settings on the content root (edited in the console) win over the copy baked into the media.
     $rootSettings = Join-Path $root 'config\deploy-settings.json'
-    $settings = Get-Content -Raw $(if (Test-Path $rootSettings) { $rootSettings } else { $SettingsPath }) | ConvertFrom-Json
+    $settings = Get-Content -Raw $(if (Test-Path -LiteralPath $rootSettings) { $rootSettings } else { $SettingsPath }) | ConvertFrom-Json
 
     # Report to the dashboard from here on, so even the checks below show up as failures in the console.
     $statusTarget = Connect-StatusFolder -Root $root -Settings $settings
@@ -177,15 +179,18 @@ try {
         Set-DeployStatus -Step $waitStep -Percent 5
         $choice = Show-DeployWizard -Hardware $hw -AnswerFiles $names -Default $AnswerFile -ComputerName $ComputerName `
             -ReadAnswer $readAnswer -PreparePlan $preparePlan -MissingSecrets $missingSecrets -SaveSecrets $saveSecrets -Disks @(Get-TargetDisks -Exclude @(Get-ContentDiskNumber $root)) -Notice $wizardNotice
-        if (-not $choice) { Write-DeployLog 'Cancelled by operator' -Level WARN; $status = 'CANCELLED'; return }
-        if ($choice.PSObject.Properties['Erase'] -and $choice.Erase) {
+        # Not "return" here: that would also skip the end of this script (the window's result, the console coming back,
+        # the exit code startnet.cmd reads).
+        if (-not $choice) { Write-DeployLog 'Cancelled by operator' -Level WARN; $status = 'CANCELLED' }
+        elseif ($choice.PSObject.Properties['Erase'] -and $choice.Erase) {
             Invoke-PcErase -Disks @($choice.Disks) -Hardware $hw -Root $root -ToolVersionText $toolVersion.Text
             $status = 'ERASED'
-            return
+        } else {
+            $answer = $choice.Answer; $deployPlan = $choice.Plan; $ComputerName = $choice.ComputerName
+            $confirmed = $true
         }
-        $answer = $choice.Answer; $deployPlan = $choice.Plan; $ComputerName = $choice.ComputerName
-        $confirmed = $true
     }
+    if ($status -in 'CANCELLED', 'ERASED') { throw [ImagingTool.DeployEnded]::new() }
 
     if (-not $deployPlan) { $deployPlan = & $preparePlan $answer }
     if (-not $ComputerName) { $ComputerName = $deployPlan.DefaultName }
@@ -220,10 +225,14 @@ try {
     # 6. POSTIMAGE tasks, then boot files.
     Set-DeployStatus -Step 'Running post-image tasks' -Percent 86
     Invoke-Phase -Phase 'POSTIMAGE' -Tasks $content.Tasks -Root $root
+    Set-DeployRecovery -DiskNumber $answer.DiskNumber
     Write-DeployBootFiles
 
     Write-DeployLog 'Deployment finished'
     $status = 'OK'
+}
+catch [ImagingTool.DeployEnded] {
+    # Cancelled or erased in the wizard: $status says which; nothing more to do before the end below.
 }
 catch {
     $failure = $_.Exception.Message
@@ -246,4 +255,6 @@ elseif ($status -eq 'OK' -and $answer.Reboot) { & wpeutil.exe reboot }
 # would look like the PC hung.
 if ($progressWindow -is [Diagnostics.Process]) { try { $progressWindow.WaitForExit() } catch { } }
 [void](Set-DeployConsoleWindow -Show)
+# startnet.cmd: 2 = cancelled (a command prompt, no failure text), 1 = failed.
+if ($status -eq 'CANCELLED') { exit 2 }
 if ($status -notin 'OK', 'ERASED') { exit 1 }

@@ -204,12 +204,12 @@ $ui.BtnHomeDrivers.Add_Click({ Invoke-Safely { $ui.Tabs.SelectedItem = $ui.TabDr
 $ui.BtnHomeApp.Add_Click({ Invoke-Safely { $ui.Tabs.SelectedItem = $ui.TabLibrary; Invoke-ConsoleButton $ui.BtnAppNew } })
 # The checklist's links (one button per line, made by the list's template).
 $ui.LstHomeChecks.AddHandler([Windows.Controls.Primitives.ButtonBase]::ClickEvent, [Windows.RoutedEventHandler]{
-    param($sender, $e)
+    param($eventSource, $e)
     $go = "$($e.OriginalSource.Tag)"
     if ($go) { Invoke-Safely { Invoke-HomeGo $go } }
 })
 # Home is the first page: it refreshes each time it is opened (the other pages keep their rows up to date).
 $ui.Tabs.Add_SelectionChanged({
-    param($sender, $e)
+    param($eventSource, $e)
     if ($e.OriginalSource -eq $ui.Tabs -and $ui.Tabs.SelectedItem -eq $ui.TabHome) { Invoke-Safely { Update-Home } }
 })

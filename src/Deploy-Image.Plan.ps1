@@ -111,14 +111,21 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
     # The disk Windows goes on: the first internal disk, never the USB stick or the disk holding the content.
     # The wizard preselects it; the operator can still pick another (kept here on the next pass).
     $exclude = @(Get-ContentDiskNumber $Root; Get-ContentDiskNumber $imagePath)
-    $target = Resolve-TargetDisk -Disks @(Get-Disk) -Requested $Answer.DiskNumber -Exclude $exclude
+    # Thunderbolt/USB4 drives report bus NVMe like the SSD inside: Windows' media type tells them apart.
+    $external = @(Get-ExternalDiskNumbers)
+    $target = Resolve-TargetDisk -Disks @(Get-Disk) -Requested $Answer.DiskNumber -Exclude $exclude -External $external
     if (-not $target.Disk -and -not $script:PeDriversLoaded) {
         # No internal disk: load the storage drivers on the stick or share (Drivers\_WinPE) and look again, once.
         $script:PeDriversLoaded = $true
         if (Import-WinPEDrivers -Folder (Join-Path $Root 'Drivers\_WinPE')) {
             $exclude = @(Get-ContentDiskNumber $Root; Get-ContentDiskNumber $imagePath)
-            $target = Resolve-TargetDisk -Disks @(Get-Disk) -Requested $Answer.DiskNumber -Exclude $exclude
+            $target = Resolve-TargetDisk -Disks @(Get-Disk) -Requested $Answer.DiskNumber -Exclude $exclude -External $external
         }
+    }
+    if (-not $target.Disk -and $Answer.DiskNumber -ge 0) {
+        # The disk the operator picked is gone: say so, never put another disk in its place.
+        Write-DeployLog $target.Reason -Level ERROR
+        throw $target.Short
     }
     if (-not $target.Disk) {
         # Logged once, however often the wizard's Next is pressed; the wizard shows the short line.
@@ -129,10 +136,8 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
         }
         throw $target.Short
     }
-    if ($Answer.DiskNumber -ge 0 -and $target.Disk.Number -ne $Answer.DiskNumber) {
-        if ($script:DiskNotes[$Answer.Name] -ne $target.Reason) { Write-DeployLog "Target disk: $($target.Reason)" -Level WARN }
-    } else {
-        if ($script:DiskNotes[$Answer.Name] -ne $target.Reason) { Write-DeployLog "Target disk: $(Format-DiskChoice $target.Disk), $($target.Reason)" }
+    if ($script:DiskNotes[$Answer.Name] -ne $target.Reason) {
+        Write-DeployLog "Target disk: $(Format-DiskChoice $target.Disk), $($target.Reason)" -Level $(if ($target.Disk.Number -in $external) { 'WARN' } else { 'INFO' })
     }
     $Answer.DiskNumber = $target.Disk.Number
     $script:DiskNotes[$Answer.Name] = $target.Reason
@@ -227,8 +232,8 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
     $disk = $current[0]
     if ($disk.Size -le 0) { throw "Cannot verify the capacity of disk $number. Nothing was erased." }
     # Some RAID/VMD volumes report neither an ID nor a serial number: the model name, bus and size then tell it from
-    # another disk (Test-SameDisk).
-    if (Test-SameDisk -Expected $expected -Current $disk) {
+    # another disk (Get-DiskChangeReason).
+    if (Get-DiskChangeReason -Expected $expected -Current $disk) {
         throw "Disk $number changed or its identity could not be verified. Nothing was erased."
     }
     $lookalikes = @(Get-DiskLookalikes -Disk $expected -Disks $all)
@@ -251,7 +256,7 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
 function Assert-EraseTargets([object[]]$Disks, [string]$Root, [switch]$Recheck) {
     # Erase this PC: the same final check as a deploy (Assert-DeployTarget), right before diskpart clean all, on every
     # disk the operator confirmed. Each one must still be there at its number, internal, not
-    # the disk holding the stick or share content, and the same disk (Test-SameDisk: ID and serial, or model, with bus
+    # the disk holding the stick or share content, and the same disk (Get-DiskChangeReason: ID and serial, or model, with bus
     # and size). Anything else stops the erase with nothing erased.
     $confirmed = @($Disks | Where-Object { $_ })
     if (-not $confirmed) { throw 'No disk to erase. Nothing was erased.' }
@@ -260,13 +265,13 @@ function Assert-EraseTargets([object[]]$Disks, [string]$Root, [switch]$Recheck) 
     foreach ($d in $confirmed) {
         $now = @($targets | Where-Object { $_.Number -eq $d.Number })
         if ($Recheck) {
-            if ($now.Count -ne 1 -or (Test-SameDisk -Expected $d -Current $now[0])) {
+            if ($now.Count -ne 1 -or (Get-DiskChangeReason -Expected $d -Current $now[0])) {
                 throw "Disk $($d.Number) is missing, changed or no longer safe to erase."
             }
             continue
         }
         if ($now.Count -ne 1) { throw "Disk $($d.Number) is missing or no longer an internal disk that can be erased. Nothing was erased." }
-        if (Test-SameDisk -Expected $d -Current $now[0]) { throw "Disk $($d.Number) changed or its identity could not be verified. Nothing was erased." }
+        if (Get-DiskChangeReason -Expected $d -Current $now[0]) { throw "Disk $($d.Number) changed or its identity could not be verified. Nothing was erased." }
         if (-not (Test-DiskHasId $d)) { Write-DeployLog "Disk $($d.Number) reports no ID or serial number ($(Get-DiskModelKey $d)): checked by its model, bus and size instead" -Level WARN }
     }
     if ($Recheck) { return }

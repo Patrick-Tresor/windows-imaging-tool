@@ -27,7 +27,11 @@ and a reimage from the console waits in the wizard too: its status on the Dashbo
 stops deployment. If S: or W: is in use, it must belong to the target disk.
 After partitioning, the tool verifies that both letters point to separate partitions on that disk.
 DISM applies the image with `/CheckIntegrity /Verify`. The tool checks for the Windows kernel,
-UEFI loader and the SYSTEM and SOFTWARE registry hives before injecting drivers and rebooting. BitLocker, if set, starts at first boot.
+UEFI loader and the SYSTEM and SOFTWARE registry hives before injecting drivers and rebooting. Windows Recovery
+(`Winre.wim` from the image) goes on the Recovery partition; an image without it only gives a warning.
+BitLocker, if set, starts at first boot.
+Cancel in the wizard ends the deploy with nothing changed and opens a command prompt (exit code 2); Erase this PC
+ends the same way as a deploy, with its result.
 While it works, a progress window shows the current step, a progress bar,
 the elapsed time and the end of the log. At the end it shows the result, with
 **Restart**, **Shut down**, **What happened** and **Command prompt** buttons; a

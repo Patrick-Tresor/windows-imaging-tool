@@ -52,6 +52,7 @@ $script:Requirements = @(
     New-Requirement 'sc.exe'        Tool    Console 'Windows' 'start a reimage through a PC''s admin share when WinRM is off'
     New-Requirement 'shutdown.exe'  Tool    Windows, Reference 'Windows' 'restart after first boot, sysprep and reimage jobs'
     New-Requirement 'sysprep.exe'   Tool    Windows, Reference 'Windows (System32\Sysprep)' 'generalize the reference PC, or the PC at its first start'
+    New-Requirement 'reagentc.exe'  Tool    WinPE, Reference 'Windows (the image''s own)' 'keep Windows Recovery in the capture and put it on the Recovery partition' $false
 )
 
 function Get-ToolRequirements {

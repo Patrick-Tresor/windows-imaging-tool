@@ -265,14 +265,18 @@ function Find-LatestCumulativeUpdate {
     )
     $release = Get-WindowsReleaseName -Build $Build
     if (-not $release) { throw "Windows build $Build is not one the tool knows." }
-    $best = $null
+    $best = $null; $rowCount = 0
     foreach ($name in @(Get-CatalogReleaseNames -Release $release)) {
         $query = [Uri]::EscapeDataString("Cumulative Update for $name for x64-based Systems")
         try { $html = & $Request "$script:CatalogUrl/Search.aspx?q=$query" $null }
         catch { throw "Could not reach the Microsoft Update Catalog: $($_.Exception.Message)" }
-        $best = Select-LatestCumulativeUpdate -Rows @(ConvertFrom-CatalogSearch -Html "$html") -Release $name
+        $rows = @(ConvertFrom-CatalogSearch -Html "$html")
+        $rowCount += $rows.Count
+        $best = Select-LatestCumulativeUpdate -Rows $rows -Release $name
         if ($best) { break }
     }
+    # No row at all means the page itself was not understood (Microsoft changed its layout), not a missing update.
+    if (-not $best -and -not $rowCount) { throw 'The Microsoft Update Catalog page could not be read (its layout may have changed).' }
     if (-not $best) { throw "No cumulative update for $release found in the Microsoft Update Catalog." }
 
     $ids = '[{"size":0,"languages":"","uidInfo":"' + $best.Id + '","updateID":"' + $best.Id + '"}]'

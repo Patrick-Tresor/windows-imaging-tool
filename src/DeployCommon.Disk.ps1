@@ -171,6 +171,30 @@ exit
 "@
 }
 
+function New-RecoveryLetterScript {
+    # diskpart lines that give the Recovery partition (partition 4 of New-DiskpartScript) a drive letter, or take it
+    # away again with -Remove, so winre.wim can be copied there.
+    param([Parameter(Mandatory)][int]$DiskNumber, [Parameter(Mandatory)][string]$Letter, [switch]$Remove)
+    $l = $Letter.TrimEnd(':', '\')
+    @"
+select disk $DiskNumber
+select partition 4
+$(if ($Remove) { "remove letter=$l" } else { "assign letter=$l" })
+exit
+"@
+}
+
+function Get-FreeDriveLetter {
+    # A drive letter that no volume uses, never one the deploy keeps for itself (S: system, W: Windows, X: WinPE,
+    # R: status share, Z: content share), or $null when none is free.
+    param([string[]]$Drives = [IO.Directory]::GetLogicalDrives())
+    $used = @($Drives | ForEach-Object { "$_".Substring(0, 1).ToUpperInvariant() })
+    foreach ($c in [char[]]'TUVQPONMLKJIHGFED') {
+        if ("$c" -notin $used) { return "$c" }
+    }
+    $null
+}
+
 function Get-DiskConversionCommand {
     # The command that converts a VMware disk (VMDK) to a VHD Windows can mount, with qemu-img, or $null when it is a
     # VHD or VHDX already. Other disk formats are refused.
@@ -237,6 +261,9 @@ function Invoke-DiskErase {
             param($ScriptPath)
             $out = [IO.Path]::Combine($env:TEMP, 'erase-diskpart.txt')
             $proc = Start-Process -FilePath 'diskpart.exe' -ArgumentList @('/s', "`"$ScriptPath`"") -RedirectStandardOutput $out -PassThru -WindowStyle Hidden
+            # Windows PowerShell 5.1 only keeps ExitCode when the handle was read before the process ends: without it
+            # a disk that was erased fine was reported as 'diskpart exited with code ' (NOT COMPLETE).
+            $null = $proc.Handle
             while (-not $proc.WaitForExit(5000)) { Send-EraseProgress }
             if ([IO.File]::Exists($out)) { foreach ($l in [IO.File]::ReadAllLines($out)) { if ($l.Trim()) { Write-DeployLog "  $($l.Trim())" } } }
             $proc.ExitCode

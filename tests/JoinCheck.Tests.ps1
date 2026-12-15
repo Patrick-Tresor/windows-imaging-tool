@@ -23,6 +23,15 @@ Assert-Equal "$((Get-JoinCheckResult -Code 53).Result)|$((Get-JoinCheckResult -C
 Assert-Equal (Get-JoinCheckResult -Code 1937).Result 'NotChecked' 'NTLM blocked for WinPE does not stop the deploy'
 Assert-Equal (Get-JoinCheckResult -Code 87).Result 'NotChecked' 'an unknown error does not stop the deploy'
 
+# Passwords on net use's command line (2026-12-15 list, item 15): Windows PowerShell 5.1 passes them as they are.
+Assert-Equal (ConvertTo-NetUsePassword -Password 'plain' -Legacy $true) 'plain' 'net use password: a plain one is unchanged'
+Assert-Equal (ConvertTo-NetUsePassword -Password 'pa"ss' -Legacy $true) 'pa\"ss' 'net use password: a quote is escaped for 5.1'
+Assert-Equal (ConvertTo-NetUsePassword -Password 'a\"b' -Legacy $true) 'a\\\"b' 'net use password: backslashes before a quote are doubled'
+Assert-Equal (ConvertTo-NetUsePassword -Password 'a b\' -Legacy $true) 'a b\\' 'net use password: with a space, a trailing backslash is doubled'
+Assert-Equal (ConvertTo-NetUsePassword -Password 'ab\' -Legacy $true) 'ab\' 'net use password: with no space, it is left'
+Assert-Equal (ConvertTo-NetUsePassword -Password 'pa"ss' -Legacy $false) 'pa"ss' 'net use password: PowerShell 7.3+ quotes it by itself'
+Assert-Throws { ConvertTo-NetUsePassword -Password '/secret' } '*starts with /*' 'net use password: one starting with / is refused with the reason'
+
 # Signing in: once per account and password, so the wizard's Next costs no more failed logons.
 $global:NetCalls = @()
 function global:Invoke-FakeNet {

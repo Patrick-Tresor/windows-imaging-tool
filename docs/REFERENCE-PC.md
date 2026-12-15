@@ -80,7 +80,9 @@ Run the command the capture wizard shows: the same one without `-CheckOnly`, wit
 frees space so the image is smaller: it empties the Windows Update download folder, the Delivery
 Optimization cache, the temp folders and the recycle bin, then runs DISM component cleanup with
 `/ResetBase` (10-30 minutes; updates already installed can no longer be uninstalled, which an image
-doesn't need). It prints how much it freed. Then sysprep
+doesn't need). It prints how much it freed. It runs `reagentc /disable` so the Windows Recovery image
+(`Winre.wim`) is inside Windows for the capture; each deploy puts it on the PC's Recovery partition and
+turns Windows Recovery on again. Then sysprep
 runs and the VM **shuts down by itself**. Don't start it again: it would run OOBE and the disk would
 no longer be generalized.
 

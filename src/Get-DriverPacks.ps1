@@ -72,7 +72,7 @@ try {
     Stop-BuildProgress -Message $_.Exception.Message
     throw
 } finally {
-    Remove-Item $JobFile -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $JobFile -Force -ErrorAction SilentlyContinue
     Stop-BuildLog -LogPath $LogPath
 }
 Write-Host "`nDone: $($packs.Count - $failed) installed, $failed failed. Click Refresh on the console's Driver Library tab."

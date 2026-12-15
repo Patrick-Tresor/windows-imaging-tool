@@ -54,6 +54,10 @@ The Latitude 5521 with Intel VMD was used previously. Each new candidate needs f
 | 1.17 | Stick whose image was cut short (copy a `.wim` by hand and stop it halfway, or truncate a test copy) | Picking the template shows "The image can't be used: the image file is incomplete ..." and Deploy.log has the "Image check" line; nothing is erased. With the whole image, Deploy.log says "Image check, <name> index N: header, ... checksums of 3 of N chunks match" within seconds |
 | 1.18 | PC with two identical disks that report no serial number (RAID/VMD volumes, or two lab disks of one model) | The Name and disk page preselects no disk and says they look the same; Next asks to pick one; an `Unattended` template opens the wizard instead of counting down; a reimage from the console waits in the wizard, and its Dashboard status says "Waiting for the operator: disks ... look the same, pick the disk at this PC" |
 | 1.19 | Erase this PC, then pull one internal disk (or a USB-to-SATA disk standing in) before ticking the confirmation | The erase stops with "Disk N is missing ... Nothing was erased"; with every disk in place it erases and the report lists them |
+| 1.20 | Media tab: tick **Secure Boot: Boot files signed with Microsoft's 2023 certificate**, build a stick, boot it on a PC with Secure Boot on and the 2023 certificate in its firmware | The stick boots; `tool-version.json` on the stick has `bootCertificate` 2023; without the tick the stick has the 2011 files as before |
+| 1.21 | Deploy wizard: pick disk 1 on the Name and disk step, then pull that disk (or a USB-to-SATA disk standing in) before Confirm | The deploy stops with "Disk 1 was picked, but ... Nothing was erased"; no other disk is touched |
+| 1.22 | Deploy wizard: **Cancel** | Nothing is erased; WinPE says "Deployment cancelled" and opens a command prompt; the PC does not restart by itself |
+| 1.23 | Deploy, then on the new PC run `reagentc /info` | Windows RE status Enabled, location on the Recovery partition (partition 4); with an image captured before this change the Dashboard shows "No Windows Recovery in the image" |
 
 ## 2. Network (LAN share)
 
@@ -82,6 +86,7 @@ The Latitude 5521 with Intel VMD was used previously. Each new candidate needs f
 | 2.20 | Turn a PC with the agent off for over a day, open the Dashboard | A line above the list names it ("have not checked in for over a day") |
 | 2.25 | Deploy Settings, Network share and account: enable **Wired network sign-in**, enter the matching RADIUS names and CA thumbprint, save, rebuild the WinPE-only stick, deploy on a bench port where WinPE got a restricted address before | Deploy.log: "Network sign-in on Ethernet as ...: trusted profile added, account set", "Network sign-in succeeded", "Network after sign-in:" with a normal address, then "Using network content at Z:\" |
 | 2.26 | Same, with a wrong password for the account | Deploy.log: "Network sign-in did not succeed ..."; the deploy goes on and fails on the share as before (no hang) |
+| 2.27 | Deploy Settings: a share account whose password has a `"` or ends with `\`; build the stick and deploy | WinPE maps the share; **Test** on Deploy Settings connects too |
 
 ## 3. Features on the deployed PC
 
@@ -92,6 +97,8 @@ The Latitude 5521 with Intel VMD was used previously. Each new candidate needs f
 | 3.3 | Passwords removed from unattend.xml | After the first logon (OOBE over), `C:\Windows\Panther\unattend.xml` shows `*removed*` for every password, `C:\Windows\Temp\FirstBoot.log` says "unattend.xml passwords: removed N from ...", and the `ImagingTool\ClearUnattend` task and `C:\ProgramData\ImagingTool\Clear-UnattendPasswords.ps1` are gone; OOBE still skipped the account page and the domain join worked |
 | 3.4 | End-of-deploy result | `C:\Windows\Temp\DeployResult.txt` says Ready (or what failed) with one line each for drivers, applications, tasks, domain join, BitLocker and total time; the Dashboard's Result column and details say the same |
 | 3.5 | FIRSTLOGON task on a PC whose first boot does not finish (stop the `ImagingTool\FirstBoot` task in Task Scheduler, sign in, wait 2 hours) | The task does not run; `C:\Windows\Temp\Task-<name>-<user>.log` says "Failed: not run, first boot had not finished after 2 hour(s)" |
+| 3.6 | BitLocker on a PC where Windows 11 already started device encryption (protection off) | `FirstBoot.log` says it took over the encryption; `manage-bde -status C:` shows protection On with a TPM and a recovery password protector; the key is in AD and/or the share as `<name>_<serial>.txt` |
+| 3.7 | Agent update from the console while one agent file is locked (open `ImagingAgent.psm1` in an editor that locks it) | The update job fails, the agent keeps running its old version with every file intact; once unlocked the next update works |
 
 ## 4. Capture and image upkeep
 

@@ -219,7 +219,8 @@ function Invoke-UpdateJob($Job, [string]$JobDir) {
         Copy-JobPayload $Job $JobDir 'Agent' $work "the agent files'"
         $code = Get-AgentCodeHash -Folder $work
         if (-not $code) { throw 'the new agent is missing some of its files' }
-        foreach ($f in Get-AgentFileNames) { [IO.File]::Copy([IO.Path]::Combine($work, $f), [IO.Path]::Combine($dir, $f), $true) }
+        # All files or none: a failed copy leaves the agent as it was, never half old and half new.
+        Install-AgentFiles -Source $work -Destination $dir -Names @(Get-AgentFileNames)
         Write-Log "Agent updated from $script:agentCode to ${code}: starting again"
         Set-JobState $Job 'Done' "Updated to $code"
         Start-Process -FilePath cmd.exe -ArgumentList "/c timeout /t 10 >nul & schtasks /Run /TN `"ImagingTool\Agent`"" -WindowStyle Hidden
@@ -227,7 +228,7 @@ function Invoke-UpdateJob($Job, [string]$JobDir) {
     } catch {
         Set-JobFailed $Job $_
     } finally {
-        try { [IO.Directory]::Delete($JobDir, $true) } catch { }
+        try { [IO.Directory]::Delete($JobDir, $true) } catch { Write-Log "Could not delete the job folder $($JobDir): $($_.Exception.Message)" }
         try { if ([IO.Directory]::Exists($work)) { [IO.Directory]::Delete($work, $true) } } catch { }
     }
 }
