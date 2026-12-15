@@ -68,7 +68,7 @@ function Set-SysprepAtDeploy([string]$UnattendXml) {
         }
         if ($LASTEXITCODE -ne 0) { Write-DeployLog "Could not unload the new Windows' registry ($hive)." -Level WARN }
     }
-    Save-JsonFile -Path (Join-Path $folder 'sysprep.json') -InputObject ([pscustomobject]@{ preventDeviceEncryptionSet = (-not $hasPrevent); controlSet = $controlSet })
+    Save-JsonFile -Depth 10 -Path (Join-Path $folder 'sysprep.json') -InputObject ([pscustomobject]@{ preventDeviceEncryptionSet = (-not $hasPrevent); controlSet = $controlSet })
     Add-Content -Path 'X:\Windows\Temp\Deploy.log' -Value ('{0:yyyy-MM-dd HH:mm:ss} [INFO] Sysprep set up for the first start of this PC.' -f (Get-Date)) -ErrorAction SilentlyContinue
 }
 

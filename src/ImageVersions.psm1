@@ -296,7 +296,7 @@ function Save-ImageVersion {
 
     try {
         # Finish the archive metadata before moving any image data out of the current slot.
-        Save-JsonFile -Path (Join-Path $folder 'version.json') -InputObject ([pscustomobject]@{ image = (Split-Path $ImagePath -Leaf)
+        Save-JsonFile -Depth 10 -Path (Join-Path $folder 'version.json') -InputObject ([pscustomobject]@{ image = (Split-Path $ImagePath -Leaf)
             archived = $Date.ToString('yyyy-MM-dd HH:mm'); reason = $Reason; note = "$Note" })
         foreach ($f in Get-ImageSidecarFiles -ImagePath $ImagePath) {
             Copy-Item -LiteralPath $f.FullName -Destination $folder -ErrorAction Stop

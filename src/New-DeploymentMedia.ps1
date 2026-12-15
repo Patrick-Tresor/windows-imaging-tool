@@ -644,7 +644,7 @@ switch ($Target) {
         Assert-UsbStickVolumes @binding
         # Write the mode and version at the end, so the console sees a finished build.
         $marker = Join-Path $destination 'network-stick.json'
-        if ($ContentFromShare) { Save-JsonFile -Path $marker -InputObject ([ordered]@{ share = $stickShare; built = (Get-Date).ToString('yyyy-MM-dd HH:mm') }) }
+        if ($ContentFromShare) { Save-JsonFile -Depth 10 -Path $marker -InputObject ([ordered]@{ share = $stickShare; built = (Get-Date).ToString('yyyy-MM-dd HH:mm') }) }
         elseif (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
         Assert-UsbStickVolumes @binding
         Save-JsonFile -Path (Join-Path $destination 'tool-version.json') -InputObject $versionRecord

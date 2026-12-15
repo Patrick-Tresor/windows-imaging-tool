@@ -252,7 +252,7 @@ function Add-ImageServicingRecord {
         resetBase = [bool]$ResetBase
         packages  = @($Results | ForEach-Object { [pscustomobject]@{ index = $_.index; package = $_.package; result = $_.result } })
     }
-    Save-JsonFile -Path (Get-ImageServicingHistoryPath -ImagePath $ImagePath) -InputObject ([pscustomobject]@{
+    Save-JsonFile -Depth 10 -Path (Get-ImageServicingHistoryPath -ImagePath $ImagePath) -InputObject ([pscustomobject]@{
         key = Get-ImageFileKey -ImagePath $ImagePath; history = @($history) }) -Depth 5
 }
 
