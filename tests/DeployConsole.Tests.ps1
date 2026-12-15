@@ -32,6 +32,12 @@ Assert-Equal ($hide -gt 0 -and $hide -lt $unlock) $true 'deploy hides the consol
 Assert-Equal ($deploySrc -match 'trap \{ \[void\]\(Set-DeployConsoleWindow -Show\)') $true 'an error that stops the script shows the console again'
 $tail = $deploySrc.Substring($deploySrc.LastIndexOf('WaitForExit'))
 Assert-Equal ($tail -match 'Set-DeployConsoleWindow -Show' -and $tail.IndexOf('Set-DeployConsoleWindow -Show') -lt $tail.IndexOf('exit 1')) $true 'the console comes back before startnet.cmd opens its command prompt'
+# Cancel and Erase in the wizard used 'return', which also skipped the end above (2026-12-15 list, item 7).
+$mainScript = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src/Deploy-Image.ps1'))
+Assert-Equal ([regex]::IsMatch($mainScript, '(?m)^[^#]*\breturn\b')) $false 'no return in Deploy-Image.ps1: the end of the script always runs'
+Assert-Equal ($tail -match "CANCELLED'\) \{ exit 2 \}") $true 'a cancelled deploy exits 2'
+$startnet = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'winpe/startnet.cmd'))
+Assert-Equal ($startnet.IndexOf('if errorlevel 2') -gt $startnet.IndexOf('if errorlevel 3') -and $startnet.IndexOf('if errorlevel 2') -lt $startnet.IndexOf('if errorlevel 1') -and $startnet -match 'Deployment cancelled') $true 'startnet: cancelled gives a command prompt without the failure text'
 
 # DISM progress.
 $apply = "Deployment Image Servicing and Management tool`r`nVersion: 10.0.26100.1`r`n`r`nApplying image`r`n" +
