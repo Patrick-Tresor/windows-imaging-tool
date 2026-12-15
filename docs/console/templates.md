@@ -59,7 +59,11 @@ Directory needs a domain join; on most domains the computer can write its own
 key without extra setup. A recovery key folder (`\\server\share\BitLocker`)
 needs write access for Domain Computers and tight read access. BitLocker always
 stays off when no backup worked, so no PC is encrypted without a saved key.
-There is no startup PIN: the TPM unlocks the drive.
+There is no startup PIN: the TPM unlocks the drive. When Windows 11 already
+started its own device encryption (protection off, key not saved anywhere),
+first boot takes it over: recovery password, backup, TPM protector, then
+protection on. Recovery key files are named `<PC name>_<serial>.txt`, or
+`<PC name>.txt` when the firmware has no serial.
 
 #### Windows on any PC, and the target disk
 
@@ -74,6 +78,10 @@ feature updates through Windows Update.
 
 The target disk is the first internal disk (NVMe, then SATA), never the USB
 stick or the disk holding the content (WinPE often numbers the stick disk 0).
+A disk Windows reports as external media (a Thunderbolt or USB4 NVMe drive) comes
+last, and the log line for it is a warning. A disk picked in the wizard that is
+gone or no longer an internal disk stops the deploy before anything is erased; it
+is never swapped for another disk.
 Templates have no disk number; the technician can pick another internal disk
 in the deploy wizard (its **Name and disk** step; a PC with one internal disk shows it as text, with nothing to pick). The Disk line in
 the log names the disk it measured. When WinPE sees no internal disk at all
