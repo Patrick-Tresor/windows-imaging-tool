@@ -18,7 +18,7 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ListBoxItem">
-            <Border x:Name="Tile" Padding="10,8" BorderThickness="0,0,0,2" Background="Transparent" BorderBrush="Transparent">
+            <Border x:Name="Tile" Padding="12,11" BorderThickness="0,0,0,2" Background="Transparent" BorderBrush="Transparent">
               <StackPanel Orientation="Horizontal">
                 <TextBlock x:Name="Label" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource BodyBrush}"
                            Text="{TemplateBinding Content}" VerticalAlignment="Center"/>
@@ -44,6 +44,10 @@
               <Trigger Property="Tag" Value="Attention">
                 <Setter TargetName="Badge" Property="Background" Value="{DynamicResource ErrorSoftBrush}"/>
                 <Setter TargetName="Count" Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
+              </Trigger>
+              <Trigger Property="AutomationProperties.ItemStatus" Value="0">
+                <Setter TargetName="Badge" Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
+                <Setter TargetName="Count" Property="Foreground" Value="{DynamicResource MutedBrush}"/>
               </Trigger>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Tile" Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
@@ -707,18 +711,29 @@
           <DockPanel MinHeight="420" Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
             <Border DockPanel.Dock="Top" Style="{StaticResource PageHeader}">
               <DockPanel>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                  <TextBox x:Name="TxtFilterDash" Style="{StaticResource FilterBox}" Width="240" Margin="0,0,22,0" Tag="Filter deployments"
-                           AutomationProperties.Name="Filter the shown deployments" ToolTip="Filter by computer, model, status or other row text. Press Esc to clear."/>
-                  <Button x:Name="BtnDashActions" Style="{StaticResource LinkButton}" Content="Status folder" Margin="0" ToolTip="Open the deployment status folder in File Explorer."/>
-                </StackPanel>
-                <TextBlock Style="{StaticResource SectionTitle}" Text="Dashboard" VerticalAlignment="Center"/>
+                <Button x:Name="BtnDashActions" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Status folder"
+                        Margin="20,0,0,0" ToolTip="Open the deployment status folder in File Explorer."/>
+                <TextBox x:Name="TxtFilterDash" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Width="240" Tag="Filter deployments"
+                         AutomationProperties.Name="Filter the shown deployments" ToolTip="Filter by computer, model or status. Press Esc to clear."/>
+                <TextBlock DockPanel.Dock="Left" Style="{StaticResource SectionTitle}" Text="Dashboard"/>
+                <TextBlock x:Name="TxtDashRefresh" Margin="16,0,0,0" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                      <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
+                      <Style.Triggers>
+                        <Trigger Property="ToolTip" Value="{x:Null}">
+                          <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+                        </Trigger>
+                      </Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
               </DockPanel>
             </Border>
-            <DockPanel Margin="32,10,32,12">
-              <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-                <TextBlock x:Name="TxtDashRefresh" DockPanel.Dock="Right" Foreground="{DynamicResource MutedBrush}" FontSize="12"
-                           VerticalAlignment="Center" Margin="12,0,0,0"/>
+            <DockPanel Margin="32,16,32,12">
+              <TextBlock x:Name="TxtDashAgents" DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource WarningBrush}"
+                         ToolTip="Agents that checked in before but not in the last day (up to two weeks). The PC is off, off the network, or its agent stopped: a reimage or an app install would not reach it."/>
+              <Border DockPanel.Dock="Top" Style="{StaticResource Card}" CornerRadius="8,8,0,0" BorderThickness="1,1,1,0" Padding="4,0">
                 <ListBox x:Name="LstDashStatus" Padding="0" BorderThickness="0"
                          Background="Transparent" ItemContainerStyle="{StaticResource DeploymentFilterTile}" SelectedIndex="0"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Filter deployments by status">
@@ -732,9 +747,7 @@
                   <ListBoxItem Tag="Attention" Content="Needs attention" AutomationProperties.ItemStatus="0"/>
                   <ListBoxItem Tag="History" Content="History" AutomationProperties.ItemStatus="0"/>
                 </ListBox>
-              </DockPanel>
-              <TextBlock x:Name="TxtDashAgents" DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource WarningBrush}"
-                         ToolTip="Agents that checked in before but not in the last day (up to two weeks). The PC is off, off the network, or its agent stopped: a reimage or an app install would not reach it."/>
+              </Border>
               <!-- With a PC selected the list row is Auto (Set-DashDetailsShown): its details sit right under the last row. -->
               <Grid x:Name="DashListHost">
                 <Grid.RowDefinitions>
@@ -742,18 +755,29 @@
                   <RowDefinition x:Name="DashDetailsRow" Height="0"/>
                 </Grid.RowDefinitions>
                 <DataGrid x:Name="GridDash" IsReadOnly="True" VerticalAlignment="Top">
+                  <DataGrid.Style>
+                    <Style TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
+                      <Style.Triggers>
+                        <Trigger Property="HasItems" Value="False"><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+                      </Style.Triggers>
+                    </Style>
+                  </DataGrid.Style>
                   <DataGrid.Columns>
                     <DataGridTextColumn Header="Computer" Binding="{Binding ComputerLabel}" Width="120" ElementStyle="{StaticResource KeyCell}"/>
                     <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="2*"/>
-                    <DataGridTextColumn Header="IP" Binding="{Binding IpAddress}" Width="100"/>
+                    <DataGridTextColumn Header="IP address" Binding="{Binding IpAddress}" Width="112"/>
                     <DataGridTextColumn Header="Last seen" Binding="{Binding LastSeenText}" Width="100"/>
                     <DataGridTemplateColumn Header="Status" Width="3*" SortMemberPath="StatusText">
                       <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                           <Grid Margin="2,4" VerticalAlignment="Center" ToolTip="{Binding StatusTip}">
-                            <Border x:Name="Verdict" Style="{StaticResource ToneTag}">
-                              <TextBlock Style="{StaticResource ToneTagText}" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis"/>
-                            </Border>
+                            <DockPanel x:Name="Verdict">
+                              <Border Style="{StaticResource ToneTag}">
+                                <TextBlock Style="{StaticResource ToneTagText}" Text="{Binding StatusLabel}" TextTrimming="CharacterEllipsis"/>
+                              </Border>
+                              <TextBlock Margin="8,0,0,0" Text="{Binding StatusDetail}" Foreground="{DynamicResource BodyBrush}"
+                                         TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                            </DockPanel>
                             <StackPanel x:Name="Progress" Visibility="Collapsed">
                               <DockPanel>
                                 <TextBlock DockPanel.Dock="Right" Margin="6,0,0,0" Foreground="{DynamicResource MutedBrush}"
@@ -765,13 +789,11 @@
                             </StackPanel>
                           </Grid>
                           <DataTemplate.Triggers>
-                            <DataTrigger Binding="{Binding State}" Value="Running">
+                            <DataTrigger Binding="{Binding ShowProgress}" Value="True">
                               <Setter TargetName="Verdict" Property="Visibility" Value="Collapsed"/>
                               <Setter TargetName="Progress" Property="Visibility" Value="Visible"/>
                             </DataTrigger>
                             <DataTrigger Binding="{Binding State}" Value="Stalled">
-                              <Setter TargetName="Verdict" Property="Visibility" Value="Collapsed"/>
-                              <Setter TargetName="Progress" Property="Visibility" Value="Visible"/>
                               <Setter TargetName="Bar" Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
                               <Setter TargetName="Step" Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
                             </DataTrigger>
@@ -783,43 +805,60 @@
                     <DataGridTextColumn Header="Duration" Binding="{Binding Duration}" Width="75"/>
                   </DataGrid.Columns>
                 </DataGrid>
-                <Border x:Name="BrdDashEmpty" Visibility="Collapsed" Margin="1,39,1,1" Background="{DynamicResource SurfaceBrush}">
+                <Border x:Name="BrdDashEmpty" Style="{StaticResource Card}" Visibility="Collapsed" VerticalAlignment="Top"
+                        CornerRadius="0,0,8,8" Padding="16,28">
                   <TextBlock x:Name="TxtDashEmpty" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                              Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="12"/>
                 </Border>
                 <GridSplitter x:Name="DashDetailsSplitter" Grid.Row="1" Height="14" HorizontalAlignment="Stretch"
                               ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Background="Transparent" Visibility="Collapsed"/>
                 <Border x:Name="PnlDashDetails" Grid.Row="2" Style="{StaticResource Card}" Padding="0" VerticalAlignment="Top" Visibility="Collapsed">
-                  <DockPanel>
-                    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="16,11">
-                      <DockPanel>
-                        <Button x:Name="BtnDashOpenLog" DockPanel.Dock="Right" Content="What happened" ToolTip="What went wrong on this PC and what to do, read from its log" Margin="8,0,0,0" IsEnabled="False"/>
-                        <StackPanel VerticalAlignment="Center">
-                          <TextBlock x:Name="TxtDashVerdict" Style="{StaticResource CardHeading}" TextWrapping="Wrap"/>
-                          <TextBlock x:Name="TxtDashInfo" TextWrapping="Wrap" FontSize="12" Margin="0,2,0,0" Foreground="{DynamicResource MutedBrush}"/>
-                        </StackPanel>
-                      </DockPanel>
-                    </Border>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,6">
-                      <ItemsControl x:Name="LstDashChecks">
+                  <ScrollViewer x:Name="DashDetailsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                      <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="16,12">
+                        <DockPanel>
+                          <Button x:Name="BtnDashOpenLog" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="What happened"
+                                  ToolTip="Review problems and next steps from this PC's log." Margin="16,0,0,0" IsEnabled="False"/>
+                          <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="TxtDashVerdict" Style="{StaticResource CardHeading}" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtDashInfo" TextWrapping="Wrap" FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource MutedBrush}"/>
+                          </StackPanel>
+                        </DockPanel>
+                      </Border>
+                      <ItemsControl x:Name="LstDashChecks" Margin="16,6">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate>
-                            <Grid Margin="0,4">
-                              <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="170"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                              <TextBlock x:Name="Mark" Text="&#x2022;" FontWeight="Bold" Foreground="{DynamicResource FaintBrush}" HorizontalAlignment="Left"/>
+                            <Grid Margin="0,5">
+                              <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="170"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                              <Border x:Name="Dot" Width="20" Height="20" CornerRadius="10" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{DynamicResource ControlHoverBrush}">
+                                <TextBlock x:Name="Mark" Text="&#x2022;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="{Binding Result}"/>
+                              </Border>
                               <TextBlock Grid.Column="1" Text="{Binding Item}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Item}" Margin="0,0,8,0"/>
                               <TextBlock Grid.Column="2" Text="{Binding Detail}" TextWrapping="Wrap" Foreground="{DynamicResource BodyBrush}"/>
                             </Grid>
                             <DataTemplate.Triggers>
-                              <DataTrigger Binding="{Binding Result}" Value="OK"><Setter TargetName="Mark" Property="Text" Value="&#x2713;"/><Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource SuccessBrush}"/></DataTrigger>
-                              <DataTrigger Binding="{Binding Result}" Value="Warning"><Setter TargetName="Mark" Property="Text" Value="!"/><Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource WarningBrush}"/></DataTrigger>
-                              <DataTrigger Binding="{Binding Result}" Value="Failed"><Setter TargetName="Mark" Property="Text" Value="&#x2715;"/><Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource ErrorBrush}"/></DataTrigger>
+                              <DataTrigger Binding="{Binding Result}" Value="OK">
+                                <Setter TargetName="Dot" Property="Background" Value="{DynamicResource SuccessSoftBrush}"/>
+                                <Setter TargetName="Mark" Property="Text" Value="&#xE73E;"/>
+                                <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
+                              </DataTrigger>
+                              <DataTrigger Binding="{Binding Result}" Value="Warning">
+                                <Setter TargetName="Dot" Property="Background" Value="{DynamicResource WarningSoftBrush}"/>
+                                <Setter TargetName="Mark" Property="Text" Value="&#xE7BA;"/>
+                                <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+                              </DataTrigger>
+                              <DataTrigger Binding="{Binding Result}" Value="Failed">
+                                <Setter TargetName="Dot" Property="Background" Value="{DynamicResource ErrorSoftBrush}"/>
+                                <Setter TargetName="Mark" Property="Text" Value="&#xE711;"/>
+                                <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
+                              </DataTrigger>
                             </DataTemplate.Triggers>
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
-                    </ScrollViewer>
-                  </DockPanel>
+                    </StackPanel>
+                  </ScrollViewer>
                 </Border>
               </Grid>
             </DockPanel>

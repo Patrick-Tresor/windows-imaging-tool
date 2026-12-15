@@ -58,7 +58,7 @@ foreach ($tile in $c['LstDashStatus'].Items) { [Windows.Automation.AutomationPro
 $c['TxtDashRefresh'].Text = 'Updated 10:12:34'
 $c['GridDash'].SelectedIndex = 1
 $c['TxtDashVerdict'].Text = 'ELB-017 (HP EliteBook 840 G9)'
-$c['TxtDashInfo'].Text = 'Template Windows 11 Finance    Checked 2026-12-04 09:46'
+$c['TxtDashInfo'].Text = 'Template Windows 11 Finance  |  Checked 2026-12-04 09:46'
 $c['PnlDashDetails'].Visibility = 'Visible'
 $c['DashDetailsSplitter'].Visibility = 'Visible'
 $c['DashListRow'].Height = [Windows.GridLength]::Auto   # as Set-DashDetailsShown: details right under the list
