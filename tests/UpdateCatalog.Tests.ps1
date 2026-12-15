@@ -92,15 +92,37 @@ try {
             Save-CatalogFile -Url 'https://example.invalid/test.msu' -Destination $path
         } $existing
     } '*interrupted download*' 'a download failure is reported'
+    $mismatch = Join-Path $tmp ("update_" + ('a' * 40) + '.msu')
+    [IO.File]::WriteAllText($mismatch, 'prior')
+    Assert-Throws {
+        & (Get-Module UpdateCatalog) {
+            param($path)
+            function Start-BitsTransfer { param($Destination) [IO.File]::WriteAllText($Destination, 'bad transfer') }
+            Save-CatalogFile -Url 'https://example.invalid/test.msu' -Destination $path
+        } $mismatch
+    } '*checksum mismatch*' 'a download must match the hash in the catalog filename'
+    Assert-Equal ([IO.File]::ReadAllText($mismatch)) 'prior' 'a bad download cannot replace the prior file'
     Assert-Equal ([IO.File]::ReadAllText($existing)) 'complete' 'interruption preserves the prior package'
     Assert-Equal ([IO.File]::ReadAllText("$existing.part")) 'other writer' 'each transfer owns its staging file'
     Assert-Equal @([IO.Directory]::GetFiles($tmp, '*.part')).Count 1 'the failed transfer cleaned its own staging file'
     Set-Content -LiteralPath (Join-Path $tmp 'windows11.0-kb5043080-x64_def.msu') -Value 'old'
     $got = [Collections.Generic.List[string]]::new()
-    $saved = Save-LatestCumulativeUpdate -Build '10.0.26100.1' -Folder $tmp -Find { param($Build) [pscustomobject]@{ Kb = 'KB5066835'; Urls = $urls } }.GetNewClosure() `
-        -Download { param($Url, $Path) $got.Add([IO.Path]::GetFileName($Path)); Set-Content -LiteralPath $Path -Value 'new' }.GetNewClosure()
+    $downloadArgs = @{
+        Build = '10.0.26100.1'
+        Folder = $tmp
+        Find = { param($Build) [pscustomobject]@{ Kb = 'KB5066835'; Urls = $urls } }.GetNewClosure()
+        Download = { param($Url, $Path) $got.Add([IO.Path]::GetFileName($Path)); Set-Content -LiteralPath $Path -Value 'new' }.GetNewClosure()
+    }
+    $saved = Save-LatestCumulativeUpdate @downloadArgs
     Assert-Equal (($saved.Files | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ',') 'windows11.0-kb5043080-x64_def.msu,windows11.0-kb5066835-x64_abc.msu' 'files returned in apply order'
-    Assert-Equal ($got -join ',') 'windows11.0-kb5066835-x64_abc.msu' 'only the missing file is downloaded'
+    Assert-Equal $got.Count 2 'a file with no checksum record must be downloaded too'
+    $got.Clear()
+    $null = Save-LatestCumulativeUpdate @downloadArgs
+    Assert-Equal $got.Count 0 'verified packages are reused'
+    Set-Content -LiteralPath $saved.Files[0] -Value 'bad'
+    Assert-Equal ($null -eq (Get-SavedCumulativeUpdate -Build $downloadArgs.Build -Folder $tmp)) $true 'offline fallback rejects same-size corruption'
+    $null = Save-LatestCumulativeUpdate @downloadArgs
+    Assert-Equal ($got -join ',') 'windows11.0-kb5043080-x64_def.msu' 'only the damaged download is replaced'
     # The day the catalog can't be read: the update downloaded last time for that release.
     $last = Get-SavedCumulativeUpdate -Build '10.0.26100.4652' -Folder $tmp
     Assert-Equal "$($last.Kb)|$((@($last.Files) | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ',')" 'KB5066835|windows11.0-kb5043080-x64_def.msu,windows11.0-kb5066835-x64_abc.msu' 'saved: the same KB and files, for any revision of the release'
@@ -216,6 +238,9 @@ $plan = Get-CheckpointPlan -Paths @($lcu, $ekb) -CatalogKb KB5143899 -CatalogFil
 Assert-Equal "$($plan.Newest)|$(@($plan.Apply) -join ',')" "$lcu|$lcu,$ekb" 'catalog update + enablement package: both added, cumulative update first'
 $plan = Get-CheckpointPlan -Paths @($lcu, $ekb) -Build 10.0.26200.1 -Architecture 9
 Assert-Equal "$($plan.Newest)|$(@($plan.Apply).Count)" "$lcu|2" 'picked by hand: the cumulative update is the target, the enablement package is not refused'
+$ssu = 'SSU-26200-x64.cab'
+$plan = Get-CheckpointPlan -Paths @($net, $ekb, $lcu, $ssu, $cp) -Build 10.0.26200.1 -Architecture 9
+Assert-Equal ($plan.Apply -join ',') "$ssu,$lcu,$ekb,$net" 'manual input order cannot put enablement ahead of the cumulative update or the SSU'
 $plan = Get-CheckpointPlan -Paths @($ekb) -Build 10.0.26200.1 -Architecture 9
 Assert-Equal "$(@($plan.Apply) -join ',')|$($null -eq $plan.Newest)" "$ekb|True" 'the enablement package alone is added as it is'
 $blocked = try { $null = Get-CheckpointPlan -Paths @($ekb.Replace('x64', 'arm64')) -Build 10.0.26200.1 -Architecture 9; $false } catch { $true }

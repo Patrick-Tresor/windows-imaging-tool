@@ -87,6 +87,14 @@ try {
     [IO.File]::WriteAllBytes($bad, $damaged)
     Assert-Equal ((Test-ImageFile -Path $bad).Problem -like '*chunk 4 of 4*') $true 'damage in the last chunk is refused'
 
+    $damaged = [byte[]]$bytes.Clone()
+    $damaged[208 + 2200] = $damaged[208 + 2200] -bxor 0xFF
+    [IO.File]::WriteAllBytes($bad, $damaged)
+    Assert-Equal (Test-ImageFile -Path $bad).Ok $true 'a quick preview can miss a damaged chunk'
+    Assert-Equal ((Test-ImageFile -Path $bad -Full).Problem -like '*chunk 3 of 4*') $true 'final verification checks unsampled chunks'
+    Assert-Equal (Test-ImageFile -Path $bad -Samples 100).Ok $false 'a higher sample count is honored'
+    Assert-Equal ((Test-ImageFile -Path $wim -Full).Checked -like '*4 of 4*') $true 'final verification reads every checksum'
+
     $notWim = Join-Path $dir 'NotWim.wim'
     $plain = [byte[]]$bytes.Clone(); $plain[0] = [byte][char]'X'
     [IO.File]::WriteAllBytes($notWim, $plain)

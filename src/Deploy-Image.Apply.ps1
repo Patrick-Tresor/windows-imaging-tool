@@ -28,25 +28,64 @@ function Invoke-PcErase([object[]]$Disks, $Hardware, [string]$Root, [string]$Too
     Write-DeployLog 'Every disk is erased. No Windows was installed: turn the PC off.'
 }
 
+function Assert-DeployLetters([int]$DiskNumber, [switch]$AfterPartition, [string[]]$Drives = [IO.Directory]::GetLogicalDrives()) {
+    # A letter on the disk being cleaned will be released by DiskPart. Other volumes must stay untouched.
+    if (-not $AfterPartition -and -not (Get-Command Get-Partition -ErrorAction SilentlyContinue)) {
+        throw 'Cannot verify drive letters without Get-Partition. Nothing was erased.'
+    }
+    $seen = @()
+    foreach ($letter in 'S','W') {
+        if (-not $AfterPartition -and "$($letter):\" -notin $drives) { continue }
+        $parts = @(try { Get-Partition -DriveLetter $letter -ErrorAction Stop } catch { })
+        if ($parts.Count -ne 1 -or $null -eq $parts[0].DiskNumber -or $parts[0].DiskNumber -ne $DiskNumber) {
+            if ($AfterPartition) { throw "Cannot verify $($letter): on disk $DiskNumber. Image application stopped." }
+            throw "Drive $($letter): is in use outside the target disk or its owner is unknown. Nothing was erased."
+        }
+        if ($AfterPartition) {
+            if (-not $parts[0].PartitionNumber -or $parts[0].PartitionNumber -in $seen) {
+                throw 'Cannot verify separate EFI and Windows partitions. Image application stopped.'
+            }
+            $seen += $parts[0].PartitionNumber
+        }
+    }
+}
+
+function Assert-AppliedWindows([string]$Root) {
+    foreach ($relative in 'System32\config\SYSTEM','System32\config\SOFTWARE','System32\ntoskrnl.exe','System32\winload.efi') {
+        $file = [IO.FileInfo]::new([IO.Path]::Combine($Root, $relative.Replace('\', [IO.Path]::DirectorySeparatorChar)))
+        if (-not $file.Exists -or $file.Length -le 0) {
+            throw "The applied Windows installation is incomplete. Missing or empty file: $($file.FullName)."
+        }
+    }
+}
+
 function Install-DeployImage($Answer, $DeployPlan, [string]$Root) {
     $imagePath = $DeployPlan.ImagePath
-    # 1. Partition: EFI, MSR, Windows, Recovery.
-    Set-DeployStatus -Step 'Partitioning the disk' -Percent 8
-    $dp = Join-Path $env:TEMP 'diskpart.txt'
-    New-DiskpartScript -DiskNumber $answer.DiskNumber | Set-Content -Path $dp -Encoding ascii
-    Assert-DeployTarget -Answer $Answer -DeployPlan $DeployPlan -Root $Root
-    Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
+    # Share read access with DISM and other PCs, but prohibit writers, replacement and rollback until apply ends.
+    Set-DeployStatus -Step 'Verifying the image' -Percent 7
+    try { $source = [IO.File]::Open($imagePath, 'Open', 'Read', 'Read') }
+    catch { throw "Cannot hold the selected image open. Nothing was erased. $($_.Exception.Message)" }
+    try {
+        $dp = Join-Path $env:TEMP 'diskpart.txt'
+        New-DiskpartScript -DiskNumber $answer.DiskNumber | Set-Content -Path $dp -Encoding ascii
+        Assert-DeployTarget -Answer $Answer -DeployPlan $DeployPlan -Root $Root
+        Assert-DeployLetters -DiskNumber $answer.DiskNumber
+        Set-DeployStatus -LocalOnly -Step 'Partitioning the disk' -Percent 8
+        Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
+        Assert-DeployLetters -DiskNumber $answer.DiskNumber -AfterPartition
 
-    # 2. Apply the image.
-    $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\')
-    # The longest step: DISM's percentage maps to 10-70 % overall. The window on this PC follows every few seconds;
-    # the dashboard gets a write at most every 15 s (Update-NativeStepStatus).
-    Set-DeployStatus -Step 'Applying the image' -Percent 10
-    Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList $applyArgs -OnProgress {
-        param($pct)
-        if ($null -ne $pct) { Update-NativeStepStatus -Step "Applying the image: $pct %" -Percent (10 + [int]($pct * 0.6)) }
-        else { Update-NativeStepStatus }
-    }
+        # 2. Apply the image.
+        $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\', '/CheckIntegrity', '/Verify')
+        # The longest step: DISM's percentage maps to 10-70 % overall. The window on this PC follows every few seconds;
+        # the dashboard gets a write at most every 15 s (Update-NativeStepStatus).
+        Set-DeployStatus -Step 'Applying the image' -Percent 10
+        Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList $applyArgs -OnProgress {
+            param($pct)
+            if ($null -ne $pct) { Update-NativeStepStatus -Step "Applying the image: $pct %" -Percent (10 + [int]($pct * 0.6)) }
+            else { Update-NativeStepStatus }
+        }
+    } finally { $source.Dispose() }
+    Assert-AppliedWindows -Root 'W:\Windows'
 }
 
 function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPackName, $Hardware) {

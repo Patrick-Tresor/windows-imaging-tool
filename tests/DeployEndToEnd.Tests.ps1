@@ -74,6 +74,7 @@ function Set-DeployConsole { }
 function Assert-WinPETools { }   # wpeutil.exe and drvload.exe are WinPE's own; the runner is full Windows
 function Start-ProgressWindow { $false }
 function Find-ContentRoot { $env:E2E_ROOT }
+function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; PartitionNumber=$(if ($DriveLetter -eq 'S') {1} else {3}) } }
 function Get-ContentDiskNumber { }   # a network share: no disk (no output, as the real one)
 function Connect-StatusFolder {
     $folder = Join-Path $env:E2E_ROOT 'Status'
@@ -96,6 +97,10 @@ function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$Argumen
         if ($env:E2E_INTERRUPT_WINPE -eq '1') { [Environment]::Exit(86) }
         # A generalized Windows: what the reference PC's sysprep leaves.
         foreach ($d in 'W:\Windows\System32', 'W:\Windows\Temp', 'W:\Windows\Setup\State') { [void][IO.Directory]::CreateDirectory($d) }
+        [void][IO.Directory]::CreateDirectory('W:\Windows\System32\config')
+        foreach ($part in 'config\SYSTEM','config\SOFTWARE','ntoskrnl.exe','winload.efi') {
+            [IO.File]::WriteAllText("W:\Windows\System32\$part", 'placeholder')
+        }
         [IO.File]::WriteAllText('W:\Windows\Setup\State\State.ini', "[State]`r`nImageState=IMAGE_STATE_GENERALIZE_RESEAL_TO_OOBE`r`n")
         & $OnProgress 100
     } elseif ($ArgumentList -contains '/Add-Driver') {

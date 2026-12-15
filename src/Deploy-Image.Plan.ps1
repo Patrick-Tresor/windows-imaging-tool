@@ -54,20 +54,24 @@ function Get-ContentDiskNumber([string]$Root, [switch]$Verify) {
     }
 }
 
-function Assert-ImageFile([string]$Path, [int]$Index) {
-    # The image opens as a WIM/ESD, holds the edition and is not cut short or damaged (Test-ImageFile: header,
-    # resources, sampled chunk checksums), before anything is erased. Checked once per
-    # file version: the wizard's Next and the final check before diskpart reuse the result unless the file changed.
-    $file = [IO.FileInfo]::new($Path)
-    $key = "$Path|$Index|$(if ($file.Exists) { "$($file.Length)|$($file.LastWriteTimeUtc.Ticks)" })"
-    if (-not $script:ImageChecks.ContainsKey($key)) {
-        $check = Test-ImageFile -Path $Path -Index $Index
-        $script:ImageChecks[$key] = $check
-        if ($check.Ok) { Write-DeployLog "Image check, $([IO.Path]::GetFileName($Path)) index ${Index}: $($check.Checked)" }
-        else { Write-DeployLog "Image check, $Path index ${Index}: $($check.Problem)" -Level ERROR }
+function Assert-ImageFile([string]$Path, [int]$Index, [switch]$Full) {
+    # Only the quick wizard check can be reused. Always verify again under the final read lock.
+    $stamp = Get-ImageFileKey -ImagePath $Path
+    if (-not $stamp) { throw 'Cannot identify the selected image. Nothing was erased.' }
+    $key = "$Path|$Index|$stamp"
+    if ($Full -or -not $script:ImageChecks.ContainsKey($key)) {
+        $check = Test-ImageFile -Path $Path -Index $Index -Full:$Full -OnProgress {
+            param($percent)
+            Update-NativeStepStatus -Step "Verifying the image: $percent %" -Percent 7
+        }
+        if (-not $check.Ok) {
+            Write-DeployLog "Image check, $Path index $($Index): $($check.Problem)" -Level ERROR
+            throw "The image can't be used: $($check.Problem). Nothing was erased. Copy the image again."
+        }
+        Write-DeployLog "Image check, $([IO.Path]::GetFileName($Path)) index $($Index): $($check.Checked)"
+        $script:ImageChecks[$key] = $true
     }
-    $check = $script:ImageChecks[$key]
-    if (-not $check.Ok) { throw "The image can't be used: $($check.Problem). Nothing was erased. Copy the image again." }
+    $key
 }
 
 function Assert-JoinAccount($Answer) {
@@ -102,7 +106,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
         Write-DeployLog "Image version $($Answer.ImageVersion): $imagePath"
     }
     if (-not (Test-Path -LiteralPath $imagePath -PathType Leaf)) { throw "Image not found: $imagePath" }
-    Assert-ImageFile -Path $imagePath -Index $Answer.ImageIndex
+    $sizeKey = Assert-ImageFile -Path $imagePath -Index $Answer.ImageIndex
 
     # The disk Windows goes on: the first internal disk, never the USB stick or the disk holding the content.
     # The wizard preselects it; the operator can still pick another (kept here on the next pass).
@@ -144,7 +148,6 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
     # Hardware check before anything is erased: the disk must hold the image; little memory or room only warns.
     # No TPM or other Windows 11 check.
     if ($null -eq $script:RamBytes) { $script:RamBytes = try { [int64](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory } catch { [int64]0 } }
-    $sizeKey = "$imagePath|$($Answer.ImageIndex)"
     if (-not $script:ImageSizes.ContainsKey($sizeKey)) {
         $script:ImageSizes[$sizeKey] = Get-ImageAppliedSize -ImagePath $imagePath -Index $Answer.ImageIndex
     }
@@ -183,6 +186,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
         TargetDisk    = $target.Disk
         TargetDisks   = $target.Choices
         SameLookingDisks = $sameLooking
+        ImageKey      = $sizeKey
         ImageBytes    = $script:ImageSizes[$sizeKey]
         RamBytes      = $script:RamBytes
         ImagePath     = $imagePath
@@ -208,9 +212,10 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
     }
     $path = $DeployPlan.ImagePath
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Image no longer available: $path. Nothing was erased." }
-    Assert-ImageFile -Path $path -Index $Answer.ImageIndex
+    $key = Assert-ImageFile -Path $path -Index $Answer.ImageIndex -Full
+    if ($key -ne $DeployPlan.ImageKey) { throw 'The selected image changed after confirmation. Nothing was erased.' }
     $imageBytes = Get-ImageAppliedSize -ImagePath $path -Index $Answer.ImageIndex -VerifyIndex
-    if ($DeployPlan.ImageBytes -gt 0 -and $imageBytes -le 0) {
+    if ($imageBytes -le 0) {
         throw 'The selected image size can no longer be verified. Nothing was erased.'
     }
     $exclude = @(Get-ContentDiskNumber $Root -Verify; Get-ContentDiskNumber $path -Verify)
@@ -220,6 +225,7 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
         throw "Disk $number is missing or no longer a writable internal target. Nothing was erased."
     }
     $disk = $current[0]
+    if ($disk.Size -le 0) { throw "Cannot verify the capacity of disk $number. Nothing was erased." }
     # Some RAID/VMD volumes report neither an ID nor a serial number: the model name, bus and size then tell it from
     # another disk (Test-SameDisk).
     if (Test-SameDisk -Expected $expected -Current $disk) {

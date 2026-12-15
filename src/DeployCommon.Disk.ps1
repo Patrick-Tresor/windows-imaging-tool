@@ -51,15 +51,12 @@ function Get-ImageAppliedSize {
 function Test-ImageFile {
     <#
     .SYNOPSIS
-        Checks a .wim or .esd before a disk is erased for it, in a few seconds whatever its size:
-        the WIM header (MSWIM, one part, enough editions for -Index), every resource it names (lookup table, XML,
-        boot metadata, integrity table) inside the file, so a copy cut short is caught, and, when the image has an
-        integrity table (captures and exports here use /CheckIntegrity), the SHA-1 of its first, middle and last chunk
-        (-Samples). A full check would read the whole image, which takes minutes from a stick or share.
+        Validate the header and resource bounds. Sample for the wizard. Before partitioning,
+        -Full checks every chunk and reads the whole file if there is no integrity table.
     .OUTPUTS
         Ok, Problem (one short line), Checked (what was checked, for the log).
     #>
-    param([Parameter(Mandatory)][string]$Path, [int]$Index = 1, [int]$Samples = 3)
+    param([Parameter(Mandatory)][string]$Path, [int]$Index = 1, [int]$Samples = 3, [switch]$Full, [scriptblock]$OnProgress)
     $fail = { param($Why) [pscustomobject]@{ Ok = $false; Problem = $Why; Checked = '' } }
     if (-not [IO.File]::Exists($Path)) { return & $fail 'the image file is missing' }
     $stream = $null
@@ -91,26 +88,53 @@ function Test-ImageFile {
         if ($named['lookup table'].Size -le 0 -or $named['XML data'].Size -le 0) { return & $fail 'the image file has no lookup table or XML data (incomplete capture?)' }
         $checked = "header, $count edition(s), $(Format-ByteSize $length)"
         $table = $named['integrity table']
-        if ($table.Size -lt 12) { return [pscustomobject]@{ Ok = $true; Problem = ''; Checked = "$checked; no integrity table, chunk hashes not checked" } }
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        if ($table.Size -eq 0) {
+            # With no checksums, verify readability without claiming integrity.
+            if ($Full) {
+                $buffer = New-Object byte[] (4MB)
+                while ($stream.Position -lt $length) {
+                    if (-not $stream.Read($buffer, 0, $buffer.Length)) { return & $fail 'the image file is incomplete' }
+                    if ($OnProgress -and $clock.ElapsedMilliseconds -ge 2000) {
+                        $null = & $OnProgress ([int](100 * $stream.Position / $length))
+                        $clock.Restart()
+                    }
+                }
+            }
+            return [pscustomobject]@{ Ok = $true; Problem = ''; Checked = "$checked; no integrity table, chunk hashes not checked" }
+        }
+        if ($table.Size -lt 12 -or $table.Size -gt 64MB) { return & $fail 'the image integrity table has an invalid size' }
         [void]$stream.Seek($table.Offset, [IO.SeekOrigin]::Begin)
-        $tableBytes = $reader.ReadBytes([int][Math]::Min($table.Size, 64MB))
+        $tableBytes = $reader.ReadBytes([int]$table.Size)
         $entries = [BitConverter]::ToUInt32($tableBytes, 4)
         $chunk = [BitConverter]::ToUInt32($tableBytes, 8)
         # The integrity table covers the file from the end of the header to the end of the lookup table.
         $covered = $named['lookup table'].Offset + $named['lookup table'].Size - 208
-        if ($chunk -le 0 -or $entries -le 0 -or 12 + 20 * [int64]$entries -gt $tableBytes.Length -or [Math]::Ceiling($covered / $chunk) -ne $entries) {
+        if ($chunk -le 0 -or $chunk -gt 64MB -or $entries -le 0 -or 12 + 20 * [int64]$entries -gt $tableBytes.Length -or [Math]::Ceiling($covered / $chunk) -ne $entries) {
             return & $fail 'the image integrity table does not match the file (damaged or incomplete image)'
         }
-        $picks = @(0, [int][Math]::Floor(($entries - 1) / 2), ($entries - 1)) | Select-Object -Unique | Select-Object -First ([Math]::Max(1, $Samples))
+        $countToRead = if ($Full) { [int]$entries } else { [Math]::Min([int]$entries, [Math]::Max(1, $Samples)) }
         $sha = [Security.Cryptography.SHA1]::Create()
         try {
-            foreach ($i in $picks) {
+            $data = New-Object byte[] $chunk
+            for ($n = 0; $n -lt $countToRead; $n++) {
+                $i = if ($countToRead -eq $entries) { $n } else {
+                    [int][Math]::Floor([double]$n * ($entries - 1) / [Math]::Max(1, $countToRead - 1))
+                }
                 $start = 208 + [int64]$i * $chunk
                 $size = [int][Math]::Min([int64]$chunk, $covered - [int64]$i * $chunk)
-                [void]$stream.Seek($start, [IO.SeekOrigin]::Begin)
-                $data = $reader.ReadBytes($size)
-                if ($data.Length -ne $size) { return & $fail 'the image file is incomplete (copy cut short?)' }
-                $actual = $sha.ComputeHash($data)
+                if ($stream.Position -ne $start) { [void]$stream.Seek($start, [IO.SeekOrigin]::Begin) }
+                $read = 0
+                while ($read -lt $size) {
+                    $part = $stream.Read($data, $read, $size - $read)
+                    if ($part -eq 0) { return & $fail 'the image file is incomplete (copy cut short?)' }
+                    $read += $part
+                }
+                $actual = $sha.ComputeHash($data, 0, $size)
+                if ($OnProgress -and $clock.ElapsedMilliseconds -ge 2000) {
+                    $null = & $OnProgress ([int](100 * ($n + 1) / $countToRead))
+                    $clock.Restart()
+                }
                 $expected = New-Object byte[] 20
                 [Array]::Copy($tableBytes, 12 + 20 * $i, $expected, 0, 20)
                 if ([BitConverter]::ToString($actual) -ne [BitConverter]::ToString($expected)) {
@@ -118,7 +142,7 @@ function Test-ImageFile {
                 }
             }
         } finally { $sha.Dispose() }
-        [pscustomobject]@{ Ok = $true; Problem = ''; Checked = "$checked; checksums of $($picks.Count) of $entries chunks match" }
+        [pscustomobject]@{ Ok = $true; Problem = ''; Checked = "$checked; checksums of $countToRead of $entries chunks match" }
     } catch {
         & $fail "the image file can't be read: $($_.Exception.Message)"
     } finally { if ($stream) { $stream.Dispose() } }
