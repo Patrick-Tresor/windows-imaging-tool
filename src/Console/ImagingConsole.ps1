@@ -650,7 +650,7 @@ function Update-DashboardDetail {
         if ($r.Agent -and $r.Agent.PSObject.Properties['job'] -and $r.Agent.job -and $r.Agent.job.state) {
             $info += "Agent job: $($r.Agent.job.action) $($r.Agent.job.state)$(if ($r.Agent.job.message) { " ($($r.Agent.job.message))" })"
         }
-        $ui.TxtDashInfo.Text = $info -join '    '
+        $ui.TxtDashInfo.Text = $info -join ' | '
         $lines = @(Get-DeployChecklist -Row $r)
         if ($r.Message)  { $lines = @([pscustomobject]@{ Item = 'Error'; Result = 'Failed'; Detail = "$($r.Message)" }) + $lines }
         if ($r.Warnings) { $lines += [pscustomobject]@{ Item = 'Warnings'; Result = 'Warning'; Detail = "$($r.Warnings)" } }
