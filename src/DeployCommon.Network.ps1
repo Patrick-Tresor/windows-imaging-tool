@@ -171,6 +171,36 @@ function Connect-DeployShare {
     throw "Could not reach $SharePath from WinPE ($($last.Message)). Network: $(Format-DeployNetwork (Get-DeployNetworkState)). Check that this PC's network reaches the server."
 }
 
+function ConvertTo-NetUsePassword {
+    <#
+    .SYNOPSIS
+        The password as it must be written after & net.exe so net use receives it exactly. Windows PowerShell 5.1
+        (WinPE) passes arguments as they are: a " in the password ended the argument early and a password with a
+        space that ends in \ lost its closing quote. Here " becomes \" (backslashes before it doubled) and, when 5.1
+        will put quotes around it, trailing backslashes are doubled. PowerShell 7.3 and later quote by themselves,
+        so the password is left as it is there. A password starting with / is refused: net use reads it as an
+        option whatever the quoting. -Legacy is for tests.
+    #>
+    param([Parameter(Mandatory)][string]$Password, $Legacy)
+    if ($Password.StartsWith('/')) { throw 'The password starts with /, which net use reads as an option. Change the password so it does not start with /.' }
+    if ($null -eq $Legacy) {
+        $mode = Get-Variable -Name PSNativeCommandArgumentPassing -ValueOnly -ErrorAction SilentlyContinue
+        $Legacy = $PSVersionTable.PSVersion.Major -lt 7 -or -not $mode -or "$mode" -eq 'Legacy'
+    }
+    if (-not $Legacy) { return $Password }
+    $out = [Text.StringBuilder]::new()
+    $slashes = 0
+    foreach ($c in $Password.ToCharArray()) {
+        if ($c -eq '\') { $slashes++; continue }
+        if ($c -eq '"') { [void]$out.Append('\', $slashes * 2 + 1).Append('"') }
+        else { if ($slashes) { [void]$out.Append('\', $slashes) }; [void]$out.Append($c) }
+        $slashes = 0
+    }
+    # 5.1 puts quotes around an argument with a space or tab in it; backslashes before that closing quote must be doubled.
+    if ($slashes) { [void]$out.Append('\', $(if ($Password -match '\s') { $slashes * 2 } else { $slashes })) }
+    $out.ToString()
+}
+
 function Mount-NetworkShare {
     # Maps a share with net use. A user with no password is refused: net use would wait for it on the console, which
     # is hidden behind the deploy windows in WinPE, so the PC would look stuck forever.
@@ -186,7 +216,7 @@ function Mount-NetworkShare {
         throw $e
     }
     $netArgs = @('use', $LocalName, $RemoteName)
-    if ($User) { $netArgs += @("/user:$User", $Password) }
+    if ($User) { $netArgs += @("/user:$User", (ConvertTo-NetUsePassword -Password $Password)) }
     # Log the command without the password.
     Write-DeployLog "Mapping $LocalName to $RemoteName$(if ($User) { " as $User" })"
     $out = @()
@@ -264,7 +294,7 @@ function Test-JoinAccount {
     }
     $target = '\\' + $Domain + '\IPC$'
     $code = try {
-        $out = @(& $NetExe use $target $Password "/user:$Account" /persistent:no 2>&1)
+        $out = @(& $NetExe use $target (ConvertTo-NetUsePassword -Password $Password) "/user:$Account" /persistent:no 2>&1)
         if ($LASTEXITCODE -eq 0) { & $NetExe use $target /delete /y 2>&1 | Out-Null; 0 } else { Get-NetUseErrorCode -Output $out }
     } catch { Get-NetUseErrorCode -Output @($_.Exception.Message) }
     $r = Get-JoinCheckResult -Code $code
