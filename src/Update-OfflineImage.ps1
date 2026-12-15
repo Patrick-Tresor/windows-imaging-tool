@@ -427,8 +427,12 @@ try {
         } catch { Write-DeployLog "Could not apply the keep limit: $($_.Exception.Message)" -Level WARN }
     }
     Write-DeployLog "Updated $($image.Name). Templates that use it get the updates on the next deploy."
-    # A checkpoint is used only if DISM installed its target cumulative update.
-    $installed = @($results | Where-Object result -eq 'Installed' | ForEach-Object package)
+    # Keep a package and its checkpoints for an offline retry if any selected edition still lacks it.
+    $installed = @(foreach ($pkg in $packages) {
+        $covered = @($results | Where-Object { $_.package -eq $pkg.Name -and $_.result -eq 'Installed' } | ForEach-Object index)
+        if (-not @($targets | Where-Object { $_.ImageIndex -notin $covered }).Count) { $pkg.Name }
+        elseif ($covered.Count) { Write-DeployLog "Kept $($pkg.Name) for editions without a confirmed installation." -Level WARN }
+    })
     $appliedFiles = @(foreach ($file in $inputs) {
         if ($file.Name -in $installed -or ($file.FullName -in $plan.Checkpoints -and [IO.Path]::GetFileName($plan.Newest) -in $installed)) {
             $current = Get-Item -LiteralPath $file.FullName -ErrorAction SilentlyContinue

@@ -28,6 +28,7 @@ function Get-WindowsImage {
     function script:Get-WindowsImage {
         [CmdletBinding()]param($ImagePath)
         [pscustomobject]@{ ImageIndex = 1; ImageName = 'Pro' }
+        if ($global:ServicingTwoEditions) { [pscustomobject]@{ ImageIndex = 2; ImageName = 'Home' } }
     }
 }
 function Invoke-Native { param($FilePath, $ArgumentList, [switch]$NoThrow) return 0 }
@@ -47,6 +48,7 @@ function Invoke-NativeWithProgress {
             if ($state.Case -eq 'replaced') { [IO.File]::WriteAllText($ImagePath, 'another capture') }
             return -2146498530
         }
+        if ($state.Case -eq 'mixed' -and @($state.Packages -like '*.msu').Count -eq 2) { return -2146498530 }
         return $state.Code
     }
     if ('/Export-Image' -in $ArgumentList) {
@@ -100,9 +102,16 @@ function Test-ServicingRun([string]$Case, [int]$Code) {
     $Cleanup = $true
     $ResetBase = $false
     $Reinstall = $false
-    & $worker
+    $global:ServicingTwoEditions = $Case -eq 'mixed'
+    try { & $worker } finally { $global:ServicingTwoEditions = $false }
     $data = Read-BuildProgress $ProgressFile
     $view = Get-BuildStepView $data
+    if ($Case -eq 'mixed') {
+        $entry = @(Get-ImageServicingHistory -ImagePath $ImagePath)[0]
+        Assert-Equal (($entry.packages | Where-Object package -eq $cu).result -join ',') 'Installed,Not applicable' 'mixed outcomes are recorded per edition'
+        Assert-Equal (Get-SavedCumulativeUpdate -Build '10.0.26200.1' -Folder $store).Kb 'KB5143899' 'partial installation retains a verified offline bundle'
+        return
+    }
     if ($Case -eq 'lowSpace') {
         Assert-Equal "$($view.Failed)|$([bool]$state.Copied)|$($state.Packages.Count)" 'True|False|0' 'space includes the bundle before staging or DISM'
         Assert-Equal ((Get-Content -Raw -LiteralPath $LogPath) -match 'enough space') $true 'reports insufficient space'
@@ -223,6 +232,7 @@ function Test-AlreadyInstalled([string]$Case) {
 $base = Join-Path ([IO.Path]::GetTempPath()) ('offline-' + [guid]::NewGuid())
 try {
     Test-ServicingRun 'cached' 0
+    Test-ServicingRun 'mixed' 0
     Test-ServicingRun 'inapplicable' -2146498530
     Test-ServicingRun 'manual' -2146498530
     Test-ServicingRun 'failed' 7

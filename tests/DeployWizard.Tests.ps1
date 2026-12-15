@@ -21,6 +21,14 @@ $sata  = [pscustomobject]@{ Number = 2; FriendlyName = 'ST1000LM'; Size = 931GB;
 $card  = [pscustomobject]@{ Number = 3; FriendlyName = 'SD Card Reader'; Size = 0; BusType = 'SD' }
 Assert-Equal ((Select-TargetDisks -Disks $stick, $ssd, $sata, $card) | ForEach-Object Number) '1 2' 'USB sticks and empty card readers are never targets'
 Assert-Equal ((Select-TargetDisks -Disks $ssd, $sata -Exclude 2) | ForEach-Object Number) '1' 'the disk holding the content is never a target'
+foreach ($bus in 'iSCSI','Fibre Channel','Unknown','File Backed Virtual','') {
+    $network = $ssd.PSObject.Copy(); $network.BusType = $bus
+    Assert-Equal ($null -eq (Resolve-TargetDisk -Disks @($network)).Disk) $true "unverified storage excluded: $bus"
+}
+foreach ($bus in 'RAID','SCSI','Virtual','SAS') {
+    $local = $ssd.PSObject.Copy(); $local.BusType = $bus
+    Assert-Equal (Resolve-TargetDisk -Disks @($local)).Disk.Number 1 "supported target: $bus"
+}
 $t = Resolve-TargetDisk -Disks $stick, $ssd
 Assert-Equal "$($t.Disk.Number) $($t.Reason)" '1 the first internal disk' 'no disk asked: the first internal disk, never the USB stick at disk 0'
 Assert-Equal (Resolve-TargetDisk -Disks $stick, $sata, $ssd).Disk.Number 1 'NVMe is picked before SATA'
@@ -55,6 +63,14 @@ $raidA = [pscustomobject]@{ Number = 1; FriendlyName = 'Intel Raid 0 Volume'; Mo
 $raidB = [pscustomobject]@{ Number = 2; FriendlyName = 'Intel Raid 0 Volume'; Model = ''; BusType = 'RAID'; Size = 512GB; UniqueId = ''; SerialNumber = '' }
 $raidC = [pscustomobject]@{ Number = 3; FriendlyName = 'Intel Raid 0 Volume'; Model = ''; BusType = 'RAID'; Size = 256GB; UniqueId = ''; SerialNumber = '' }
 Assert-Equal (@(Get-DiskLookalikes -Disk $raidA -Disks $raidA, $raidB, $raidC, $stick).Number -join ',') '2' 'look-alikes: same model, bus and size, no ID or serial'
+$dupA = $raidA.PSObject.Copy(); $dupB = $raidB.PSObject.Copy()
+$dupA.UniqueId = '0000'; $dupB.UniqueId = '0000'
+Assert-Equal (Test-DiskHasId $dupA) $false 'placeholder ID gives no assurance'
+$dupB.FriendlyName = 'different'
+Assert-Equal (Test-SameDisk $dupA $dupB) 'identity' 'model change invalidates placeholder ID'
+$dupA.UniqueId = 'reused'; $dupB.UniqueId = 'reused'
+Assert-Equal @(Get-DiskLookalikes $dupA @($dupA,$dupB)).Count 1 'duplicate IDs require selection'
+Assert-Equal (Test-SameDisk $dupA $dupB) 'identity' 'a stable ID alone does not excuse a model change'
 $raidSerial = $raidA.PSObject.Copy(); $raidSerial.SerialNumber = 'S123'
 Assert-Equal @(Get-DiskLookalikes -Disk $raidSerial -Disks $raidSerial, $raidB).Count 0 'look-alikes: none for a disk with a serial number'
 Assert-Equal (Test-SameDisk -Expected $raidA -Current $raidA.PSObject.Copy()) $null 'same disk: same model, bus and size with no ID'

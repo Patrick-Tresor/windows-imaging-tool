@@ -91,10 +91,11 @@ function Mount-VMDisks {
     # Mounts the virtual disks and opens their partitions, one at a time, at the capture folder until the Windows one
     # is found. Returns the Windows root (the folder, or nothing) and what Dismount-VMDisks must undo.
     param([Parameter(Mandatory)][string[]]$Paths)
-    $mount = [pscustomobject]@{ Root = $null; Mounted = @(); Assigned = @() }
+    $mount = [pscustomobject]@{ Root = $null; Mounted = @(); Assigned = @(); Lock = $null }
     $folder = Get-CaptureMountFolder
     $access = $folder.TrimEnd('\') + '\'
     try {
+        $mount.Lock = Lock-CaptureMount -Folder $folder
         Clear-CaptureMountFolder -Folder $folder
         foreach ($path in $Paths) {
             # Mount-DiskImage is in every Windows 10/11 and mounts a VHD or VHDX read-only.
@@ -121,8 +122,10 @@ function Mount-VMDisks {
 function Dismount-VMDisks {
     # Takes the partition off the capture folder first, since a disk with a partition in use cannot be dismounted.
     param([Parameter(Mandatory)]$Mount)
-    foreach ($a in $Mount.Assigned) { Remove-PartitionAccessPath -DiskNumber $a.Disk -PartitionNumber $a.Partition -AccessPath $a.Path -ErrorAction SilentlyContinue }
-    foreach ($m in $Mount.Mounted) { Dismount-DiskImage -ImagePath $m -ErrorAction SilentlyContinue | Out-Null }
+    try {
+        foreach ($a in $Mount.Assigned) { Remove-PartitionAccessPath -DiskNumber $a.Disk -PartitionNumber $a.Partition -AccessPath $a.Path -ErrorAction SilentlyContinue }
+        foreach ($m in $Mount.Mounted) { Dismount-DiskImage -ImagePath $m -ErrorAction SilentlyContinue | Out-Null }
+    } finally { if ($Mount.Lock) { $Mount.Lock.Dispose() } }
 }
 
 function Resolve-CaptureDisk {
@@ -233,7 +236,7 @@ if ($CheckOnly) {
         Write-DeployLog "Checking $read"
         if (Test-NeedsConversion $read) {
             $check.step = 'convert'
-            $check.convertedPath = Join-Path $env:TEMP ("capture-check-{0}.vhd" -f [guid]::NewGuid().ToString('N'))
+            $check.convertedPath = New-ConversionPath -SourcePath $read -ResultPath $ResultPath
             $check.detail = 'Copying the VM''s disk to read it (the capture reuses this copy)'
             Write-CaptureCheckResult -Path $ResultPath -Result $check
         }
@@ -268,7 +271,7 @@ if ($CheckOnly) {
         $keep = $check.convertedPath -and $check.state -eq 'done' -and -not (Test-Path -LiteralPath "$ResultPath.cancel")
         if ($check.convertedPath) {
             if ($keep) { Save-ConvertedDiskSource -ConvertedPath $check.convertedPath -SourcePath $check.readPath }
-            else { Remove-ConvertedDisk $check.convertedPath; $check.convertedPath = '' }
+            else { Remove-ConvertedDisk $check.convertedPath -Unfinished -ResultPath $ResultPath; $check.convertedPath = '' }
         }
         Remove-Item -LiteralPath "$ResultPath.cancel" -Force -ErrorAction SilentlyContinue
         Write-CaptureCheckResult -Path $ResultPath -Result $check
@@ -306,6 +309,7 @@ $logDir = Join-Path $ContentRoot 'Logs'
 $status = 'FAILED'
 $staging = $null
 $swap = @{ Swapping = $false }
+$reuseSource = $null
 $tempDisk = $null     # a converted VHD made by this run; deleted in finally
 $captureConfig = $null # the capture's exclusion list; deleted in finally
 $mount = $null        # the mounted virtual disks; dismounted in finally
@@ -334,18 +338,23 @@ try {
         [IO.File]::ReadAllLines("$ReuseConvertedDisk.source")[0] -ine $DiskPath) {
         throw 'The active snapshot changed after the disk check. Check the disk again before capture.'
     }
+    if ($ReuseConvertedDisk) {
+        if (-not (Test-NeedsConversion $DiskPath) -or [IO.Path]::GetFullPath($ReuseConvertedDisk) -in (Get-DiskSourceFiles $DiskPath)) {
+            throw 'The source disk and its snapshot chain cannot be temporary conversion files.'
+        }
+        $reuseSource = $DiskPath
+    }
     if ($ReuseConvertedDisk -and (Test-ConvertedDiskReusable -ConvertedPath $ReuseConvertedDisk -SourcePath $DiskPath)) {
         Write-DeployLog "Reusing $ReuseConvertedDisk, the copy the disk check made (the disk has not changed since)."
-        $disk = [pscustomobject]@{ Path = $ReuseConvertedDisk; Temp = $ReuseConvertedDisk }
+        $disk = [pscustomobject]@{ Path = $ReuseConvertedDisk; Temp = $null }
         Complete-BuildStep 'convert' -State reused -Detail 'Copied during the disk check'
     } else {
         if ($ReuseConvertedDisk) {
-            Write-DeployLog 'The VM''s disk changed after the check, so it is copied again.' -Level WARN
-            Remove-ConvertedDisk $ReuseConvertedDisk
+            Write-DeployLog 'The source or temporary conversion changed after the check, so it is copied again.' -Level WARN
         }
         if (Test-NeedsConversion $DiskPath) {
             Start-BuildStep 'convert' -Detail (Split-Path -Leaf $DiskPath)
-            $tempPath = Join-Path $env:TEMP ("capture-{0}.vhd" -f [guid]::NewGuid().ToString('N'))
+            $tempPath = New-ConversionPath -SourcePath $DiskPath
             $tempDisk = $tempPath   # deleted in finally, even when the conversion fails halfway
             $disk = Get-DiskForCapture -Path $DiskPath -TempPath $tempPath -OnProgress {
                 param($pct) Set-BuildStepProgress 'convert' -Percent $(if ($null -ne $pct) { $pct } else { -1 })
@@ -449,10 +458,9 @@ finally {
     Unlock-Image $imageLock
     # Release the disk before the temporary copy's deletion, which needs it free.
     if ($mount) { Dismount-VMDisks $mount }
-    if ($tempDisk) { Remove-ConvertedDisk $tempDisk }
+    if ($tempDisk) { Remove-ConvertedDisk $tempDisk -Unfinished -SourcePath $DiskPath }
     if ($captureConfig) { Remove-Item -LiteralPath $captureConfig -Force -ErrorAction SilentlyContinue }
-    # The check's copy is used once: reused above, or stale, or never reached because the capture failed earlier.
-    if ($ReuseConvertedDisk) { Remove-ConvertedDisk $ReuseConvertedDisk }
+    if ($reuseSource) { Remove-ConvertedDisk $ReuseConvertedDisk -SourcePath $reuseSource }
     # Once the swap has started the staging folder may hold the only copy of the new capture, so keep it then.
     if ($staging -and -not $swap.Swapping) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
     Save-ImageJobLog -LogPath $logPath -Folder $logDir -Kind 'CAPTURE-VM' -Name $Name -Status $status

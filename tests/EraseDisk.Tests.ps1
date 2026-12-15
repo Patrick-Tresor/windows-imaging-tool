@@ -20,7 +20,7 @@ try {
         [pscustomobject]@{ Number = 1; FriendlyName = 'ST1000'; SerialNumber = 'S2'; Size = 1000GB; BusType = 'SATA' })
     $ran = [Collections.Generic.List[string]]::new()
     $ticks = [Collections.Generic.List[string]]::new()
-    $results = @(Invoke-DiskErase -Disks $disks -Runner { param($p) $ran.Add([IO.File]::ReadAllText($p)); 0 } `
+    $results = @(Invoke-DiskErase -BeforeErase { } -Disks $disks -Runner { param($p) $ran.Add([IO.File]::ReadAllText($p)); 0 } `
         -OnProgress { param($i, $d, $e) $ticks.Add("${i}:$($d.Number)") })
     Assert-Equal "$($ran.Count)|$($ran[1] -match 'select disk 1')" '2|True' 'erase: each disk in turn'
     Assert-Equal ($ticks -join ',') '0:0,1:1' 'erase: progress for each disk'
@@ -30,11 +30,17 @@ try {
     $report = New-EraseReport -Hardware $hw -Results $results -ToolVersion 'v1.60'
     Assert-Equal "$($report.Ok)|$($report.Text -match 'GWHZLG3')|$($report.Text -match 'Disk 1: ST1000, serial S2, 1000 GB, SATA')" 'True|True|True' 'erase report: the PC and every disk'
 
-    $bad = @(Invoke-DiskErase -Disks @($disks[0]) -Runner { param($p) 5 })
+    $ran.Clear()
+    $afterSwap = @(Invoke-DiskErase -Disks ($disks + $disks[0]) -BeforeErase {
+        param($disk)
+        if ($disk.Number -eq 1) { throw 'replacement disk' }
+    } -Runner { param($p) $ran.Add($p); 0 })
+    Assert-Equal "$($ran.Count)|$($afterSwap.Result -join ',')" '1|Erased,Skipped: replacement disk,Skipped: replacement disk' 'each identity is checked before its write and any mismatch stops further writes'
+    $bad = @(Invoke-DiskErase -BeforeErase { } -Disks @($disks[0]) -Runner { param($p) 5 })
     Assert-Equal $bad[0].Result 'diskpart exited with code 5' 'erase: a diskpart failure is the result'
     $report = New-EraseReport -Hardware $hw -Results $bad
     Assert-Equal "$($report.Ok)|$($report.Text -match 'NOT COMPLETE')" 'False|True' 'erase report: says when it is not complete'
-    $thrown = @(Invoke-DiskErase -Disks @($disks[0]) -Runner { throw 'access denied' })
+    $thrown = @(Invoke-DiskErase -BeforeErase { } -Disks @($disks[0]) -Runner { throw 'access denied' })
     Assert-Equal $thrown[0].Result 'access denied' 'erase: an error is the result, the next disk still goes'
 }
 finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }

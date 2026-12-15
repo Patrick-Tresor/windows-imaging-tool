@@ -10,7 +10,11 @@ function Invoke-PcErase([object[]]$Disks, $Hardware, [string]$Root, [string]$Too
     # The same final disk check as a deploy, right before diskpart (Deploy-Image.Plan.ps1).
     Assert-EraseTargets -Disks $eraseDisks -Root $Root
     Set-DeployStatus -Step 'Erasing this PC' -Percent 2 -Fields @{ answerFile = '(erase this PC)'; toolVersion = $ToolVersionText }
-    $eraseResults = @(Invoke-DiskErase -Disks $eraseDisks -OnProgress {
+    $eraseResults = @(Invoke-DiskErase -Disks $eraseDisks -BeforeErase {
+        param($target)
+        # Disk numbers can be reused during a long clean of a different drive.
+        Assert-EraseTargets -Disks @($target) -Root $Root -Recheck
+    } -OnProgress {
         param($Index, $Disk, $Elapsed)
         Set-DeployStatus -Step ('Erasing disk {0} of {1} ({2:N0} GB): {3} min so far' -f ($Index + 1), $eraseDisks.Count, ($Disk.Size / 1GB), [int]$Elapsed.TotalMinutes) `
             -Percent ([int](2 + 96 * $Index / [Math]::Max(1, $eraseDisks.Count)))

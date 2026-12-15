@@ -231,14 +231,13 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
     if (Test-SameDisk -Expected $expected -Current $disk) {
         throw "Disk $number changed or its identity could not be verified. Nothing was erased."
     }
+    $lookalikes = @(Get-DiskLookalikes -Disk $expected -Disks $all)
+    $picked = $Answer.PSObject.Properties['DiskPicked'] -and $Answer.DiskPicked
+    if ($lookalikes -and -not $picked) {
+        Write-DeployLog (Format-SameLookingDisks -Disks (@($disk) + $lookalikes)) -Level ERROR
+        throw "Disks $(@(@($disk) + $lookalikes | Sort-Object Number | ForEach-Object Number) -join ' and ') look the same. Nothing was erased: pick the disk in the wizard."
+    }
     if (-not (Test-DiskHasId $expected)) {
-        # Another internal disk that looks the same: only a disk the operator picked in the wizard is erased.
-        $lookalikes = @(Get-DiskLookalikes -Disk $expected -Disks @(Select-TargetDisks -Disks $all))
-        $picked = $Answer.PSObject.Properties['DiskPicked'] -and $Answer.DiskPicked
-        if ($lookalikes -and -not $picked) {
-            Write-DeployLog (Format-SameLookingDisks -Disks (@($disk) + $lookalikes)) -Level ERROR
-            throw "Disks $(@(@($disk) + $lookalikes | Sort-Object Number | ForEach-Object Number) -join ' and ') look the same. Nothing was erased: pick the disk in the wizard."
-        }
         $how = if ($lookalikes) { "picked by the operator among disks that look the same ($(@($lookalikes.Number) -join ', '))" } else { 'checked by its model, bus and size instead' }
         Write-DeployLog "Disk $number reports no ID or serial number ($(Get-DiskModelKey $expected)): $how" -Level WARN
     }
@@ -249,7 +248,7 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
     }
 }
 
-function Assert-EraseTargets([object[]]$Disks, [string]$Root) {
+function Assert-EraseTargets([object[]]$Disks, [string]$Root, [switch]$Recheck) {
     # Erase this PC: the same final check as a deploy (Assert-DeployTarget), right before diskpart clean all, on every
     # disk the operator confirmed. Each one must still be there at its number, internal, not
     # the disk holding the stick or share content, and the same disk (Test-SameDisk: ID and serial, or model, with bus
@@ -260,6 +259,12 @@ function Assert-EraseTargets([object[]]$Disks, [string]$Root) {
     $targets = @(Select-TargetDisks -Disks @(Get-Disk -ErrorAction Stop) -Exclude $exclude)
     foreach ($d in $confirmed) {
         $now = @($targets | Where-Object { $_.Number -eq $d.Number })
+        if ($Recheck) {
+            if ($now.Count -ne 1 -or (Test-SameDisk -Expected $d -Current $now[0])) {
+                throw "Disk $($d.Number) is missing, changed or no longer safe to erase."
+            }
+            return
+        }
         if ($now.Count -ne 1) { throw "Disk $($d.Number) is missing or no longer an internal disk that can be erased. Nothing was erased." }
         if (Test-SameDisk -Expected $d -Current $now[0]) { throw "Disk $($d.Number) changed or its identity could not be verified. Nothing was erased." }
         if (-not (Test-DiskHasId $d)) { Write-DeployLog "Disk $($d.Number) reports no ID or serial number ($(Get-DiskModelKey $d)): checked by its model, bus and size instead" -Level WARN }

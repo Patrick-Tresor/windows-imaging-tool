@@ -346,13 +346,13 @@ function Format-DiskChoice {
     '{0}: {1} ({2:N0} GB, {3})' -f $Disk.Number, "$($Disk.FriendlyName)".Trim(), ($Disk.Size / 1GB), $Disk.BusType
 }
 
-# Buses Windows is never installed on: the USB stick WinPE booted from, card readers, mounted VHDs.
-$script:RemovableBus = 'USB', 'SD', 'MMC', 'File Backed Virtual'
+# Only local storage buses. Never assume that an unknown device or a SAN volume is local.
+$script:TargetBus = 'NVMe', 'SATA', 'ATA', 'RAID', 'SAS', 'SCSI', 'Virtual', 'SCM'
 
 function Select-TargetDisks {
     # Disks Windows can go on, from Get-Disk output: internal, not empty, and not the disk holding the content (Exclude).
     param([object[]]$Disks = @(), [int[]]$Exclude = @())
-    @($Disks | Where-Object { $_ -and "$($_.BusType)" -notin $script:RemovableBus -and $_.Size -gt 0 -and $_.Number -notin $Exclude } | Sort-Object Number)
+    @($Disks | Where-Object { $_ -and "$($_.BusType)" -in $script:TargetBus -and $_.Size -gt 0 -and $_.Number -notin $Exclude } | Sort-Object Number)
 }
 
 function Get-TargetDisks {
@@ -366,44 +366,45 @@ function Get-DiskModelKey {
     "$($Disk.FriendlyName)|$($Disk.Model)".Trim('|', ' ')
 }
 
+function Get-DiskIdentifier([string]$Value) {
+    $id = $Value.Trim()
+    if ($id -match '^(?:[0\s{}:-]+|[f\s{}:-]{8,}|unknown|none|n/a|not specified|default string|to be filled by o\.e\.m\.)$') { return '' }
+    $id
+}
+
 function Test-DiskHasId {
-    # Whether the disk reports a UniqueId or a serial number (some RAID/VMD volumes report neither).
     param([Parameter(Mandatory)]$Disk)
-    [bool]("$($Disk.UniqueId)".Trim() -or "$($Disk.SerialNumber)".Trim())
+    [bool]((Get-DiskIdentifier $Disk.UniqueId) -or (Get-DiskIdentifier $Disk.SerialNumber))
 }
 
 function Get-DiskLookalikes {
-    <#
-    .SYNOPSIS
-        The other internal disks that can't be told from -Disk when it reports no ID and no serial number: same
-        model name, bus and size. Empty when -Disk has an ID or a serial number. Two such
-        disks can swap numbers between a restart and the next, so the tool never guesses: the operator picks.
-    #>
+    # A shared identifier is not evidence of uniqueness. Compare all available identifiers.
     param([Parameter(Mandatory)]$Disk, [object[]]$Disks = @())
-    if (Test-DiskHasId $Disk) { return @() }
     $model = Get-DiskModelKey $Disk
-    @($Disks | Where-Object {
-        $_ -and $_.Number -ne $Disk.Number -and "$($_.BusType)" -notin $script:RemovableBus -and
-        (Get-DiskModelKey $_) -eq $model -and "$($_.BusType)" -eq "$($Disk.BusType)" -and $_.Size -eq $Disk.Size
-    } | Sort-Object Number)
+    $id = Get-DiskIdentifier $Disk.UniqueId
+    $serial = Get-DiskIdentifier $Disk.SerialNumber
+    @(foreach ($other in Select-TargetDisks -Disks $Disks) {
+        if ($other.Number -eq $Disk.Number) { continue }
+        if ($id -or $serial) {
+            if ($id -and $id -ne (Get-DiskIdentifier $other.UniqueId)) { continue }
+            if ($serial -and $serial -ne (Get-DiskIdentifier $other.SerialNumber)) { continue }
+        } elseif ((Get-DiskModelKey $other) -ne $model -or $other.BusType -ne $Disk.BusType -or $other.Size -ne $Disk.Size) {
+            continue
+        }
+        $other
+    })
 }
 
 function Test-SameDisk {
-    <#
-    .SYNOPSIS
-        $null when -Current is still the disk -Expected describes (the one the operator confirmed), else a short reason.
-        By UniqueId and serial number; a disk that reports neither is checked by its model name. The bus and size must
-        match in every case. Used before diskpart for a deploy and before Erase this PC.
-    #>
+    # Return a reason for refusing a disk, or null when every available detail still matches.
     param($Expected, $Current)
     if (-not $Expected -or -not $Current) { return 'missing' }
-    $id = "$($Expected.UniqueId)".Trim()
-    $serial = "$($Expected.SerialNumber)".Trim()
-    if (-not $id -and -not $serial) {
-        $model = Get-DiskModelKey $Expected
-        if (-not $model -or $model -ne (Get-DiskModelKey $Current)) { return 'identity' }
+    $model = Get-DiskModelKey $Expected
+    if (-not $model -and -not (Test-DiskHasId $Expected)) { return 'identity' }
+    if ($model -ne (Get-DiskModelKey $Current)) { return 'identity' }
+    foreach ($field in 'UniqueId', 'SerialNumber') {
+        if ((Get-DiskIdentifier $Expected.$field) -ne (Get-DiskIdentifier $Current.$field)) { return 'identity' }
     }
-    if (($id -and $id -ne "$($Current.UniqueId)".Trim()) -or ($serial -and $serial -ne "$($Current.SerialNumber)".Trim())) { return 'identity' }
     if ("$($Current.BusType)" -ne "$($Expected.BusType)" -or $Current.Size -ne $Expected.Size) { return 'identity' }
     $null
 }
@@ -413,7 +414,7 @@ function Format-SameLookingDisks {
     param([Parameter(Mandatory)][object[]]$Disks)
     $numbers = @($Disks | Sort-Object Number | ForEach-Object Number)
     $first = $Disks[0]
-    'Disks {0} look the same ({1}, {2:N0} GB, {3}) and report no serial number: pick the disk to erase.' -f (($numbers -join ' and ')), (Get-DiskModelKey $first), ($first.Size / 1GB), $first.BusType
+    'Disks {0} look the same ({1}, {2:N0} GB, {3}) and lack a unique identifier: pick the disk to erase.' -f (($numbers -join ' and ')), (Get-DiskModelKey $first), ($first.Size / 1GB), $first.BusType
 }
 
 function Get-SameLookingDisksWaitStep {
@@ -443,7 +444,7 @@ function Resolve-TargetDisk {
     $asked = $Disks | Where-Object { $_ -and $_.Number -eq $Requested } | Select-Object -First 1
     $why = if (-not $asked) { "there is no disk $Requested" }
            elseif ($asked.Number -in $Exclude) { "disk $Requested holds the deployment content ($(Format-DiskChoice $asked))" }
-           elseif ("$($asked.BusType)" -in $script:RemovableBus) { "disk $Requested is a $($asked.BusType) disk ($(Format-DiskChoice $asked))" }
+           elseif ("$($asked.BusType)" -notin $script:TargetBus) { "disk $Requested is a $($asked.BusType) disk ($(Format-DiskChoice $asked))" }
            else { "disk $Requested is empty or unreadable" }
 
     if ($first) { return [pscustomobject]@{ Disk = $first; Choices = $targets; Reason = "disk $Requested was picked, but $why; using the internal disk $($first.Number) instead" } }

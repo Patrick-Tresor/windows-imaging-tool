@@ -12,6 +12,10 @@ the next time you open the tab).
 A USB stick gets the templates you check in the list, the image each one
 names (its pinned version when it has one), drivers, applications and config.
 The build stops before erasing the stick when a template's image is missing.
+Before erasing or updating a stick, the build checks that the finished boot files fit on WINPE
+and that DEPLOY can hold the content, vendor WinPE packs and any temporary copies.
+The build stops if either drive letter moves to a different disk or partition before a copy or cleanup.
+
 Pick the **USB disk**. Check the selected disk before confirming an erase. The console
 and command line both check the disk identity and partition layout. An existing deployment
 stick needs exactly two data partitions, **WINPE** (FAT32) and **DEPLOY** (NTFS).

@@ -231,6 +231,7 @@ function Invoke-DiskErase {
     param(
         [Parameter(Mandatory)][object[]]$Disks,
         [scriptblock]$OnProgress,
+        [Parameter(Mandatory)][scriptblock]$BeforeErase,
         [scriptblock]$Runner = {
             param($ScriptPath)
             $out = [IO.Path]::Combine($env:TEMP, 'erase-diskpart.txt')
@@ -242,18 +243,26 @@ function Invoke-DiskErase {
     )
     $rows = @()
     $i = 0
+    $stopReason = ''
     foreach ($d in $Disks) {
         $started = Get-Date
         $script:EraseState = @{ OnProgress = $OnProgress; Index = $i; Disk = $d; Started = $started }
         Send-EraseProgress
         $dpFile = [IO.Path]::Combine($env:TEMP, "erase-disk$($d.Number).txt")
         [IO.File]::WriteAllText($dpFile, (Get-EraseScript -DiskNumber $d.Number))
-        Write-DeployLog ("Erasing disk {0}: {1}, serial {2}, {3:N0} GB ({4}) with diskpart clean all" -f $d.Number, "$($d.FriendlyName)".Trim(), "$($d.SerialNumber)".Trim(), ($d.Size / 1GB), $d.BusType)
-        $result = 'Erased'
-        try {
-            $code = & $Runner $dpFile
-            if ($code -ne 0) { $result = "diskpart exited with code $code" }
-        } catch { $result = $_.Exception.Message }
+        if (-not $stopReason) {
+            try { $null = & $BeforeErase $d }
+            catch { $stopReason = $_.Exception.Message }
+        }
+        if ($stopReason) {
+            $result = "Skipped: $stopReason"
+        } else {
+            try {
+                Write-DeployLog ("Erasing disk {0}: {1}, serial {2}, {3:N0} GB ({4}) with diskpart clean all" -f $d.Number, "$($d.FriendlyName)".Trim(), "$($d.SerialNumber)".Trim(), ($d.Size / 1GB), $d.BusType)
+                $code = & $Runner $dpFile
+                $result = if ($code -eq 0) { 'Erased' } else { "diskpart exited with code $code" }
+            } catch { $result = $_.Exception.Message }
+        }
         $finished = Get-Date
         Write-DeployLog "Disk $($d.Number): $result in $([int]($finished - $started).TotalMinutes) min" -Level $(if ($result -eq 'Erased') { 'INFO' } else { 'ERROR' })
         $rows += [pscustomobject]@{

@@ -22,9 +22,10 @@ function Get-UsbDiskFacts {
     # count as one, so an unreadable drive is never taken for an empty one.
     $parts = @()
     try {
-        $parts = @(Get-Partition -DiskNumber $number -ErrorAction Stop | Where-Object { $_.Type -ne 'Reserved' })
+        $all = @(Get-Partition -DiskNumber $number -ErrorAction Stop)
+        $parts = @($all | Where-Object { $_.Type -ne 'Reserved' })
         $count = $parts.Count
-        if ($count -eq 0 -and [int]$Disk.NumberOfPartitions -gt 1) { $count = -1 }
+        if ($null -ne $Disk.NumberOfPartitions -and $Disk.NumberOfPartitions -ne $all.Count) { $count = -1 }
     } catch { $count = -1 }
     $formatted = $true
     $labels = @(foreach ($p in $parts) {
@@ -132,4 +133,58 @@ function Get-UsbStickVolumes {
     [pscustomobject]@{ Boot = $found.WINPE; Data = $found.DEPLOY }
 }
 
-Export-ModuleMember -Function Test-ToolStickLabels, Get-UsbDiskFacts, Get-UsbDiskProblem, Get-UsbTargetDisk, Reset-UsbDisk, Get-UsbStickVolumes
+function Assert-UsbStickVolumes {
+    # A device ID alone cannot tell us where a cached drive letter points now.
+    # This check never assigns letters or makes changes to either volume.
+    param([Parameter(Mandatory)][int]$DiskNumber, [Parameter(Mandatory)][string]$ExpectedUniqueId,
+          [Parameter(Mandatory)]$Volumes)
+    $null = Get-UsbTargetDisk -DiskNumber $DiskNumber -ExpectedUniqueId $ExpectedUniqueId
+    foreach ($role in 'Boot', 'Data') {
+        $expected = $Volumes.$role
+        $letter = $expected.Letter
+        $label = if ($role -eq 'Boot') { 'WINPE' } else { 'DEPLOY' }
+        $format = if ($role -eq 'Boot') { 'FAT32' } else { 'NTFS' }
+        if ($letter -notmatch '^[A-Z]$') { throw "Missing drive letter for $label." }
+        $parts = @(Get-Partition -DriveLetter $letter -ErrorAction Stop)
+        if ($parts.Count -ne 1 -or $parts[0].DiskNumber -ne $DiskNumber -or
+            $parts[0].PartitionNumber -ne $expected.Partition.PartitionNumber -or
+            $parts[0].Offset -ne $expected.Partition.Offset -or $parts[0].Size -ne $expected.Partition.Size) {
+            throw "Drive $letter no longer points to the expected $label partition on USB disk $DiskNumber. Build stopped."
+        }
+        $vol = @($parts[0] | Get-Volume -ErrorAction Stop)
+        if ($vol.Count -ne 1 -or $vol[0].FileSystemLabel -ne $label -or $vol[0].FileSystem -ne $format) {
+            throw "The $label volume on drive $letter changed. Build stopped."
+        }
+    }
+}
+
+function Get-UsbCopySpace {
+    # Plan in copy order. A staged file temporarily needs its whole length, but
+    # after it replaces an old file only the difference carries into the next pack.
+    # Do not rely on pruning: that happens after the main copy and can be skipped.
+    param([int64]$BootBytes, [int64]$BootCapacity, [int64]$DataCapacity, [object[]]$Plans, [switch]$UpdateOnly)
+    if ($BootBytes + 32MB -gt $BootCapacity) {
+        throw "The finished boot files ($BootBytes bytes) do not fit on WINPE with 32 MB reserved for filesystem overhead."
+    }
+    $growth = [int64]0
+    $stage = [int64]0
+    $inPlace = [int64]0
+    foreach ($plan in $Plans) {
+        if (-not $plan) { continue }
+        if ($UpdateOnly) {
+            $stage = [Math]::Max($stage, $growth + $plan.StagingBytes)
+            $inPlace = [Math]::Max($inPlace, $growth + $plan.InPlaceBytes)
+            $growth += $plan.Copy.TotalBytes - $plan.ReplacedBytes
+        } else {
+            $growth += $plan.TotalBytes
+            $inPlace = $growth
+        }
+    }
+    $usable = if ($UpdateOnly) { $DataCapacity - 64MB } else { $DataCapacity }
+    if ($inPlace -gt $usable -and ($inPlace -gt 0 -or -not $UpdateOnly)) {
+        throw "The content and WinPE packs need $inPlace bytes on DEPLOY but only $usable bytes are available after overhead. Use a bigger stick or select fewer templates and drivers."
+    }
+    [pscustomobject]@{ StageFiles = $UpdateOnly -and $stage -le $usable; StagingBytes = $stage; InPlaceBytes = $inPlace }
+}
+
+Export-ModuleMember -Function Test-ToolStickLabels, Get-UsbDiskFacts, Get-UsbDiskProblem, Get-UsbTargetDisk, Reset-UsbDisk, Get-UsbStickVolumes, Assert-UsbStickVolumes, Get-UsbCopySpace

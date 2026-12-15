@@ -36,11 +36,22 @@ function global:Get-CimInstance { param([string]$ClassName, [string]$Filter)
     [pscustomobject]@{ Index = $n; MediaType = $(if ($f.Removable) { 'Removable Media' } else { 'External hard disk media' }) } }
 function global:Get-PhysicalDisk {
     foreach ($n in @(@($global:FakeDisk.Number) + @($global:FakeOther.Keys))) { [pscustomobject]@{ DeviceId = "$n"; MediaType = (Get-FakeFor $n).Physical } } }
-function global:Get-Partition { param([int]$DiskNumber, $Disk)
+function global:Get-Partition { param([int]$DiskNumber, $Disk, [string]$DriveLetter)
+    if ($Disk) { $DiskNumber = $Disk.Number }
+    if ($DriveLetter) { $DiskNumber = $global:FakeDisk.Number }
     $f = Get-FakeFor $DiskNumber
     if ($f.PartitionError) { throw 'Access denied.' }
     $labels = @($f.Labels)
-    for ($i = 0; $i -lt [int]$f.Partitions; $i++) { [pscustomobject]@{ PartitionNumber = $i + 1; Type = 'Basic'; Label = $(if ($i -lt $labels.Count) { $labels[$i] } else { '' }) } } }
+    for ($i = 0; $i -lt [int]$f.Partitions; $i++) {
+        $letter = [string][char](70 + $i)
+        if ($DriveLetter -and $letter -ne $DriveLetter) { continue }
+        [pscustomobject]@{
+            DiskNumber = $(if ($DriveLetter -and $f.Moved -eq $DriveLetter) { 9 } else { $DiskNumber })
+            DriveLetter = $letter; PartitionNumber = $i + 1; Type = $(if ($f.Reserved) { 'Reserved' } else { 'Basic' })
+            Label = $(if ($i -lt $labels.Count) { $labels[$i] } else { '' })
+        }
+    }
+}
 function global:Get-Volume { param([Parameter(ValueFromPipeline)]$Partition) process { [pscustomobject]@{ FileSystemLabel = $Partition.Label; FileSystem = $(if ($Partition.Label -eq "WINPE") { "FAT32" } else { "NTFS" }) } } }
 
 function Reset-Fake([hashtable]$Changes) {
@@ -107,6 +118,29 @@ Reset-UsbDisk -DiskNumber 2
 Assert-Equal ($global:FakeCalls -join ', ') 'Initialize MBR' 'an empty fixed USB disk (a fast stick after Clean) is used'
 Reset-Fake @{ Removable = $false; Physical = 'Unspecified'; Labels = @('WINPE', 'DEPLOY') }
 Assert-Equal (Get-UsbTargetDisk -DiskNumber 2).Number 2 'a fixed USB disk this tool built stays usable (update and rebuild)'
+$volumes = Get-UsbStickVolumes -DiskNumber 2 -ExpectedUniqueId $confirmedId
+$binding = @{ DiskNumber = 2; ExpectedUniqueId = $confirmedId; Volumes = $volumes }
+Assert-UsbStickVolumes @binding
+foreach ($drive in 'F', 'G') {
+    $global:FakeDisk.Moved = $drive
+    Assert-Throws { Assert-UsbStickVolumes @binding } '*no longer points*' "unchanged USB id, reassigned drive $drive stops the build"
+}
+$global:FakeDisk.Moved = ''
+$global:FakeDisk.Labels = @('DEPLOY', 'WINPE')
+Assert-Throws { Assert-UsbStickVolumes @binding } '*volume*changed*' 'swapped labels cannot pass the letter check'
+
+$space = @{ BootCapacity = 2GB; BootBytes = 1GB; DataCapacity = 1GB }
+$main = [pscustomobject]@{ TotalBytes = 900MB }
+$pack = [pscustomobject]@{ TotalBytes = 150MB }
+Assert-Throws { Get-UsbCopySpace @space -Plans @($main, $pack) } '*DEPLOY*' 'vendor packs overflow a new stick even when the main content fits'
+Assert-Throws { Get-UsbCopySpace -BootBytes 2100MB -BootCapacity 2GB -DataCapacity 5GB } '*WINPE*' 'oversized boot tree stops a network-only build'
+$u = [pscustomobject]@{ Copy = $main; ReplacedBytes = 0; StagingBytes = 900MB; InPlaceBytes = 900MB }
+$v = [pscustomobject]@{ Copy = $pack; ReplacedBytes = 0; StagingBytes = 150MB; InPlaceBytes = 150MB }
+Assert-Throws { Get-UsbCopySpace @space -Plans @($u, $v) -UpdateOnly } '*DEPLOY*' 'update reserves room for the separate vendor copy'
+$v.ReplacedBytes = 150MB; $v.InPlaceBytes = 0
+Assert-Equal (Get-UsbCopySpace @space -Plans @($u, $v) -UpdateOnly).StageFiles $false 'extra pack only fits if overwritten in place'
+$u.ReplacedBytes = 900MB; $u.InPlaceBytes = 0
+Assert-Equal (Get-UsbCopySpace @space -Plans @($u, $v) -UpdateOnly).StageFiles $true 'staging space is reusable across packs'
 Reset-Fake @{ Partitions = 3; Labels = @('WINPE','DEPLOY','BACKUP') }
 Assert-Throws { Reset-UsbDisk -DiskNumber 2 } '*unexpected partitions*' 'an extra partition never changes an update to an erase'
 foreach ($type in 'HDD','SSD','Unspecified') {
@@ -114,6 +148,10 @@ foreach ($type in 'HDD','SSD','Unspecified') {
     Assert-Throws { Reset-UsbDisk -DiskNumber 2 } '*Not erased*' "extra partition on fixed $type is protected"
     Assert-Equal $global:FakeCalls.Count 0 'no disk writes'
 }
+Reset-Fake @{ Removable = $false; Physical = 'HDD'; Partitions = 0; NumberOfPartitions = 1 }
+Assert-Throws { Get-UsbTargetDisk -DiskNumber 2 } '*could not be read*' 'incomplete partition query cannot make a disk empty'
+Reset-Fake @{ Removable = $false; Physical = 'SSD'; Partitions = 1; NumberOfPartitions = 1; Reserved = $true }
+Assert-Equal (Get-UsbTargetDisk -DiskNumber 2).Number 2 'a positively identified reserved partition is safe'
 Reset-Fake @{ Removable = $false; Physical = 'Unspecified'; PartitionError = $true }
 Assert-Equal ((Get-Error { Get-UsbTargetDisk -DiskNumber 2 }) -like '*external USB drive*') $true 'a fixed disk whose partitions cannot be read is never taken for empty'
 Reset-Fake @{ Size = 0 }
