@@ -191,4 +191,26 @@ try {
 }
 finally { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
 
+# Secure Boot: the 2023-signed boot manager from the mounted boot.wim over copype's 2011 files (2026-12-15 list, item 5).
+$pe = Join-Path ([IO.Path]::GetTempPath()) "boot2023-$([guid]::NewGuid().ToString('N'))"
+try {
+    $mountDir = [IO.Path]::Combine($pe, 'mount'); $mediaDir = [IO.Path]::Combine($pe, 'media')
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($mediaDir, 'EFI', 'Boot'))
+    [IO.File]::WriteAllText([IO.Path]::Combine($mediaDir, 'EFI', 'Boot', 'bootx64.efi'), 'pca2011')
+    Assert-Equal ((Set-MediaBootFiles -MountDir $mountDir -MediaDir $mediaDir) -match '2011') $true '2011 by default: copype files left as they are'
+    $e = try { Set-MediaBootFiles -MountDir $mountDir -MediaDir $mediaDir -Certificate 2023; '' } catch { $_.Exception.Message }
+    Assert-Equal ($e -match 'bootmgfw_EX\.efi' -and $e -match 'ADK') $true '2023 asked but WinPE has no EFI_EX files: a clear stop'
+    Assert-Equal ([IO.File]::ReadAllText([IO.Path]::Combine($mediaDir, 'EFI', 'Boot', 'bootx64.efi'))) 'pca2011' 'nothing changed when it stops'
+    $ex = [IO.Path]::Combine($mountDir, 'Windows', 'Boot', 'EFI_EX'); $fx = [IO.Path]::Combine($mountDir, 'Windows', 'Boot', 'Fonts_EX')
+    [void][IO.Directory]::CreateDirectory($ex); [void][IO.Directory]::CreateDirectory($fx)
+    [IO.File]::WriteAllText([IO.Path]::Combine($ex, 'bootmgfw_EX.efi'), 'ca2023fw'); [IO.File]::WriteAllText([IO.Path]::Combine($ex, 'bootmgr_EX.efi'), 'ca2023mgr')
+    [IO.File]::WriteAllText([IO.Path]::Combine($fx, 'segoe_slboot_EX.ttf'), 'font')
+    $line = Set-MediaBootFiles -MountDir $mountDir -MediaDir $mediaDir -Certificate 2023
+    Assert-Equal ([IO.File]::ReadAllText([IO.Path]::Combine($mediaDir, 'EFI', 'Boot', 'bootx64.efi'))) 'ca2023fw' 'the 2023 boot manager becomes bootx64.efi'
+    Assert-Equal ([IO.File]::ReadAllText([IO.Path]::Combine($mediaDir, 'bootmgr.efi'))) 'ca2023mgr' 'and bootmgr.efi'
+    Assert-Equal ([IO.File]::Exists([IO.Path]::Combine($mediaDir, 'EFI', 'Microsoft', 'Boot', 'Fonts', 'segoe_slboot.ttf'))) $true 'its fonts go in under their usual names'
+    Assert-Equal ($line -match '2023') $true 'the build log says which certificate'
+}
+finally { Remove-Item -LiteralPath $pe -Recurse -Force -ErrorAction SilentlyContinue }
+
 Complete-Tests 'All media content checks passed'
