@@ -184,6 +184,16 @@ try {
     Assert-Equal (Test-Path (Join-Path $jobDir 'boot.wim')) $true 'the boot image is next to it'
     Assert-Equal $access[0] '*S-1-5-21-1-2-3-1104' 'the folder is limited to the PC''s computer account (by SID)'
     Assert-Equal $job.bootWimSha256 (Get-FileHash -LiteralPath $wim -Algorithm SHA256).Hash 'the boot image checksum is in the signed job'
+    # The job folder's account: looked up by the console from the computer name, not taken from the check-in.
+    $lookup = { param($a) if ($a -like '*\PC01$') { 'S-1-5-21-1-2-3-1104' } elseif ($a -like '*\EVIL$') { 'S-1-5-21-1-2-3-2000' } else { throw 'not found' } }
+    $real = [pscustomobject]@{ computerName = 'PC01'; account = 'CORP\PC01$'; accountSid = 'S-1-5-21-1-2-3-1104' }
+    Assert-Equal (Resolve-AgentJobAccount -CheckIn $real -Translate $lookup) '*S-1-5-21-1-2-3-1104' 'job folder account: the domain''s SID for the PC''s name'
+    $forged = [pscustomobject]@{ computerName = 'PC01'; account = 'CORP\PC01$'; accountSid = 'S-1-5-21-1-2-3-2000' }
+    Assert-Throws { Resolve-AgentJobAccount -CheckIn $forged -Translate $lookup } '*another PC may have written*' 'job folder account: a check-in naming another PC''s SID is refused'
+    $otherName = [pscustomobject]@{ computerName = 'PC01'; account = 'CORP\EVIL$'; accountSid = '' }
+    Assert-Equal (Resolve-AgentJobAccount -CheckIn $otherName -Translate $lookup) '*S-1-5-21-1-2-3-1104' 'job folder account: an account that is not the PC''s own name is ignored'
+    Assert-Throws { Resolve-AgentJobAccount -CheckIn ([pscustomobject]@{ computerName = 'PC01'; account = 'CORP\PC01$' }) -Translate { param($a) throw 'none' } } '*No computer account*' 'job folder account: a name the domain does not know gets no folder'
+    Assert-Throws { Resolve-AgentJobAccount -CheckIn ([pscustomobject]@{ computerName = 'PC01$ /grant x'; account = '' }) -Translate $lookup } '*not a computer name*' 'job folder account: only a plain computer name is looked up'
     $mine = [pscustomobject]@{ serial = 'ABC123'; uuid = '4C4C4544-0001'; agentId = 'agent-1' }
     $read = Get-AgentJob -StatusFolder $status -Serial 'abc123'
     Assert-Equal $read.id $job.id 'the PC reads its job'
@@ -478,6 +488,7 @@ Assert-Equal ($console -match 'Start-AgentInstall -Rows \$noAgent') $true 'Reima
 Assert-Equal ($console -match '\$rows = @\(\$rows \| Where-Object \{ \$_\.HasAgent \}\)') $true 'Reimage leaves out a PC whose agent is not checking in now'
 Assert-Equal ($console -match 'if \(\$script:bootBuilding -or \$p\.WaitingAgent\) \{ return \}') $true 'and starts the reimage only once the agent install and the boot image build are both done'
 Assert-Equal ($console -match 'Find-AgentCheckIn -(?:CheckIns|Index) \$\w+ -ComputerName \$_\.Name; \$a -and \$a\.Online') $true 'only the PCs whose agent checks in then are reimaged'
+Assert-Equal ($console -match '\$row\.Address = \$name' -and $console -notmatch '\$row\.Address = [^\r\n]*ipAddress') $true 'Computers rows are reached by name, never by the IP a check-in reports (credentials never go to it)'
 Assert-Equal ($console -match 'function Get-AgentComputerRows' -and $console -match '\$script:computerRows = @\(Get-AgentComputerRows \$checkIns\)') $true 'the Computers tab lists the PCs whose agent checks in'
 Assert-Equal ($console -match 'ActiveDirectory|Get-AdComputers|Search-AdComputers|TxtAdServer') $false 'and nothing reads Active Directory (Patrick, 2026-12-11)'
 Assert-Equal (Test-Path -LiteralPath (Join-Path $repo 'src/ActiveDirectory.psm1')) $false 'the Active Directory module is gone'

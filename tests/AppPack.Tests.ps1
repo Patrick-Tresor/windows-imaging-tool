@@ -72,7 +72,13 @@ try {
     # No app templates since 2026-12-11 (Patrick): Find an app online, or the installer read by the builder.
     Assert-Equal (Test-Path -LiteralPath (Join-Path $repo 'config/app-templates.json')) $false 'there are no app templates'
     $bad = ConvertTo-AppDefinition -Name 'Bad' -Json @{ command = 'x.exe'; downloadUrl = 'ftp://x/y.exe' }
-    Assert-Equal @(@(Test-AppPack -Definition $bad) -like '*must start with https*').Count 1 'a download address must be http(s)'
+    Assert-Equal @(@(Test-AppPack -Definition $bad) -like '*must start with https*').Count 1 'a download address must be https'
+    $plainHttp = ConvertTo-AppDefinition -Name 'PlainHttp' -Json @{ command = 'x.exe'; installer = 'x.exe'; downloadUrl = 'http://x.example/x.exe' }
+    Assert-Equal @(@(Test-AppPack -Definition $plainHttp) -like '*must start with https*').Count 1 'a plain http:// download address is refused (the installer runs as SYSTEM)'
+    $httpFolder = Join-Path $catRoot 'PlainHttp'; New-Item -ItemType Directory -Path $httpFolder -Force | Out-Null
+    $httpTried = [Collections.Generic.List[string]]::new()
+    Assert-Throws { Get-AppDownload -Definition $plainHttp -AppFolder $httpFolder -Log { param($m) } -Attempts 1 -WaitSeconds 0 -Downloader { param($u, $p) $httpTried.Add($u) } } '*not an https*' 'first boot refuses an http:// download from a hand-edited app.json'
+    Assert-Equal $httpTried.Count 0 'and does not even try it'
     Assert-Equal @(@(Test-AppPack -Definition $bad) -like '*installer file name*').Count 1 'a download needs the file name to save it as'
     $missing = ConvertTo-AppDefinition -Name 'Local' -Json @{ command = 'x.exe'; installer = 'x.exe' }
     Assert-Equal @(@(Test-AppPack -Definition $missing -Folder $catRoot) -like '*not in the application folder*').Count 1 'without a download the installer must be in the folder'

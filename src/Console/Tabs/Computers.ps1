@@ -55,7 +55,9 @@ function Get-AgentComputerRows($CheckIns) {
             [pscustomobject]@{ Name = $name; Address = ''; OUPath = ''; JoinOU = ''; OperatingSystem = ''; OperatingSystemDetail = ''; Model = ''; LastSeenText = '' }
         }
         $ou = if ($a.PSObject.Properties['ou']) { "$($a.ou)" } else { '' }
-        $row.Address = $(if ($a.ipAddress) { "$($a.ipAddress)" } else { $name })
+        # Reached by its name (DNS, Kerberos), never by the IP its check-in reports: any domain PC can write a
+        # check-in, and Reinstall agent signs in with the share account wherever Address points.
+        $row.Address = $name
         $row.OUPath = ConvertTo-OUFriendlyPath $ou
         # A reimage joins the PC back into the OU it is in now (its agent reads it on the PC); the default Computers
         # container is not an OU, so there the answer file's OU is used.

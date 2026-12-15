@@ -91,6 +91,7 @@ function Get-AgentSigningKey {
     $path = Join-ContentPath $ContentRoot $script:KeyFile
     $pub = Join-ContentPath $ContentRoot $script:PublicKeyFile
     if ([IO.File]::Exists($path)) {
+        Protect-SecretFolder ([IO.Path]::GetDirectoryName($path))
         $key = [IO.File]::ReadAllText($path).Trim()
         # The public key file was deleted (or never copied), or belongs to another key pair (a config folder copied
         # from elsewhere): write it again from the private key, or every PC would trust a key no job is signed with.
@@ -102,6 +103,7 @@ function Get-AgentSigningKey {
     if (-not $Create) { return $null }
     $pair = New-AgentKeyPair
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+    Protect-SecretFolder ([IO.Path]::GetDirectoryName($path))   # before the private key goes in
     [IO.File]::WriteAllText($path, $pair.Private, [Text.Encoding]::ASCII)
     [IO.File]::WriteAllText($pub, $pair.Public, [Text.Encoding]::ASCII)
     $pair.Private
@@ -272,7 +274,7 @@ function New-AgentJob {
         # A reimage at a later time: the agent keeps the job (state Scheduled) until then. It expires ExpiresMinutes after it.
         [Nullable[datetime]]$StartAt,
         [datetime]$Now = (Get-Date),
-        [scriptblock]$SetFolderAccess = { param($Folder, $Account) Set-AgentJobFolderAccess -Folder $Folder -Account $Account }
+        [scriptblock]$SetFolderAccess = { param($Folder, $Account, $CheckIn) Set-AgentJobFolderAccess -Folder $Folder -Account (Resolve-AgentJobAccount -CheckIn $CheckIn) }
     )
     $serial = "$($CheckIn.serial)"
     if (-not $CheckIn.agentId) { throw "The agent on $($CheckIn.computerName) has no id: it can't take jobs." }
@@ -282,7 +284,7 @@ function New-AgentJob {
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dir))
     New-Item -ItemType Directory -Path $dir -ErrorAction Stop | Out-Null
     $account = if ($CheckIn.PSObject.Properties['accountSid'] -and $CheckIn.accountSid) { "*$($CheckIn.accountSid)" } else { "$($CheckIn.account)" }
-    & $SetFolderAccess $dir $account
+    & $SetFolderAccess $dir $account $CheckIn
     if (@([IO.Directory]::GetFileSystemEntries($dir)).Count) { [IO.Directory]::Delete($dir, $true); throw "Something wrote into $dir while it was made; not used." }
     try {
         $hash = ''
@@ -342,6 +344,32 @@ function Copy-AgentFolder {
     foreach ($f in [IO.Directory]::GetFiles($base, '*', [IO.SearchOption]::AllDirectories)) {
         [IO.File]::Copy($f, (Join-ContentPath $Destination $f.Substring($base.Length + 1)), $true)
     }
+}
+
+function Resolve-AgentJobAccount {
+    <#
+    .SYNOPSIS
+        The computer account (*SID) a PC's job folder is opened to, looked up by the console in the domain from the
+        check-in's computer name. Every domain PC can write in Status, so a check-in's own account and SID are not
+        trusted: a forged check-in could name another PC's account, which could then read the boot.wim (and its
+        answer file key) put there for this PC. Throws when the name is not a computer account of the domain, or
+        when the check-in reports another SID for it. -Translate: tests pass their own lookup (account -> SID).
+    #>
+    param([Parameter(Mandatory)]$CheckIn,
+        [scriptblock]$Translate = { param($Account) ([Security.Principal.NTAccount]$Account).Translate([Security.Principal.SecurityIdentifier]).Value })
+    $name = "$($CheckIn.computerName)".Trim()
+    if ($name -notmatch '^[A-Za-z0-9][A-Za-z0-9-]{0,14}$') { throw "The check-in's computer name '$name' is not a computer name: no job folder made." }
+    # The domain: the check-in's own DOMAIN\NAME$ when it names this computer, else the console's.
+    $domain = $env:USERDOMAIN
+    if ("$($CheckIn.account)" -match '^([^\\]+)\\([^\\]+)\$$' -and $Matches[2] -eq $name) { $domain = $Matches[1] }
+    $account = "$domain\$name`$"
+    $sid = try { & $Translate $account } catch { $null }
+    if (-not $sid) { throw "No computer account $account found in the domain: no job folder made for $name." }
+    $reported = if ($CheckIn.PSObject.Properties['accountSid']) { "$($CheckIn.accountSid)".Trim() } else { '' }
+    if ($reported -and $reported -ne $sid) {
+        throw "The check-in of $name reports account SID $reported, but the domain's $account is ${sid}: not used (another PC may have written its check-in)."
+    }
+    "*$sid"
 }
 
 function Set-AgentJobFolderAccess {
@@ -1069,6 +1097,6 @@ function Publish-AgentInstaller {
 
 Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
-    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Sync-AgentFirstBootReport, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature,
+    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Sync-AgentFirstBootReport, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Resolve-AgentJobAccount, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature,
     New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Test-AgentCopyTimeout, Get-AgentCheckInIndex, Find-AgentCheckIn, ConvertTo-ComputerOU, Get-AgentComputerOU, Test-AgentInstallCheckIn, Get-LocalAgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, ConvertTo-ShortOsName, Get-AgentRowView,
     New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem

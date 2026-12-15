@@ -2,10 +2,13 @@
 # so it shares its scope): unattend.xml, the applications and tasks, the first boot plan and scripts, the agent,
 # sysprep at first start, and the POSTIMAGE tasks run here in WinPE.
 
-function Protect-StagedItem([string]$Path, [switch]$Folder) {
+function Protect-StagedItem([string]$Path, [switch]$Folder, [switch]$UsersRead) {
     # Administrators and SYSTEM only (Get-AdminOnlyAclArgs): C:\Temp lets every signed-in user change what is in it,
-    # and first boot runs the installers there as SYSTEM. A failure only warns.
-    $out = & icacls.exe @(Get-AdminOnlyAclArgs -Path $Path -Folder:$Folder) 2>&1
+    # and first boot runs the installers there as SYSTEM. -UsersRead: Users may also read and run what is in it (the
+    # FIRSTLOGON tasks run as the user who logs on) but not change it. A failure only warns.
+    $aclArgs = @(Get-AdminOnlyAclArgs -Path $Path -Folder:$Folder)
+    if ($UsersRead) { $aclArgs += "*S-1-5-32-545:$(if ($Folder) { '(OI)(CI)RX' } else { 'RX' })" }
+    $out = & icacls.exe @aclArgs 2>&1
     if ($LASTEXITCODE -ne 0) { Write-DeployLog "Could not limit $Path to administrators (icacls exit $LASTEXITCODE): $(@($out) -join ' ')" -Level WARN }
 }
 
@@ -34,6 +37,8 @@ function Set-SysprepAtDeploy([string]$UnattendXml) {
     $ErrorActionPreference = 'Continue'   # reg.exe query writes to stderr for a missing value; failures still throw
     $folder = 'W:\ProgramData\ImagingTool\Sysprep'
     New-Item -ItemType Directory -Path $folder -Force -ErrorAction Stop | Out-Null
+    # Its unattend.xml holds the passwords, and its scripts run as SYSTEM: ProgramData lets Users read and add files.
+    Protect-StagedItem -Path $folder -Folder
     Copy-Item (Join-Path $PSScriptRoot 'Invoke-SysprepAtDeploy.ps1'), (Join-Path $PSScriptRoot 'SysprepAtDeploy.psm1'), (Join-Path $PSScriptRoot 'ScriptLog.psm1'),
         (Join-Path $PSScriptRoot 'Prepare-Reference.ps1') $folder -Force -ErrorAction Stop
     # sysprep /unattend caches its own copy in Windows\Panther; the script deletes this one as soon as sysprep returns.
@@ -117,6 +122,9 @@ function Copy-FirstBootContent([string]$Root, $Answer, [string]$ComputerName, $D
         $dest = if ($t.Phase -eq 'FIRSTBOOT') { 'W:\Temp\Tasks' } else { 'W:\ProgramData\ImagingTool\Tasks' }
         Write-DeployLog "Staging task $($t.Name) ($($t.Phase))"
         New-Item -ItemType Directory -Path $dest -Force | Out-Null
+        # FIRSTLOGON tasks run as the user who logs on, maybe an administrator: Users read them but can't change them
+        # or add files (ProgramData lets them). Set before the copy, so what goes in gets the same rights.
+        if ($t.Phase -eq 'FIRSTLOGON') { Protect-StagedItem -Path $dest -Folder -UsersRead }
         Copy-Item -Path $t.Folder -Destination $dest -Recurse -Force
     }
     if ($logonPlan) {
