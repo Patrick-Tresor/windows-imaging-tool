@@ -43,11 +43,11 @@ function Get-HomeState {
     $oldImages = @($images | Where-Object { $_.UpdatedWarn })
     $usedImages = @($answers | ForEach-Object { "$($_.Image)" -replace ' \(version .*$', '' } | Where-Object { $_ } | Select-Object -Unique)
     if (-not $images) { [void]$checks.Add((New-HomeCheck 'Images' 'No image yet: capture one from a reference PC or VM.' 'Error' 'Capture an image...' 'capture')) }
-    elseif ($oldImages) { [void]$checks.Add((New-HomeCheck 'Images' "$(($oldImages | ForEach-Object Name) -join ', ') missed a month or more of Windows updates." 'Warning' 'Images' 'images')) }
+    elseif ($oldImages) { [void]$checks.Add((New-HomeCheck 'Images' "Check Windows updates for $(($oldImages | ForEach-Object Name) -join ', ')." 'Warning' 'Images' 'images')) }
     else {
         $names = @($images | Where-Object { $usedImages -contains $_.Name } | ForEach-Object Name)
         if (-not $names) { $names = @($images | ForEach-Object Name) }
-        [void]$checks.Add((New-HomeCheck 'Images' "$(@($names | Select-Object -First 2) -join ', ')$(if ($names.Count -gt 2) { ' and more' }), up to date." 'Success' 'Images' 'images'))
+        [void]$checks.Add((New-HomeCheck 'Images' "$(@($names | Select-Object -First 2) -join ', ')$(if ($names.Count -gt 2) { ' and more' }), recently updated across all editions." 'Success' 'Images' 'images'))
     }
     $badAnswers = @($answers | Where-Object { "$($_.Status)" -ne 'Ready' })
     if (-not $answers) { [void]$checks.Add((New-HomeCheck 'Templates' 'None yet: a template picks the image, apps and settings of a PC.' 'Error' 'New template...' 'answer-new')) }
@@ -82,7 +82,7 @@ function Get-HomeState {
     } elseif ($brokenPacks) {
         @{ Icon = [char]0xE950; Title = 'Review driver packs'; Detail = 'Some driver folders are missing, empty or could not be checked.'; Button = 'Driver Library'; Go = 'drivers' }
     } elseif ($oldImages) {
-        @{ Icon = [char]0xEDA2; Title = "Update $($oldImages[0].Name)"; Detail = 'It missed a month or more of Windows updates. Updating adds them without capturing again.'; Button = 'Images'; Go = 'images' }
+        @{ Icon = [char]0xEDA2; Title = "Check $($oldImages[0].Name)"; Detail = 'A recent Windows cumulative update could not be confirmed for every edition.'; Button = 'Images'; Go = 'images' }
     } elseif ($sum.Running) {
         @{ Icon = [char]0xE9D2; Title = "$($sum.Running) PC$(if ($sum.Running -ne 1) { 's are' } else { ' is' }) deploying"; Detail = 'Follow each step on the Dashboard.'; Button = 'Open dashboard'; Go = 'dashboard' }
     } elseif ($checkingPacks) {

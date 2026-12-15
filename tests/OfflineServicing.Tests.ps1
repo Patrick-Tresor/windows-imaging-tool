@@ -74,7 +74,7 @@ function Test-ServicingRun([string]$Case, [int]$Code) {
     $record = Join-Path $store 'latest-10.0.26200.json'
     if ($Case -ne 'manual') {
         foreach ($p in $cp,$cu,'unrelated.msu') { [IO.File]::WriteAllText((Join-Path $store $p), 'data') }
-        @{ kb = 'KB5143899'; files = @($cp,$cu); saved = '2026-12-12' } | ConvertTo-Json | Set-Content -LiteralPath $record -Encoding UTF8
+        @{ kb = 'KB5143899'; files = @($cp, $cu); hashes = @{ $cp = Get-FileSha256 (Join-Path $store $cp); $cu = Get-FileSha256 (Join-Path $store $cu) }; saved = '2026-12-12' } | ConvertTo-Json | Set-Content -LiteralPath $record -Encoding UTF8
     }
     $LatestUpdate = $true
     $PackagePath = @($manual)
@@ -83,6 +83,19 @@ function Test-ServicingRun([string]$Case, [int]$Code) {
         [IO.File]::WriteAllText($other, 'different package')
         $PackagePath += $other
     }
+    if ($Case -eq 'lowSpace') {
+        # Just enough for the image allowance, but not for both 4-byte packages.
+        function Get-PSDrive { param($Name) [pscustomobject]@{ Free = 10GB + 3 * 8 + 7; Root = $Name } }
+        function Copy-Item { $state.Copied = $true; throw 'Unexpected staging' }
+    }
+    if ($Case -eq 'damagedCopy') {
+        $realCopy = (Get-Command Copy-ImageFileLive).ScriptBlock
+        function Copy-ImageFileLive {
+            param($Source, $Destination, $StepId)
+            & $realCopy @PSBoundParameters
+            if ($StepId -eq 'save') { [IO.File]::WriteAllText($Destination, 'damaged') }
+        }
+    }
     $Index = @()
     $Cleanup = $true
     $ResetBase = $false
@@ -90,6 +103,11 @@ function Test-ServicingRun([string]$Case, [int]$Code) {
     & $worker
     $data = Read-BuildProgress $ProgressFile
     $view = Get-BuildStepView $data
+    if ($Case -eq 'lowSpace') {
+        Assert-Equal "$($view.Failed)|$([bool]$state.Copied)|$($state.Packages.Count)" 'True|False|0' 'space includes the bundle before staging or DISM'
+        Assert-Equal ((Get-Content -Raw -LiteralPath $LogPath) -match 'enough space') $true 'reports insufficient space'
+        return
+    }
     if ($Case -eq 'duplicate') {
         Assert-Equal $view.Failed $true 'same filename in two folders blocks servicing'
         Assert-Equal $state.Packages.Count 0 'ambiguous inputs never reach DISM'
@@ -99,7 +117,7 @@ function Test-ServicingRun([string]$Case, [int]$Code) {
     }
     Assert-Equal $state.Row.Busy $true "$Case - live status while processing packages"
     Assert-Equal $state.Row.Failed $false "$Case - fallback does not report a failed job"
-    $failed = $Code -eq 7 -or $Case -in 'lateFailure','replaced'
+    $failed = $Code -eq 7 -or $Case -in 'lateFailure','replaced','damagedCopy'
     Assert-Equal $view.Failed $failed "$Case - terminal result"
     Assert-Equal $view.Rows[0].State $(if ($Case -eq 'manual') { 'skipped' } else { 'reused' }) "$Case - fallback label"
     Assert-Equal (Test-Path $manual) $true "$Case - inapplicable manual package retained"
@@ -144,7 +162,7 @@ function Test-AlreadyInstalled([string]$Case) {
     $cu = 'windows11.0-kb5143899-x64_b.msu'
     if ($Case -eq 'cached') {
         foreach ($p in $cp, $cu) { [IO.File]::WriteAllText((Join-Path $store $p), 'data') }
-        @{ kb = 'KB5143899'; files = @($cp, $cu); saved = '2026-12-12' } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $store 'latest-10.0.26200.json') -Encoding UTF8
+        @{ kb = 'KB5143899'; files = @($cp, $cu); hashes = @{ $cp = Get-FileSha256 (Join-Path $store $cp); $cu = Get-FileSha256 (Join-Path $store $cu) }; saved = '2026-12-12' } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $store 'latest-10.0.26200.json') -Encoding UTF8
     }
     $index = if ($Case -eq 'otherEdition') { 2 } else { 1 }
     Add-ImageServicingRecord -ImagePath $ImagePath -Results @([pscustomobject]@{ index = $index; package = $cu; result = 'Installed' }) -Date ([datetime]'2026-12-13 13:05')
@@ -211,6 +229,8 @@ try {
     Test-ServicingRun 'duplicate' 0
     Test-ServicingRun 'lateFailure' 0
     Test-ServicingRun 'replaced' 0
+    Test-ServicingRun 'lowSpace' 0
+    Test-ServicingRun 'damagedCopy' 0
     Test-AlreadyInstalled 'cacheBusy'
     Test-AlreadyInstalled 'catalog'
     Test-AlreadyInstalled 'cached'

@@ -6,13 +6,13 @@
     Images > Update image... button runs it hidden, with its steps as a card in the Progress window (-ProgressFile).
 
     For each edition (index) in the image it mounts the image, adds the packages in the
-    order given, optionally cleans up the component store, and commits. The serviced image
+    order described below, optionally cleans up the component store, and commits. The serviced image
     is then exported to a new file, which drops the space left behind by the replaced
     components, and replaces the original. The previous version is always moved to
     Images\Previous\ (a version the Versions window can roll back to).
 
     The work happens in a local folder (-WorkDir), because mounting from a share is slow and
-    a mount must be on a local NTFS volume. It needs about three times the image size free.
+    a mount must be on a local NTFS volume. Allow three times the image size plus 10 GB and space for the staged update bundle.
 
     -LatestUpdate first finds the newest cumulative update for the image's Windows version in the Microsoft Update
     Catalog and downloads it into the content root's Updates folder (src/UpdateCatalog.psm1). The catalog has no
@@ -31,7 +31,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$ImagePath,
-    [string[]]$PackagePath = @(),                     # applied in this order, after -LatestUpdate's
+    [string[]]$PackagePath = @(),                     # ordered by Get-CheckpointPlan with any catalog packages
     [switch]$LatestUpdate,                            # download the newest cumulative update first
     [int[]]$Index,                                    # default: every edition in the image
     [switch]$Cleanup,                                 # DISM /StartComponentCleanup after the updates
@@ -201,14 +201,11 @@ try {
         }
         elseif ($latest) {
             Write-DeployLog "$(if ($fromCatalog) { 'Latest' } else { "Catalog unreachable: using the last downloaded ($($latest.Saved))" }) cumulative update for build ${build}: $(if ($latest.Title) { $latest.Title } else { $latest.Kb })"
-            # Standalone servicing stack updates must precede the catalog bundle.
             # Only drop an exact repeat. Equal filenames in different folders are checked below.
             # A Windows cumulative update left in Updates (an earlier failed update) is replaced by the catalog's.
             $pick = Select-ManualUpdatePackages -Paths @($PackagePath) -CatalogFiles @($latest.Files)
             if ($pick.Skipped) { Write-DeployLog "Left out, the catalog's $($latest.Kb) replaces them (delete them from ${updatesDir}): $($pick.Skipped -join ', ')" -Level WARN }
-            $manual = @($pick.Keep)
-            $stack = @($manual | Where-Object { [IO.Path]::GetFileName($_) -match '(^|[-_.])ssu([-_.]|$)' })
-            $PackagePath = $stack + @($latest.Files) + @($manual | Where-Object { $_ -notin $stack })
+            $PackagePath = @($latest.Files) + @($pick.Keep)
             if ($fromCatalog) { Complete-BuildStep 'download' -Detail $latest.Kb }
             else { Complete-BuildStep 'download' -State reused -Detail $fallback }
         } else {
@@ -252,11 +249,21 @@ try {
     # The checkpoint update (KB5043080 for 24H2 and later) is not added on its own: DISM gets the newest cumulative
     # update and reads the checkpoint from the same folder (adding it alone fails with 0x80070228).
     $plan = Get-CheckpointPlan -Paths @($packages | ForEach-Object FullName) -Build $build -Architecture $info.Architecture -CatalogKb $latest.Kb -CatalogFiles $latest.Files
+    # Reserve space for every package copied into this job before the first large copy.
+    $bundle = @(if ($plan.Newest) { $plan.Checkpoints; $plan.Newest })
+    $required = $imageBytes * 3 + 10GB
+    foreach ($file in $inputs) {
+        if ($file.FullName -in $bundle) { $required += $file.Length }
+    }
+    $drive = Get-PSDrive -Name (Get-Item -LiteralPath $jobDir).PSDrive.Name
+    if (-not ($drive.Free -ge $required)) {
+        throw "Cannot confirm enough space on $($drive.Root). Servicing this image including staged packages needs about $(Format-ByteSize $required). Use -WorkDir on a bigger drive."
+    }
     if ($plan.Newest) {
         # Isolate the bundle from unrelated updates in the shared download cache.
         $together = Join-Path $jobDir 'Packages'
         New-Item -ItemType Directory -Path $together -Force | Out-Null
-        foreach ($f in @($plan.Checkpoints) + @($plan.Newest)) { Copy-Item -LiteralPath $f -Destination $together -Force }
+        foreach ($f in $bundle) { Copy-Item -LiteralPath $f -Destination $together -Force }
         $moved = Join-Path $together ([IO.Path]::GetFileName($plan.Newest))
         $plan.Apply = @($plan.Apply | ForEach-Object { if ($_ -eq $plan.Newest) { $moved } else { $_ } })
         if ($plan.Checkpoints) {
@@ -269,11 +276,6 @@ try {
     $sourceWim = Join-Path $jobDir 'source.wim'
     $outWim = Join-Path $jobDir 'serviced.wim'
     New-Item -ItemType Directory -Path $mountDir, $scratchDir -Force | Out-Null
-
-    $drive = Get-PSDrive -Name (Get-Item -LiteralPath $jobDir).PSDrive.Name
-    if ($drive.Free -lt ($imageBytes * 3 + 10GB)) {
-        throw "$($drive.Root) has $(Format-ByteSize $drive.Free) free; servicing this $(Format-ByteSize $imageBytes) image needs about $(Format-ByteSize ($imageBytes * 3 + 10GB)). Use -WorkDir on a bigger drive."
-    }
 
     # Work on a local copy.
     Write-DeployLog "Copying $($image.Name) to $jobDir"
@@ -405,6 +407,10 @@ try {
     $publishPath = Join-Path $imagesDir ".serviced-$([guid]::NewGuid().ToString('N')).tmp"
     Write-DeployLog "Staging the updated image in $imagesDir"
     Copy-ImageFileLive -Source $outFile -Destination $publishPath -StepId 'save'
+    Set-BuildStepProgress 'save' -Detail 'Verifying the staged image (SHA-256)'
+    if (-not (Test-SameFileContent -Path $outFile -Other $publishPath)) {
+        throw 'The staged image could not be verified. The original image was left unchanged.'
+    }
     & $assertUnchanged
     $kept = Save-ImageVersion -ImagePath $image.FullName -ReplacementPath $publishPath -Reason 'Replaced by an offline update' -Note ($packages.Name -join ', ')
     $published = $true

@@ -147,7 +147,7 @@ function Get-ImageList {
         }
         $choices = @($editions | ForEach-Object { "$($_.ImageIndex): $($_.ImageName)" })
         $versions = @(Get-ImageVersions -ImagePath $f.FullName)
-        $summary = Get-ImageUpdateSummary -File $f -Versions $versions -Now $Now
+        $summary = Get-ImageUpdateSummary -File $f -Versions $versions -Now $Now -Indexes @($editions | ForEach-Object ImageIndex)
         [pscustomobject]@{
             Name     = $f.Name
             SizeGB   = [Math]::Round($f.Length / 1GB, 2)

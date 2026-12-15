@@ -83,16 +83,15 @@ function Get-UpdatePackageRows {
         elseif (Test-Path -LiteralPath $p) { Get-Item -LiteralPath $p }
     }
     $files | Sort-Object FullName -Unique | ForEach-Object {
-        $kb = Get-UpdateKB $_.Name
-        $kind = if ($_.Name -match '(?i)(^|[-_.])ssu([-_.]|$)') { 'SSU' } elseif (Test-EnablementPackage -Name $_.Name) { 'Enablement' } elseif ($_.Name -match '(?i)ndp\d|dotnet|\.net') { '.NET' } elseif ($_.Name -match '(?i)^windows\d') { 'Windows' } else { 'Other' }
+        $info = Get-UpdatePackageInfo -Path $_.Name
         [pscustomobject]@{
             Name     = $_.Name
-            KB       = $kb
-            Kind     = $kind
+            KB       = $info.KB
+            Kind     = $info.Kind
             SizeMB   = [Math]::Round($_.Length / 1MB)
             FullName = $_.FullName
-            Order    = @{ 'SSU' = 0; 'Windows' = 1; 'Enablement' = 2; '.NET' = 3; 'Other' = 4 }[$kind]
-            KBNumber = if ($kb) { [int]$kb.Substring(2) } else { [int]::MaxValue }
+            Order    = $info.Order
+            KBNumber = $info.KBNumber
         }
     } | Sort-Object Order, KBNumber, Name | Select-Object Name, KB, Kind, SizeMB, FullName
 }
@@ -148,20 +147,46 @@ function Get-ImageInstalledKBs {
 }
 
 function Get-ImageUpdateSummary {
-    # A completed servicing job may have installed nothing. Only installed packages
-    # establish an update date. Keep a later unsuccessful attempt separate.
-    param($File, [object[]]$Versions, [datetime]$Now)
+    # Use the oldest of the latest matching cumulative installs across all current editions.
+    # Do not let a later .NET, SSU or single-edition job reset the age of the whole image.
+    param($File, [object[]]$Versions, [datetime]$Now, [int[]]$Indexes)
     $history = @(Get-ImageServicingHistory -ImagePath $File.FullName)
-    $last = $history | Where-Object { $_.packages | Where-Object result -eq 'Installed' } | Select-Object -Last 1
+    $byIndex = @{}
+    foreach ($job in $history) {
+        foreach ($pkg in $job.packages) {
+            if ($pkg.result -ne 'Installed' -or -not $pkg.package -or $pkg.index -notin $Indexes) { continue }
+            $info = Get-UpdatePackageInfo -Path $pkg.package
+            if ($info.Cumulative -and $info.KB -ne 'KB5043080') {
+                $at = [datetime]::MinValue
+                if (-not [datetime]::TryParseExact("$($job.date)", 'yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$at) -or $at -gt $Now) {
+                    $byIndex.Remove([int]$pkg.index)
+                    continue
+                }
+                $byIndex[[int]$pkg.index] = [pscustomobject]@{ KB = $info.KB; Date = $job.date }
+            }
+        }
+    }
+    $last = $null
+    $kbs = @($byIndex.Values | ForEach-Object KB | Select-Object -Unique)
+    if ($Indexes -and $Indexes -notcontains 0 -and $byIndex.Count -eq $Indexes.Count -and $kbs.Count -eq 1) {
+        $last = $byIndex.Values | Sort-Object Date | Select-Object -First 1
+    }
     $attempt = ''
-    if ($history -and $history[-1] -ne $last) { $attempt = "$($history[-1].date) - no packages installed" }
+    if ($history) {
+        $recent = $history[-1]
+        if (-not ($recent.packages | Where-Object result -eq 'Installed')) {
+            $attempt = "$($recent.date) - no packages installed"
+        } elseif (-not $last) {
+            $attempt = "$($recent.date) - Windows update coverage unverified"
+        } elseif ($recent.date -notin $byIndex.Values.Date) {
+            $attempt = "$($recent.date) - no Windows cumulative update installed"
+        }
+    }
     $captured = $File.LastWriteTime
-    $kbs = @()
     if ($last) {
-        $kbs = @($last.packages | Where-Object result -eq 'Installed' | ForEach-Object { Get-UpdateKB $_.package } |
-            Where-Object { $_ } | Select-Object -Unique)
         $label = "$($last.date)"
     } else {
+        $kbs = @()
         if ($history) {
             # Older jobs rewrote the WIM even when every package was inapplicable.
             # Recover the original timestamp only from the first attempt's archive.
@@ -183,7 +208,9 @@ function Get-ImageUpdateSummary {
     $detail = @(
         if ($fresh.Detail) { $fresh.Detail }
         "File saved $($File.LastWriteTime.ToString('yyyy-MM-dd HH:mm'))."
-        if ($last -and $kbs) { "Installed $($kbs -join ', ')." }
+        if ($last) { "Installed $($kbs -join ', ') on every edition." }
+        elseif ($byIndex.Count) { 'The same Windows cumulative update is not recorded for every edition.' }
+        else { 'Windows cumulative update coverage could not be verified.' }
         if ($attempt) { "Last attempt $attempt." }
     )
     $withKBs = if ($kbs) { "$label ($($kbs -join ', '))" } else { $label }
@@ -192,7 +219,7 @@ function Get-ImageUpdateSummary {
         InstalledKBs = $kbs -join ', '
         Updated = (@($withKBs, $fresh.Text) | Where-Object { $_ }) -join ', '
         Detail = $detail -join ' '
-        Warn = $fresh.Warn -or (-not $last -and $captured -eq [datetime]::MinValue)
+        Warn = $fresh.Warn -or -not $last
         LastAttempt = $attempt
     }
 }

@@ -9,7 +9,7 @@ $repo = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
 
 $src = Join-Path $repo 'src'
-foreach ($m in 'JsonFile', 'SecretVault', 'AnswerFile', 'DeployCommon', 'DeployStatus', 'DeployWizard', 'LibraryPack', 'TaskPack', 'Requirements') {
+foreach ($m in 'ImageVersions', 'JsonFile', 'SecretVault', 'AnswerFile', 'DeployCommon', 'DeployStatus', 'DeployWizard', 'LibraryPack', 'TaskPack', 'Requirements') {
     Import-Module (Join-Path $src "$m.psm1") -Force -DisableNameChecking
 }
 foreach ($part in 'Secrets', 'Plan', 'Status', 'Apply', 'Stage') { . (Join-Path $src "Deploy-Image.$part.ps1") }
@@ -207,6 +207,9 @@ try {
     # --- Writing the disk (Deploy-Image.Apply.ps1) --------------------------------------------------------------------
     $script:native = [Collections.Generic.List[string]]::new()
     function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress)
+        if ('/Apply-Image' -in $ArgumentList -and $env:OS -eq 'Windows_NT') {
+            Assert-Throws { [IO.File]::Open($applyPlan.ImagePath, 'Open', 'Write', 'ReadWrite').Dispose() } '*' 'apply: source is held read-only throughout DISM'
+        }
         $script:native.Add("$FilePath $($ArgumentList -join ' ')"); throw 'dism.exe exited with code 2' }
     Reset-Records
     Add-DeployDrivers -DriverPack 'E:\Drivers\_WinPE\Dell-WinPE' -DriverMatch ([pscustomobject]@{ WinPEFallback = $true }) -DriverPackName '_WinPE\Dell-WinPE' -Hardware $hw
@@ -223,6 +226,7 @@ try {
     $applyPlan = [pscustomobject]@{ TargetDisk = $target; ImagePath = (Join-Path $tmp 'Lab.wim'); ImageBytes = 20GB; RamBytes = 8GB }
     $install = @{ Answer = [pscustomobject]@{ DiskNumber = 0; ImageIndex = 1 }; DeployPlan = $applyPlan; Root = $tmp }
     Set-Content -LiteralPath $applyPlan.ImagePath -Value 'mock image'
+    $applyPlan | Add-Member NoteProperty ImageKey (Assert-ImageFile -Path $applyPlan.ImagePath -Index 1)
     $script:targetNow = $target.PSObject.Copy()
     $script:appliedNow = 20GB
     $script:disksNow = $null
@@ -232,7 +236,7 @@ try {
     Assert-Throws { Install-DeployImage @install } '*identity*Nothing was erased*' 'apply: a disk swapped at the same number is rejected'
     # No ID and no serial (some RAID/VMD volumes): the model name, bus and size decide.
     $blank = [pscustomobject]@{ Number = 0; BusType = 'RAID'; Size = 64GB; UniqueId = ''; SerialNumber = ''; FriendlyName = 'Intel Raid 0 Volume'; Model = '' }
-    $blankInstall = @{ Answer = $install.Answer; DeployPlan = [pscustomobject]@{ TargetDisk = $blank; ImagePath = $applyPlan.ImagePath; ImageBytes = 20GB; RamBytes = 8GB }; Root = $tmp }
+    $blankInstall = @{ Answer = $install.Answer; DeployPlan = [pscustomobject]@{ TargetDisk = $blank; ImageKey = $applyPlan.ImageKey; ImagePath = $applyPlan.ImagePath; ImageBytes = 20GB; RamBytes = 8GB }; Root = $tmp }
     $script:targetNow = $blank.PSObject.Copy(); $script:targetNow.FriendlyName = 'Other Volume'
     Assert-Throws { Install-DeployImage @blankInstall } '*identity*Nothing was erased*' 'apply: no ID or serial and another model is rejected'
     $script:targetNow = $blank.PSObject.Copy(); $script:targetNow.FriendlyName = ''
@@ -252,21 +256,52 @@ try {
     $script:appliedNow = 0
     Assert-Throws { Install-DeployImage @install } '*size can no longer be verified*' 'apply: stop if size metadata disappears'
     $script:appliedNow = 20GB
+    $applyPlan.ImageBytes = 0
+    $script:appliedNow = 0
+    Assert-Throws { Install-DeployImage @install } '*size can no longer be verified*' 'apply: reject zero in both plan and final check'
+    $script:appliedNow = 20GB
+    $applyPlan.ImageBytes = 20GB
+    $goodKey = $applyPlan.ImageKey
+    $applyPlan.ImageKey = 'different file'
+    Assert-Throws { Install-DeployImage @install } '*changed after confirmation*' 'apply: same applied size does not establish file identity'
+    $applyPlan.ImageKey = $goodKey
     # A damaged or incomplete image file stops before diskpart (2026-12-13 list, item 9).
     $script:imageCheck = [pscustomobject]@{ Ok = $false; Problem = 'the image file is damaged: chunk 2 of 4 does not match its checksum'; Checked = '' }
-    $script:ImageChecks = @{}
+    # Keep the successful wizard cache to prove it is bypassed before partitioning.
     Reset-Records
     Assert-Throws { Install-DeployImage @install } "The image can't be used: the image file is damaged*Nothing was erased*" 'apply: a damaged image stops before the erase'
     Assert-Equal @(Get-LoggedAt 'ERROR' | Where-Object { $_ -like '*Image check*damaged*' }).Count 1 'apply: the image check is logged'
     $script:imageCheck = [pscustomobject]@{ Ok = $true; Problem = ''; Checked = 'stand-in' }
     $script:ImageChecks = @{}
     Assert-Equal $script:native.Count 0 'apply: no diskpart or DISM for any rejected target'
+    & {
+        function Get-Partition { throw 'unknown' }
+        Assert-Throws { Assert-DeployLetters -DiskNumber 0 -Drives @('S:\') } '*owner is unknown*Nothing was erased*' 'apply: refuse unidentifiable S before partitioning'
+        function Get-Partition { [pscustomobject]@{ DiskNumber=1; PartitionNumber=1 } }
+        Assert-Throws { Assert-DeployLetters -DiskNumber 0 -Drives @('W:\') } '*Drive W:*Nothing was erased*' 'apply: refuse another disk on W before partitioning'
+        Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*Cannot verify S:*' 'apply: never write to another disk'
+        function Get-Partition { [pscustomobject]@{ DiskNumber=0; PartitionNumber=1 } }
+        Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*separate*' 'apply: separate EFI and OS partitions required'
+    }
+    $offline = Join-Path $tmp 'offline'
+    Assert-Throws { Assert-AppliedWindows $offline } '*incomplete*' 'apply: missing installation cannot proceed'
+    foreach ($path in 'System32/config/SYSTEM','System32/config/SOFTWARE','System32/ntoskrnl.exe','System32/winload.efi') {
+        $part = Join-Path $offline $path
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($part))
+        [IO.File]::WriteAllText($part,'placeholder')
+    }
+    Assert-AppliedWindows $offline
+    [IO.File]::WriteAllText($part,'')
+    Assert-Throws { Assert-AppliedWindows $offline } '*winload.efi*' 'apply: empty boot loader cannot proceed'
+    function Assert-AppliedWindows { }
+    function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; PartitionNumber=$(if ($DriveLetter -eq 'S') {1} else {3}) } }
     Assert-Throws { Install-DeployImage @install } '*exited with code 2*' 'apply: a DISM error stops the deploy'
+    [IO.File]::Open($applyPlan.ImagePath, 'Open', 'ReadWrite', 'None').Dispose()
     function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress) $script:native.Add("$FilePath $($ArgumentList -join ' ')") }
     Reset-Records; $script:native.Clear()
     Install-DeployImage @install
     Assert-Equal @($script:native | Where-Object { $_ -like 'diskpart.exe*' }).Count 1 'apply: the confirmed disk is partitioned once'
-    Assert-Equal @($script:native | Where-Object { $_ -like 'dism.exe /Apply-Image*' }).Count 1 'apply: the image is applied once'
+    Assert-Equal @($script:native | Where-Object { $_ -like 'dism.exe /Apply-Image*/CheckIntegrity*/Verify*' }).Count 1 'apply: the image is applied once'
     $script:targetNow = $blank.PSObject.Copy()
     $blankInstall.DeployPlan.TargetDisk = $blank
     Reset-Records; $script:native.Clear()

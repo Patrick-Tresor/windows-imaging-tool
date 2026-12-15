@@ -279,6 +279,9 @@ try {
     (Get-Item -LiteralPath $legacyKeyless).LastWriteTime = [datetime]'2026-12-10 08:00'
     Assert-Equal ((Get-ImageInstalledKBs -ImagePath $legacyKeyless) -join ',') '' 'an older history file is ignored when the image was written well after it (a later capture)'
     Remove-Item -LiteralPath $keyed, $legacyKeyless, (Join-Path $root 'Images/Old.updates.json'), (Join-Path $root 'Images/Keyed.updates.json')
+    $partial = Get-ImageList -ContentRoot $root -Now ([datetime]'2026-12-01') | Where-Object Name -eq 'Win11.wim'
+    Assert-Equal "$($partial.UpdatedWarn)|$($partial.InstalledKBs)" 'True|' 'one of two editions cannot establish image freshness'
+    Add-ImageServicingRecord -ImagePath $wimPath -Results @([pscustomobject]@{ index = 2; package = $pk[1].Name; result = 'Installed' }) -Date ([datetime]'2026-11-14 11:00')
     $imgRow = Get-ImageList -ContentRoot $root -Now ([datetime]'2026-12-01') | Where-Object Name -eq 'Win11.wim'
     Assert-Equal $imgRow.Updated '2026-11-12 09:30 (KB5044284)' 'image list shows the last update and its installed KBs'
     Assert-Equal "$($imgRow.UpdatedWarn)|$($imgRow.UpdatedDetail -like 'Last updated 2026-11-12, 19 days ago. File saved 20*')" 'False|True' 'an image updated 19 days ago is not old; the tooltip has the file date'
@@ -295,6 +298,12 @@ try {
     $unchanged = Get-ImageList -ContentRoot $root -Now ([datetime]'2027-01-15') | Where-Object Name -eq 'Win11.wim'
     Assert-Equal "$($unchanged.Updated)|$($unchanged.UpdatedWarn)|$($unchanged.InstalledKBs)" "$($oldRow.Updated)|True|KB5044284" 'no applicable update leaves the last installation date, age warning and installed KBs intact'
     Assert-Equal ($unchanged.LastAttempt -like '2027-01-14*no packages installed*') $true 'an inapplicable attempt remains visible'
+    Add-ImageServicingRecord -ImagePath $wimPath -Results @([pscustomobject]@{ index = 1; package = $pk[2].Name; result = 'Installed' }) -Date ([datetime]'2027-01-14')
+    $netOnly = Get-ImageList -ContentRoot $root -Now ([datetime]'2027-01-15') | Where-Object Name -eq 'Win11.wim'
+    Assert-Equal "$($netOnly.Updated)|$($netOnly.UpdatedWarn)" "$($oldRow.Updated)|True" '.NET does not refresh the Windows update date'
+    Add-ImageServicingRecord -ImagePath $wimPath -Results @([pscustomobject]@{ index = 1; package = 'windows11.0-kb5143899-x64.msu'; result = 'Installed' }) -Date ([datetime]'2027-01-14')
+    $mixed = Get-ImageList -ContentRoot $root -Now ([datetime]'2027-01-15') | Where-Object Name -eq 'Win11.wim'
+    Assert-Equal "$($mixed.UpdatedWarn)|$($mixed.InstalledKBs)" 'True|' 'different cumulative updates across editions need review'
     $esd = Join-Path $root 'Images/Small.esd'
     Add-ImageServicingRecord -ImagePath $esd -Results @($res[1]) -Date ([datetime]'2027-01-14') -Captured ([datetime]'2026-11-12')
     $captured = Get-ImageList -ContentRoot $root -Now ([datetime]'2027-01-15') | Where-Object Name -eq 'Small.esd'

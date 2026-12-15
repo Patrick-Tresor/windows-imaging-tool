@@ -92,6 +92,27 @@ function ConvertFrom-CatalogDownloadDialog {
         Where-Object { $_ -match '\.(msu|cab)$' } | Select-Object -Unique)
 }
 
+function Get-UpdatePackageInfo {
+    # Use the same package classification for the console, manual selection, history and DISM.
+    param([Parameter(Mandatory)][string]$Path)
+    $name = [IO.Path]::GetFileName($Path)
+    $kb = if ($name -match 'kb(\d{6,8})') { "KB$($Matches[1])" } else { '' }
+    $kind = if ($name -match '(?:^|[-_.])ssu(?=[_.-])') { 'SSU' }
+            elseif (Test-EnablementPackage -Name $name) { 'Enablement' }
+            elseif ($name -match '(?:^|[-_.])(?:ndp\d*|dotnet|net)(?=[_.-])') { '.NET' }
+            elseif ($name -match '^windows\d') { 'Windows' }
+            else { 'Other' }
+    [pscustomobject]@{
+        Path = $Path
+        Name = $name
+        Kind = $kind
+        KB = $kb
+        KBNumber = if ($kb) { [int]$kb.Substring(2) } else { [int]::MaxValue }
+        Order = @{ 'SSU' = 0; 'Windows' = 1; 'Enablement' = 2; '.NET' = 3; 'Other' = 4 }[$kind]
+        Cumulative = $kind -eq 'Windows' -and $name -match '^windows(10|11)\.0-kb\d{6,8}-(x64|amd64|arm64|x86)(?=[_.-]).*\.msu$'
+    }
+}
+
 function Get-CheckpointPlan {
     # KB numbers do not establish supersedence. Only the catalog bundle identifies
     # dependencies, except for the known Windows 11 KB5043080 manual pairing.
@@ -101,8 +122,9 @@ function Get-CheckpointPlan {
     $arch = switch ("$Architecture") { '9' {'x64'} 'amd64' {'x64'} '12' {'arm64'} '0' {'x86'} default {$Architecture} }
     $release = if ($Build) { Get-WindowsReleaseName -Build $Build }
     $family = if ($release -match '^Windows (\d+) ') { $Matches[1] }
-    $windows = @(foreach ($p in $all) {
-        $name = [IO.Path]::GetFileName($p)
+    $items = @($all | ForEach-Object { Get-UpdatePackageInfo -Path $_ } | Sort-Object Order, KBNumber, Name)
+    $windows = @(foreach ($item in $items) {
+        $name = $item.Name
         # Check known architectures even on .NET and servicing stack packages.
         if ($name -match '(?:^|[-_.])(x64|amd64|arm64|x86)(?=[_.-])') {
             $packageArch = $Matches[1] -replace '^amd64$', 'x64'
@@ -113,11 +135,8 @@ function Get-CheckpointPlan {
             if ($family -and $family -ne $Matches[1]) { throw "Package $name does not match Windows $family." }
             $family = $Matches[1]
         }
-        if ($name -match '(?:^|[-_.])(ndp\d*|dotnet|net|ssu)(?=[_.-])' -and $name -notmatch 'kb5043080(?!\d)') { continue }
-        # An enablement package is added after the cumulative update, on its own.
-        if (Test-EnablementPackage -Name $name) { continue }
-        if ($name -match '^windows(10|11)\.0-(kb\d+)-(x64|amd64|arm64|x86)(?=[_.-]).*\.msu$') {
-            [pscustomobject]@{ Path = $p; Kb = $Matches[2] }
+        if ($item.Cumulative) {
+            $item
         } elseif ($name -match 'kb5043080(?!\d)') {
             throw 'Cannot identify the KB5043080 package. Use the original catalog filenames.'
         }
@@ -151,7 +170,7 @@ function Get-CheckpointPlan {
     }
     $folder = if ($target) { [IO.Path]::GetDirectoryName($target) }
     [pscustomobject]@{
-        Apply = @($all | Where-Object { $_ -notin $deps })
+        Apply = @($items | Where-Object { $_.Path -notin $deps } | ForEach-Object Path)
         Checkpoints = $deps
         Newest = $target
         Together = -not @($deps | Where-Object { [IO.Path]::GetDirectoryName($_) -ne $folder }).Count
@@ -203,8 +222,7 @@ function Select-ManualUpdatePackages {
             if (Test-SameFileContent -Path $p -Other $catalog[$key]) { $skipped += $name } else { $keep += $p }
             continue
         }
-        $isCu = $name -match '(?i)^windows(10|11)\.0-kb\d+-(x64|amd64|arm64|x86)(?=[_.-]).*\.msu$' -and
-            $name -notmatch '(?i)(?:^|[-_.])(ndp\d*|dotnet|net|ssu)(?=[_.-])' -and -not (Test-EnablementPackage -Name $name)
+        $isCu = (Get-UpdatePackageInfo -Path $name).Cumulative
         if ($isCu) { $skipped += $name } else { $keep += $p }
     }
     [pscustomobject]@{ Keep = $keep; Skipped = $skipped }
@@ -265,6 +283,17 @@ function Find-LatestCumulativeUpdate {
     [pscustomobject]@{ Title = $best.Title; Kb = $best.Kb; Release = $release; Urls = $urls }
 }
 
+function Get-VerifiedCacheHash {
+    # Only reuse files covered by a prior download record. Nonempty partial files are unsafe.
+    param([string]$Path, $Record)
+    $name = [IO.Path]::GetFileName($Path)
+    if (-not $Record.hashes -or $name -notin $Record.files) { return }
+    $expected = $Record.hashes.PSObject.Properties[$name].Value
+    if ($expected -notmatch '^[0-9a-f]{64}$' -or -not [IO.File]::Exists($Path) -or [IO.FileInfo]::new($Path).Length -le 0) { return }
+    $actual = Get-FileSha256 -Path $Path
+    if ($actual -and $actual -eq $expected) { $actual }
+}
+
 function Save-CatalogFile {
     # BITS for big files, Invoke-WebRequest where BITS is not available. Downloads to .part and renames, so an
     # interrupted download is never taken for a finished one.
@@ -283,6 +312,14 @@ function Save-CatalogFile {
             Invoke-WebRequest -Uri $Url -OutFile $part -UseBasicParsing -ErrorAction Stop
         }
         if (-not [IO.File]::Exists($part) -or [IO.FileInfo]::new($part).Length -eq 0) { throw "Empty or missing download for $Destination." }
+        # Catalog names commonly include a SHA-1 or SHA-256 digest. Check it before replacing any existing file.
+        if ([IO.Path]::GetFileName($Destination) -match '_([a-f0-9]{40}|[a-f0-9]{64})\.(msu|cab)$') {
+            $expected = $Matches[1]
+            $algorithm = if ($expected.Length -eq 40) { 'SHA1' } else { 'SHA256' }
+            if ((Get-FileHash -LiteralPath $part -Algorithm $algorithm -ErrorAction Stop).Hash -ne $expected) {
+                throw "Download checksum mismatch for $Destination."
+            }
+        }
         Move-Item -LiteralPath $part -Destination $Destination -Force -ErrorAction Stop
     } finally {
         Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
@@ -295,7 +332,7 @@ function Save-LatestCumulativeUpdate {
         Downloads the newest cumulative update for a build into a folder (the content root's Updates folder) and
         returns the update with Files: the full paths, in the order to apply them.
     .DESCRIPTION
-        A file already in the folder is not downloaded again. -Find and -Download are for tests.
+        Files matching the saved SHA-256 are reused. -Find and -Download are for tests.
     #>
     param(
         [Parameter(Mandatory)][string]$Build,
@@ -310,22 +347,29 @@ function Save-LatestCumulativeUpdate {
     if (-not $names -or -not $update.Kb) { throw 'The catalog did not return a complete update.' }
     # Never replace a usable cache record with an unrelated or incomplete download.
     $null = Get-CheckpointPlan -Paths $names -CatalogFiles $names -CatalogKb $update.Kb -Build $Build -Architecture x64
+    $recordPath = Get-SavedUpdatePath -Build $Build -Folder $Folder
+    $prior = try { [IO.File]::ReadAllText($recordPath) | ConvertFrom-Json -ErrorAction Stop } catch { $null }
+    $hashes = @{}
     $files = @()
     $i = 0
     foreach ($name in $names) {
         $i++
         $path = [IO.Path]::Combine($Folder, $name)
-        if (-not [IO.File]::Exists($path) -or [IO.FileInfo]::new($path).Length -eq 0) {
+        $hash = Get-VerifiedCacheHash -Path $path -Record $prior
+        if (-not $hash) {
             & $OnFile $name $i $names.Count
             $url = @($update.Urls | Where-Object { [IO.Path]::GetFileName(([Uri]$_).AbsolutePath) -eq $name })[0]
             & $Download $url $path
             if (-not [IO.File]::Exists($path) -or [IO.FileInfo]::new($path).Length -eq 0) { throw "Empty or missing download for $name." }
+            $hash = Get-FileSha256 -Path $path
+            if (-not $hash) { throw "Could not read the downloaded package $name." }
         }
+        $hashes[$name] = $hash
         $files += $path
     }
     # What was downloaded for this release, for the day the catalog can't be read (Get-SavedCumulativeUpdate).
-    $record = [pscustomobject]@{ kb = "$($update.Kb)"; title = "$(if ($update.PSObject.Properties['Title']) { $update.Title })"; files = @($names); saved = (Get-Date).ToString('yyyy-MM-dd') }
-    try { Save-JsonFile -Path (Get-SavedUpdatePath -Build $Build -Folder $Folder) -InputObject $record -Depth 3 -NoBom }
+    $record = [pscustomobject]@{ kb = "$($update.Kb)"; title = "$(if ($update.PSObject.Properties['Title']) { $update.Title })"; files = @($names); hashes = $hashes; saved = (Get-Date).ToString('yyyy-MM-dd') }
+    try { Save-JsonFile -Path $recordPath -InputObject $record -Depth 3 -NoBom }
     catch { Write-Warning "Could not save the update list for $Build. $($_.Exception.Message)" }
     $update | Add-Member -NotePropertyName Files -NotePropertyValue $files -PassThru
 }
@@ -342,7 +386,7 @@ function Get-SavedCumulativeUpdate {
     .SYNOPSIS
         The cumulative update last downloaded for this build's release, when the catalog can't be read now:
         { Kb, Title, Saved, Files } with the full paths in apply order, or $null when there is none or a
-        file is gone from the folder.
+        file is missing, unverified or damaged.
     #>
     param([Parameter(Mandatory)][string]$Build, [Parameter(Mandatory)][string]$Folder)
     $path = Get-SavedUpdatePath -Build $Build -Folder $Folder
@@ -350,7 +394,10 @@ function Get-SavedCumulativeUpdate {
     $r = try { [IO.File]::ReadAllText($path) | ConvertFrom-Json } catch { return $null }
     if ($r.kb -notmatch '^KB\d+$' -or @($r.files | Where-Object { $_ -notmatch '^[^\\/:]+\.(msu|cab)$' }).Count) { return $null }
     $files = @(@($r.files) | Where-Object { $_ } | ForEach-Object { [IO.Path]::Combine($Folder, "$_") })
-    if (-not $files -or @($files | Where-Object { -not [IO.File]::Exists($_) -or [IO.FileInfo]::new($_).Length -eq 0 })) { return $null }
+    if (-not $files) { return $null }
+    foreach ($file in $files) {
+        if (-not (Get-VerifiedCacheHash -Path $file -Record $r)) { return $null }
+    }
     try { $null = Get-CheckpointPlan -Paths $files -CatalogFiles $files -CatalogKb $r.kb -Build $Build -Architecture x64 }
     catch { return $null }
     [pscustomobject]@{ Kb = "$($r.kb)"; Title = "$($r.title)"; Saved = "$($r.saved)"; Files = $files }
@@ -387,5 +434,5 @@ function Remove-AppliedUpdateFiles {
     [pscustomobject]@{ Deleted = $deleted; Failed = $failed }
 }
 
-Export-ModuleMember -Function Get-WindowsReleaseName, Test-EnablementPackage, Get-CheckpointPlan, Select-ManualUpdatePackages, Get-FileSha256, Test-SameFileContent, ConvertFrom-CatalogSearch, Select-LatestCumulativeUpdate, ConvertFrom-CatalogDownloadDialog,
+Export-ModuleMember -Function Get-WindowsReleaseName, Test-EnablementPackage, Get-UpdatePackageInfo, Get-CheckpointPlan, Select-ManualUpdatePackages, Get-FileSha256, Test-SameFileContent, ConvertFrom-CatalogSearch, Select-LatestCumulativeUpdate, ConvertFrom-CatalogDownloadDialog,
     Get-UpdateFileOrder, Find-LatestCumulativeUpdate, Save-LatestCumulativeUpdate, Get-SavedCumulativeUpdate, Remove-AppliedUpdateFiles

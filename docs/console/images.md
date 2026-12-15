@@ -8,10 +8,11 @@ Updated; right-click a header to show Editions). Right-click in either view to
 [update an image](#updating-an-image), restore [earlier versions](#image-versions-and-rollback),
 or open the job log with **What happened**. Double-click an idle image for **Versions...**.
 
-The update date (**Updated** in the compact list) shows the last time at least one package was installed;
-point at it for the KBs installed then. Until that happens the card uses **Captured** when the date is known.
-The date turns orange after 45 days. An attempt that installed nothing appears separately
-in **Update image...** and leaves that date unchanged.
+The update date tracks the latest Windows cumulative update recorded for every edition.
+When editions received the same update on different days, the oldest installation date counts.
+The date turns orange after 45 days or when the tool cannot confirm matching coverage.
+When coverage is unknown, the card shows the capture date if known. Installing only .NET,
+a servicing stack or an enablement package leaves the Windows update date unchanged.
 
 ## Build the reference and capture it
 
@@ -108,9 +109,10 @@ another job took since.
 
 Select **Update image...**. By default the tool looks up the latest non-preview x64
 cumulative update for the Windows build in the [Microsoft Update Catalog](https://www.catalog.update.microsoft.com).
-Automatic downloads go in `Updates\Catalog\<build>`. If lookup fails, the job warns and
-tries a complete saved bundle for that build, including an older `Updates\latest-<build>.json`
-record if available. With no usable cache it uses only the listed manual files. With no
+Automatic downloads go in `Updates\Catalog\<build>`. The tool checks each saved file against its recorded SHA-256.
+It downloads changed files and older files without recorded checksums again when online.
+If lookup fails, the job warns and tries a verified saved bundle for that build.
+With no usable cache it uses only the listed manual files. With no
 packages it stops before changing the image. Cached info never makes an image "up to date": when the
 catalog can't be reached and the image already has the last downloaded update, every step and the log say
 **Catalog unreachable, used cached info**, because a newer update may be out. Run it again once the catalog answers.
@@ -127,7 +129,8 @@ one goes into the replaced image's version folder), and history for a file repla
 history is ever wrong, tick **Add updates again even if this image already has them** under **Advanced update sources**.
 
 Use the original filenames and one Windows cumulative update for the image's architecture.
-A standalone servicing stack update goes first, then Windows, then an enablement package, then .NET.
+The console and PowerShell both install standalone servicing stack updates first,
+followed by Windows, enablement packages, .NET and other packages.
 An enablement package (for example KB5121794, which moves 24H2 and 25H2 to 26H2) is not a cumulative update: it is
 kept next to the catalog's update and added after it.
 
@@ -143,15 +146,17 @@ progress when converting back. It checks the edition indexes and names before pu
 Use **View details** on a failure or open **What happened** for the log. Right-click and
 choose **Clear the message** to dismiss it.
 
-The saved image keeps its name so templates continue to work. The previous version
+Before replacing the original, the job compares the SHA-256 of the local output with the copy
+in the destination folder. The saved image keeps its name so templates continue to work. The previous version
 goes to `Images\Previous`. Only after the replacement is saved does the job remove installed
 packages and their associated checkpoints from the update folder or its build cache.
 Unrelated files, packages that did not apply and files outside those folders stay in place.
 When nothing applies the job records the attempt, leaves the image untouched and creates
 no backup. A failure before publication preserves the original and the package files.
 
-It needs about three times the image size free on the system drive (or pass
-`-WorkDir`). Packages that do not apply are logged and skipped. The console
+Before copying, the job checks the work drive for three times the image size plus 10 GB
+and space for the cumulative update and its checkpoints. Use `-WorkDir` to select another drive.
+Packages that do not apply are logged and skipped. The console
 never resets the base, so the updates can still be uninstalled on deployed PCs
 (`-ResetBase` from the command line does). Without the console:
 
