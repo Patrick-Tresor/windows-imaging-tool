@@ -228,10 +228,12 @@ function Get-AnswerKey {
     #>
     param([Parameter(Mandatory)][string]$ContentRoot, [switch]$Create)
     $path = [IO.Path]::Combine($ContentRoot, ($script:AnswerKeyFile -replace '\\', [IO.Path]::DirectorySeparatorChar))
-    if ([IO.File]::Exists($path)) { return ([IO.File]::ReadAllText($path)).Trim() }
+    if ([IO.File]::Exists($path)) { Protect-SecretFolder ([IO.Path]::GetDirectoryName($path)); return ([IO.File]::ReadAllText($path)).Trim() }
     if (-not $Create) { return }
     $key = New-AnswerKey
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+    # Locked before the key goes in, so it is never readable by others.
+    Protect-SecretFolder ([IO.Path]::GetDirectoryName($path))
     [IO.File]::WriteAllText($path, $key, [Text.Encoding]::ASCII)
     $key
 }

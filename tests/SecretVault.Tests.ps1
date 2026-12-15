@@ -146,6 +146,13 @@ try {
     Initialize-ContentRoot -Path $root
     Assert-Equal ($null -eq (Get-AnswerKey -ContentRoot $root)) $true 'answer key: none until one is needed'
     $k1 = Get-AnswerKey -ContentRoot $root -Create
+    # config\secrets is limited to administrators, SYSTEM and this account, nothing inherited (icacls stand-in).
+    $calls = [Collections.Generic.List[string]]::new()
+    $secretDir = Join-Path $root 'secretcheck'; New-Item -ItemType Directory -Path $secretDir -Force | Out-Null
+    Protect-SecretFolder -Path $secretDir -Icacls { param([string[]]$IcaclsArgs) $calls.Add($IcaclsArgs -join ' '); [pscustomobject]@{ Code = 0; Output = '' } }
+    Assert-Equal ($calls[0] -like "* /inheritance:r /grant:r *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F*") $true 'secrets folder: inheritance removed, administrators and SYSTEM only'
+    Protect-SecretFolder -Path $secretDir -Icacls { param([string[]]$IcaclsArgs) $calls.Add('again'); [pscustomobject]@{ Code = 0; Output = '' } }
+    Assert-Equal $calls.Count 1 'secrets folder: locked once per session'
     Assert-Equal (Get-AnswerKey -ContentRoot $root -Create) $k1 'answer key: made once, then reused'
     Assert-Equal (Test-Path (Join-Path $root 'config/secrets/answer-key.txt')) $true 'answer key: kept in config\secrets (left off the stick)'
 

@@ -109,8 +109,10 @@ key is random, made once in `config\secrets\answer-key.txt` on the content root,
 and never copied to the stick. Each media build puts it inside the boot image,
 so WinPE decrypts the passwords itself and **the deploy asks for nothing**.
 Plain password files are not used: a password that only sits in a text file
-under `config\secrets` is not read, so type it once in the editor. Use a join account that can only join computers to one OU, and
-restrict who can read `config\secrets`.
+under `config\secrets` is not read, so type it once in the editor. Use a join account that can only join computers to one OU.
+The console limits `config\secrets` to Administrators, SYSTEM and the account
+running it (nothing inherited from the share's folder) the first time it reads or
+makes a key there.
 
 How far that protects them, honestly: the templates on the stick, or a copy
 mailed or left on a share, give nothing away without the key. Every USB stick

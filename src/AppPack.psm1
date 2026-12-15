@@ -118,7 +118,7 @@ function Test-AppPack {
     if ($d.timeoutMinutes -lt 1 -or $d.timeoutMinutes -gt 600) { 'The timeout must be between 1 and 600 minutes.' }
     if (-not @($d.successCodes).Count) { 'There must be at least one success code (usually 0).' }
     if ($Folder -and $d.installer -and -not $d.downloadUrl -and -not (Test-Path (Join-Path $Folder $d.installer))) { "The installer $($d.installer) is not in the application folder." }
-    if ($d.downloadUrl -and $d.downloadUrl -notmatch '^https?://\S+$') { "The download address '$($d.downloadUrl)' must start with https://." }
+    if ($d.downloadUrl -and $d.downloadUrl -notmatch '^https://\S+$') { "The download address '$($d.downloadUrl)' must start with https://." }
     if ($d.downloadSha256 -and $d.downloadSha256 -notmatch '^[0-9A-Fa-f]{64}$') { "The download's SHA256 '$($d.downloadSha256)' must be 64 hexadecimal characters." }
     if ($d.downloadUrl -and -not $d.installer) { 'An application downloaded at first boot needs the installer file name to save it as (Installer to run).' }
     foreach ($r in $d.detection.rules) {
@@ -693,6 +693,9 @@ function Get-AppDownload {
     if (-not $d.downloadUrl) { return }
     $path = [IO.Path]::Combine($AppFolder, $d.installer)
     if ([IO.File]::Exists($path)) { & $Log "  $($d.installer) is already in the folder; not downloaded"; return }
+    # The installer runs as SYSTEM: a plain http:// link could be swapped on the way (an app.json edited by hand
+    # skips the editor's check).
+    if ("$($d.downloadUrl)" -notmatch '^https://') { throw "Download refused: $($d.downloadUrl) is not an https:// link." }
     # Windows PowerShell 5.1 does not always offer TLS 1.2 on its own.
     try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
     $old = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'

@@ -137,6 +137,9 @@ $fb = Get-Content -Raw (Join-Path $repo 'src/FirstBoot.ps1')
 Assert-Equal ($fb -match '/SC ONLOGON /RU SYSTEM') $true 'unattend: first boot creates the SYSTEM logon task'
 $dp = Get-DeployImageCode
 Assert-Equal ($dp -match "Protect-StagedItem -Path 'W:\\ProgramData\\ImagingTool\\Clear-UnattendPasswords\.ps1'") $true 'unattend: the script is staged for admins only'
+Assert-Equal ($dp -match "(?s)\`$folder = 'W:\\ProgramData\\ImagingTool\\Sysprep'\s+New-Item[^\r\n]*\s+(#[^\r\n]*\s+)?Protect-StagedItem -Path \`$folder -Folder\s+Copy-Item") $true 'sysprep at deploy: its folder (unattend.xml with passwords) is for admins only before anything goes in'
+Assert-Equal ($dp -match "(?s)if \(\`$t\.Phase -eq 'FIRSTLOGON'\) \{ Protect-StagedItem -Path \`$dest -Folder -UsersRead \}\s+Copy-Item -Path \`$t\.Folder") $true 'FIRSTLOGON tasks: Users may read them, not change them, before they are copied'
+Assert-Equal ($dp -match "S-1-5-32-545:\`$\(if \(\`$Folder\) \{ '\(OI\)\(CI\)RX' \}") $true 'FIRSTLOGON tasks: Users get read and run only'
 
 # The scripts that run on their own write their log through ScriptLog.psm1, staged next to each of them.
 foreach ($f in 'FirstBoot.ps1', 'Clear-UnattendPasswords.ps1', 'Invoke-SysprepAtDeploy.ps1') {
