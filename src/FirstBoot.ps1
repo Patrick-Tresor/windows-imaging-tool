@@ -198,7 +198,12 @@ function Enable-DeployBitLocker($cfg) {
     # Recovery password first and backed up before anything is encrypted, then the TPM protector.
     $mount = $env:SystemDrive
     $vol = Get-BitLockerVolume -MountPoint $mount
-    if ($vol.VolumeStatus -ne 'FullyDecrypted') { Write-Log "BitLocker: $mount is already $($vol.VolumeStatus); left as is"; return }
+    # Windows 11's own device encryption can have started already: the drive encrypts with a clear key and no
+    # protection ("waiting for activation"), and its recovery key is saved nowhere. That one is taken over below:
+    # recovery password backed up, then the TPM protector, which turns protection on.
+    $takeOver = $vol.VolumeStatus -ne 'FullyDecrypted' -and "$($vol.ProtectionStatus)" -ne 'On'
+    if ($vol.VolumeStatus -ne 'FullyDecrypted' -and -not $takeOver) { Write-Log "BitLocker: $mount is already $($vol.VolumeStatus) with protection on; left as is"; return }
+    if ($takeOver) { Write-Log "BitLocker: Windows already started encrypting $mount ($($vol.VolumeStatus), $($vol.EncryptionMethod)) with no protector: adding the recovery key and the TPM" }
     $tpm = Get-Tpm
     if (-not $tpm.TpmPresent -or -not $tpm.TpmReady) {
         Write-Log "BitLocker NOT enabled: TPM present $($tpm.TpmPresent), ready $($tpm.TpmReady). Turn the TPM on (BIOS settings) and redeploy."
@@ -216,8 +221,10 @@ function Enable-DeployBitLocker($cfg) {
     }
     if ($cfg.recoveryKeyFolder) {
         # As SYSTEM the share sees the computer account, so Domain Computers need write access to the folder.
-        $serial = (Get-CimInstance Win32_BIOS).SerialNumber.Trim()
-        $file = Join-Path $cfg.recoveryKeyFolder ("{0}_{1}.txt" -f $env:COMPUTERNAME, $serial)
+        # Some boards and VMs have no serial: the file is still written, named by the computer alone.
+        $serial = "$((Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue).SerialNumber)".Trim()
+        $fileName = Get-RecoveryKeyFileName -ComputerName $env:COMPUTERNAME -Serial $serial
+        $file = Join-Path $cfg.recoveryKeyFolder $fileName
         try {
             @("Computer: $env:COMPUTERNAME", "Serial: $serial", "Date: $(Get-Date -Format s)",
               "Recovery key ID: $($rp.KeyProtectorId)", "Recovery password: $($rp.RecoveryPassword)") |
@@ -232,6 +239,15 @@ function Enable-DeployBitLocker($cfg) {
         return
     }
 
+    if ($takeOver) {
+        # Already encrypting: the TPM protector replaces the clear key and turns protection on. The encryption
+        # method stays the one Windows picked (changing it would mean decrypting the drive first).
+        Add-BitLockerKeyProtector -MountPoint $mount -TpmProtector -WarningAction SilentlyContinue | Out-Null
+        Resume-BitLocker -MountPoint $mount -ErrorAction SilentlyContinue | Out-Null
+        $now = Get-BitLockerVolume -MountPoint $mount
+        Write-Log "BitLocker on $mount taken over from Windows' device encryption: protection $($now.ProtectionStatus), $($now.EncryptionMethod)"
+        return
+    }
     Enable-BitLocker -MountPoint $mount -EncryptionMethod XtsAes256 -UsedSpaceOnly:([bool]$cfg.usedSpaceOnly) -SkipHardwareTest -TpmProtector | Out-Null
     Write-Log "BitLocker enabled on $mount (TPM, XtsAes256); encryption continues in the background"
 }

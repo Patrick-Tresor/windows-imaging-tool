@@ -142,6 +142,16 @@ function New-AppRetryPlan {
     }
 }
 
-Export-ModuleMember -Function Get-FirstBootFileNames, New-AppRetryPlan, New-FirstBootProgress, Read-FirstBootProgress, Save-FirstBootProgress, Get-FirstBootStepState,
+function Get-RecoveryKeyFileName {
+    # The BitLocker recovery key file in the template's folder: <computer>_<serial>.txt, or <computer>.txt when the
+    # BIOS has no serial. Characters a file name can't hold become '-'.
+    param([Parameter(Mandatory)][string]$ComputerName, [string]$Serial)
+    $bad = '[{0}]' -f [regex]::Escape(-join [IO.Path]::GetInvalidFileNameChars() + '/\:*?"<>|')
+    $name = ($ComputerName -replace $bad, '-')
+    $s = ("$Serial".Trim() -replace $bad, '-')
+    if ($s) { "{0}_{1}.txt" -f $name, $s } else { "$name.txt" }
+}
+
+Export-ModuleMember -Function Get-RecoveryKeyFileName, Get-FirstBootFileNames, New-AppRetryPlan, New-FirstBootProgress, Read-FirstBootProgress, Save-FirstBootProgress, Get-FirstBootStepState,
     Start-FirstBootStep, Complete-FirstBootStep, Test-FirstBootRunsLeft, Get-InterruptedAppResult, Get-InterruptedTaskResult,
     Get-FirstBootLock, Get-AdminOnlyAclArgs

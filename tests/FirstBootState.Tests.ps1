@@ -212,4 +212,13 @@ if ($env:CI -or $env:IMAGING_E2E) {
   } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 } else { Write-Host 'SKIP running the retry: it writes to C:\Windows\Temp (set IMAGING_E2E=1).' -ForegroundColor Yellow }
 
+# BitLocker recovery key file name (2026-12-15 list, item 9): an empty serial threw after the recovery protector was added.
+Assert-Equal (Get-RecoveryKeyFileName -ComputerName 'PC01' -Serial ' 5CD123 ') 'PC01_5CD123.txt' 'computer and serial'
+Assert-Equal (Get-RecoveryKeyFileName -ComputerName 'PC01' -Serial '') 'PC01.txt' 'no serial: the computer name alone'
+Assert-Equal (Get-RecoveryKeyFileName -ComputerName 'PC01' -Serial $null) 'PC01.txt' 'a null serial does not throw'
+Assert-Equal (Get-RecoveryKeyFileName -ComputerName 'PC01' -Serial 'AB/12:3') 'PC01_AB-12-3.txt' 'characters a file name cannot hold'
+$fb = [IO.File]::ReadAllText((Join-Path $repo 'src/FirstBoot.ps1'))
+Assert-Equal ($fb -match 'SerialNumber\.Trim\(\)') $false 'first boot never calls Trim on a serial that can be empty'
+Assert-Equal ($fb -match '\$takeOver' -and $fb -match 'Add-BitLockerKeyProtector -MountPoint \$mount -TpmProtector') $true 'Windows device encryption with no protector is taken over (TPM added), not left as is'
+
 Complete-Tests 'All first boot state tests passed.'
