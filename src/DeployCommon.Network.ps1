@@ -172,15 +172,21 @@ function Connect-DeployShare {
 }
 
 function Mount-NetworkShare {
-    # Maps a share with net use. With a user but no password, net use prompts for it on the console.
+    # Maps a share with net use. A user with no password is refused: net use would wait for it on the console, which
+    # is hidden behind the deploy windows in WinPE, so the PC would look stuck forever.
     param(
         [Parameter(Mandatory)][string]$LocalName,
         [Parameter(Mandatory)][string]$RemoteName,
         [string]$User,
         [string]$Password
     )
+    if ($User -and -not $Password) {
+        $e = New-Object Exception "Could not map $RemoteName as $($User): this media has no usable password for that account (the key that encrypted it in Deploy Settings is not in this boot image). Save the share password again in Deploy Settings and rebuild the stick or network boot image."
+        $e.Data['NetUseCode'] = 1326
+        throw $e
+    }
     $netArgs = @('use', $LocalName, $RemoteName)
-    if ($User) { $netArgs += @("/user:$User", $(if ($Password) { $Password } else { '*' })) }
+    if ($User) { $netArgs += @("/user:$User", $Password) }
     # Log the command without the password.
     Write-DeployLog "Mapping $LocalName to $RemoteName$(if ($User) { " as $User" })"
     $out = @()
@@ -188,8 +194,7 @@ function Mount-NetworkShare {
     # 53 has occurred.") into an exception of its own, without NetUseCode, so Connect-DeployShare gave up at once
     # instead of retrying and trying the server's full name and IP (seen on an HP Pavilion).
     $ErrorActionPreference = 'Continue'
-    if ($User -and -not $Password) { & net.exe @netArgs }   # leave the console attached so the prompt shows
-    else { $out = @(& net.exe @netArgs 2>&1) }
+    $out = @(& net.exe @netArgs 2>&1)
     if ($LASTEXITCODE -ne 0) {
         # The Windows error (System error 53 ...) in the message and in Data, for Connect-DeployShare's retries.
         $code = Get-NetUseErrorCode -Output $out
