@@ -50,7 +50,7 @@ function Get-PostDeployFacts {
     try {
         $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
         $facts.ComputerName = $cs.Name
-        $facts.PartOfDomain = [bool]$cs.PartOfDomain
+        if ($null -ne $cs.PartOfDomain) { $facts.PartOfDomain = [bool]$cs.PartOfDomain }
         $facts.Domain = $cs.Domain       # the domain's DNS name when joined, the workgroup name otherwise
     } catch { }
     if ($facts.PartOfDomain) {

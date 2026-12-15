@@ -31,7 +31,9 @@ Assert-Equal $reg.InstallDate '0x67000000' 'reg query: dword'
 
 $dir = Join-Path ([IO.Path]::GetTempPath()) ("imaging-check-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $dir | Out-Null
+$oldTemp = $env:TEMP
 try {
+    $env:TEMP = $dir
     $missing = Get-CaptureDiskChecklist -DiskPath (Join-Path $dir 'none.vmdk')
     Assert-Equal $missing.Passed $false 'a missing disk does not pass'
     Assert-Equal (@($missing.Rows).Count) 1 'a missing disk stops at the first line'
@@ -120,6 +122,8 @@ try {
     Assert-Equal (Test-ConvertedDiskReusable -ConvertedPath $copy -SourcePath $base) $false 'another disk does not reuse the copy'
     Remove-ConvertedDisk $copy -SourcePath $base
     Assert-Equal (Test-Path $copy) $true 'cannot clean another source disk conversion'
+    [IO.File]::SetLastWriteTimeUtc($copy, [datetime]::UtcNow.AddHours(-1))
+    Assert-Equal (Test-ConvertedDiskReusable $copy $delta) $false 'same size conversion with a changed timestamp is not reused'
     [IO.File]::WriteAllBytes($copy, [byte[]]@())
     Assert-Equal (Test-ConvertedDiskReusable $copy $delta) $false 'zero byte VHD refused'
     [IO.File]::WriteAllBytes($copy, [byte[]](1..10))
@@ -181,6 +185,7 @@ try {
     Assert-Equal $view.Passed $true 'view: generalized Windows passes'
     Assert-Equal (@($view.Rows | Where-Object { $_.Mark -ne $tick }).Count) 0 'view: every line has a tick'
 } finally {
+    $env:TEMP = $oldTemp
     Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
 }
 

@@ -122,6 +122,8 @@ try {
     $app = ConvertTo-AppDefinition -Name 'Example' -Json @{ command = 'setup'; detection = @{ match = 'all'; rules = @(@{ type = 'file'; target = $file }) } }
     $restartPlan = New-PostDeployCheckPlan -Answer $answer -AppDefinitions @($app) | ConvertTo-Json -Depth 8 | ConvertFrom-Json
     $restart = [pscustomobject]@{ name = 'Example'; ok = $true; exitCode = 3010; rebootNeeded = $true }
+    $retry = ConvertTo-AppInstallOutcome -Name 'Example' -Result ([pscustomobject]@{ Status = 'Installed'; ExitCode = 3010; RebootNeeded = $true; Message = 'restart required' })
+    Assert-Equal (ConvertTo-AppChecks -Results @($retry)).result 'Warning' 'a retry with a restart code also waits for verification'
     $noRules = New-PostDeployCheckPlan -Answer $answer -AppDefinitions @([pscustomobject]@{ name = 'Example' })
     Assert-Equal (Get-Result (Invoke-PostDeployCheck -Plan $noRules -Facts $good -AppResults @($restart)) 'App: Example') 'Warning' 'restart with no detection rule remains unverified'
     $params = @{ Plan = $restartPlan; Facts = $good; AppResults = @($restart) }

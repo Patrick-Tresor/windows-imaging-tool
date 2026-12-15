@@ -377,10 +377,16 @@ try {
     Assert-Equal @(Sync-AgentDeployChecks @re -Run $fixed).Count 0 'everything passes: not run again'
     $incomplete = [pscustomobject]@{ name = 'Deployment verification'; result = 'Failed'; detail = 'Incomplete' }
     Assert-Equal (Get-DeployResultSummary -Deploy $dep2 -Checks @($incomplete)).Result 'NotReady' 'failed verification alone prevents Ready'
+    $saved.checks = @($incomplete)
+    $saved | Add-Member -NotePropertyName driverPack -NotePropertyValue $dep2.driverPack -Force
+    $saved | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $status 'GWHZLG3.json')
+    $dashboard = { Get-DeploymentStatus -Folder $status -Now $now | Where-Object Serial -eq 'GWHZLG3' }
+    Assert-Equal (& $dashboard).ResultState 'NotReady' 'incomplete verification with a driver pack blocks Ready on the Dashboard'
     Save-LocalDeployResult -Checks @($incomplete) -Path (Join-Path $tool3 'deploy-result.json')
     Assert-Equal @(Sync-AgentDeployChecks @re -Run ([pscustomobject]@{ Results = @() })).Count 0 'empty retry cannot clear incomplete verification'
     $changed = @(Sync-AgentDeployChecks @re -Run $fixed)
     Assert-Equal ($changed | Where-Object name -eq 'Deployment verification').result 'Passed' 'a completed retry resolves verification'
+    Assert-Equal (& $dashboard).ResultState 'Ready' 'a successful verification retry also updates the Dashboard'
     Assert-Equal ((Get-Content -Raw $txt3) -like 'GWHZLG3 (Dell Inc. Latitude 5521) - Ready*') $true 'verified result is Ready again'
     $agentScript = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/ImagingAgent.ps1')
     Assert-Equal ($agentScript -match '(?s)nextRecheck = \(Get-Date\)\.AddHours\(24\).{0,80}Sync-AgentDeployChecks') $true 'the agent runs them once a day'

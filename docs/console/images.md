@@ -151,8 +151,8 @@ choose **Clear the message** to dismiss it.
 
 Before replacing the original, the job compares the SHA-256 of the local output with the copy
 in the destination folder. The saved image keeps its name so templates continue to work. The previous version
-goes to `Images\Previous`. Only after the replacement is saved does the job remove installed
-packages and their associated checkpoints from the update folder or its build cache.
+goes to `Images\Previous`. After saving the replacement, the job removes a package and
+its checkpoints only if every selected edition recorded a successful installation.
 Unrelated files, packages that did not apply and files outside those folders stay in place.
 When nothing applies the job records the attempt, leaves the image untouched and creates
 no backup. A failure before publication preserves the original and the package files.

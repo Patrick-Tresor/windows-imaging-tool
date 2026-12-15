@@ -133,7 +133,7 @@ function Show-CaptureWizard {
                 try { [IO.File]::WriteAllText("$($state.ResultPath).cancel", 'cancel') } catch { }
             }
         } elseif ($converted -and -not $state.HandedOver) {
-            Remove-ConvertedDisk $converted
+            Remove-ConvertedDisk $converted -SourcePath $state.Result.readPath
         }
         $state.CheckProc = $null; $state.Result = $null; $state.CheckPassed = $false; $state.Checklist = $null; $state.CheckedDisk = $null
     }

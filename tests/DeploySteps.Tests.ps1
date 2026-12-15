@@ -344,10 +344,8 @@ try {
     $script:disksNow = @($eraseA.PSObject.Copy(), $eraseB.PSObject.Copy())
     function Get-ContentDiskNumber { 1 }
     Assert-Throws $eraseRun '*Disk 1 is missing or no longer an internal disk*' 'erase: the disk holding the content is never erased'
+    Assert-Throws { Assert-EraseTargets -Disks @($eraseB) -Root $tmp -Recheck } '*no longer safe*' 'recheck refuses a disk that now holds the content'
     function Get-ContentDiskNumber { }
-    $script:disksNow = @($eraseA.PSObject.Copy(), $eraseB.PSObject.Copy())
-    $script:disksNow[1].BusType = 'USB'
-    Assert-Throws { Assert-EraseTargets -Disks @($eraseB) -Root $tmp -Recheck } '*no longer safe*' 'recheck refuses a USB replacement'
     Assert-Equal $erased.Count 0 'erase: nothing erased by any refused erase'
     $newDisk = [pscustomobject]@{ Number = 2; FriendlyName = 'New'; BusType = 'SATA'; Size = 128GB; UniqueId = 'id-c'; SerialNumber = 'SC' }
     $script:disksNow = @($eraseA.PSObject.Copy(), $eraseB.PSObject.Copy(), $newDisk)

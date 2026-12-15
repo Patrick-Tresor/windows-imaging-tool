@@ -225,7 +225,8 @@ function Invoke-DiskErase {
     .SYNOPSIS
         WinPE's Erase this PC (before a PC is given away or recycled): every internal disk in
         -Disks, one after the other, with diskpart clean all. -OnProgress { param($Index, $Disk, $Elapsed) } every
-        few seconds; -Runner { param($ScriptPath) } runs diskpart and returns its exit code (tests pass a stand-in).
+        few seconds. -BeforeErase { param($Disk) } must throw if the target is no longer safe.
+        -Runner { param($ScriptPath) } runs diskpart and returns its exit code (tests pass a stand-in).
         Returns one row per disk: Number, Model, Serial, SizeGB, Bus, Started, Finished, Result ('Erased' or the error).
     #>
     param(
@@ -252,7 +253,10 @@ function Invoke-DiskErase {
         [IO.File]::WriteAllText($dpFile, (Get-EraseScript -DiskNumber $d.Number))
         if (-not $stopReason) {
             try { $null = & $BeforeErase $d }
-            catch { $stopReason = $_.Exception.Message }
+            catch {
+                $stopReason = $_.Exception.Message
+                if (-not $stopReason) { $stopReason = 'Target check failed.' }
+            }
         }
         if ($stopReason) {
             $result = "Skipped: $stopReason"

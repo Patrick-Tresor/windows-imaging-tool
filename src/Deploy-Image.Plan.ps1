@@ -263,12 +263,13 @@ function Assert-EraseTargets([object[]]$Disks, [string]$Root, [switch]$Recheck) 
             if ($now.Count -ne 1 -or (Test-SameDisk -Expected $d -Current $now[0])) {
                 throw "Disk $($d.Number) is missing, changed or no longer safe to erase."
             }
-            return
+            continue
         }
         if ($now.Count -ne 1) { throw "Disk $($d.Number) is missing or no longer an internal disk that can be erased. Nothing was erased." }
         if (Test-SameDisk -Expected $d -Current $now[0]) { throw "Disk $($d.Number) changed or its identity could not be verified. Nothing was erased." }
         if (-not (Test-DiskHasId $d)) { Write-DeployLog "Disk $($d.Number) reports no ID or serial number ($(Get-DiskModelKey $d)): checked by its model, bus and size instead" -Level WARN }
     }
+    if ($Recheck) { return }
     # A disk that showed up after the confirmation is not erased: the operator did not see it.
     foreach ($extra in @($targets | Where-Object { $_.Number -notin @($confirmed | ForEach-Object Number) })) {
         Write-DeployLog "Disk $($extra.Number) ($(Format-DiskChoice $extra)) was not on the confirmed list: not erased" -Level WARN
