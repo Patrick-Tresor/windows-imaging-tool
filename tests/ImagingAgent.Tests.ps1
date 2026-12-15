@@ -543,4 +543,22 @@ foreach ($f in 'src/ImagingAgent.psm1', 'src/ImagingAgent.ps1', 'src/Install-Rem
     Assert-Equal (@($bytes | Where-Object { $_ -gt 127 }).Count) 0 "$f is ASCII"
 }
 
+# Agent update, all files or none (2026-12-15 list, item 14).
+$upd = Join-Path ([IO.Path]::GetTempPath()) "AgentUpdate-$([guid]::NewGuid().ToString('N'))"
+try {
+    $newDir = New-Item -ItemType Directory -Path (Join-Path $upd 'new') -Force
+    $liveDir = New-Item -ItemType Directory -Path (Join-Path $upd 'live') -Force
+    foreach ($n in 'a.ps1', 'b.psm1') { Set-Content -LiteralPath (Join-Path $newDir $n) -Value "new $n"; Set-Content -LiteralPath (Join-Path $liveDir $n) -Value "old $n" }
+    Install-AgentFiles -Source $newDir -Destination $liveDir -Names 'a.ps1', 'b.psm1'
+    Assert-Equal "$((Get-Content -LiteralPath (Join-Path $liveDir 'a.ps1')))|$((Get-Content -LiteralPath (Join-Path $liveDir 'b.psm1')))|$(@(Get-ChildItem -LiteralPath $liveDir).Count)" 'new a.ps1|new b.psm1|2' 'agent update: every file replaced, nothing left over'
+    foreach ($n in 'a.ps1', 'b.psm1') { Set-Content -LiteralPath (Join-Path $liveDir $n) -Value "old $n" }
+    Remove-Item -LiteralPath (Join-Path $newDir 'b.psm1')
+    Assert-Throws { Install-AgentFiles -Source $newDir -Destination $liveDir -Names 'a.ps1', 'b.psm1' } '*' 'agent update: a missing new file fails'
+    Assert-Equal "$((Get-Content -LiteralPath (Join-Path $liveDir 'a.ps1')))|$(@(Get-ChildItem -LiteralPath $liveDir).Count)" 'old a.ps1|2' 'agent update: and leaves the old agent whole'
+    Set-Content -LiteralPath (Join-Path $newDir 'b.psm1') -Value 'new b.psm1'
+    New-Item -ItemType Directory -Path (Join-Path $liveDir 'b.psm1.old') -Force | Out-Null   # b.psm1 can't be set aside: a.ps1 is already swapped
+    Assert-Throws { Install-AgentFiles -Source $newDir -Destination $liveDir -Names 'a.ps1', 'b.psm1' } '*' 'agent update: a file that cannot be swapped fails'
+    Assert-Equal "$((Get-Content -LiteralPath (Join-Path $liveDir 'a.ps1')))|$((Get-Content -LiteralPath (Join-Path $liveDir 'b.psm1')))" 'old a.ps1|old b.psm1' 'agent update: every file is the old one again'
+} finally { Remove-Item -LiteralPath $upd -Recurse -Force -ErrorAction SilentlyContinue }
+
 Complete-Tests 'All agent tests passed.'
