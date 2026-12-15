@@ -34,8 +34,17 @@ Assert-Equal "$($t.Disk.Number) $($t.Reason)" '1 the first internal disk' 'no di
 Assert-Equal (Resolve-TargetDisk -Disks $stick, $sata, $ssd).Disk.Number 1 'NVMe is picked before SATA'
 Assert-Equal (Resolve-TargetDisk -Disks $stick, $ssd, $sata -Requested 2).Disk.Number 2 'an internal disk the operator picked is kept'
 $t = Resolve-TargetDisk -Disks $stick, $ssd -Requested 0
-Assert-Equal $t.Reason 'disk 0 was picked, but disk 0 is a USB disk (0: SanDisk Ultra (58 GB, USB)); using the internal disk 1 instead' 'a picked USB disk is refused, the reason names it'
-Assert-Equal (Resolve-TargetDisk -Disks $ssd -Requested 5).Reason 'disk 5 was picked, but there is no disk 5; using the internal disk 1 instead' 'missing disk number falls back'
+Assert-Equal "$($null -eq $t.Disk)|$($t.Short)" 'True|Disk 0 was picked, but disk 0 is a USB disk (0: SanDisk Ultra (58 GB, USB)). Nothing was erased: pick the disk again.' 'a picked USB disk is refused, the reason names it, no other disk takes its place'
+$t = Resolve-TargetDisk -Disks $ssd -Requested 5
+Assert-Equal "$($null -eq $t.Disk)|$($t.Short)" 'True|Disk 5 was picked, but there is no disk 5. Nothing was erased: pick the disk again.' 'a picked disk that is gone is never replaced by another one'
+# A Thunderbolt/USB4 NVMe drive says NVMe like the SSD inside: Windows reports it as external media.
+$tb = [pscustomobject]@{ Number = 0; FriendlyName = 'Samsung T9 NVMe'; Size = 1TB; BusType = 'NVMe' }
+$t = Resolve-TargetDisk -Disks $tb, $sata -External 0
+Assert-Equal "$($t.Disk.Number)|$($t.Reason)" '2|the first internal disk' 'an external NVMe drive is not picked over the internal SATA disk'
+$t = Resolve-TargetDisk -Disks $tb -External 0
+Assert-Equal "$($t.Disk.Number)|$($t.Reason)" '0|the only internal disk, though Windows reports it as external media' 'some internal NVMe report removable: alone, it is still the target'
+Assert-Equal ((Get-ExternalDiskNumbers -Drives { @([pscustomobject]@{ Index = 0; MediaType = 'External hard disk media' }, [pscustomobject]@{ Index = 1; MediaType = 'Fixed hard disk media' }, [pscustomobject]@{ Index = 3; MediaType = 'Removable Media' }) }) -join ',') '0,3' 'external and removable media types are found'
+Assert-Equal (@(Get-ExternalDiskNumbers -Drives { throw 'no WMI' }).Count) 0 'no WMI: nothing is treated as external'
 $none = Resolve-TargetDisk -Disks $stick
 Assert-Equal "$($null -eq $none.Disk)" 'True' 'no internal disk gives no target'
 Assert-Equal "$($none.Reason -like '*no internal disk*WinPE sees: 0: SanDisk Ultra (58 GB, USB).*Intel RST/VMD*')" 'True' 'no internal disk says what WinPE sees and points at RST/VMD'

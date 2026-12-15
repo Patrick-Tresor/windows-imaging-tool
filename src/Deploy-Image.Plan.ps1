@@ -111,14 +111,21 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
     # The disk Windows goes on: the first internal disk, never the USB stick or the disk holding the content.
     # The wizard preselects it; the operator can still pick another (kept here on the next pass).
     $exclude = @(Get-ContentDiskNumber $Root; Get-ContentDiskNumber $imagePath)
-    $target = Resolve-TargetDisk -Disks @(Get-Disk) -Requested $Answer.DiskNumber -Exclude $exclude
+    # Thunderbolt/USB4 drives report bus NVMe like the SSD inside: Windows' media type tells them apart.
+    $external = @(Get-ExternalDiskNumbers)
+    $target = Resolve-TargetDisk -Disks @(Get-Disk) -Requested $Answer.DiskNumber -Exclude $exclude -External $external
     if (-not $target.Disk -and -not $script:PeDriversLoaded) {
         # No internal disk: load the storage drivers on the stick or share (Drivers\_WinPE) and look again, once.
         $script:PeDriversLoaded = $true
         if (Import-WinPEDrivers -Folder (Join-Path $Root 'Drivers\_WinPE')) {
             $exclude = @(Get-ContentDiskNumber $Root; Get-ContentDiskNumber $imagePath)
-            $target = Resolve-TargetDisk -Disks @(Get-Disk) -Requested $Answer.DiskNumber -Exclude $exclude
+            $target = Resolve-TargetDisk -Disks @(Get-Disk) -Requested $Answer.DiskNumber -Exclude $exclude -External $external
         }
+    }
+    if (-not $target.Disk -and $Answer.DiskNumber -ge 0) {
+        # The disk the operator picked is gone: say so, never put another disk in its place.
+        Write-DeployLog $target.Reason -Level ERROR
+        throw $target.Short
     }
     if (-not $target.Disk) {
         # Logged once, however often the wizard's Next is pressed; the wizard shows the short line.
@@ -129,10 +136,8 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
         }
         throw $target.Short
     }
-    if ($Answer.DiskNumber -ge 0 -and $target.Disk.Number -ne $Answer.DiskNumber) {
-        if ($script:DiskNotes[$Answer.Name] -ne $target.Reason) { Write-DeployLog "Target disk: $($target.Reason)" -Level WARN }
-    } else {
-        if ($script:DiskNotes[$Answer.Name] -ne $target.Reason) { Write-DeployLog "Target disk: $(Format-DiskChoice $target.Disk), $($target.Reason)" }
+    if ($script:DiskNotes[$Answer.Name] -ne $target.Reason) {
+        Write-DeployLog "Target disk: $(Format-DiskChoice $target.Disk), $($target.Reason)" -Level $(if ($target.Disk.Number -in $external) { 'WARN' } else { 'INFO' })
     }
     $Answer.DiskNumber = $target.Disk.Number
     $script:DiskNotes[$Answer.Name] = $target.Reason
