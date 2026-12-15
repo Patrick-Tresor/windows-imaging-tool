@@ -9,6 +9,17 @@ Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 
 $script:CatalogUrl = 'https://www.catalog.update.microsoft.com'
 
+# Feature updates by enablement package: a small .msu that switches on the next release of the same build family
+# (Windows 10 21H2 and 22H2, Windows 11 23H2, 25H2 and 26H2). It is not a cumulative update: it goes after the
+# cumulative update it needs, never in place of it.
+$script:EnablementKbs = @('KB5003791', 'KB5015684', 'KB5027397', 'KB5054156', 'KB5121794')
+
+function Test-EnablementPackage {
+    # True for the file of a known enablement package (windows11.0-kb5121794-x64.msu and so on).
+    param([AllowEmptyString()][string]$Name)
+    $Name -match '(?i)kb(\d{6,8})' -and "KB$($Matches[1])" -in $script:EnablementKbs
+}
+
 function Get-WindowsReleaseName {
     # The name the catalog uses in update titles for a Windows build (10.0.26100.x or 26100), or $null when unknown.
     param([Parameter(Mandatory)][string]$Build)
@@ -103,6 +114,8 @@ function Get-CheckpointPlan {
             $family = $Matches[1]
         }
         if ($name -match '(?:^|[-_.])(ndp\d*|dotnet|net|ssu)(?=[_.-])' -and $name -notmatch 'kb5043080(?!\d)') { continue }
+        # An enablement package is added after the cumulative update, on its own.
+        if (Test-EnablementPackage -Name $name) { continue }
         if ($name -match '^windows(10|11)\.0-(kb\d+)-(x64|amd64|arm64|x86)(?=[_.-]).*\.msu$') {
             [pscustomobject]@{ Path = $p; Kb = $Matches[2] }
         } elseif ($name -match 'kb5043080(?!\d)') {
@@ -174,7 +187,7 @@ function Select-ManualUpdatePackages {
         exact copy of a file the catalog downloaded (same name and same SHA-256) is left out: the catalog's newest update
         replaces it, and DISM refuses a second one (Get-CheckpointPlan). Such a file is usually left over from an earlier
         update that failed. Name and size alone are not enough: two different files can share both.
-        Servicing stack, .NET and other packages are kept.
+        Servicing stack, enablement package (26H2 and so on), .NET and other packages are kept.
     .OUTPUTS
         Keep: the paths to add. Skipped: the file names left out.
     #>
@@ -191,7 +204,7 @@ function Select-ManualUpdatePackages {
             continue
         }
         $isCu = $name -match '(?i)^windows(10|11)\.0-kb\d+-(x64|amd64|arm64|x86)(?=[_.-]).*\.msu$' -and
-            $name -notmatch '(?i)(?:^|[-_.])(ndp\d*|dotnet|net|ssu)(?=[_.-])'
+            $name -notmatch '(?i)(?:^|[-_.])(ndp\d*|dotnet|net|ssu)(?=[_.-])' -and -not (Test-EnablementPackage -Name $name)
         if ($isCu) { $skipped += $name } else { $keep += $p }
     }
     [pscustomobject]@{ Keep = $keep; Skipped = $skipped }
@@ -374,5 +387,5 @@ function Remove-AppliedUpdateFiles {
     [pscustomobject]@{ Deleted = $deleted; Failed = $failed }
 }
 
-Export-ModuleMember -Function Get-WindowsReleaseName, Get-CheckpointPlan, Select-ManualUpdatePackages, Get-FileSha256, Test-SameFileContent, ConvertFrom-CatalogSearch, Select-LatestCumulativeUpdate, ConvertFrom-CatalogDownloadDialog,
+Export-ModuleMember -Function Get-WindowsReleaseName, Test-EnablementPackage, Get-CheckpointPlan, Select-ManualUpdatePackages, Get-FileSha256, Test-SameFileContent, ConvertFrom-CatalogSearch, Select-LatestCumulativeUpdate, ConvertFrom-CatalogDownloadDialog,
     Get-UpdateFileOrder, Find-LatestCumulativeUpdate, Save-LatestCumulativeUpdate, Get-SavedCumulativeUpdate, Remove-AppliedUpdateFiles

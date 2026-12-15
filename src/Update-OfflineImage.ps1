@@ -21,7 +21,8 @@
     added; with none of those either, the error says to download the .msu by hand.
 
     Order matters: a standalone servicing stack update (SSU) goes before the cumulative
-    update, and the .NET cumulative update after it. Windows 11 24H2 "checkpoint" updates
+    update, an enablement package (KB5121794 for 26H2) after the cumulative update it needs, and the .NET
+    cumulative update after them. Windows 11 24H2 "checkpoint" updates
     must all be in the same folder: DISM finds the earlier checkpoint next to the later one.
 .EXAMPLE
     .\src\Update-OfflineImage.ps1 -ImagePath D:\DeployShare\Images\Win11-24H2-Enterprise.wim `

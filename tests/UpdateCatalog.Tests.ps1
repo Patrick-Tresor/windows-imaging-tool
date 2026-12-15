@@ -206,6 +206,21 @@ try {
 } finally { Remove-Item -LiteralPath $top -Recurse -Force -ErrorAction SilentlyContinue }
 Assert-Equal ($script -match 'Select-ManualUpdatePackages -Paths') $true 'Update-OfflineImage filters the hand-picked packages when Latest update is on'
 
+# An enablement package (KB5121794: 25H2 -> 26H2) is not a cumulative update (2026-12-15 review): with Latest update on
+# it was left out as an "old cumulative update", and next to a hand-picked cumulative update the job refused both.
+$ekb = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'Updates', 'windows11.0-kb5121794-x64.msu')
+Assert-Equal "$(Test-EnablementPackage -Name ([IO.Path]::GetFileName($ekb)))|$(Test-EnablementPackage -Name 'windows11.0-kb5143899-x64_d8.msu')" 'True|False' 'the 26H2 enablement package is known, a cumulative update is not'
+$pick = Select-ManualUpdatePackages -Paths @($ekb) -CatalogFiles @($lcu)
+Assert-Equal "$(@($pick.Keep) -join ',')|$(@($pick.Skipped).Count)" "$ekb|0" 'Latest update on: the enablement package is kept'
+$plan = Get-CheckpointPlan -Paths @($lcu, $ekb) -CatalogKb KB5143899 -CatalogFiles @($lcu) -Build 10.0.26200.1 -Architecture 9
+Assert-Equal "$($plan.Newest)|$(@($plan.Apply) -join ',')" "$lcu|$lcu,$ekb" 'catalog update + enablement package: both added, cumulative update first'
+$plan = Get-CheckpointPlan -Paths @($lcu, $ekb) -Build 10.0.26200.1 -Architecture 9
+Assert-Equal "$($plan.Newest)|$(@($plan.Apply).Count)" "$lcu|2" 'picked by hand: the cumulative update is the target, the enablement package is not refused'
+$plan = Get-CheckpointPlan -Paths @($ekb) -Build 10.0.26200.1 -Architecture 9
+Assert-Equal "$(@($plan.Apply) -join ',')|$($null -eq $plan.Newest)" "$ekb|True" 'the enablement package alone is added as it is'
+$blocked = try { $null = Get-CheckpointPlan -Paths @($ekb.Replace('x64', 'arm64')) -Build 10.0.26200.1 -Architecture 9; $false } catch { $true }
+Assert-Equal $blocked $true 'an enablement package for another architecture is still refused'
+
 $window = Get-Content -Raw (Join-Path $repo 'src/Console/UpdateImage.ps1')
 [xml]$layout = Get-Content -Raw (Join-Path $repo 'src/Console/UpdateImage.xaml')
 $latest = $layout.SelectSingleNode('//*[@*[local-name()="Name"]="ChkLatestUpdate"]')
