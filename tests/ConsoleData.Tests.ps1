@@ -236,6 +236,13 @@ try {
     Set-Content (Join-Path $upd 'ssu-19041.3570-x64.cab') 'x'
     Assert-Equal ((@(Get-UpdatePackageRows -Path @($upd))[0]).Kind) 'SSU' 'a standalone servicing stack update goes first'
     Remove-Item (Join-Path $upd 'ssu-19041.3570-x64.cab')
+    # The enablement package (KB5121794, 26H2) has a lower KB than the cumulative update it needs: it still goes after it.
+    Set-Content (Join-Path $upd 'windows11.0-kb5121794-x64.msu') 'x'
+    Set-Content (Join-Path $upd 'windows11.0-kb5143899-x64_abc.msu') 'x'
+    $ek = @(Get-UpdatePackageRows -Path @($upd))
+    Assert-Equal (($ek | Where-Object Kind -ne 'Other').KB -join ',') 'KB5043080,KB5044284,KB5143899,KB5121794,KB5045934' 'an enablement package goes after the Windows cumulative updates'
+    Assert-Equal (($ek | Where-Object KB -eq 'KB5121794').Kind) 'Enablement' 'the enablement package is shown as such'
+    Remove-Item (Join-Path $upd 'windows11.0-kb5121794-x64.msu'), (Join-Path $upd 'windows11.0-kb5143899-x64_abc.msu')
 
     $wimPath = Join-Path $root 'Images/Win11.wim'
     $capRow = Get-ImageList -ContentRoot $root | Where-Object Name -eq 'Win11.wim'

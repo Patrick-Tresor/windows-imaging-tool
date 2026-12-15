@@ -127,7 +127,9 @@ one goes into the replaced image's version folder), and history for a file repla
 history is ever wrong, tick **Add updates again even if this image already has them** under **Advanced update sources**.
 
 Use the original filenames and one Windows cumulative update for the image's architecture.
-A standalone servicing stack update goes first, then Windows, then .NET.
+A standalone servicing stack update goes first, then Windows, then an enablement package, then .NET.
+An enablement package (for example KB5121794, which moves 24H2 and 25H2 to 26H2) is not a cumulative update: it is
+kept next to the catalog's update and added after it.
 
 For Windows 11 24H2, 25H2 and 26H2, include KB5043080 alongside the target update when
 required. The job stages the bundle in a private directory and passes only the target
