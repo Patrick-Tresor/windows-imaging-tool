@@ -45,8 +45,8 @@ function Add-FilterBoxEscape {
     # Esc in a search box empties it (its TextChanged shows every row again) and keeps the focus there.
     param([Parameter(Mandatory)][Windows.Controls.TextBox]$Box)
     $Box.Add_PreviewKeyDown({
-        param($sender, $e)
-        if ($e.Key -eq 'Escape' -and $sender.Text) { $sender.Clear(); $e.Handled = $true }
+        param($eventSource, $e)
+        if ($e.Key -eq 'Escape' -and $eventSource.Text) { $eventSource.Clear(); $e.Handled = $true }
     })
 }
 

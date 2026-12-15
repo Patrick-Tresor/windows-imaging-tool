@@ -101,7 +101,7 @@ function Get-WiredSignInProfileXml {
     #>
     param([string[]]$ServerNames, [string]$TrustedRootThumbprint)
     $trust = Get-WiredSignInTrust -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
-    $profile = @'
+    $profileXml = @'
 <?xml version="1.0"?>
 <LANProfile xmlns="http://www.microsoft.com/networking/LAN/profile/v1">
   <MSM>
@@ -118,11 +118,11 @@ function Get-WiredSignInProfileXml {
 </LANProfile>
 '@
     if (-not $trust) {
-        return $profile.Replace('<TrustedRootCA>__RADIUS_ROOT_THUMBPRINT__</TrustedRootCA>', '').Replace('__RADIUS_SERVER_NAMES__', '').
+        return $profileXml.Replace('<TrustedRootCA>__RADIUS_ROOT_THUMBPRINT__</TrustedRootCA>', '').Replace('__RADIUS_SERVER_NAMES__', '').
             Replace('MsPeapConnectionPropertiesV2">true</PerformServerValidation>', 'MsPeapConnectionPropertiesV2">false</PerformServerValidation>').
             Replace('MsPeapConnectionPropertiesV2">true</AcceptServerName>', 'MsPeapConnectionPropertiesV2">false</AcceptServerName>')
     }
-    $profile.Replace('__RADIUS_SERVER_NAMES__', ($trust.ServerNames -join ';')).Replace('__RADIUS_ROOT_THUMBPRINT__', $trust.TrustedRootThumbprint)
+    $profileXml.Replace('__RADIUS_SERVER_NAMES__', ($trust.ServerNames -join ';')).Replace('__RADIUS_ROOT_THUMBPRINT__', $trust.TrustedRootThumbprint)
 }
 
 function Get-WiredSignInUserDataXml {
@@ -193,7 +193,7 @@ function Connect-WiredSignIn {
     $names = @(& $Interfaces)
     if (-not $names) { Write-DeployLog 'Network sign-in: no wired adapter' -Level WARN; return $false }
     try {
-        $profile = Get-WiredSignInProfileXml -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
+        $profileXml = Get-WiredSignInProfileXml -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
         $trust = Get-WiredSignInTrust -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
         if (-not $trust) { Write-DeployLog 'Network sign-in: no RADIUS server names in Deploy Settings, so the server is not checked' }
         if ($trust -and $RootCertificatePath -and [IO.File]::Exists($RootCertificatePath)) {
@@ -223,7 +223,7 @@ function Connect-WiredSignIn {
     $userPath = [IO.Path]::Combine($WorkDir, 'wired-user.xml')
     $configured = $false
     try {
-        [IO.File]::WriteAllText($profilePath, $profile)
+        [IO.File]::WriteAllText($profilePath, $profileXml)
         [IO.File]::WriteAllText($userPath, (Get-WiredSignInUserDataXml -Account $Account -Password $Password))
         foreach ($n in $names) {
             $add = & $Run 'netsh.exe' @('lan', 'add', 'profile', "filename=$profilePath", "interface=$n")

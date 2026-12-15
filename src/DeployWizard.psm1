@@ -116,10 +116,10 @@ function Set-ThemeListBox {
     $List.DrawMode = 'OwnerDrawFixed'
     $List.ItemHeight = [Math]::Max(24, $List.Font.Height + 10)
     $List.add_DrawItem({
-        param($sender, $e)
-        if ($e.Index -lt 0 -or $e.Index -ge $sender.Items.Count) { return }
+        param($eventSource, $e)
+        if ($e.Index -lt 0 -or $e.Index -ge $eventSource.Items.Count) { return }
         $selected = ($e.State -band [Windows.Forms.DrawItemState]::Selected) -ne 0
-        $back = New-Object Drawing.SolidBrush $(if ($selected) { Get-ThemeColor 'AccentSoft' } else { $sender.BackColor })
+        $back = New-Object Drawing.SolidBrush $(if ($selected) { Get-ThemeColor 'AccentSoft' } else { $eventSource.BackColor })
         try { $e.Graphics.FillRectangle($back, $e.Bounds) } finally { $back.Dispose() }
         if ($selected) {
             $bar = New-Object Drawing.SolidBrush (Get-ThemeColor 'Accent')
@@ -128,7 +128,7 @@ function Set-ThemeListBox {
         $fore = if ($selected) { Get-ThemeColor 'AccentPressed' } else { Get-ThemeColor 'Text' }
         $rect = New-Object Drawing.Rectangle(($e.Bounds.X + 10), $e.Bounds.Y, [Math]::Max(0, $e.Bounds.Width - 12), $e.Bounds.Height)
         $flags = [Windows.Forms.TextFormatFlags]'VerticalCenter, Left, EndEllipsis, NoPrefix, SingleLine'
-        [Windows.Forms.TextRenderer]::DrawText($e.Graphics, $sender.GetItemText($sender.Items[$e.Index]), $sender.Font, $rect, $fore, $flags)
+        [Windows.Forms.TextRenderer]::DrawText($e.Graphics, $eventSource.GetItemText($eventSource.Items[$e.Index]), $eventSource.Font, $rect, $fore, $flags)
     })
     # Owner-drawn rows are not redrawn by themselves when the choice moves.
     $List.add_SelectedIndexChanged({ $this.Invalidate() })

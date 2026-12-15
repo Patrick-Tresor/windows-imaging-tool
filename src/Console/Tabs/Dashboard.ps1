@@ -414,7 +414,7 @@ $ui.TxtFilterDash.Add_TextChanged({ $script:dashFocusId = $null; Invoke-Safely {
 Add-FilterBoxEscape $ui.TxtFilterDash
 
 $ui.Tabs.Add_SelectionChanged({
-    param($sender, $e)
+    param($eventSource, $e)
     # SelectionChanged bubbles up from the grids and combo boxes inside the tabs; only react to tab switches.
     # Each tab reloads when it is opened (no Refresh buttons). The Driver Library keeps rows being edited until Save.
     if ($e.OriginalSource -eq $ui.Tabs -and $script:root) {
@@ -446,7 +446,7 @@ $ui.Tabs.Add_SelectionChanged({
 # An error in a timer or a queued UI callback (not a button, which runs through Invoke-Safely) would otherwise
 # stop the whole console at ShowDialog: log it in full, show one line, and keep the console open.
 $window.Dispatcher.Add_UnhandledException({
-    param($sender, $e)
+    param($eventSource, $e)
     $rec = [Management.Automation.ErrorRecord]::new($e.Exception, 'ConsoleUnhandled', 'NotSpecified', $null)
     $log = Write-ConsoleErrorLog $rec
     $e.Handled = $true
