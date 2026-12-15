@@ -251,6 +251,8 @@ Start-BuildStep 'copype'
 $envBat = "$adk\Deployment Tools\DandISetEnv.bat"
 cmd /c "`"$envBat`" && set" | ForEach-Object { if ($_ -match '^(.*?)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] } }
 
+# A build stopped half way (PC off, window closed) leaves boot.wim mounted and DISM refuses the next mount.
+foreach ($line in @(Clear-StaleImageMounts -WorkRoot $WorkDir)) { Write-Host $line -ForegroundColor DarkGray }
 $mediaJob.Path = New-ImagingWorkDirectory -Root $WorkDir -Kind build
 $WorkDir = Join-Path $mediaJob.Path 'pe'
 & cmd /c "copype amd64 `"$WorkDir`""

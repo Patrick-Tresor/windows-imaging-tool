@@ -32,6 +32,7 @@ function Get-WindowsImage {
     }
 }
 function Invoke-Native { param($FilePath, $ArgumentList, [switch]$NoThrow) return 0 }
+function Clear-StaleImageMounts { param($WorkRoot) }
 function Invoke-NativeWithProgress {
     param($FilePath, $ArgumentList, $OnProgress, [switch]$NoThrow)
     & $OnProgress 50

@@ -245,6 +245,8 @@ try {
     if (@($inputs | Group-Object Name | Where-Object { @($_.Group.FullName | Select-Object -Unique).Count -gt 1 }).Count) {
         throw 'Two packages have the same filename in different folders. Select a single copy.'
     }
+    # An update stopped half way leaves its copy mounted and DISM refuses the next mount.
+    foreach ($line in @(Clear-StaleImageMounts -WorkRoot $WorkDir)) { Write-DeployLog $line -Level WARN }
     $jobDir = New-ImagingWorkDirectory -Root $WorkDir -Kind service
     # The checkpoint update (KB5043080 for 24H2 and later) is not added on its own: DISM gets the newest cumulative
     # update and reads the checkpoint from the same folder (adding it alone fails with 0x80070228).
