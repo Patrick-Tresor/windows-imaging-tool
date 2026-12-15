@@ -219,6 +219,12 @@ try {
     Add-DeployDrivers -DriverPack '' -DriverMatch $null -DriverPackName 'inbox only' -Hardware $hw
     Assert-Equal $script:native.Count 0 'drivers: no pack, no DISM'
 
+    # Windows Recovery: an image without winre.wim only warns, and nothing runs (2026-12-15 list, item 8).
+    Reset-Records
+    Set-DeployRecovery -DiskNumber 0
+    Assert-Equal "$(@(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*No Windows Recovery*reagentc /disable*' }).Count)|$($script:native.Count)" '1|0' 'recovery: no winre.wim in the image is a warning, no diskpart'
+    Assert-Equal (@($script:statusCalls | Where-Object { $_.Warning -eq 'No Windows Recovery in the image' }).Count) 1 'recovery: and a dashboard warning'
+
     function New-DiskpartScript { 'select disk 0' }
     function Invoke-Native { param([string]$FilePath, [string[]]$ArgumentList, [switch]$NoThrow) $script:native.Add("$FilePath $($ArgumentList -join ' ')") }
     $savedTemp = $env:TEMP; $env:TEMP = $tmp

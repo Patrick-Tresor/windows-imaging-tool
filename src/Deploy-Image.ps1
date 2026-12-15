@@ -225,6 +225,7 @@ try {
     # 6. POSTIMAGE tasks, then boot files.
     Set-DeployStatus -Step 'Running post-image tasks' -Percent 86
     Invoke-Phase -Phase 'POSTIMAGE' -Tasks $content.Tasks -Root $root
+    Set-DeployRecovery -DiskNumber $answer.DiskNumber
     Write-DeployBootFiles
 
     Write-DeployLog 'Deployment finished'

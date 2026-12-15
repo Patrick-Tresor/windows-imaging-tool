@@ -73,6 +73,12 @@ try {
     $gpt = New-DiskpartScript -DiskNumber 1
     Assert-Equal (($gpt -match 'convert gpt') -and ($gpt -match 'create partition efi') -and ($gpt -notmatch 'active')) $true 'UEFI layout is GPT with an EFI partition'
     Assert-Equal (($gpt -match 'select disk 1') -and ($gpt -match 'assign letter=S') -and ($gpt -match 'assign letter=W')) $true 'the layout selects the disk and uses S: and W:'
+    # Windows Recovery goes on partition 4 (Recovery) through a letter given and taken back.
+    $re = New-RecoveryLetterScript -DiskNumber 1 -Letter 'T:'
+    Assert-Equal (($re -match '(?m)^select disk 1\r?$') -and ($re -match '(?m)^select partition 4\r?$') -and ($re -match '(?m)^assign letter=T\r?$')) $true 'recovery: the letter goes on the Recovery partition'
+    Assert-Equal ((New-RecoveryLetterScript -DiskNumber 1 -Letter 'T' -Remove) -match '(?m)^remove letter=T\r?$') $true 'recovery: and is taken back'
+    Assert-Equal (Get-FreeDriveLetter -Drives @('C:\', 'T:\', 'X:\')) 'U' 'recovery: a free letter, never one in use'
+    Assert-Equal (Get-FreeDriveLetter -Drives @([char[]]'DEFGHIJKLMNOPQTUV' | ForEach-Object { "${_}:\" })) $null 'recovery: never R, S, W, X or Z'
 
     # Images: .wim and .esd are listed; split parts (.swm) are no longer images.
     Set-Content (Join-Path $root 'Images/Win11.wim') 'x'
