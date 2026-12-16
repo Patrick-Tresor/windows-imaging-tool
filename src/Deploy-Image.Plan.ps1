@@ -263,7 +263,8 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
     $lookalikes = @(Get-DiskLookalikes -Disk $expected -Disks $all)
     $picked = $Answer.PSObject.Properties['DiskPicked'] -and $Answer.DiskPicked
     $externalNow = @(Get-ExternalDiskNumbers)
-    if ($number -in $externalNow -and (-not $picked -or $number -notin @($DeployPlan.ExternalDisks))) {
+    $wasExternal = $number -in @($DeployPlan.ExternalDisks)
+    if (($wasExternal -and -not $picked) -or ($number -in $externalNow -and -not $wasExternal)) {
         throw "Disk $number reports external media. Review the disk in the wizard. Nothing was erased."
     }
     if ($script:ImageChecks[$key] -eq $false -and -not $picked) {
