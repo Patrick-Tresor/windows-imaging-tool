@@ -217,7 +217,6 @@ function Enable-DeployBitLocker($cfg) {
     $tpm = Get-Tpm
     if (-not $tpm.TpmPresent -or -not $tpm.TpmReady) {
         throw "BitLocker NOT enabled: TPM present $($tpm.TpmPresent), ready $($tpm.TpmReady). Turn the TPM on (BIOS settings) and redeploy."
-        return
     }
     $script:protectorChangeStarted = $true
     $vol = Add-BitLockerKeyProtector -MountPoint $mount -RecoveryPasswordProtector -WarningAction SilentlyContinue

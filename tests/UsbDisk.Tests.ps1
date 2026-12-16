@@ -201,4 +201,10 @@ Assert-Equal ($script -match '(?s)if \(\$Target -eq ''Usb''\) \{.*?Get-UsbTarget
 Assert-Equal ($script -match 'Reset-UsbDisk -DiskNumber \$UsbDiskNumber -ExpectedUniqueId \$UsbDiskUniqueId') $true 'the build verifies the same identity when it reaches the erase'
 Assert-Equal ($console -match 'UsbDiskUniqueId.+\$disk\.UniqueId') $true 'the console passes the device ID from the confirmed selection'
 
+# The local folder can sit on a mount point, so resolve the backing volume first.
+function global:Get-Volume { param($FilePath) [pscustomobject]@{ Path = $FilePath } }
+function global:Get-Partition { param($Volume) if ($Volume.Path) { [pscustomobject]@{ DiskNumber = 7 } } }
+Assert-Throws { Assert-UsbInputPaths -DiskNumber 7 -Paths @($repo) } '*build inputs*Nothing was erased*' 'a stick cannot erase the source folder it is building from'
+Assert-UsbInputPaths -DiskNumber 8 -Paths @($repo)
+
 Complete-Tests 'All USB disk tests passed.'

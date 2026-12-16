@@ -97,6 +97,30 @@ try {
         Assert-Equal (Get-ContentDiskNumber 'C:\Images' -Verify) 0 'apply: disk zero is a valid source exclusion'
     }
     function Get-ContentDiskNumber { }
+    & {
+        $disk = [pscustomobject]@{ Number = 0; FriendlyName = 'SSD'; UniqueId = 'abc123'; BusType = 'NVMe'; Size = 256GB }
+        function Get-Disk { $disk }
+        function Get-ExternalDiskNumbers { 0 }
+        function Get-ImageAppliedSize { 20GB }
+        $testAnswer = [pscustomobject]@{ DiskNumber = 0; ImageIndex = 1 }
+        $path = Join-Path $root 'Images\Lab.wim'
+        $testPlan = [pscustomobject]@{ TargetDisk = $disk; ImagePath = $path; ImageKey = (Assert-ImageFile $path 1); ExternalDisks = @(0) }
+        Assert-Throws { Assert-DeployTarget $testAnswer $testPlan $root } '*external media*Nothing was erased*' 'an external NVMe cannot receive Windows automatically'
+        Assert-Throws { Assert-EraseTargets @($disk) $root } '*Nothing was erased*' 'bulk erase excludes an external NVMe'
+        function Get-ExternalDiskNumbers { }
+        Assert-Throws { Assert-DeployTarget $testAnswer $testPlan $root } '*external media*Nothing was erased*' 'losing WMI after confirmation cannot clear the external-disk warning'
+        $testPlan.ExternalDisks = @()
+        function Test-ImageFile { [pscustomobject]@{ Ok = $true; MissingIntegrity = $true } }
+        Assert-Throws { Assert-DeployTarget $testAnswer $testPlan $root } '*no integrity table*Nothing was erased*' 'unattended deployment needs a verifiable image'
+        $disk | Add-Member -NotePropertyName IsReadOnly -NotePropertyValue $true
+        Assert-Throws { Assert-EraseTargets @($disk) $root } '*Nothing was erased*' 'bulk erase cannot clear read-only protection'
+        $packs = Join-Path $root 'payload'
+        $null = New-Item -ItemType Directory -Path (Join-Path $packs 'app'), (Join-Path $packs 'task') -Force
+        [IO.File]::WriteAllBytes((Join-Path $packs 'app\installer.bin'), (New-Object byte[] 4097))
+        [IO.File]::WriteAllBytes((Join-Path $packs 'task\script.bin'), (New-Object byte[] 20))
+        $staged = @{ Apps = @(@{ name = 'app' }); Tasks = @(@{ Phase = 'FIRSTBOOT'; Folder = (Join-Path $packs 'task') }) }
+        Assert-Equal (Get-DeployStagingBytes $staged $packs) 12288 'staged apps and tasks both reserve allocation units before erase'
+    }
     # Only the boot stick is visible when the wizard opens. A storage driver reveals two disks and the image source.
     & {
         $probe = @{ Loaded = $false }

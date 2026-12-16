@@ -296,6 +296,12 @@ try {
     $sent = @{ 'S-111111111111' = $code }
     $pick = @(Select-AgentsToUpdate -CheckIns @((& $mk $code), (& $mk '111111111111'), (& $mk '222222222222'), (& $mk '333333333333' $false), $preUpdate) -CurrentCode $code -Sent $sent)
     Assert-Equal (($pick | ForEach-Object computerName) -join ',') 'PC-222222222222,PC-OLD' 'only online agents with other code, not sent yet'
+    $busy = & $mk '444444444444'
+    $busy | Add-Member -NotePropertyName job -NotePropertyValue @{ action = 'reimage'; state = 'Running' }
+    $failedUpdate = & $mk '111111111111'
+    $failedUpdate | Add-Member -NotePropertyName job -NotePropertyValue @{ action = 'update'; state = 'Failed' }
+    $eligible = @(Select-AgentsToUpdate -CheckIns @($busy, $failedUpdate) -CurrentCode $code -Sent $sent)
+    Assert-Equal ($eligible.serial -join ',') $failedUpdate.serial 'retry a failed agent update but leave an active reimage alone'
     Assert-Equal "$((Get-AgentVersionText -Agent (& $mk $code) -CurrentCode $code).Text)|$((Get-AgentVersionText -Agent (& $mk '222222222222') -CurrentCode $code).Text)|$((Get-AgentVersionText -Agent $preUpdate -CurrentCode $code).Text)" 'Up to date|Updating|Updating' 'the Agent version column: an agent without a code is updated too'
     $agentPs1Text = Get-Content -Raw (Join-Path $repo 'src/ImagingAgent.ps1')
     Assert-Equal ($agentPs1Text -match "(?s)function Invoke-UpdateJob.*?Copy-JobPayload.*?Get-AgentFileNames.*?schtasks /Run") $true 'the agent checks the new files, puts them in place and starts again'
@@ -409,6 +415,32 @@ try {
     Assert-Equal ((Get-Content -Raw $txt3) -like 'GWHZLG3 (Dell Inc. Latitude 5521) - Ready*') $true 'verified result is Ready again'
     $agentScript = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/ImagingAgent.ps1')
     Assert-Equal ($agentScript -match '(?s)nextRecheck = \(Get-Date\)\.AddHours\(24\).{0,80}Sync-AgentDeployChecks') $true 'the agent runs them once a day'
+
+    # A successful app retry with a disconnected share must outlive the local failure it cleared.
+    $runA = [pscustomobject]@{ started = $now.AddHours(-1).ToString('o'); computerName = 'PC1'; state = 'Succeeded' }
+    $failedApp = [pscustomobject]@{ name = 'App: Zoom'; result = 'Failed'; detail = 'Installer failed' }
+    $okApp = [pscustomobject]@{ name = 'Zoom'; ok = $true; status = 'Installed'; message = 'OK' }
+    $retryData = Join-Path $tool3 'deploy-result.json'
+    $retryRow = Join-Path $status 'APP1.json'
+    $retryPlan = [pscustomobject]@{ deploy = $runA; status = @{ id = 'APP1'; folder = (Join-Path $root 'offline') } }
+    Save-LocalDeployResult -Deploy $runA -Checks @($failedApp) -Fields @{ status = $retryPlan.status } -Path $retryData
+    [ordered]@{ id = 'APP1'; started = $runA.started; state = 'Warning'; checks = @($failedApp); warnings = @('Zoom failed'); checkResult = 'Failed' } |
+        ConvertTo-Json -Depth 5 | Set-Content $retryRow
+    Publish-AppRetryResults -Plan $retryPlan -Results @($okApp) -DataPath $retryData -ResultPath $txt3
+    Assert-Equal (Read-LocalDeployResult -Path $retryData).pendingAppResults[0].name 'Zoom' 'the successful retry waits for a share acknowledgement'
+    $null = Sync-AgentDeployChecks -ToolDir $tool3 -StatusFolder $status -Serial APP1 -ResultPath $txt3
+    $saved = Get-Content -Raw $retryRow | ConvertFrom-Json
+    Assert-Equal "$($saved.state)|$($saved.checkResult)|$($saved.checkSummary)" 'Succeeded|Passed|Passed 1/1' 'the retry reaches the share even when all local checks pass'
+    Assert-Equal @((Read-LocalDeployResult -Path $retryData).pendingAppResults).Count 0 'acknowledged retries leave the queue'
+    $runB = [pscustomobject]@{ started = $now.ToString('o'); computerName = 'PC1'; state = 'Running' }
+    $runB | ConvertTo-Json | Set-Content $retryRow
+    $oldText = Get-Content -Raw $retryRow
+    $null = Update-DeployAppResults -StatusFolder $status -Id APP1 -Results @($okApp) -Deploy $runA
+    Assert-Equal (Get-Content -Raw $retryRow) $oldText 'a delayed result cannot modify a later deployment'
+    Save-LocalDeployResult -Deploy $runB -Checks @($failedApp) -Path $retryData
+    Publish-AppRetryResults -Plan $retryPlan -Results @($okApp) -DataPath $retryData -ResultPath $txt3
+    $local = Read-LocalDeployResult -Path $retryData
+    Assert-Equal "$($local.checks[0].result)|$($local.status.id)" 'Failed|' 'a new local deployment rejects the previous retry and its status destination'
 
     # Where a new PC's agent checks in: the folder WinPE reported to, or for a USB deploy that could not reach the
     # share (status kept on the stick), the share's Status folder from the settings.
@@ -568,6 +600,17 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $liveDir 'b.psm1.old') -Force | Out-Null   # b.psm1 can't be set aside: a.ps1 is already swapped
     Assert-Throws { Install-AgentFiles -Source $newDir -Destination $liveDir -Names 'a.ps1', 'b.psm1' } '*' 'agent update: a file that cannot be swapped fails'
     Assert-Equal "$((Get-Content -LiteralPath (Join-Path $liveDir 'a.ps1')))|$((Get-Content -LiteralPath (Join-Path $liveDir 'b.psm1')))" 'old a.ps1|old b.psm1' 'agent update: every file is the old one again'
+    Set-Content -LiteralPath (Join-Path $newDir 'added.psm1') -Value 'added in the new release'
+    Assert-Throws { Install-AgentFiles -Source $newDir -Destination $liveDir -Names 'added.psm1', 'a.ps1', 'b.psm1' } '*' 'fail after adding a new file and swapping an existing one'
+    Assert-Equal (Test-Path (Join-Path $liveDir 'added.psm1')) $false 'rollback removes files the old release did not contain'
+    # Simulate a process exit between two replacements, before the catch block could run.
+    Copy-Item (Join-Path $liveDir 'a.ps1') (Join-Path $liveDir 'a.ps1.old')
+    Copy-Item (Join-Path $newDir 'a.ps1') (Join-Path $liveDir 'a.ps1') -Force
+    Copy-Item (Join-Path $newDir 'added.psm1') (Join-Path $liveDir 'added.psm1')
+    @{ files = @('added.psm1', 'a.ps1', 'b.psm1'); added = @('added.psm1') } | ConvertTo-Json | Set-Content (Join-Path $liveDir 'update.pending.json')
+    Assert-Equal (Restore-AgentFiles -Destination $liveDir) $true 'the next start recovers the unfinished agent update'
+    Assert-Equal "$((Get-Content (Join-Path $liveDir 'a.ps1')))|$(Test-Path (Join-Path $liveDir 'added.psm1'))" 'old a.ps1|False' 'recovery restores the previous file set'
+    Assert-Equal (Restore-AgentFiles -Destination $liveDir) $false 'a completed recovery is not repeated'
 } finally { Remove-Item -LiteralPath $upd -Recurse -Force -ErrorAction SilentlyContinue }
 
 Complete-Tests 'All agent tests passed.'

@@ -41,40 +41,57 @@ $script:PublicKeyFile = 'config\agent-public-key.xml'
 
 function Get-AgentFileNames { $script:AgentFiles }
 
+function Restore-AgentFiles {
+    # A failed or interrupted update leaves this journal until all the old files
+    # are back. Repeating recovery is safe even after a second interruption.
+    param([Parameter(Mandatory)][string]$Destination)
+    $journal = [IO.Path]::Combine($Destination, 'update.pending.json')
+    if (-not [IO.File]::Exists($journal)) { return $false }
+    $pending = [IO.File]::ReadAllText($journal) | ConvertFrom-Json -ErrorAction Stop
+    if (-not $pending.files) { throw 'The agent update journal is incomplete.' }
+    foreach ($n in $pending.files) {
+        if ($n -notmatch '^[\w.-]+\.ps(m)?1$') { throw "Unexpected file in agent update: $n" }
+        $target = [IO.Path]::Combine($Destination, $n)
+        if ($n -in $pending.added) { [IO.File]::Delete($target) }
+        elseif ([IO.File]::Exists("$target.old")) {
+            if ([IO.File]::Exists($target)) { [IO.File]::Replace("$target.old", $target, [NullString]::Value) }
+            else { [IO.File]::Move("$target.old", $target) }
+        }
+        [IO.File]::Delete("$target.new")
+    }
+    [IO.File]::Delete($journal)
+    $true
+}
+
 function Install-AgentFiles {
-    <#
-    .SYNOPSIS
-        Puts a new agent's files (-Names, from -Source) in place of the ones in -Destination, all or none: each is
-        first copied next to its old file as <name>.new, then the old ones are set aside as <name>.old and the new
-        ones moved in. If any step fails, every file already swapped gets its old copy back and the error is thrown,
-        so the agent never runs half old and half new.
-    #>
+    # Stage every file, record which did not exist, then swap each file atomically.
+    # In particular, the scheduled task must always have a runnable ImagingAgent.ps1.
     param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Destination, [Parameter(Mandatory)][string[]]$Names)
-    $swapped = [Collections.Generic.List[string]]::new()
-    $created = @{}
+    $journal = [IO.Path]::Combine($Destination, 'update.pending.json')
+    if ([IO.File]::Exists($journal)) { throw 'Restart the agent to recover the interrupted update first.' }
+    foreach ($n in $Names) {
+        if ($n -notmatch '^[\w.-]+\.ps(m)?1$') { throw "Unexpected file in agent update: $n" }
+    }
+    $added = @()
     try {
-        foreach ($n in $Names) { [IO.File]::Copy([IO.Path]::Combine($Source, $n), [IO.Path]::Combine($Destination, "$n.new"), $true) }
         foreach ($n in $Names) {
             $target = [IO.Path]::Combine($Destination, $n)
+            [IO.File]::Copy([IO.Path]::Combine($Source, $n), "$target.new", $true)
             if ([IO.File]::Exists("$target.old")) { [IO.File]::Delete("$target.old") }
-            if ([IO.File]::Exists($target)) { [IO.File]::Move($target, "$target.old") }
-            else { $created[$n] = $true }
-            $swapped.Add($n)
-            [IO.File]::Move("$target.new", $target)
+            if (-not [IO.File]::Exists($target)) { $added += $n }
         }
+        Save-JsonFile -Path $journal -InputObject @{ files = $Names; added = $added } -ErrorAction Stop
+        foreach ($n in $Names) {
+            $target = [IO.Path]::Combine($Destination, $n)
+            if ($n -in $added) { [IO.File]::Move("$target.new", $target) }
+            else { [IO.File]::Replace("$target.new", $target, "$target.old") }
+        }
+        [IO.File]::Delete($journal)
     } catch {
         $failure = $_
-        foreach ($n in $swapped) {
-            $target = [IO.Path]::Combine($Destination, $n)
-            try {
-                if ($created[$n] -and [IO.File]::Exists($target)) { [IO.File]::Delete($target) }
-                if ([IO.File]::Exists("$target.old")) {
-                    if ([IO.File]::Exists($target)) { [IO.File]::Delete($target) }
-                    [IO.File]::Move("$target.old", $target)
-                }
-            } catch { }
+        if (-not (Restore-AgentFiles -Destination $Destination)) {
+            foreach ($n in $Names) { try { [IO.File]::Delete([IO.Path]::Combine($Destination, "$n.new")) } catch { } }
         }
-        foreach ($n in $Names) { try { [IO.File]::Delete([IO.Path]::Combine($Destination, "$n.new")) } catch { } }
         throw $failure
     }
     foreach ($n in $Names) { try { [IO.File]::Delete([IO.Path]::Combine($Destination, "$n.old")) } catch { } }
@@ -565,7 +582,10 @@ function Sync-AgentFirstBootReport {
     if ("$($r.state)" -ne 'Running') { return 'Done' }
     # A row started after first boot finished is a new deploy of this PC: not this result.
     $started = if ($r.PSObject.Properties['started']) { ConvertFrom-IsoTime $r.started }
-    if ($started -and $started.ToUniversalTime() -gt $finished.ToUniversalTime()) { return 'Done' }
+    $expected = ConvertFrom-IsoTime $deploy.started
+    if ($expected -and $started) {
+        if ($started.ToUniversalTime() -ne $expected.ToUniversalTime()) { return 'Done' }
+    } elseif ($started -and $started.ToUniversalTime() -gt $finished.ToUniversalTime()) { return 'Done' }
 
     $checks = @(@(if ($data.PSObject.Properties['checks']) { $data.checks }) | Where-Object { $_ })
     $summary = Get-PostDeployCheckSummary -Results $checks
@@ -1162,7 +1182,7 @@ function Publish-AgentInstaller {
 
 #endregion
 
-Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Install-AgentFiles, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
+Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Install-AgentFiles, Restore-AgentFiles, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
     Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Sync-AgentFirstBootReport, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Resolve-AgentJobAccount, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature,
     New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Test-AgentCopyTimeout, Get-AgentCheckInIndex, Find-AgentCheckIn, ConvertTo-ComputerOU, Get-AgentComputerOU, Test-AgentInstallCheckIn, Get-LocalAgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, ConvertTo-ShortOsName, Get-AgentRowView,

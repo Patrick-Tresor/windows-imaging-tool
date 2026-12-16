@@ -679,11 +679,11 @@ function Save-LocalDeployResult {
     param($Deploy, [AllowEmptyCollection()][object[]]$Checks, [hashtable]$Fields = @{}, [string]$Path = (Get-LocalDeployResultPath))
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path))
     $data = Read-LocalDeployResult -Path $Path
-    # Preserve fields written earlier in the same run. Discard pending uploads and the old
-    # destination only when a different deployment replaces the existing record.
+    # Keep staged fields on the first save. Never inherit a destination or a pending
+    # upload from a previous run, including a legacy result with no start time.
     if (-not $data -or ($Deploy -and $data.deploy -and
-        ($Deploy.computerName -ne $data.deploy.computerName -or
-        (ConvertFrom-IsoTime $Deploy.started) -ne (ConvertFrom-IsoTime $data.deploy.started)))) {
+        ($Deploy.computerName -ne $data.deploy.computerName -or -not (ConvertFrom-IsoTime $Deploy.started) -or
+        -not (ConvertFrom-IsoTime $data.deploy.started) -or -not (Test-StatusGeneration $data.deploy $Deploy)))) {
         $data = [pscustomobject]@{}
     }
     $set = { param($n, $v) $data | Add-Member -NotePropertyName $n -NotePropertyValue $v -Force }
@@ -749,7 +749,12 @@ function Publish-AppRetryResults {
           [string]$DataPath = (Get-LocalDeployResultPath), [string]$ResultPath = "$env:WINDIR\Temp\DeployResult.txt", [scriptblock]$Log = { param($m) })
     try {
         $have = Read-LocalDeployResult -Path $DataPath
-    if (-not ($have -and $have.PSObject.Properties['deploy'] -and $have.deploy) -and $Plan.PSObject.Properties['deploy'] -and $Plan.deploy) {
+        if ($have.deploy -and $Plan.deploy -and
+            ($have.deploy.computerName -ne $Plan.deploy.computerName -or -not (Test-StatusGeneration $have.deploy $Plan.deploy))) {
+            & $Log 'The app retry belongs to a previous deployment. Results ignored.'
+            return
+        }
+        if (-not $have.deploy -and $Plan.deploy) {
             Save-LocalDeployResult -Deploy $Plan.deploy -Checks @(if ($Plan.PSObject.Properties['checks']) { @($Plan.checks) }) -Path $DataPath
         }
         $verdict = Update-LocalDeployResult -Results @(ConvertTo-AppChecks -Results $Results -By $By) -AppResults $Results -DataPath $DataPath -ResultPath $ResultPath
