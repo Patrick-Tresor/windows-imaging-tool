@@ -146,10 +146,80 @@ function Get-ImageInstalledKBs {
     })
 }
 
+# Which cumulative update a Windows build holds ('26300.10253' -> KB5143899, 2026-12), looked up once in the Microsoft
+# Update Catalog (Find-CumulativeUpdateForBuild) and kept in %LOCALAPPDATA%\ImagingConsole\UpdateBuilds.json: a build
+# never changes its update. A build the catalog did not answer for is retried at the next console start.
+$script:BuildUpdateCachePath = ''
+$script:BuildUpdates = $null
+$script:BuildUpdateMissing = @{}
+
+function Get-BuildKey([string]$Version) {
+    # '10.0.26300.10253' or '26300.10253' -> '26300.10253'; '' without a revision.
+    if ($Version -match '^(?:\d+\.\d+\.)?(\d+\.\d+)$') { $Matches[1] } else { '' }
+}
+
+function Get-BuildUpdateCache {
+    if ($null -ne $script:BuildUpdates) { return $script:BuildUpdates }
+    if (-not $script:BuildUpdateCachePath) {
+        $script:BuildUpdateCachePath = [IO.Path]::Combine("$env:LOCALAPPDATA", 'ImagingConsole', 'UpdateBuilds.json')
+    }
+    $script:BuildUpdates = @{}
+    try {
+        if ([IO.File]::Exists($script:BuildUpdateCachePath)) {
+            $data = [IO.File]::ReadAllText($script:BuildUpdateCachePath) | ConvertFrom-Json
+            foreach ($p in @($data.PSObject.Properties)) { if ($p.Value.kb) { $script:BuildUpdates[$p.Name] = $p.Value } }
+        }
+    } catch { }
+    $script:BuildUpdates
+}
+
+function Get-BuildUpdate {
+    # The cumulative update of a build from the cache ({ kb, month, preview }), or $null.
+    param([string]$Build)
+    $key = Get-BuildKey $Build
+    if (-not $key) { return $null }
+    (Get-BuildUpdateCache)[$key]
+}
+
+function Set-BuildUpdateResult {
+    # The Images tab's catalog lookup for one build: -Update from Find-CumulativeUpdateForBuild is saved; none (not in
+    # the catalog, or -Problem: it could not be reached) is remembered until the console closes, so it is not asked again.
+    param([Parameter(Mandatory)][string]$Build, $Update, [string]$Problem)
+    $key = Get-BuildKey $Build
+    if (-not $key) { return }
+    if ($Update -and $Update.Kb) {
+        $cache = Get-BuildUpdateCache
+        $cache[$key] = [pscustomobject]@{ kb = "$($Update.Kb)"; month = "$($Update.Month)"; preview = [bool]$Update.Preview }
+        try {
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($script:BuildUpdateCachePath))
+            $out = [ordered]@{}
+            foreach ($k in @($cache.Keys | Sort-Object)) { $out[$k] = $cache[$k] }
+            Save-JsonFile -Path $script:BuildUpdateCachePath -InputObject ([pscustomobject]$out) -Depth 3
+        } catch { }
+        $script:BuildUpdateMissing.Remove($key)
+    } else {
+        $script:BuildUpdateMissing[$key] = if ($Problem) { 'the Microsoft Update Catalog could not be reached to tell which cumulative update it has' }
+                                           else { 'no cumulative update with this build in the Microsoft Update Catalog' }
+    }
+}
+
+function Format-BuildUpdate {
+    # { kb, month, preview } -> 'December 2026 update (KB5143899)'.
+    # -Cumulative: 'December 2026 cumulative update (KB5143899)', for a sentence.
+    param([Parameter(Mandatory)]$Update, [switch]$Cumulative)
+    $when = [datetime]::MinValue
+    $month = if ([datetime]::TryParseExact("$($Update.month)", 'yyyy-MM', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$when)) {
+        $when.ToString('MMMM yyyy', [Globalization.CultureInfo]::InvariantCulture) + ' '
+    } else { '' }
+    "$month$(if ($Update.preview) { 'preview ' })$(if ($Cumulative) { 'cumulative ' })update ($($Update.kb))"
+}
+
 function Get-ImageUpdateSummary {
     # Use the oldest of the latest matching cumulative installs across all current editions.
     # Do not let a later .NET, SSU or single-edition job reset the age of the whole image.
-    param($File, [object[]]$Versions, [datetime]$Now, [int[]]$Indexes)
+    # -Builds: each edition's version. When no update job recorded a cumulative update (a fresh capture), the build
+    # tells which one the image holds (Get-BuildUpdate); LookupBuild asks the Images tab to look it up first.
+    param($File, [object[]]$Versions, [datetime]$Now, [int[]]$Indexes, [string[]]$Builds = @())
     $history = @(Get-ImageServicingHistory -ImagePath $File.FullName)
     $byIndex = @{}
     foreach ($job in $history) {
@@ -182,6 +252,15 @@ function Get-ImageUpdateSummary {
             $attempt = "$($recent.date) - no Windows cumulative update installed"
         }
     }
+    $build = ''; $cu = $null; $lookup = ''; $missing = ''
+    $keys = @($Builds | ForEach-Object { Get-BuildKey $_ } | Select-Object -Unique)
+    if ($keys.Count -eq 1 -and $keys[0] -and $Builds.Count -eq $Indexes.Count) { $build = $keys[0] }
+    if (-not $last -and $build) {
+        $cu = Get-BuildUpdate -Build $build
+        if (-not $cu) {
+            if ($script:BuildUpdateMissing.ContainsKey($build)) { $missing = $script:BuildUpdateMissing[$build] } else { $lookup = $build }
+        }
+    }
     $captured = $File.LastWriteTime
     if ($last) {
         $label = "$($last.date)"
@@ -203,24 +282,29 @@ function Get-ImageUpdateSummary {
             }
         }
         $label = if ($captured -eq [datetime]::MinValue) { 'Capture date unknown' } else { "Captured $($captured.ToString('yyyy-MM-dd'))" }
+        if ($cu) { $kbs = @("$($cu.kb)") }
     }
     $fresh = Get-ImageFreshness -LastUpdated "$($last.date)" -Captured $captured -Now $Now
     $detail = @(
         if ($fresh.Detail) { $fresh.Detail }
         "File saved $($File.LastWriteTime.ToString('yyyy-MM-dd HH:mm'))."
         if ($last) { "Installed $($kbs -join ', ') on every edition." }
+        elseif ($cu) { "Build $build has the $(Format-BuildUpdate $cu -Cumulative)." }
         elseif ($byIndex.Count) { 'The same Windows cumulative update is not recorded for every edition.' }
+        elseif ($lookup) { "Build ${build}: looking up its cumulative update in the Microsoft Update Catalog." }
+        elseif ($missing) { "Build ${build}: $missing." }
         else { 'Windows cumulative update coverage could not be verified.' }
         if ($attempt) { "Last attempt $attempt." }
     )
     $withKBs = if ($kbs) { "$label ($($kbs -join ', '))" } else { $label }
     [pscustomobject]@{
         UpdatedDateText = (@($label, $fresh.Text) | Where-Object { $_ }) -join ', '
-        InstalledKBs = $kbs -join ', '
+        InstalledKBs = $(if ($cu) { Format-BuildUpdate $cu } else { $kbs -join ', ' })
         Updated = (@($withKBs, $fresh.Text) | Where-Object { $_ }) -join ', '
         Detail = $detail -join ' '
-        Warn = $fresh.Warn -or -not $last
+        Warn = $fresh.Warn -or -not ($last -or $cu)
         LastAttempt = $attempt
+        LookupBuild = $lookup
     }
 }
 
