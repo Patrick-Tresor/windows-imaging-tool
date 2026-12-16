@@ -14,6 +14,14 @@ The date turns orange after 45 days or when the tool cannot confirm matching cov
 When coverage is unknown, the card shows the capture date if known. Installing only .NET,
 a servicing stack or an enablement package leaves the Windows update date unchanged.
 
+An image the tool never updated (a fresh capture) has no update history, so the console tells its monthly
+cumulative update from its Windows build: it looks the build (for example 26300.10253) up once in the Microsoft
+Update Catalog, whose update titles end with the build, and the card then shows, for example,
+**December 2026 update (KB5143899)** (hover for the build). The answer is kept in
+`%LOCALAPPDATA%\ImagingConsole\UpdateBuilds.json`, so the catalog is asked once per build. When the catalog can't
+be reached, or has no update titled with that build (Windows 10 titles have none), the tooltip says so and the
+console asks again the next time it starts.
+
 ## Build the reference and capture it
 
 **Build the reference** in a VM (VMware Workstation, or Hyper-V for a VHDX): install Windows,

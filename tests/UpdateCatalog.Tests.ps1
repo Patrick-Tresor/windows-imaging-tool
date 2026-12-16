@@ -73,6 +73,28 @@ Assert-Throws { Find-LatestCumulativeUpdate -Build '10.0.26100.1' -Request { thr
 Assert-Throws { Find-LatestCumulativeUpdate -Build '10.0.26100.1' -Request { param($u, $b) '<html><body>new layout</body></html>' } } '*could not be read (its layout may have changed)*' 'catalog page not understood: says so, not "no update"'
 Assert-Throws { Find-LatestCumulativeUpdate -Build '10.0.26100.1' -Request { param($Url, $Body) if ($Url -like '*Search*') { $html } else { 'nothing' } }.GetNewClosure() } '*no download link*' 'no link: short message'
 
+# Which cumulative update a build holds: the catalog writes the build at the end of the title (checked live 2026-12-16).
+$bIds = 1..4 | ForEach-Object { [guid]::NewGuid().ToString() }
+$buildHtml = '<table>' + (New-Row $bIds[0] '2026-12 Cumulative Update for Windows 11, version 26H2 for arm64-based Systems (KB5143899) (26300.10253)' '12/9/2026' 1) +
+    (New-Row $bIds[1] '2026-12 Dynamic Cumulative Update for Windows 11, version 26H2 for x64-based Systems (KB5143899) (26300.10253)' '12/9/2026' 2) +
+    (New-Row $bIds[2] '2026-12 Cumulative Update for Windows 11, version 26H2 for x64-based Systems (KB5143899) (26300.10253)' '12/9/2026' 3) +
+    (New-Row $bIds[3] '2026-11 Cumulative Update Preview for Windows 11, version 26H2 for x64-based Systems (KB5132057) (26300.10075)' '11/20/2026' 4) + '</table>'
+$asked = [Collections.Generic.List[string]]::new()
+$fakeBuild = { param($Url, $Body) $asked.Add($Url); $buildHtml }.GetNewClosure()
+$cu = Find-CumulativeUpdateForBuild -Build '10.0.26300.10253' -Request $fakeBuild
+Assert-Equal "$($cu.Kb)|$($cu.Month)|$($cu.Preview)|$($cu.Build)" 'KB5143899|2026-12|False|26300.10253' 'build lookup: x64 regular update for that exact build'
+Assert-Equal ($asked[0] -like '*Search.aspx?q=26300.10253') $true 'build lookup: searches the catalog for the build'
+$pv = Find-CumulativeUpdateForBuild -Build '10.0.26300.10075' -Request $fakeBuild
+Assert-Equal "$($pv.Kb)|$($pv.Month)|$($pv.Preview)" 'KB5132057|2026-11|True' 'build lookup: a preview update is found and marked'
+# 24H2/25H2/26H2 share the revision: a 26H2 build whose rows are titled 25H2 is found under 26200.
+$html25b = $buildHtml -replace '26H2', '25H2' -replace '\(26300\.', '(26200.'
+$asked25 = [Collections.Generic.List[string]]::new()
+$cu25 = Find-CumulativeUpdateForBuild -Build '10.0.26300.10253' -Request { param($Url, $Body) $asked25.Add($Url); if ($Url -like '*q=26200.*') { $html25b } else { '<table></table>' } }.GetNewClosure()
+Assert-Equal "$($cu25.Kb)|$($cu25.Build)|$($asked25.Count)" 'KB5143899|26300.10253|2' 'build lookup: falls back to the same revision of 25H2'
+Assert-Equal (Find-CumulativeUpdateForBuild -Build '10.0.19045.6456' -Request { param($u, $b) '<table></table>' }) $null 'build lookup: a build with no titled update gives nothing'
+Assert-Equal (Find-CumulativeUpdateForBuild -Build '10.0.26300' -Request $fakeBuild) $null 'build lookup: no revision, no lookup'
+Assert-Throws { Find-CumulativeUpdateForBuild -Build '10.0.26300.10253' -Request { throw 'offline' } } '*Could not reach the Microsoft Update Catalog*' 'build lookup: catalog unreachable is said'
+
 # Download into Updates: in apply order, a file already there is not downloaded again.
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('UpdateCatalog-' + [guid]::NewGuid().ToString('N'))
 try {

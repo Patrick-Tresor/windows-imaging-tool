@@ -84,6 +84,50 @@ function Select-LatestCumulativeUpdate {
         Select-Object -First 1
 }
 
+function Select-CumulativeUpdateForBuild {
+    # The x64 cumulative update whose title ends with that build, e.g. "2026-12 Cumulative Update for Windows 11,
+    # version 26H2 for x64-based Systems (KB5143899) (26300.10253)". Previews count: an image can hold one.
+    param([AllowEmptyCollection()][object[]]$Rows, [Parameter(Mandatory)][string]$Build)
+    $pattern = '\(' + [regex]::Escape($Build) + '\)$'
+    @($Rows | Where-Object { $_.Title -match $pattern -and $_.Title -match 'Cumulative Update' -and $_.Title -match 'x64' -and
+        $_.Title -notmatch 'Dynamic|\.NET|Server|arm64' }) | Select-Object -First 1
+}
+
+function Find-CumulativeUpdateForBuild {
+    <#
+    .SYNOPSIS
+        Which monthly cumulative update an image holds, from its build (10.0.26300.10253): Build, Kb, Month ('2026-12'),
+        Preview and Title, or $null when the catalog has no update titled with that build (Windows 10 titles have none).
+    .DESCRIPTION
+        24H2, 25H2 and 26H2 share one update with the same revision (26100.x, 26200.x, 26300.x), so the other two
+        names are tried when the image's own has no row. Throws a short message when the catalog cannot be reached.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Build,
+        [scriptblock]$Request = { param($Url, $Body) Invoke-CatalogRequest -Url $Url }
+    )
+    if ($Build -notmatch '^(?:\d+\.\d+\.)?(\d+)\.(\d+)$') { return $null }
+    $major = [int]$Matches[1]; $revision = $Matches[2]
+    $family = @(26300, 26200, 26100)
+    $majors = if ($major -in $family) { @($major) + @($family | Where-Object { $_ -ne $major }) } else { @($major) }
+    foreach ($m in $majors) {
+        $query = "$m.$revision"
+        try { $html = & $Request "$script:CatalogUrl/Search.aspx?q=$([Uri]::EscapeDataString($query))" $null }
+        catch { throw "Could not reach the Microsoft Update Catalog: $($_.Exception.Message)" }
+        $row = Select-CumulativeUpdateForBuild -Rows @(ConvertFrom-CatalogSearch -Html "$html") -Build $query
+        if ($row) {
+            return [pscustomobject]@{
+                Build   = "$major.$revision"
+                Kb      = $row.Kb
+                Month   = $(if ($row.Title -match '^(\d{4}-\d{2})') { $Matches[1] } else { '' })
+                Preview = [bool]($row.Title -match 'Preview')
+                Title   = $row.Title
+            }
+        }
+    }
+    $null
+}
+
 function ConvertFrom-CatalogDownloadDialog {
     # The file addresses in the catalog's download dialog. A Windows 11 24H2 and later update can have two .msu files
     # (the checkpoint update and the latest one); both are needed, in the same folder.
@@ -439,4 +483,4 @@ function Remove-AppliedUpdateFiles {
 }
 
 Export-ModuleMember -Function Get-WindowsReleaseName, Test-EnablementPackage, Get-UpdatePackageInfo, Get-CheckpointPlan, Select-ManualUpdatePackages, Get-FileSha256, Test-SameFileContent, ConvertFrom-CatalogSearch, Select-LatestCumulativeUpdate, ConvertFrom-CatalogDownloadDialog,
-    Get-UpdateFileOrder, Find-LatestCumulativeUpdate, Save-LatestCumulativeUpdate, Get-SavedCumulativeUpdate, Remove-AppliedUpdateFiles
+    Get-UpdateFileOrder, Find-LatestCumulativeUpdate, Select-CumulativeUpdateForBuild, Find-CumulativeUpdateForBuild, Save-LatestCumulativeUpdate, Get-SavedCumulativeUpdate, Remove-AppliedUpdateFiles

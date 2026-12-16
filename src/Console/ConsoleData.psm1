@@ -99,34 +99,42 @@ function Format-ImageRelease {
     if ($name) { "$($name -replace ' Version ', ' '), build $build" } else { "Windows build $build" }
 }
 
-$script:ReleaseCache = @{}
-function Get-ImageReleaseLabel {
-    # Individual editions can be serviced independently. Only show a single
-    # release for the whole image when all indexes report the same version.
+$script:VersionCache = @{}
+function Get-ImageEditionVersions {
+    # Each edition's version ('10.0.26300.10253'), in edition order; empty when one cannot be read.
     param($File, [object[]]$Editions)
-    if (-not $Editions) { return '' }
+    if (-not $Editions) { return @() }
     # The console refreshes the list whenever the tab opens. Avoid repeating
     # slow DISM detail queries for an unchanged image, especially over SMB.
     $key = "$($File.LastWriteTimeUtc.Ticks)|$($File.Length)|$($Editions.ImageIndex -join ',')"
-    $cached = $script:ReleaseCache[$File.FullName]
-    if ($cached -and $cached.Key -eq $key) { return $cached.Label }
-    $labels = [Collections.Generic.List[string]]::new()
+    $cached = $script:VersionCache[$File.FullName]
+    if ($cached -and $cached.Key -eq $key) { return $cached.Versions }
+    $versions = [Collections.Generic.List[string]]::new()
     foreach ($edition in $Editions) {
         $version = $edition.Version
         if (-not $version) {
             try { $version = (Get-WindowsImage -ImagePath $File.FullName -Index $edition.ImageIndex -ErrorAction Stop).Version }
-            catch { return '' }
+            catch { return @() }
         }
-        $label = Format-ImageRelease -Version "$version"
+        $versions.Add("$version")
+    }
+    $script:VersionCache[$File.FullName] = @{ Key = $key; Versions = $versions.ToArray() }
+    $versions.ToArray()
+}
+
+function Get-ImageReleaseLabel {
+    # Individual editions can be serviced independently. Only show a single
+    # release for the whole image when all indexes report the same version.
+    param([object[]]$Editions, [string[]]$Versions)
+    if (-not $Editions -or -not $Versions -or $Versions.Count -ne $Editions.Count) { return '' }
+    $labels = @(foreach ($version in $Versions) {
+        $label = Format-ImageRelease -Version $version
         if (-not $label) { return '' }
-        $labels.Add($label)
-    }
-    $text = if (@($labels | Select-Object -Unique).Count -eq 1) { $labels[0] } else {
-        $perIndex = for ($i = 0; $i -lt $Editions.Count; $i++) { "$($Editions[$i].ImageIndex): $($labels[$i])" }
-        "Multiple builds ($($perIndex -join '; '))"
-    }
-    $script:ReleaseCache[$File.FullName] = @{ Key = $key; Label = $text }
-    $text
+        $label
+    })
+    if (@($labels | Select-Object -Unique).Count -eq 1) { return $labels[0] }
+    $perIndex = for ($i = 0; $i -lt $Editions.Count; $i++) { "$($Editions[$i].ImageIndex): $($labels[$i])" }
+    "Multiple builds ($($perIndex -join '; '))"
 }
 
 $script:editionCache = @{}
@@ -148,13 +156,14 @@ function Get-ImageList {
         }
         $choices = @($editions | ForEach-Object { "$($_.ImageIndex): $($_.ImageName)" })
         $versions = @(Get-ImageVersions -ImagePath $f.FullName)
-        $summary = Get-ImageUpdateSummary -File $f -Versions $versions -Now $Now -Indexes @($editions | ForEach-Object ImageIndex)
+        $builds = @(if (-not $SkipRelease) { Get-ImageEditionVersions -File $f -Editions $editions })
+        $summary = Get-ImageUpdateSummary -File $f -Versions $versions -Now $Now -Indexes @($editions | ForEach-Object ImageIndex) -Builds $builds
         [pscustomobject]@{
             Name     = $f.Name
             SizeGB   = [Math]::Round($f.Length / 1GB, 2)
             Indexes  = $choices -join '; '
             EditionChoices = $choices
-            Release  = if ($SkipRelease) { '' } else { Get-ImageReleaseLabel -File $f -Editions $editions }
+            Release  = Get-ImageReleaseLabel -Editions $editions -Versions $builds
             Versions = $versions.Count
             Updated  = $summary.Updated
             UpdatedDateText = $summary.UpdatedDateText
@@ -162,6 +171,8 @@ function Get-ImageList {
             UpdatedDetail = $summary.Detail
             UpdatedWarn   = $summary.Warn
             LastAttempt   = $summary.LastAttempt
+            # Its build, when the console still has to look up which cumulative update it holds (Images tab).
+            LookupBuild   = $summary.LookupBuild
             # Another console (or a job here) is changing it: one line on the card, and right-click > Remove lock when
             # that job is gone (Get-ImageLock; a stale lock is taken over by the next job, so it is not shown).
             LockText = $(try { $lock = Get-ImageLock -ImagePath $f.FullName; if ($lock -and -not $lock.Stale) { "Locked: $($lock.Text)" } else { '' } } catch { '' })
@@ -883,7 +894,7 @@ Export-ModuleMember -Function Format-ImageRelease, Test-VirtualMachineModel, Get
     Get-TaskUsage, Get-TaskList, Get-LibraryRows, Save-Task, Remove-LibraryItem,
     Get-ImageVersionRows, Remove-ImageVersions, Get-ImageVersionArguments,
     Get-ImageEditions,
-    Get-UpdateKB, Get-UpdatePackageRows, Get-ImageServicingHistory, Get-ImageInstalledKBs, Add-ImageServicingRecord, Get-ImageUpdateArguments,
+    Get-UpdateKB, Get-UpdatePackageRows, Get-BuildUpdate, Set-BuildUpdateResult, Get-ImageServicingHistory, Get-ImageInstalledKBs, Add-ImageServicingRecord, Get-ImageUpdateArguments,
     Get-ApplicationUsage, Save-Application,
     Get-AnswerFileDeleteCheck, Remove-AnswerFile,
     Get-VMCaptureArguments, Get-CaptureSaveFolderProblem

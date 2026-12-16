@@ -136,6 +136,45 @@ try {
     } $root
     Assert-Equal "$($none[0].EditionChoices.Count)|$($none[0].Indexes)" '0|' 'a failed edition query gives no selectable placeholder'
 
+    # A fresh capture has no update history: its build tells which cumulative update it holds (looked up once in the
+    # catalog by the Images tab, kept in UpdateBuilds.json).
+    $buildCache = Join-Path $root 'UpdateBuilds.json'
+    $byBuild = & (Get-Module ConsoleData) {
+        param($dir, $cachePath)
+        $script:BuildUpdateCachePath = $cachePath; $script:BuildUpdates = $null; $script:BuildUpdateMissing = @{}
+        function Get-WindowsImage {
+            param($ImagePath, $Index)
+            if (-not $Index) { [pscustomobject]@{ ImageIndex = 1; ImageName = 'Pro' }; [pscustomobject]@{ ImageIndex = 2; ImageName = 'Enterprise' } }
+            elseif ($ImagePath -like '*.esd') { [pscustomobject]@{ Version = '10.0.19045.6456' } }
+            else { [pscustomobject]@{ Version = '10.0.26300.10253' } }
+        }
+        Add-Content -LiteralPath (Join-Path $dir 'Images/Win11.wim') -Value 'recaptured'
+        $first = Get-ImageList -ContentRoot $dir -Now (Get-Date)
+        Set-BuildUpdateResult -Build '26300.10253' -Update ([pscustomobject]@{ Kb = 'KB5143899'; Month = '2026-12'; Preview = $false })
+        Set-BuildUpdateResult -Build '19045.6456' -Update $null
+        $second = Get-ImageList -ContentRoot $dir -Now (Get-Date)
+        $script:BuildUpdates = $null   # the next console start reads the file
+        $third = Get-ImageList -ContentRoot $dir -Now (Get-Date)
+        Set-BuildUpdateResult -Build '19045.6456' -Update $null -Problem 'offline'
+        $fourth = Get-ImageList -ContentRoot $dir -Now (Get-Date)
+        # Leave no build answers for the tests below.
+        $script:BuildUpdates = @{}; $script:BuildUpdateMissing = @{}
+        @{ First = $first; Second = $second; Third = $third; Fourth = $fourth }
+    } $root $buildCache
+    $w1 = $byBuild.First | Where-Object Name -eq 'Win11.wim'
+    Assert-Equal "$($w1.LookupBuild)|$($w1.UpdatedWarn)|$($w1.UpdatedDetail -like '*Build 26300.10253: looking up its cumulative update in the Microsoft Update Catalog.*')" '26300.10253|True|True' 'build lookup: a fresh capture asks for its build to be looked up'
+    $w2 = $byBuild.Second | Where-Object Name -eq 'Win11.wim'
+    Assert-Equal "$($w2.LookupBuild)|$($w2.InstalledKBs)|$($w2.UpdatedWarn)" '|December 2026 update (KB5143899)|False' 'build lookup: the card shows the month and KB the image holds'
+    Assert-Equal ($w2.UpdatedDetail -like '*Build 26300.10253 has the December 2026 cumulative update (KB5143899).*') $true 'build lookup: the tooltip says which update the build has'
+    Assert-Equal ($w2.UpdatedDetail -like '*could not be verified*') $false 'build lookup: no "could not be verified" once the build is known'
+    Assert-Equal ($w2.Updated -like 'Captured 20??-??-?? (KB5143899)*') $true 'build lookup: the list column shows the KB'
+    $e2 = $byBuild.Second | Where-Object Name -eq 'Small.esd'
+    Assert-Equal "$($e2.LookupBuild)|$($e2.InstalledKBs)|$($e2.UpdatedDetail -like '*Build 19045.6456: no cumulative update with this build in the Microsoft Update Catalog.*')" '||True' 'build lookup: a build the catalog does not know is said, and not asked again'
+    $w3 = $byBuild.Third | Where-Object Name -eq 'Win11.wim'
+    Assert-Equal "$($w3.InstalledKBs)|$((Get-Content -Raw $buildCache | ConvertFrom-Json).'26300.10253'.month)" 'December 2026 update (KB5143899)|2026-12' 'build lookup: the answer is kept in the file'
+    $e4 = $byBuild.Fourth | Where-Object Name -eq 'Small.esd'
+    Assert-Equal ($e4.UpdatedDetail -like '*could not be reached*') $true 'build lookup: an unreachable catalog is said'
+
     # Logs: name parsing.
     Set-Content (Join-Path $root 'Logs/ABC123_20261022-1530_OK.log') 'done'
     $log = Get-DeploymentLogs -ContentRoot $root | Select-Object -First 1
