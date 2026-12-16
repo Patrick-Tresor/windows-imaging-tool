@@ -116,6 +116,7 @@ function Get-ImageServicingHistory {
     catch { Write-Warning "Cannot read servicing history $path. Updates are unverified."; return @() }
     $history = @($data.history | Where-Object { $_ })
     $file = New-Object IO.FileInfo $ImagePath
+    if ($VerifyContent -and -not $file.Exists) { return @() }
     if (-not $file.Exists -or -not $history) { return $history }
     if ($VerifyContent -and (-not $data.sha256 -or $data.sha256 -ne (Get-FileSha256 -Path $ImagePath))) { return @() }
     if ("$($data.key)") {

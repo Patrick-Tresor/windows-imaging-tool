@@ -74,6 +74,11 @@ $script:agentQuery = {
     $keyId = $script:keyId
     $problems = @(& {
         if (-not $code -or -not $keyId) { return }
+        # An agent can restart before its acknowledgement reaches the share.
+        # After the cooldown the reported code and pending job decide whether to resend.
+        foreach ($serial in @($script:agentUpdatesSent.Keys)) {
+            if ($script:agentUpdateRetryAt[$serial] -le (Get-Date)) { $script:agentUpdatesSent.Remove($serial) }
+        }
         $todo = @(Select-AgentsToUpdate -CheckIns @($CheckIns) -CurrentCode $script:agentCode -Sent $script:agentUpdatesSent | Where-Object { -not (Test-AgentKeyMismatch -Agent $_ -KeyId $keyId) })
         if (-not $todo) { return }
         $key = Get-AgentSigningKey -ContentRoot $script:root

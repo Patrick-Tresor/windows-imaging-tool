@@ -416,7 +416,7 @@ function Get-MediaUpdatePlan {
         $existing = if (Test-Path -LiteralPath $target -PathType Leaf) { Get-Item -LiteralPath $target -Force } else { $null }
         if ($existing -and $existing.Length -eq $i.Length -and
             [Math]::Abs(($existing.LastWriteTimeUtc - [IO.File]::GetLastWriteTimeUtc($i.Source)).TotalSeconds) -le 2 -and
-            (( -not $VerifyChecksum -and $i.Relative -notmatch '\.(wim|esd|swm|efi|sys|cat|inf|ps1|psm1|xml|json)$') -or
+            ((-not $VerifyChecksum -and $i.Relative -notmatch '\.(wim|esd|swm|efi|sys|cat|inf|ps1|psm1|xml|json|exe|dll|msi|msp|cab|cmd|bat|zip)$') -or
                 (Get-FileHash -LiteralPath $target -ErrorAction Stop).Hash -eq (Get-FileHash -LiteralPath $i.Source -ErrorAction Stop).Hash)) {
             $same++; $sameBytes += $i.Length; continue
         }

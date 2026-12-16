@@ -249,7 +249,7 @@ function Invoke-PostDeployCheck {
         else { & $add "Task: $($t.name)" 'Failed' "$($t.status): $($t.message). See C:\Windows\Temp\Task-$($t.name).log" }
     }
 
-    # BitLocker on the Windows drive. Encryption still running counts once a protector is in place.
+    # BitLocker on the Windows drive. Keep checking until encryption is complete and protection is on.
     if ($Plan.bitLocker -and $Plan.bitLocker -ne 'Off') { $results.Add((Get-BitLockerCheck -BitLocker $Facts.BitLocker -Outcome (Get-CheckOutcome $Plan.bitLocker))) }
     , $results.ToArray()
 }

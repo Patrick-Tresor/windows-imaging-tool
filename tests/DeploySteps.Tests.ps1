@@ -313,7 +313,9 @@ try {
         function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; PartitionNumber=$(if ($DriveLetter -eq 'S') {3} else {1}) } }
         Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*Unexpected partition*' 'apply: refuse reversed EFI and Windows'
         function Get-Volume { [pscustomobject]@{ FileSystem='FAT32' } }
-        function Get-Partition { [pscustomobject]@{ DiskNumber=0; PartitionNumber=1 } }
+        function Get-Partition { [pscustomobject]@{ DiskNumber=0; PartitionNumber=1; GptType='ebd0a0a2-b9e5-4433-87c0-68b6b72699c7' } }
+        Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*Unexpected partition*' 'apply: the EFI volume must have the EFI system partition type'
+        function Get-Partition { [pscustomobject]@{ DiskNumber=0; PartitionNumber=1; GptType='c12a7328-f81f-11d2-ba4b-00a0c93ec93b' } }
         Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*separate*' 'apply: separate EFI and OS partitions required'
     }
     $offline = Join-Path $tmp 'offline'
@@ -328,7 +330,8 @@ try {
     Assert-Throws { Assert-AppliedWindows $offline } '*winload.efi*' 'apply: empty boot loader cannot proceed'
     function Assert-AppliedWindows { }
     function Get-Volume { param($DriveLetter) [pscustomobject]@{ FileSystem=$(if ($DriveLetter -eq 'S') {'FAT32'} else {'NTFS'}) } }
-    function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; PartitionNumber=$(if ($DriveLetter -eq 'S') {1} else {3}) } }
+    function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; PartitionNumber=$(if ($DriveLetter -eq 'S') {1} else {3})
+        GptType=$(if ($DriveLetter -eq 'S') {'{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'} else {'{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'}) } }
     Assert-Throws { Install-DeployImage @install } '*exited with code 2*' 'apply: a DISM error stops the deploy'
     [IO.File]::Open($applyPlan.ImagePath, 'Open', 'ReadWrite', 'None').Dispose()
     function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress) $script:native.Add("$FilePath $($ArgumentList -join ' ')") }

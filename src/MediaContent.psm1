@@ -10,7 +10,7 @@ function Get-MediaBuildMode {
     # Interpret the existing CLI switches before the builder opens a password file or touches a disk.
     param([Parameter(Mandatory)][ValidateSet('Usb', 'Wim')][string]$Target, [Parameter(Mandatory)][System.Collections.IDictionary]$Options)
     if ($Target -eq 'Wim') {
-        $usbOnly = @('UsbDiskNumber', 'UsbDiskUniqueId', 'AnswerFiles', 'DriverPacks', 'NoDriverPacks', 'WinPEPasswordFile', 'UpdateOnly', 'ContentFromShare', 'Force', 'VerifyContent')
+        $usbOnly = @('UsbDiskNumber', 'UsbDiskUniqueId', 'UsbDiskFingerprint', 'AnswerFiles', 'DriverPacks', 'NoDriverPacks', 'WinPEPasswordFile', 'UpdateOnly', 'ContentFromShare', 'Force', 'VerifyContent')
         foreach ($name in $usbOnly) {
             if ($Options.Keys -contains $name) { throw "-$name is only for -Target Usb." }
         }
@@ -359,6 +359,38 @@ function Get-NetworkStickProblems {
     }
 }
 
+function Test-MediaBootFile([string]$Path) {
+    # A partial ADK copy can have a valid file name and DOS header. Check that
+    # the PE section table and all nonempty raw sections fit in the file.
+    $reader = $null
+    try {
+        $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Path))
+        $stream = $reader.BaseStream
+        if ($reader.ReadUInt16() -ne 0x5a4d) { return $false }
+        $stream.Position = 60
+        $pe = $reader.ReadUInt32()
+        if ($pe -lt 64 -or $pe + 24 -gt $stream.Length) { return $false }
+        $stream.Position = $pe
+        if ($reader.ReadUInt32() -ne 0x4550) { return $false }
+        $stream.Position = $pe + 6
+        $count = $reader.ReadUInt16()
+        $stream.Position = $pe + 20
+        $sections = $pe + 24 + $reader.ReadUInt16()
+        if ($count -lt 1 -or $count -gt 96 -or $sections + 40 * $count -gt $stream.Length) { return $false }
+        $hasData = $false
+        for ($i = 0; $i -lt $count; $i++) {
+            $stream.Position = $sections + $i * 40 + 16
+            $size = $reader.ReadUInt32()
+            $offset = $reader.ReadUInt32()
+            if (-not $size) { continue }
+            if ($offset -lt $sections + 40 * $count -or [int64]$offset + $size -gt $stream.Length) { return $false }
+            $hasData = $true
+        }
+        $hasData
+    } catch { $false }
+    finally { if ($reader) { $reader.Dispose() } }
+}
+
 function Set-MediaBootFiles {
     <#
     .SYNOPSIS
@@ -372,15 +404,20 @@ function Set-MediaBootFiles {
     #>
     param([Parameter(Mandatory)][string]$MountDir, [Parameter(Mandatory)][string]$MediaDir,
           [ValidateSet('2011', '2023')][string]$Certificate = '2011')
-    if ($Certificate -eq '2011') { return "Boot files signed with Microsoft's 2011 certificate (copype's)" }
+    if ($Certificate -eq '2011') {
+        foreach ($path in [IO.Path]::Combine($MediaDir, 'EFI', 'Boot', 'bootx64.efi'), [IO.Path]::Combine($MediaDir, 'bootmgr.efi')) {
+            if (-not (Test-MediaBootFile $path)) { throw "Missing or incomplete boot file $path. Check the Windows ADK WinPE add-on." }
+        }
+        return "Boot files signed with Microsoft's 2011 certificate (copype's)"
+    }
     $exDir = [IO.Path]::Combine($MountDir, 'Windows', 'Boot', 'EFI_EX')
     $pairs = @(
         @([IO.Path]::Combine($exDir, 'bootmgfw_EX.efi'), [IO.Path]::Combine($MediaDir, 'EFI', 'Boot', 'bootx64.efi')),
         @([IO.Path]::Combine($exDir, 'bootmgr_EX.efi'), [IO.Path]::Combine($MediaDir, 'bootmgr.efi'))
     )
-    $missing = @($pairs | Where-Object { -not [IO.File]::Exists($_[0]) -or [IO.FileInfo]::new($_[0]).Length -eq 0 } | ForEach-Object { [IO.Path]::GetFileName($_[0]) })
+    $missing = @($pairs | Where-Object { -not (Test-MediaBootFile $_[0]) } | ForEach-Object { [IO.Path]::GetFileName($_[0]) })
     if ($missing) {
-        throw "This WinPE has no boot files signed with Microsoft's 2023 certificate ($($missing -join ', ') missing in Windows\Boot\EFI_EX). Install the current Windows ADK WinPE add-on, or build with the 2011 boot files."
+        throw "This WinPE has no boot files signed with Microsoft's 2023 certificate ($($missing -join ', ') missing or incomplete in Windows\Boot\EFI_EX). Install the current Windows ADK WinPE add-on, or build with the 2011 boot files."
     }
     foreach ($p in $pairs) {
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($p[1]))
