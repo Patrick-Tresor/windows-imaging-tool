@@ -10,6 +10,33 @@ function Update-Images {
     $ui.GridImages.ItemsSource = $script:rowsImages
     # A capture, update or rollback running now shows in its image's Status (a captured image not here yet: a row on top).
     Update-ImageRowJobs
+    Start-ImageBuildLookup
+}
+
+function Start-ImageBuildLookup {
+    # Images whose cumulative update is not known yet (a fresh capture has no update history): look their build up in
+    # the Microsoft Update Catalog in the background, then show the list again. A build is asked once (it is kept, or
+    # remembered as not found until the console closes), so this never loops.
+    if ($script:buildLookup) { return }
+    $builds = @($script:rowsImages | ForEach-Object { "$($_.LookupBuild)" } | Where-Object { $_ } | Select-Object -Unique)
+    if (-not $builds) { return }
+    $script:buildLookup = Start-ConsoleCall -Context $builds -TimeoutSeconds 180 -Arguments @((Join-Path $srcDir 'UpdateCatalog.psm1'), $builds) -Work {
+        param($module, $builds)
+        Import-Module $module
+        foreach ($b in $builds) {
+            try { [pscustomobject]@{ Build = $b; Update = (Find-CumulativeUpdateForBuild -Build $b); Problem = '' } }
+            catch { [pscustomobject]@{ Build = $b; Update = $null; Problem = $_.Exception.Message } }
+        }
+    } -Done {
+        param($result, $builds)
+        $script:buildLookup = $null
+        foreach ($b in $builds) {
+            $r = @($result.Output | Where-Object { $_.Build -eq $b }) | Select-Object -First 1
+            $problem = if ($r) { "$($r.Problem)" } elseif ($result.Error) { "$($result.Error)" } else { 'no answer' }
+            Set-BuildUpdateResult -Build $b -Update $(if ($r) { $r.Update }) -Problem $problem
+        }
+        Update-Images
+    }
 }
 
 $ui.BtnCapture.Add_Click({ Invoke-Safely {
