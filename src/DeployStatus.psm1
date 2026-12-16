@@ -19,10 +19,16 @@ function Get-StatusId {
     # (blank, "To Be Filled By O.E.M.", "System Serial Number", "Default string") fall back to the MAC address.
     param([string]$Serial, [string]$MacAddress)
     $s = if ($Serial) { $Serial.Trim() } else { '' }
-    if (-not $s -or $s -match '^(to be filled|system serial|default string|none|0+$)') {
+    if (-not (Test-HardwareSerial $s)) {
         $s = if ($MacAddress) { 'MAC-' + ($MacAddress -replace '[:-]', '') } else { 'PC-' + [guid]::NewGuid().ToString('N').Substring(0, 8) }
     }
-    ($s -replace '[\\/:*?"<>|\s]', '_')
+    $safe = $s -replace '[\\/:*?"<>|\s]', '_'
+    if ($safe -ne $s) {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { $safe += '-' + ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($s.ToUpperInvariant())), 0, 8) -replace '-', '') }
+        finally { $sha.Dispose() }
+    }
+    $safe
 }
 
 function Get-RealSharePath([string]$Path) {
@@ -92,24 +98,39 @@ function Start-DeployStatus {
         [Parameter(Mandatory)]$Identity,     # Get-HardwareIdentity
         [string]$MacAddress,
         [string]$IpAddress,
+        [datetime]$Started = (Get-Date),
         [string[]]$LogPath = @('X:\Windows\Temp\Deploy.log')
     )
     $script:Folder = $Folder
     $script:LogPaths = $LogPath
     $script:Record = New-StatusRecord -Identity $Identity -First ([ordered]@{ id = Get-StatusId -Serial $Identity.Serial -MacAddress $MacAddress }) `
         -Extra ([ordered]@{ macAddress = $MacAddress; ipAddress = $IpAddress; logFile = '' })
+    $script:Record.started = $Started.ToString('o')
     try { New-Item -ItemType Directory -Path $Folder -Force -ErrorAction Stop | Out-Null } catch { Write-StatusWarning $_ }
     Save-DeployStatus
     $script:Record.id
 }
 
+function Test-StatusGeneration($Record, $Deploy) {
+    # Older clients did not supply a generation. Never let such a retry
+    # overwrite a new deployment in progress.
+    if (-not $Deploy) { return $true }
+    $started = ConvertFrom-IsoTime $Record.started
+    $expected = ConvertFrom-IsoTime $Deploy.started
+    if ($expected -and $started) { return $started.ToUniversalTime() -eq $expected.ToUniversalTime() }
+    if ($Record.state -eq 'Running') { return $false }
+    $finished = ConvertFrom-IsoTime $Deploy.finished
+    -not ($started -and $finished -and $started -gt $finished)
+}
+
 function Resume-DeployStatus {
     # Picks up the record WinPE wrote, at first boot. Returns $false when the status folder cannot be reached.
-    param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Id, [string[]]$LogPath = @())
+    param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Id, [string[]]$LogPath = @(), $Deploy)
     $script:Folder = $Folder
     $script:LogPaths = $LogPath
     try {
         $saved = Get-Content -Raw -Path (Join-Path $Folder "$Id.json") -ErrorAction Stop | ConvertFrom-Json
+        if (-not (Test-StatusGeneration $saved $Deploy)) { return $false }
         $script:Record = [ordered]@{}
         foreach ($p in $saved.PSObject.Properties) { $script:Record[$p.Name] = $p.Value }
         $script:Record.warnings = @($saved.warnings | Where-Object { $_ })
@@ -283,6 +304,10 @@ function Get-DeploymentStatus {
         $badPercent = $null -ne $s.percent -and -not [int]::TryParse("$($s.percent)", [ref]$percent)
         $warnings = @($s.warnings | Where-Object { $_ })
         if ($badPercent) { $warnings += 'The status record has an invalid progress value.' }
+        if ($state -eq 'Running' -and (-not $updated -or $updated -gt $Now.AddMinutes(1))) {
+            $updated = $file.LastWriteTimeUtc.ToLocalTime()
+            if ($updated -gt $Now.AddMinutes(1)) { $state = 'Stalled' }
+        }
         if ($state -eq 'Running' -and $updated -and ($Now - $updated).TotalMinutes -ge $StaleMinutes) { $state = 'Stalled' }
         $end = if ($finished) { $finished } elseif ($state -eq 'Running') { $Now } else { $updated }
         $log = [IO.Path]::ChangeExtension($file.FullName, '.log')
@@ -428,6 +453,10 @@ function Import-StickDeployStatus {
             }
             $log = [IO.Path]::ChangeExtension($file, '.log')
             if ($newer) {
+                $targetLog = [IO.Path]::ChangeExtension($target, '.log')
+                if (-not [IO.File]::Exists($log) -and [IO.File]::Exists($targetLog)) {
+                    [IO.File]::Move($targetLog, "$targetLog.previous-$([guid]::NewGuid().ToString('N'))")
+                }
                 [IO.File]::Copy($file, $target, $true)
                 if ([IO.File]::Exists($log)) { [IO.File]::Copy($log, [IO.Path]::ChangeExtension($target, '.log'), $true) }
                 $count++
@@ -565,12 +594,12 @@ function Update-DeployAppResults {
         -Results: { name, ok, status, message } per app. Returns the record, or $null when there is none.
     #>
     param([Parameter(Mandatory)][string]$StatusFolder, [Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Results,
-          [string]$By = 'a retry', [datetime]$Now = (Get-Date))
+          [string]$By = 'a retry', [datetime]$Now = (Get-Date), $Deploy)
     $who = (Get-Culture).TextInfo.ToTitleCase(($By -replace '^(the|a) ', ''))
     $logLines = @($Results | Where-Object { $_ } | ForEach-Object {
         '{0:yyyy-MM-dd HH:mm:ss} [INFO] {1}: {2} {3} ({4}){5}' -f $Now, $who, $_.name, $(if ($_.ok) { 'installed' } else { 'FAILED' }), $_.status, $(if ($_.message) { ": $($_.message)" })
     })
-    Update-DeployCheckResults -StatusFolder $StatusFolder -Id $Id -Results @(ConvertTo-AppChecks -Results $Results -By $By -Now $Now) -By $By -Now $Now `
+    Update-DeployCheckResults -StatusFolder $StatusFolder -Id $Id -Deploy $Deploy -Results @(ConvertTo-AppChecks -Results $Results -By $By -Now $Now) -By $By -Now $Now `
         -FixedApps @($Results | Where-Object { $_ -and $_.ok } | ForEach-Object { "$($_.name)" }) -LogLines $logLines
 }
 
@@ -585,7 +614,7 @@ function Update-DeployCheckResults {
         Returns the record, or $null when there is none.
     #>
     param([Parameter(Mandatory)][string]$StatusFolder, [Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Results,
-          [scriptblock]$CheckWarning, [string[]]$FixedApps = @(), [string[]]$LogLines, [string]$By = 'the agent', [datetime]$Now = (Get-Date))
+          [scriptblock]$CheckWarning, [string[]]$FixedApps = @(), [string[]]$LogLines, [string]$By = 'the agent', [datetime]$Now = (Get-Date), $Deploy)
     $file = ($Id.Trim() -replace '[\\/:*?"<>|\s]', '_')
     $path = [IO.Path]::Combine($StatusFolder, "$file.json")
     # File.Exists hides network and permission errors. Only a genuinely absent row
@@ -595,6 +624,7 @@ function Update-DeployCheckResults {
         if (-not [IO.Directory]::Exists($StatusFolder)) { throw }
         return $null
     }
+    if (-not (Test-StatusGeneration $r $Deploy)) { return $null }
     $checks = Merge-CheckResults -Checks @(if ($r.PSObject.Properties['checks']) { @($r.checks) }) -Results $Results
     $warnings = @(if ($r.PSObject.Properties['warnings']) { @($r.warnings) | Where-Object { $_ } })
     foreach ($n in @($FixedApps | Where-Object { $_ })) { $warnings = @($warnings | Where-Object { "$_" -notlike "$n failed*" }) }
@@ -609,6 +639,12 @@ function Update-DeployCheckResults {
         $LogLines = @($Results | ForEach-Object { '{0:yyyy-MM-dd HH:mm:ss} [INFO] {1}: {2} check {3}: {4}' -f $Now, $who, $_.name, $_.result, $_.detail })
     }
     $set = { param($n, $v) $r | Add-Member -NotePropertyName $n -NotePropertyValue $v -Force }
+    if (-not (Get-Command Get-PostDeployCheckSummary -ErrorAction SilentlyContinue)) {
+        Import-Module (Join-Path $PSScriptRoot 'PostDeployChecks.psm1') -ErrorAction Stop
+    }
+    $summary = Get-PostDeployCheckSummary -Results $checks
+    & $set 'checkResult' $summary.Result
+    & $set 'checkSummary' $summary.Text
     & $set 'checks' @($checks)
     & $set 'warnings' @($warnings)
     & $set 'updated' $Now.ToString('o')
@@ -643,7 +679,13 @@ function Save-LocalDeployResult {
     param($Deploy, [AllowEmptyCollection()][object[]]$Checks, [hashtable]$Fields = @{}, [string]$Path = (Get-LocalDeployResultPath))
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path))
     $data = Read-LocalDeployResult -Path $Path
-    if (-not $data) { $data = [pscustomobject]@{} }
+    # Keep staged fields on the first save. Never inherit a destination or a pending
+    # upload from a previous run, including a legacy result with no start time.
+    if (-not $data -or ($Deploy -and $data.deploy -and
+        ($Deploy.computerName -ne $data.deploy.computerName -or -not (ConvertFrom-IsoTime $Deploy.started) -or
+        -not (ConvertFrom-IsoTime $data.deploy.started) -or -not (Test-StatusGeneration $data.deploy $Deploy)))) {
+        $data = [pscustomobject]@{}
+    }
     $set = { param($n, $v) $data | Add-Member -NotePropertyName $n -NotePropertyValue $v -Force }
     if ($PSBoundParameters.ContainsKey('Deploy')) { & $set 'deploy' $Deploy }
     if ($PSBoundParameters.ContainsKey('Checks')) { & $set 'checks' @($Checks | Where-Object { $_ }) }
@@ -673,6 +715,9 @@ function Update-LocalDeployResult {
         foreach ($a in @(if ($data.PSObject.Properties['appResults']) { @($data.appResults) })) { if ($a -and @($AppResults | Where-Object { $_ -and "$($_.name)" -eq "$($a.name)" }).Count -eq 0) { $runs.Add($a) } }
         foreach ($a in @($AppResults | Where-Object { $_ })) { $runs.Add($a) }
         $fields.appResults = $runs.ToArray()
+        # Keep unacknowledged apps across restarts even when every local check passed.
+        $pending = @($data.pendingAppResults | Where-Object { $_ -and $_.name -notin $AppResults.name })
+        $fields.pendingAppResults = $pending + @($AppResults)
     }
     if ($data) {
         $checks = Merge-CheckResults -Checks @(if ($data.PSObject.Properties['checks']) { @($data.checks) }) -Results $Results
@@ -704,7 +749,12 @@ function Publish-AppRetryResults {
           [string]$DataPath = (Get-LocalDeployResultPath), [string]$ResultPath = "$env:WINDIR\Temp\DeployResult.txt", [scriptblock]$Log = { param($m) })
     try {
         $have = Read-LocalDeployResult -Path $DataPath
-    if (-not ($have -and $have.PSObject.Properties['deploy'] -and $have.deploy) -and $Plan.PSObject.Properties['deploy'] -and $Plan.deploy) {
+        if ($have.deploy -and $Plan.deploy -and
+            ($have.deploy.computerName -ne $Plan.deploy.computerName -or -not (Test-StatusGeneration $have.deploy $Plan.deploy))) {
+            & $Log 'The app retry belongs to a previous deployment. Results ignored.'
+            return
+        }
+        if (-not $have.deploy -and $Plan.deploy) {
             Save-LocalDeployResult -Deploy $Plan.deploy -Checks @(if ($Plan.PSObject.Properties['checks']) { @($Plan.checks) }) -Path $DataPath
         }
         $verdict = Update-LocalDeployResult -Results @(ConvertTo-AppChecks -Results $Results -By $By) -AppResults $Results -DataPath $DataPath -ResultPath $ResultPath
@@ -713,7 +763,11 @@ function Publish-AppRetryResults {
     $status = if ($Plan.PSObject.Properties['status']) { $Plan.status } else { $null }
     if ($status -and $status.folder) {
         try {
-            $row = Update-DeployAppResults -StatusFolder $status.folder -Id "$($status.id)" -Results $Results -By $By
+            $data = Read-LocalDeployResult -Path $DataPath
+            $pending = @($data.pendingAppResults | Where-Object { $_ })
+            if (-not $pending) { $pending = $Results }
+            $row = Update-DeployAppResults -StatusFolder $status.folder -Id "$($status.id)" -Results $pending -By $By -Deploy $Plan.deploy
+            if ($row -and $data) { Save-LocalDeployResult -Path $DataPath -Fields @{ pendingAppResults = @() } }
             & $Log $(if ($row) { "Dashboard updated in $($status.folder)" } else { "No status for this PC in $($status.folder) any more; Dashboard not updated" })
         } catch { & $Log "Could not update the Dashboard: $($_.Exception.Message)" }
     }

@@ -68,7 +68,12 @@ function Get-VmdkDescriptor {
     if ($start -lt 0) { return $null }
     $end = $text.IndexOf([char]0, $start)
     if ($end -lt 0) { $end = $text.Length }
-    $text.Substring($start, $end - $start)
+    $descriptor = $text.Substring($start, $end - $start)
+    if ($descriptor -match '(?im)^encoding\s*=\s*"([^"]+)"') {
+        $encoding = [Text.Encoding]::GetEncoding($Matches[1], [Text.EncoderFallback]::ExceptionFallback, [Text.DecoderFallback]::ExceptionFallback)
+        return $encoding.GetString($buffer, $start, $end - $start)
+    }
+    $descriptor
 }
 
 function Get-VmdkDescriptorPaths {
@@ -178,9 +183,16 @@ function Get-VmdkChainFiles {
             if (-not [IO.File]::Exists($f)) { throw "Missing disk extent: $f." }
             if (-not $files.Contains($f)) { $files.Add($f) }
         }
-        $expected = if ($descriptor -match '(?im)^parentCID\s*=\s*([0-9a-f]{8})' -and $Matches[1] -ne 'ffffffff') { $Matches[1] }
         $parent = Get-VmdkParentPath -Path $disk -Descriptor $descriptor
+        $ids = [regex]::Matches($descriptor, '(?im)^\s*parentCID\s*=\s*([^\r\n]*)')
+        $expected = $null
+        if ($ids.Count) {
+            $id = $ids[0].Groups[1].Value.Trim()
+            if ($ids.Count -ne 1 -or $id -notmatch '^[0-9a-f]{8}$') { throw "Invalid parentCID in $disk." }
+            if ($id -ne 'ffffffff') { $expected = $id }
+        }
         if ($expected -and -not $parent) { throw "Missing parentFileNameHint in $disk." }
+        if ($parent -and -not $expected) { throw "Missing or inconsistent parentCID in $disk." }
         $disk = $parent
     }
     @($files)

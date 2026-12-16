@@ -182,7 +182,7 @@ function Show-CaptureWizard {
         $c = & $getChoice
         $current = $state.CheckPassed -and $state.CheckedDisk -eq $c.DiskFile
         if ($current -and $state.Result -and "$($state.Result.convertedPath)") {
-            $current = Test-ConvertedDiskReusable -ConvertedPath "$($state.Result.convertedPath)" -SourcePath "$($state.Result.readPath)"
+            $current = Test-ConvertedDiskReusable -MetadataOnly -ConvertedPath "$($state.Result.convertedPath)" -SourcePath "$($state.Result.readPath)"
         }
         if (-not $current -and -not ($state.CheckProc -and -not $state.CheckProc.HasExited -and $state.CheckedDisk -eq $c.DiskFile)) { & $startCheck }
         else { & $refreshCheck }

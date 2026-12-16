@@ -121,7 +121,7 @@ try {
     $plan = Get-MediaCopyPlan -ContentRoot $srcFolder -Files 'Images\Win11.wim'
     $defaultUpdate = Get-MediaUpdatePlan -Plan $plan -Destination $dest
     $verified = Get-MediaUpdatePlan -Plan $plan -Destination $dest -VerifyChecksum
-    Assert-Equal $defaultUpdate.Copy.FileCount 0 'the default keeps the quick size/date comparison'
+    Assert-Equal $defaultUpdate.Copy.FileCount 1 'images require matching checksums even in quick mode'
     Assert-Equal $verified.Copy.FileCount 1 'checksum mode detects a changed file with the same size and timestamp'
     Assert-Equal $verified.StagingBytes 3 'a same-size replacement still needs staging room'
     Assert-Equal $verified.InPlaceBytes 0 'a same-size replacement needs no room when it overwrites in place'

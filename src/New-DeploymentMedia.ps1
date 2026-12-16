@@ -48,6 +48,7 @@ param(
     [string]$ProgressFile,           # JSON file the console's Build progress window reads: each step, its percent and time
     [string]$LogPath,                # transcript of the build (the Progress window's What happened button)
     [switch]$Force,                  # skip the USB erase prompt (the console confirms before calling)
+    [string]$UsbDiskFingerprint,
     [string]$UsbDiskUniqueId,         # device ID selected by the console, or read at the start of a command-line build
     [switch]$VerifyContent,          # verify unchanged candidates by checksum on an offline USB update
     [ValidateSet('2011', '2023')][string]$BootCertificate = '2011'   # -Target Usb: who signs the stick's boot manager (Set-MediaBootFiles)
@@ -201,9 +202,10 @@ if ($content) {
 if ($Target -eq 'Usb') {
     # Keep the selected device's identity through the long build, even if Windows reuses the disk number.
     if ($UsbDiskNumber -lt 0) { throw 'Pass -UsbDiskNumber (see Get-Disk).' }
-    $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+    $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint
     $UsbDiskUniqueId = "$($disk.UniqueId)".Trim()
-    if ($UpdateOnly) { $null = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId }
+    $UsbDiskFingerprint = Get-UsbDiskFingerprint $disk
+    if ($UpdateOnly) { $null = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint }
 }
 
 Complete-BuildStep 'check' -Detail $(if ($copyPlan) { '{0} files, {1} to copy' -f $copyPlan.FileCount, (Format-ByteSize $copyPlan.TotalBytes) } else { '' })
@@ -525,7 +527,7 @@ switch ($Target) {
             # slow stick. Nothing here uses them. A failure only costs that speed.
             try { & fsutil.exe 8dot3name set "${Letter}:" 1 2>&1 | Out-Null } catch { Write-Verbose "fsutil 8dot3name: $_" }
         }
-        $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+        $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint
         $update = $null
         $payload = $copyPlan
         $onCopy = {
@@ -543,10 +545,10 @@ switch ($Target) {
         if ($UpdateOnly) {
             # Plan the differential copy before changing the stick.
             Start-BuildStep 'stick'
-            $sticks = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+            $sticks = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint
             $bootLetter = $sticks.Boot.Letter
             $dataLetter = $sticks.Data.Letter
-            Assert-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -Volumes $sticks
+            Assert-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint -Volumes $sticks
             $stickDetail = ''
             if ($copyPlan) {
                 $update = Get-MediaUpdatePlan -Plan $copyPlan -Destination "${dataLetter}:\" -VerifyChecksum:$VerifyContent
@@ -581,20 +583,21 @@ switch ($Target) {
             }
             Write-Host "Erasing and partitioning USB disk $UsbDiskNumber..."
             Start-BuildStep 'stick' -Detail "$($disk.FriendlyName): WINPE (FAT32) and DEPLOY (NTFS)"
-            Reset-UsbDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
-            $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+            Assert-UsbInputPaths -DiskNumber $UsbDiskNumber -Paths @($ContentSource, $WorkDir, $PSScriptRoot)
+            Reset-UsbDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint
+            $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint
             $boot = New-Partition -InputObject $disk -Size 2GB -IsActive -AssignDriveLetter
             Format-Volume -Partition $boot -FileSystem FAT32 -NewFileSystemLabel 'WINPE' -Confirm:$false | Out-Null
             $data = New-Partition -InputObject $disk -UseMaximumSize -AssignDriveLetter
             Format-Volume -Partition $data -FileSystem NTFS -NewFileSystemLabel 'DEPLOY' -Confirm:$false | Out-Null
 
-            $sticks = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+            $sticks = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint
             $bootLetter = $sticks.Boot.Letter
             $dataLetter = $sticks.Data.Letter
             Complete-BuildStep 'stick' -Detail "WINPE on ${bootLetter}:, DEPLOY on ${dataLetter}:"
         }
 
-        $binding = @{ DiskNumber = $UsbDiskNumber; ExpectedUniqueId = $UsbDiskUniqueId; Volumes = $sticks }
+        $binding = @{ DiskNumber = $UsbDiskNumber; ExpectedUniqueId = $UsbDiskUniqueId; ExpectedFingerprint = $UsbDiskFingerprint; Volumes = $sticks }
         Assert-UsbStickVolumes @binding
         $destination = "${dataLetter}:\"
         if (-not $UpdateOnly -or $update) { Disable-ShortNames $dataLetter }

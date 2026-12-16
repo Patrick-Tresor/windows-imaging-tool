@@ -96,7 +96,7 @@ try {
     $statusTarget = Connect-StatusFolder -Root $root -Settings $settings
     if ($statusTarget) {
         $net = Get-PrimaryNetworkAddress
-        $statusId = Start-DeployStatus -Folder $statusTarget.Local -Identity $hw -MacAddress $net.MacAddress -IpAddress $net.IpAddress
+        $statusId = Start-DeployStatus -Started $deployStarted -Folder $statusTarget.Local -Identity $hw -MacAddress $net.MacAddress -IpAddress $net.IpAddress
         Write-DeployLog "Reporting status to $($statusTarget.Local) as $statusId"
     }
     # Every Windows tool this deploy runs is in this WinPE (a boot image built wrong would otherwise stop halfway).
@@ -110,11 +110,17 @@ try {
 
     # A reimage from the console's Computers tab: a job for this PC's serial on the share. Taking it moves it to
     # Reimage\Started, so WinPE starting again on this PC does not reimage it a second time.
-    if ($null -eq (Get-ContentDiskNumber $root)) {
+    $networkBoot = $null -eq (Get-ContentDiskNumber $root)
+    if ($networkBoot) {
         try {
             $uuid = "$((Get-CimInstance Win32_ComputerSystemProduct).UUID)".Trim()
-            $job = Receive-ReimageJob -ContentRoot $root -Serial "$($hw.Serial)" -Uuid $uuid -OnNote { param($m) Write-DeployLog $m -Level WARN }
-        } catch { Write-DeployLog "Could not check the share for a reimage job: $($_.Exception.Message)" -Level WARN }
+            $job = Receive-ReimageJob -ContentRoot $root -Serial "$($hw.Serial)" -Uuid $uuid -OnNote { param($m) throw $m }
+        } catch { throw "Cannot accept a remote reimage request. Nothing was erased. $($_.Exception.Message)" }
+        # A cancelled request and a regular network boot with no request look identical.
+        # Require the wizard unless an operator explicitly invoked the command with -NoPrompt.
+        if (-not $job -and -not $NoPrompt) {
+            $wizardNotice = 'No matching remote request. Confirm this network deployment at the PC.'
+        }
     }
     if ($job) {
         Write-DeployLog ("Reimage requested by {0} at {1}: template {2}, name '{3}', OU '{4}'" -f $job.requestedBy, $job.requestedAt, $job.answerFile, $job.computerName, $job.ou)
@@ -150,9 +156,13 @@ try {
             if (-not $wizardNotice) { $wizardNotice = 'Some passwords are not on this USB stick: type them on the Passwords page.' }
         }
         if ($NoPrompt) { $confirmed = $true }
-        elseif (($answer.Mode -eq 'Unattended' -and -not $needsPasswords) -or $job) {
+        elseif (($answer.Mode -eq 'Unattended' -and -not $networkBoot -and -not $needsPasswords) -or $job) {
             $deployPlan = & $preparePlan $answer
-            if (@($deployPlan.SameLookingDisks).Count) {
+            if ($deployPlan.ConfirmationReason) {
+                $wizardNotice = $deployPlan.ConfirmationReason
+                $waitStep = "Waiting for the operator. $wizardNotice"
+                $deployPlan = $null
+            } elseif (@($deployPlan.SameLookingDisks).Count) {
                 # Disks that can't be told apart: no countdown, the operator picks the disk in the wizard.
                 # A reimage job too: it waits in the wizard, and the Dashboard and Computers tab say
                 # someone has to pick the disk at this PC, instead of the job failing.
@@ -200,6 +210,7 @@ try {
     Set-DeployStatus -Step 'Checking the template' -Percent 6 -Fields @{ answerFile = $answer.Name; image = $answer.ImageFile; computerName = $ComputerName; toolVersion = $toolVersion.Text }
 
     $content = Get-DeployContent -Root $root -Answer $answer -DeployPlan $deployPlan -Hardware $hw -ComputerName $ComputerName
+    $deployPlan.StagingBytes = Get-DeployStagingBytes -Content $content -AppRoot $deployPlan.AppRoot
     $summary = @(Get-DeploySummary -Answer $answer -Plan $deployPlan -ComputerName $ComputerName -Disk $deployPlan.TargetDisk -Applications @($content.Apps | ForEach-Object name))
     foreach ($line in $summary) { Write-DeployLog $line -Level $(if ($line -like 'Warning:*') { 'WARN' } else { 'INFO' }) }
 

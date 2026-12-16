@@ -135,7 +135,7 @@ function Invoke-PostDeployCheck {
         [Parameter(Mandatory)]$Plan,
         [Parameter(Mandatory)]$Facts,
         [object[]]$AppResults = @(),
-        [object[]]$TaskResults = @()
+        [object[]]$TaskResults = @(), [switch]$InitialInstall
     )
     $results = [Collections.Generic.List[object]]::new()
     $add = { param($name, $result, $detail) $results.Add([pscustomobject]@{ name = $name; result = $result; detail = $detail }) }
@@ -202,29 +202,33 @@ function Invoke-PostDeployCheck {
     foreach ($app in @($Plan.applications)) {
         $name = "App: $($app.name)"
         $run = @($AppResults | Where-Object name -eq $app.name) | Select-Object -Last 1
-        if ($run -and -not $run.ok) {
-            # FirstBoot.ps1 reports the app pack's result (install and detection) with a message.
+        $restart = $run -and ($run.rebootNeeded -or $run.exitCode -in 3010, 1641)
+        $rules = if ($run.detection) { $run.detection } else { $app.detection }
+        if ($run -and -not $run.ok -and ($InitialInstall -or -not $rules.rules)) {
             $why = if ($run.PSObject.Properties['message'] -and $run.message) { "$($run.status): $($run.message)" } else { "Installer exit code $($run.exitCode)" }
             & $add $name 'Failed' $why; continue
         }
-        # A restart code alone does not confirm installation. Recheck the rules on
-        # later agent runs too, using the actual MSI product code discovered at install.
-        $restart = $run -and ($run.rebootNeeded -or $run.exitCode -in 3010, 1641)
-        $rules = if ($run.detection) { $run.detection } else { $app.detection }
-        if ($restart -and $rules -and $rules.rules) {
-            # Script rules require the original pack folder. Never resolve them
-            # against an agent's current working directory after staging is gone.
-            if (@($rules.rules | Where-Object type -eq 'script')) {
-                if ($run.detected) { & $add $name 'Passed' 'Detected by the installer check' }
-                else { & $add $name 'Warning' 'Restart requested, detection script requires the original app pack' }
-                continue
+        if ($rules.rules) {
+            # Script paths belong to the original pack. A missing script cannot
+            # defeat an independent match in an any group or prove an all group.
+            $safe = @($rules.rules | Where-Object { $_ -and $_.type -ne 'script' })
+            $unknown = $safe.Count -lt @($rules.rules).Count
+            $matchAny = $rules.match -eq 'any'
+            $found = $false
+            if ($safe) {
+                if (-not (Get-Command Test-AppDetection -ErrorAction SilentlyContinue)) {
+                    Import-Module (Join-Path $PSScriptRoot 'AppPack.psm1') -ErrorAction Stop
+                }
+                $test = Test-AppDetection -Definition ([pscustomobject]@{ detection = @{ match = $rules.match; rules = $safe } })
+                $found = $test.Detected
             }
-            if (-not (Get-Command Test-AppDetection -ErrorAction SilentlyContinue)) {
-                Import-Module (Join-Path $PSScriptRoot 'AppPack.psm1') -ErrorAction Stop
+            if ($found -and ($matchAny -or -not $unknown)) { & $add $name 'Passed' 'Installation detected' }
+            elseif ($unknown -and ($matchAny -or $found -or -not $safe)) {
+                if ($InitialInstall -and $run.detected) { & $add $name 'Passed' 'Detected by the installer check' }
+                else { & $add $name 'Warning' 'Detection script requires the original app pack' }
             }
-            $test = Test-AppDetection -Definition ([pscustomobject]@{ detection = $rules })
-            if ($test.Detected) { & $add $name 'Passed' 'Installation detected' }
-            else { & $add $name 'Warning' "Restart requested, installation not detected yet: $(($test.Details | ForEach-Object Detail) -join '; ')" }
+            elseif ($restart) { & $add $name 'Warning' 'Restart requested, installation not detected yet' }
+            else { & $add $name 'Failed' 'Installation not detected' }
             continue
         }
         $detect = $app.detect
@@ -245,7 +249,7 @@ function Invoke-PostDeployCheck {
         else { & $add "Task: $($t.name)" 'Failed' "$($t.status): $($t.message). See C:\Windows\Temp\Task-$($t.name).log" }
     }
 
-    # BitLocker on the Windows drive. Encryption still running counts once a protector is in place.
+    # BitLocker on the Windows drive. Keep checking until encryption is complete and protection is on.
     if ($Plan.bitLocker -and $Plan.bitLocker -ne 'Off') { $results.Add((Get-BitLockerCheck -BitLocker $Facts.BitLocker -Outcome (Get-CheckOutcome $Plan.bitLocker))) }
     , $results.ToArray()
 }
@@ -257,7 +261,9 @@ function Get-BitLockerCheck {
     $b = $BitLocker
     $r = if (-not $b) { $Outcome, 'BitLocker status unavailable (not supported on this edition, or no access)' }
          elseif ($b.VolumeStatus -eq 'FullyEncrypted' -and $b.ProtectionStatus -eq 'On') { 'Passed', "On ($(@($b.Protectors) -join ', '))" }
-         elseif ($b.VolumeStatus -eq 'EncryptionInProgress' -and @($b.Protectors).Count) { 'Passed', "Encrypting, $($b.EncryptionPercentage) % done ($(@($b.Protectors) -join ', '))" }
+         elseif ($b.VolumeStatus -eq 'EncryptionInProgress') {
+             $Outcome, "Encrypting, $($b.EncryptionPercentage) % done, protection $($b.ProtectionStatus)"
+         }
          elseif ($b.VolumeStatus -eq 'FullyEncrypted') { $Outcome, 'Encrypted but protection is suspended or off' }
          else { $Outcome, "Off ($($b.VolumeStatus))" }
     [pscustomobject]@{ name = 'BitLocker'; result = $r[0]; detail = $r[1] }
@@ -285,8 +291,8 @@ function Get-PostDeployCheckSummary {
 function Start-PostDeployCheck {
     # Reads the PC and runs the checks. Used by FirstBoot.ps1 and the agent (Sync-AgentDeployChecks), which keep the results in the
     # PC's one result file (deploy-result.json, DeployStatus.psm1).
-    param([Parameter(Mandatory)]$Plan, [object[]]$AppResults = @(), [object[]]$TaskResults = @())
-    $results = Invoke-PostDeployCheck -Plan $Plan -Facts (Get-PostDeployFacts) -AppResults $AppResults -TaskResults $TaskResults
+    param([Parameter(Mandatory)]$Plan, [object[]]$AppResults = @(), [object[]]$TaskResults = @(), [switch]$InitialInstall)
+    $results = Invoke-PostDeployCheck -InitialInstall:$InitialInstall -Plan $Plan -Facts (Get-PostDeployFacts) -AppResults $AppResults -TaskResults $TaskResults
     $summary = Get-PostDeployCheckSummary -Results $results
     [pscustomobject]@{ Results = $results; Summary = $summary }
 }

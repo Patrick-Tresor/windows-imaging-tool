@@ -98,6 +98,13 @@ Reset-Fake @{ UniqueId = 'other-stick' }
 Assert-Throws { Reset-UsbDisk -DiskNumber 2 -ExpectedUniqueId $confirmedId } '*USB device at disk 2 changed*' 'a different stick with the same disk number is never erased'
 Assert-Equal $global:FakeCalls.Count 0 'no storage writes are attempted on the replacement disk'
 Assert-Throws { Get-UsbStickVolumes -DiskNumber 2 -ExpectedUniqueId $confirmedId } '*USB device at disk 2 changed*' 'an in-place update also refuses the replacement'
+Reset-Fake @{ UniqueId = '0000' }
+Assert-Throws { Get-UsbTargetDisk -DiskNumber 2 -ExpectedUniqueId '0000' } '*placeholder*' 'a placeholder cannot bind a replacement'
+Reset-Fake @{}
+$stamp = Get-UsbDiskFingerprint (Get-Disk -Number 2)
+Reset-Fake @{ Size = 16GB }
+Assert-Throws { Get-UsbTargetDisk -DiskNumber 2 -ExpectedFingerprint $stamp } '*changed*' 'same device ID and different size is refused'
+Assert-Throws { Get-UsbCopySpace -BootCapacity 2GB -DataCapacity 0 -UpdateOnly } '*DEPLOY*' 'reserve final metadata even for a zero growth update'
 Reset-Fake @{ UniqueId = '' }
 Assert-Throws { Reset-UsbDisk -DiskNumber 2 } '*no device ID*' 'a disk without a verifiable identity is refused'
 Assert-Equal $global:FakeCalls.Count 0 'a disk without an ID gets no writes'
@@ -193,5 +200,11 @@ Assert-Equal ($script -match 'Initialize-Disk') $false 'New-DeploymentMedia leav
 Assert-Equal ($script -match '(?s)if \(\$Target -eq ''Usb''\) \{.*?Get-UsbTargetDisk -DiskNumber \$UsbDiskNumber -ExpectedUniqueId \$UsbDiskUniqueId.*?Complete-BuildStep ''check''') $true 'the disk identity is checked at the start of the build'
 Assert-Equal ($script -match 'Reset-UsbDisk -DiskNumber \$UsbDiskNumber -ExpectedUniqueId \$UsbDiskUniqueId') $true 'the build verifies the same identity when it reaches the erase'
 Assert-Equal ($console -match 'UsbDiskUniqueId.+\$disk\.UniqueId') $true 'the console passes the device ID from the confirmed selection'
+
+# The local folder can sit on a mount point, so resolve the backing volume first.
+function global:Get-Volume { param($FilePath) [pscustomobject]@{ Path = $FilePath } }
+function global:Get-Partition { param($Volume) if ($Volume.Path) { [pscustomobject]@{ DiskNumber = 7 } } }
+Assert-Throws { Assert-UsbInputPaths -DiskNumber 7 -Paths @($repo) } '*build inputs*Nothing was erased*' 'a stick cannot erase the source folder it is building from'
+Assert-UsbInputPaths -DiskNumber 8 -Paths @($repo)
 
 Complete-Tests 'All USB disk tests passed.'

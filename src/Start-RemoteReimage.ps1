@@ -58,7 +58,7 @@ $pcs = @(for ($i = 0; $i -lt $targets.Count; $i++) {
     $t = $targets[$i]
     [pscustomobject]@{
         Id = "pc$i"; Name = "$($t.name)".ToUpperInvariant(); OU = "$($t.ou)"
-        State = 'Pending'; Serial = $null; RequestedAt = $null; RestartAt = $null
+        State = 'Pending'; Serial = $null; RequestId = $null; RequestedAt = $null; RestartAt = $null
         AgentJob = $null; QueuedAt = $null
     }
 })
@@ -83,12 +83,26 @@ try {
     $index = Get-AgentCheckInIndex -CheckIns $checkIns
 
     # One PC at a time up to its restart: each copy of boot.wim is a few hundred MB.
+    $queuedSerials = @{}
     foreach ($p in $pcs) {
         Start-BuildStep $p.Id -Detail 'Reading the PC'
-        $agent = Find-AgentCheckIn -Index $index -ComputerName $p.Name
+        if ($p.Name -match ':' -or $p.Name -match '^\d+(\.\d+){3}$') {
+            $ip = $p.Name -as [ipaddress]
+            $matchesByIp = @($checkIns | Where-Object { $ip -and $_.Online -and ($_.ipAddress -as [ipaddress]) -eq $ip })
+            if ($matchesByIp.Count -ne 1) {
+                Stop-PcStep $p 'Not reimaged: the address must match exactly one active agent.'
+                continue
+            }
+            $agent = $matchesByIp[0]
+            $p.Name = $agent.computerName
+        } else { $agent = Find-AgentCheckIn -Index $index -ComputerName $p.Name }
         if (-not $agent -or -not $agent.agentId) {
             Write-Host "$($p.Name): no agent has checked in from it. Select it and click Reinstall agent on the Computers tab (or run <share>\Agent\Install-Agent.cmd on it as administrator), then reimage it."
             Stop-PcStep $p 'Not reimaged: it has no agent; click Reinstall agent first'; continue
+        }
+        if ($queuedSerials["$($agent.serial)"]) {
+            Stop-PcStep $p 'Skipped duplicate target for this serial.'
+            continue
         }
         if ($agent.AmbiguousName) {
             Stop-PcStep $p 'Not reimaged: multiple active agents report this computer name. Verify their serial numbers.'
@@ -124,13 +138,15 @@ try {
             $queued = (New-ReimageJob -ContentRoot $ContentRoot -Serial $p.Serial -Uuid "$($agent.uuid)" -AnswerFile $AnswerFile `
                 -ComputerName $p.Name -OU "$($p.OU)" -ExpiresHours ([Math]::Max(2, [Math]::Ceiling($TimeoutMinutes / 60) + 1)) -StartAt $startTime)
             $p.RequestedAt = "$($queued.requestedAt)"
-            $p.AgentJob = New-AgentJob -StatusFolder $StatusFolder -PrivateKey $agentKey -CheckIn $agent -BootWim $BootWim -BootWimSha256 $bootHash -DelaySeconds $RestartDelay -StartAt $startTime
+            $p.RequestId = $queued.id
+            $queuedSerials[$p.Serial] = $true
+            $p.AgentJob = New-AgentJob -RequestId $p.RequestId -StatusFolder $StatusFolder -PrivateKey $agentKey -CheckIn $agent -BootWim $BootWim -BootWimSha256 $bootHash -DelaySeconds $RestartDelay -StartAt $startTime
             $p.State = 'AgentQueued'; $p.QueuedAt = Get-Date
             Write-Host "$($p.Name): job given to its agent (last check-in $($agent.LastSeenText), $($agent.ipAddress))"
             Set-BuildStepProgress $p.Id -Percent 40 -Detail 'Waiting for its agent to take the job'
         } catch {
             Write-Host "$($p.Name): could not give the job to its agent: $($_.Exception.Message)"
-            if ($p.Serial) { Remove-ReimageJob -ContentRoot $ContentRoot -Serial $p.Serial; Remove-AgentJob -StatusFolder $StatusFolder -Serial $p.Serial }
+            if ($p.RequestId) { Remove-ReimageJob -ContentRoot $ContentRoot -Serial $p.Serial -RequestId $p.RequestId; Remove-AgentJob -StatusFolder $StatusFolder -Serial $p.Serial -RequestId $p.RequestId }
             Stop-PcStep $p "Not reimaged: could not give the job to its agent"
         }
     }
@@ -175,21 +191,21 @@ try {
                     if ($js -and "$($js.message)" -match 'not signed by the console|another console key') {
                         Write-Host "$($p.Name): its agent does not trust this console's key $keyId (agent put there by another console or content root, or before a key change). Select the PC and click Reinstall agent, then reimage it. Its log: C:\Windows\Temp\ImagingAgent.log."
                     }
-                    Remove-AgentJob -StatusFolder $StatusFolder -Serial $p.Serial
-                    Remove-ReimageJob -ContentRoot $ContentRoot -Serial $p.Serial
-                    Stop-PcStep $p "Not reimaged: $why"
+                    Remove-AgentJob -StatusFolder $StatusFolder -Serial $p.Serial -RequestId $p.RequestId
+                    Remove-ReimageJob -ContentRoot $ContentRoot -Serial $p.Serial -RequestId $p.RequestId
+                    Stop-PcStep $p $(if ($copyExpired) { "Reimage unconfirmed. $why" } else { "Not reimaged: $why" })
                 }
                 continue
             }
-            if (Get-StartedJob -ContentRoot $ContentRoot -Serial $p.Serial -RequestedAt $p.RequestedAt -Cache $startedJobCache) {
+            if (Get-StartedJob -ContentRoot $ContentRoot -Serial $p.Serial -RequestedAt $p.RequestedAt -RequestId $p.RequestId -Cache $startedJobCache) {
                 $p.State = 'Started'
                 Write-Host "$($p.Name): deploy started" -ForegroundColor Green
                 Complete-BuildStep $p.Id -Detail 'Deploy started: follow it on the Dashboard'
-                Remove-AgentJob -StatusFolder $StatusFolder -Serial $p.Serial
+                Remove-AgentJob -StatusFolder $StatusFolder -Serial $p.Serial -RequestId $p.RequestId
             } elseif ((Get-Date) -gt $p.RestartAt.AddMinutes($TimeoutMinutes)) {
-                Remove-ReimageJob -ContentRoot $ContentRoot -Serial $p.Serial
+                Remove-ReimageJob -ContentRoot $ContentRoot -Serial $p.Serial -RequestId $p.RequestId
                 # Its startup task takes WinPE off the disk at the next Windows start.
-                Remove-AgentJob -StatusFolder $StatusFolder -Serial $p.Serial
+                Remove-AgentJob -StatusFolder $StatusFolder -Serial $p.Serial -RequestId $p.RequestId
                 Stop-PcStep $p "WinPE did not start the deploy within $TimeoutMinutes min: check the PC's screen (network, share)"
             } elseif ((Get-Date) -gt $p.RestartAt) {
                 Set-BuildStepProgress $p.Id -Percent 85 -Detail 'Waiting for WinPE to start the deploy'

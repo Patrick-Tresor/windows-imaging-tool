@@ -101,7 +101,8 @@ Assert-Equal (Get-Result (Invoke-PostDeployCheck -Plan $plan -Facts $joined) 'Do
 $enc = $good.PSObject.Copy(); $enc.BitLocker = [pscustomobject]@{ VolumeStatus = 'EncryptionInProgress'; ProtectionStatus = 'Off'; EncryptionPercentage = 40; Protectors = @('Tpm') }
 $req = $plan.PSObject.Copy(); $req.bitLocker = 'Required'
 $r = Invoke-PostDeployCheck -Plan $req -Facts $enc -AppResults $appRuns
-Assert-Equal (($r | Where-Object name -eq 'BitLocker').detail) 'Encrypting, 40 % done (Tpm)' 'encryption in progress with a protector passes'
+Assert-Equal (Get-Result $r 'BitLocker') 'Failed' 'protection off while encrypting does not satisfy required BitLocker'
+Assert-Equal (Get-BitLockerCheck $enc.BitLocker).result 'Warning' 'pending encryption remains eligible for another check'
 $enc.BitLocker = $null
 Assert-Equal (Get-Result (Invoke-PostDeployCheck -Plan $req -Facts $enc -AppResults $appRuns) 'BitLocker') 'Failed' 'required BitLocker with no status fails'
 $wg = [pscustomobject]@{ membership = 'Workgroup'; workgroup = 'LAB'; deviceErrors = 'Off'; applications = @() }
@@ -130,6 +131,16 @@ try {
     Assert-Equal (Get-Result (Invoke-PostDeployCheck @params) 'App: Example') 'Warning' 'restart code without detection is pending'
     New-Item -Path $file -ItemType File -Force | Out-Null
     Assert-Equal (Get-Result (Invoke-PostDeployCheck @params) 'App: Example') 'Passed' 'recheck after restart detects the installed file'
+    $restartPlan.applications[0].detection.match = 'any'
+    $restartPlan.applications[0].detection.rules += [pscustomobject]@{ type='script'; target='unavailable.ps1' }
+    Assert-Equal (Get-Result (Invoke-PostDeployCheck @params) 'App: Example') 'Passed' 'one valid any rule suffices'
+    $restartPlan.applications[0].detection.rules = @($restartPlan.applications[0].detection.rules[0])
+    $params.AppResults = @([pscustomobject]@{ name='Example'; ok=$false; exitCode=1 })
+    Assert-Equal (Get-Result (Invoke-PostDeployCheck @params) 'App: Example') 'Passed' 'recheck recognizes manual repair'
+    Assert-Equal (Get-Result (Invoke-PostDeployCheck @params -InitialInstall) 'App: Example') 'Failed' 'initial installer failure stays visible'
+    Remove-Item -LiteralPath $file
+    $params.AppResults = @([pscustomobject]@{ name='Example'; ok=$true; exitCode=0 })
+    Assert-Equal (Get-Result (Invoke-PostDeployCheck @params) 'App: Example') 'Failed' 'later verification detects a missing app'
     $folder = Join-Path $root 'Status'
     $hw = [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5440'; Serial = 'ABC123' }
     $null = Start-DeployStatus -Folder $folder -Identity $hw -LogPath @()

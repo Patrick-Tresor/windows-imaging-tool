@@ -183,16 +183,19 @@ function Stop-ComputerReimage {
     if (-not $rows) { return }
     $share = Get-ConfiguredShare
     if (-not $share) { return }
-    $n = 0
+    $problems = @()
     $index = Get-ReimageJobIndex -ContentRoot $share -Cache $script:reimageFileCache
     foreach ($r in $rows) {
         $job = Find-ReimageJobByName -ContentRoot $share -ComputerName $r.Name -Index $index
-        if ($job) {
-            Remove-ReimageJob -ContentRoot $share -Serial $job.serial; $n++
+        if (-not $job) { continue }
+        try {
+            Remove-ReimageJob -ContentRoot $share -Serial $job.serial -RequestId $job.id -RequestedAt $job.requestedAt
             $statusFolder = Get-DashboardFolder
-            if ($statusFolder) { try { Remove-AgentJob -StatusFolder $statusFolder -Serial $job.serial } catch { } }
-        }
+            if (-not $statusFolder) { throw 'The agent status folder is unavailable.' }
+            Remove-AgentJob -StatusFolder $statusFolder -Serial $job.serial -RequestId $job.id
+        } catch { $problems += "$($r.Name) may still restart. Check the PC. $($_.Exception.Message)" }
     }
+    if ($problems) { Show-Error ($problems -join [Environment]::NewLine) }
     Show-ComputerRows
 }
 

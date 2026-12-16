@@ -55,11 +55,22 @@ function New-ConversionPath {
     $path
 }
 
+function Get-ConversionDigest {
+    param([string]$SourcePath, [string]$ConvertedPath)
+    $files = @(Get-DiskSourceFiles -Path $SourcePath) + @($ConvertedPath)
+    $hashes = foreach ($file in $files) {
+        $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash
+        if (-not $hash) { throw "Cannot verify $file." }
+        $hash
+    }
+    'sha256|' + ($hashes -join '|')
+}
+
 function Save-ConvertedDiskSource {
     param([Parameter(Mandatory)][string]$ConvertedPath, [Parameter(Mandatory)][string]$SourcePath)
     $stamp = Get-ConversionStamp $ConvertedPath
     if (-not $stamp) { throw 'The converted disk is missing, empty or invalid.' }
-    $note = (Get-DiskSourceSignature -Path $SourcePath) + [char]10 + $stamp
+    $note = (Get-DiskSourceSignature -Path $SourcePath) + [char]10 + (Get-ConversionDigest $SourcePath $ConvertedPath) + [char]10 + $stamp
     [IO.File]::WriteAllText("$ConvertedPath.source", $note, (New-Object Text.UTF8Encoding($false)))
 }
 
@@ -71,12 +82,16 @@ function Test-ConversionPath([string]$Path) {
 }
 
 function Test-ConvertedDiskReusable {
-    param([Parameter(Mandatory)][string]$ConvertedPath, [Parameter(Mandatory)][string]$SourcePath)
+    param([Parameter(Mandatory)][string]$ConvertedPath, [Parameter(Mandatory)][string]$SourcePath, [switch]$MetadataOnly)
     try {
         if (-not (Test-ConversionPath $ConvertedPath) -or -not [IO.File]::Exists("$ConvertedPath.source")) { return $false }
         $stamp = Get-ConversionStamp $ConvertedPath
         if (-not $stamp -or [IO.Path]::GetFullPath($ConvertedPath) -in (Get-DiskSourceFiles $SourcePath)) { return $false }
-        [IO.File]::ReadAllText("$ConvertedPath.source") -ceq ((Get-DiskSourceSignature $SourcePath) + [char]10 + $stamp)
+        $note = [IO.File]::ReadAllLines("$ConvertedPath.source")
+        if ($note.Count -lt 4 -or $note[-1] -cne $stamp -or $note[-2] -notlike 'sha256|*') { return $false }
+        if (($note[0..($note.Count - 3)] -join [char]10) -cne (Get-DiskSourceSignature $SourcePath)) { return $false }
+        # The UI only invalidates stale previews. The capture worker verifies all bytes before reuse.
+        $MetadataOnly -or $note[-2] -ceq (Get-ConversionDigest $SourcePath $ConvertedPath)
     } catch { $false }
 }
 

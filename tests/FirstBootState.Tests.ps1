@@ -215,6 +215,35 @@ if ($env:CI -or $env:IMAGING_E2E) {
   } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 } else { Write-Host 'SKIP running the retry: it writes to C:\Windows\Temp (set IMAGING_E2E=1).' -ForegroundColor Yellow }
 
+# Exercise first boot's checkpoint logic without invoking encryption cmdlets.
+& {
+    $block = [scriptblock]::Create($fb).Ast.Find({
+        param($node)
+        $node -is [Management.Automation.Language.IfStatementAst] -and
+            $node.Extent.Text.StartsWith('if ($plan.bitlocker -and -not $giveUp')
+    }, $true)
+    $step = [scriptblock]::Create($block.Extent.Text)
+    $progress = New-FirstBootProgress
+    $plan = @{ bitlocker = @{ enabled = $true } }
+    $giveUp = $false
+    $trial = @{ calls = 0; partial = $false }
+    function Write-Log { }
+    function Save-Progress { }
+    function Start-Sleep { }
+    function Enable-DeployBitLocker {
+        $trial.calls++
+        $script:protectorChangeStarted = $trial.partial
+        if ($trial.calls -eq 1) { throw 'simulated failure' }
+    }
+    & $step
+    Assert-Equal "$($trial.calls)|$(Get-FirstBootStepState $progress 'bitlocker')" '2|Done' 'BitLocker: retry one transient read failure and checkpoint only success'
+    $progress = New-FirstBootProgress
+    $trial.calls = 0; $trial.partial = $true
+    & $step
+    Assert-Equal $trial.calls 1 'BitLocker: never repeat an interrupted protector change immediately'
+    Assert-Equal ((Get-FirstBootStepState $progress 'bitlocker') -eq 'Done') $false 'BitLocker: a failed change is not marked complete'
+}
+
 # BitLocker recovery key file name (2026-12-15 list, item 9): an empty serial threw after the recovery protector was added.
 Assert-Equal (Get-RecoveryKeyFileName -ComputerName 'PC01' -Serial ' 5CD123 ') 'PC01_5CD123.txt' 'computer and serial'
 Assert-Equal (Get-RecoveryKeyFileName -ComputerName 'PC01' -Serial '') 'PC01.txt' 'no serial: the computer name alone'

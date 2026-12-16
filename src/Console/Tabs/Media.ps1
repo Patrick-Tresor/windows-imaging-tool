@@ -76,7 +76,7 @@ function Update-MediaKind {
 
 function Get-SelectedDeployStickRoot($Disk) {
     if (-not $Disk -or -not $Disk.Ours -or -not $Disk.DeployRoot) { return '' }
-    $target = Get-UsbTargetDisk -DiskNumber $Disk.Number -ExpectedUniqueId $Disk.UniqueId
+    $target = Get-UsbTargetDisk -DiskNumber $Disk.Number -ExpectedUniqueId $Disk.UniqueId -ExpectedFingerprint $Disk.Fingerprint
     $deploy = @(Get-Partition -Disk $target -ErrorAction Stop | Get-Volume -ErrorAction SilentlyContinue |
         Where-Object { $_.FileSystemLabel -eq 'DEPLOY' -and "$($_.DriveLetter):\" -eq $Disk.DeployRoot })
     if ($deploy.Count -eq 1 -and $Disk.DeployRoot -in @(Get-DeployStickRoots)) { $Disk.DeployRoot }
@@ -102,6 +102,7 @@ function Start-UsbDiskRefresh {
                 [pscustomobject]@{
                     Number = $disk.Number
                     UniqueId = "$($disk.UniqueId)".Trim()
+                    Fingerprint = Get-UsbDiskFingerprint $disk
                     Ours = Test-ToolStickLabels @($volumes | ForEach-Object FileSystemLabel)
                     DeployRoot = if ($deploy) { "$($deploy.DriveLetter):\" } else { '' }
                     Label = "$($disk.Number): $($disk.FriendlyName) ($(Format-ByteSize $disk.Size))"
@@ -124,11 +125,11 @@ function Start-UsbDiskRefresh {
 function Show-UsbDisks([object[]]$disks) {
     $was = $ui.CmbUsb.SelectedItem
     $disks = @($disks | Where-Object { $_ })
-    $signature = ($disks | Sort-Object UniqueId | ForEach-Object { "$($_.UniqueId)|$($_.Number)|$($_.Ours)|$($_.DeployRoot)|$($_.Label)" }) -join ';'
+    $signature = ($disks | Sort-Object UniqueId | ForEach-Object { "$($_.Fingerprint)|$($_.Number)|$($_.Ours)|$($_.DeployRoot)|$($_.Label)" }) -join ';'
     if ($signature -ne $script:usbSignature) {
         $script:usbSignature = $signature
         $ui.CmbUsb.ItemsSource = $disks
-        $selected = @(if ($was) { $disks | Where-Object UniqueId -eq $was.UniqueId })[0]
+        $selected = @(if ($was) { $disks | Where-Object Fingerprint -eq $was.Fingerprint })[0]
         if ($selected) { $ui.CmbUsb.SelectedItem = $selected }
         elseif (-not $was -and $disks.Count -eq 1 -and -not $script:usbSelectionLost) { $ui.CmbUsb.SelectedIndex = 0 }
         if ($was -and -not $selected) { $script:usbSelectionLost = $true }
@@ -245,7 +246,7 @@ function Start-UsbMediaBuild {
     $buildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (ConvertTo-Arg "$srcDir\New-DeploymentMedia.ps1"), '-SettingsPath', (ConvertTo-Arg $settingsPath))
 
     if (-not $disk) { $ui.TxtUsbMode.Text = 'Select the USB stick to build.'; return }
-    $null = Get-UsbTargetDisk -DiskNumber $disk.Number -ExpectedUniqueId $disk.UniqueId
+    $null = Get-UsbTargetDisk -DiskNumber $disk.Number -ExpectedUniqueId $disk.UniqueId -ExpectedFingerprint $disk.Fingerprint
     if ($ExistingStickRoot -and (Get-SelectedDeployStickRoot $disk) -ne $ExistingStickRoot) {
         Show-Error 'The selected stick changed. Select the intended stick and try again.'
         return
@@ -306,7 +307,7 @@ function Start-UsbMediaBuild {
         $errors = @(Import-StickDashboard $dashFolder)
         if ($errors) { throw ($errors -join [Environment]::NewLine) }
     }
-    $buildArgs += @('-Target', 'Usb', '-UsbDiskNumber', $disk.Number, '-UsbDiskUniqueId', (ConvertTo-Arg $disk.UniqueId), '-Force')
+    $buildArgs += @('-Target', 'Usb', '-UsbDiskNumber', $disk.Number, '-UsbDiskUniqueId', (ConvertTo-Arg $disk.UniqueId), '-UsbDiskFingerprint', $disk.Fingerprint, '-Force')
     if ($disk.Ours) { $buildArgs += '-UpdateOnly' }
     if ($fromShare) { $buildArgs += '-ContentFromShare' }
     if ($ui.ChkBoot2023.IsChecked -eq $true) { $buildArgs += @('-BootCertificate', '2023') }

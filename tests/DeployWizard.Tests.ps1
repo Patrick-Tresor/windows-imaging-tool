@@ -42,7 +42,7 @@ $tb = [pscustomobject]@{ Number = 0; FriendlyName = 'Samsung T9 NVMe'; Size = 1T
 $t = Resolve-TargetDisk -Disks $tb, $sata -External 0
 Assert-Equal "$($t.Disk.Number)|$($t.Reason)" '2|the first internal disk' 'an external NVMe drive is not picked over the internal SATA disk'
 $t = Resolve-TargetDisk -Disks $tb -External 0
-Assert-Equal "$($t.Disk.Number)|$($t.Reason)" '0|the only internal disk, though Windows reports it as external media' 'some internal NVMe report removable: alone, it is still the target'
+Assert-Equal $t.RequiresChoice $true 'external NVMe alone requires explicit selection'
 Assert-Equal ((Get-ExternalDiskNumbers -Drives { @([pscustomobject]@{ Index = 0; MediaType = 'External hard disk media' }, [pscustomobject]@{ Index = 1; MediaType = 'Fixed hard disk media' }, [pscustomobject]@{ Index = 3; MediaType = 'Removable Media' }) }) -join ',') '0,3' 'external and removable media types are found'
 Assert-Equal (@(Get-ExternalDiskNumbers -Drives { throw 'no WMI' }).Count) 0 'no WMI: nothing is treated as external'
 $none = Resolve-TargetDisk -Disks $stick
@@ -50,6 +50,9 @@ Assert-Equal "$($null -eq $none.Disk)" 'True' 'no internal disk gives no target'
 Assert-Equal "$($none.Reason -like '*no internal disk*WinPE sees: 0: SanDisk Ultra (58 GB, USB).*Intel RST/VMD*')" 'True' 'no internal disk says what WinPE sees and points at RST/VMD'
 Assert-Equal ($none.Short.Length -le 110) $true 'no internal disk: the wizard line is short (details go to the log)'
 
+$filtered = @{ DiskBox = @{ Items = [Collections.ArrayList]::new() }; DiskText = @{}; DiskLabel = @{}; EraseDisks = @{} }
+& (Get-Module DeployWizard) { param($w,$a,$b) Set-WizardDiskChoices -Wiz $w -Disks @($a,$b) -External @(0) } $filtered $tb $sata
+Assert-Equal ($filtered.EraseTargets.Number -join ',') '2' 'bulk erase excludes an external NVMe even when the bus is allowed'
 # A storage driver loaded while planning can change an empty disk page into a label or a picker.
 $wiz = @{ DiskBox = @{ Items = [Collections.ArrayList]::new() }; DiskText = @{}; DiskLabel = @{}; EraseDisks = @{} }
 $refresh = { param($w, $target) Set-WizardDiskChoices -Wiz $w -Disks $target.Choices -Requested $target.Disk.Number }

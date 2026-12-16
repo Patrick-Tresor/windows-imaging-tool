@@ -46,6 +46,7 @@ try {
     if (-not $target) { throw "Version $Version of $(Split-Path $ImagePath -Leaf) was not found in $imagesDir\Previous." }
     Write-DeployLog "Rolling $(Split-Path $ImagePath -Leaf) back to version $Version ($($target.Reason), $($target.SizeGB) GB)"
     if (-not (Test-ImageHardLinks -Path $imagesDir)) { Write-DeployLog "$imagesDir can't make hard links, so the rollback copies $($target.SizeGB) GB." -Level WARN }
+    Assert-ImageLock $imageLock
     $old = Restore-ImageVersion -ImagePath $ImagePath -Version $Version
     $rolledBack = $true
     if ($old) { Write-DeployLog "The image that was current is kept as version $($old.Version)" }

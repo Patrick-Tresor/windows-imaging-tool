@@ -97,6 +97,30 @@ try {
         Assert-Equal (Get-ContentDiskNumber 'C:\Images' -Verify) 0 'apply: disk zero is a valid source exclusion'
     }
     function Get-ContentDiskNumber { }
+    & {
+        $disk = [pscustomobject]@{ Number = 0; FriendlyName = 'SSD'; UniqueId = 'abc123'; BusType = 'NVMe'; Size = 256GB }
+        function Get-Disk { $disk }
+        function Get-ExternalDiskNumbers { 0 }
+        function Get-ImageAppliedSize { 20GB }
+        $testAnswer = [pscustomobject]@{ DiskNumber = 0; ImageIndex = 1 }
+        $path = Join-Path $root 'Images\Lab.wim'
+        $testPlan = [pscustomobject]@{ TargetDisk = $disk; ImagePath = $path; ImageKey = (Assert-ImageFile $path 1); ExternalDisks = @(0) }
+        Assert-Throws { Assert-DeployTarget $testAnswer $testPlan $root } '*external media*Nothing was erased*' 'an external NVMe cannot receive Windows automatically'
+        Assert-Throws { Assert-EraseTargets @($disk) $root } '*Nothing was erased*' 'bulk erase excludes an external NVMe'
+        function Get-ExternalDiskNumbers { }
+        Assert-Throws { Assert-DeployTarget $testAnswer $testPlan $root } '*external media*Nothing was erased*' 'losing WMI after confirmation cannot clear the external-disk warning'
+        $testPlan.ExternalDisks = @()
+        function Test-ImageFile { [pscustomobject]@{ Ok = $true; MissingIntegrity = $true } }
+        Assert-Throws { Assert-DeployTarget $testAnswer $testPlan $root } '*no integrity table*Nothing was erased*' 'unattended deployment needs a verifiable image'
+        $disk | Add-Member -NotePropertyName IsReadOnly -NotePropertyValue $true
+        Assert-Throws { Assert-EraseTargets @($disk) $root } '*Nothing was erased*' 'bulk erase cannot clear read-only protection'
+        $packs = Join-Path $root 'payload'
+        $null = New-Item -ItemType Directory -Path (Join-Path $packs 'app'), (Join-Path $packs 'task') -Force
+        [IO.File]::WriteAllBytes((Join-Path $packs 'app\installer.bin'), (New-Object byte[] 4097))
+        [IO.File]::WriteAllBytes((Join-Path $packs 'task\script.bin'), (New-Object byte[] 20))
+        $staged = @{ Apps = @(@{ name = 'app' }); Tasks = @(@{ Phase = 'FIRSTBOOT'; Folder = (Join-Path $packs 'task') }) }
+        Assert-Equal (Get-DeployStagingBytes $staged $packs) 12288 'staged apps and tasks both reserve allocation units before erase'
+    }
     # Only the boot stick is visible when the wizard opens. A storage driver reveals two disks and the image source.
     & {
         $probe = @{ Loaded = $false }
@@ -286,7 +310,12 @@ try {
         function Get-Partition { [pscustomobject]@{ DiskNumber=1; PartitionNumber=1 } }
         Assert-Throws { Assert-DeployLetters -DiskNumber 0 -Drives @('W:\') } '*Drive W:*Nothing was erased*' 'apply: refuse another disk on W before partitioning'
         Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*Cannot verify S:*' 'apply: never write to another disk'
-        function Get-Partition { [pscustomobject]@{ DiskNumber=0; PartitionNumber=1 } }
+        function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; PartitionNumber=$(if ($DriveLetter -eq 'S') {3} else {1}) } }
+        Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*Unexpected partition*' 'apply: refuse reversed EFI and Windows'
+        function Get-Volume { [pscustomobject]@{ FileSystem='FAT32' } }
+        function Get-Partition { [pscustomobject]@{ DiskNumber=0; PartitionNumber=1; GptType='ebd0a0a2-b9e5-4433-87c0-68b6b72699c7' } }
+        Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*Unexpected partition*' 'apply: the EFI volume must have the EFI system partition type'
+        function Get-Partition { [pscustomobject]@{ DiskNumber=0; PartitionNumber=1; GptType='c12a7328-f81f-11d2-ba4b-00a0c93ec93b' } }
         Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*separate*' 'apply: separate EFI and OS partitions required'
     }
     $offline = Join-Path $tmp 'offline'
@@ -300,7 +329,9 @@ try {
     [IO.File]::WriteAllText($part,'')
     Assert-Throws { Assert-AppliedWindows $offline } '*winload.efi*' 'apply: empty boot loader cannot proceed'
     function Assert-AppliedWindows { }
-    function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; PartitionNumber=$(if ($DriveLetter -eq 'S') {1} else {3}) } }
+    function Get-Volume { param($DriveLetter) [pscustomobject]@{ FileSystem=$(if ($DriveLetter -eq 'S') {'FAT32'} else {'NTFS'}) } }
+    function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; PartitionNumber=$(if ($DriveLetter -eq 'S') {1} else {3})
+        GptType=$(if ($DriveLetter -eq 'S') {'{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'} else {'{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'}) } }
     Assert-Throws { Install-DeployImage @install } '*exited with code 2*' 'apply: a DISM error stops the deploy'
     [IO.File]::Open($applyPlan.ImagePath, 'Open', 'ReadWrite', 'None').Dispose()
     function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress) $script:native.Add("$FilePath $($ArgumentList -join ' ')") }

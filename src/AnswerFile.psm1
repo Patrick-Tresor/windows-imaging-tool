@@ -3,6 +3,7 @@
 # Used by Deploy-Image.ps1 in WinPE and by the admin console. PowerShell 5.1 compatible.
 
 $script:Phases = 'POSTIMAGE', 'FIRSTBOOT', 'FIRSTLOGON'
+Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'AppPack.psm1')
 
 function Get-XmlText {
@@ -186,17 +187,9 @@ function Test-AnswerFile {
     }
 }
 
-# Serials some makers leave in the BIOS of boards they did not fill in: many PCs share them, so a reimage job keyed by
-# one could be taken by the wrong PC, and a computer name made from one would be the same on every PC (HP Pavilion
-# laptops answer 'Chassis Serial Number' for Win32_SystemEnclosure).
-$script:GenericSerials = @('', '0', '00000000', '0123456789', '1234567890', 'NONE', 'N/A', 'NA', 'DEFAULT STRING', 'DEFAULT',
-    'TO BE FILLED BY O.E.M.', 'TO BE FILLED BY OEM', 'SYSTEM SERIAL NUMBER', 'SERIAL NUMBER', 'INVALID', 'NOT APPLICABLE',
-    'NOT SPECIFIED', 'CHASSIS SERIAL NUMBER', 'XXXXXXXX')
-
 function Test-UsableSerial {
     param([AllowEmptyString()][AllowNull()][string]$Serial)
-    $s = "$Serial".Trim().ToUpperInvariant()
-    -not ($s -in $script:GenericSerials -or $s -match '^(.)\1+$')
+    Test-HardwareSerial $Serial
 }
 
 function Select-UsableSerial {
@@ -876,11 +869,17 @@ function Get-AnswerFileUsage {
     param(
         [Parameter(Mandatory)][string]$ContentRoot,
         [Parameter(Mandatory)][scriptblock]$Keys,
-        [scriptblock]$Label = { param($Answer, $File) $File.BaseName }
+        [scriptblock]$Label = { param($Answer, $File) $File.BaseName },
+        [switch]$RequireComplete
     )
     $usage = @{}
-    foreach ($f in Get-ChildItem -LiteralPath (Get-TemplateFolder -Root $ContentRoot) -Filter *.xml -File -ErrorAction SilentlyContinue) {
-        try { $a = Read-AnswerFile -Path $f.FullName -SkipValidation } catch { continue }
+    $onError = if ($RequireComplete) { 'Stop' } else { 'SilentlyContinue' }
+    foreach ($f in Get-ChildItem -LiteralPath (Get-TemplateFolder -Root $ContentRoot) -Filter *.xml -File -Force -ErrorAction $onError) {
+        try { $a = Read-AnswerFile -Path $f.FullName -SkipValidation -ErrorAction Stop }
+        catch {
+            if ($RequireComplete) { throw "Could not check template $($f.Name). No versions deleted. $($_.Exception.Message)" }
+            continue
+        }
         $text = & $Label $a $f
         foreach ($k in @(& $Keys $a)) {
             if (-not $usage.ContainsKey($k)) { $usage[$k] = @() }

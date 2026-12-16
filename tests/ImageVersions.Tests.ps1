@@ -93,6 +93,11 @@ try {
     Assert-Equal ($rows | Where-Object Version -eq '20261015-1430').UsedBy 'Default' 'a version row lists answer files pinned to it'
     Assert-Equal ((Get-ImageList -ContentRoot $root | Where-Object Name -eq 'Win11.wim').Versions) 4 'the image list counts earlier versions'
 
+    $lockedTemplate = [IO.File]::Open($answerPath, 'Open', 'Read', 'None')
+    try {
+        Assert-Equal @(Invoke-ImageVersionRetention -ContentRoot $root -ImagePath $wim -Keep 1 -WarningAction SilentlyContinue).Count 0 'a locked template stops the entire retention pass'
+        Assert-Equal @(Get-ImageVersions -ImagePath $wim).Count 4 'no version removed after a partial pin scan'
+    } finally { $lockedTemplate.Dispose() }
     # Deleting and pruning never touch a pinned version.
     Assert-Throws { Remove-ImageVersions -ContentRoot $root -ImageName 'Win11.wim' -Version '20261015-1430' } 'a pinned version cannot be deleted'
     $prune = @(Get-ImageVersionsToPrune -ImagePath $wim -Keep 1 -Pinned @((Get-ImageVersionUsage -ContentRoot $root -ImageName 'Win11.wim').Keys))
@@ -219,6 +224,8 @@ try {
     Assert-Equal "$($held.Operation)|$($held.Pid)|$($held.Stale)" "Update image|$PID|False" 'the lock names the job and its process, and is live while that process runs'
     Assert-Throws { Lock-Image -ImagePath $img -Operation 'Rollback' } 'Win11 is being changed: Update image on *since*Wait for it to finish, then try again. If that job no longer runs, right-click the image and choose Remove lock.' 'a second job on the same image is refused and told who holds it'
     Assert-Throws { Lock-Image -ImagePath (Join-Path $lockDir 'Win11.esd') -Operation 'Capture' } '*being changed*' 'a capture over the same name is refused too'
+    Assert-Equal (Remove-ImageLock -ImagePath $img -Token $first.Token) $false 'manual lock removal cannot evict a live writer'
+    Assert-Throws { Lock-Image -ImagePath $img -Operation 'Long update' -Now (Get-Date).AddHours(26) -ProcessAlive { $false } } '*being changed*' 'an active writer keeps its lock across a stale decision'
     $other = Lock-Image -ImagePath (Join-Path $lockDir 'Win10.wim') -Operation 'Update image'
     Assert-Equal ([IO.File]::Exists((Join-Path $lockDir 'Win10.lock'))) $true 'another image can be changed at the same time'
     Unlock-Image $other
@@ -280,6 +287,8 @@ try {
     $src = Join-Path $logRoot 'job.log'; Set-Content -LiteralPath $src 'log'
     Save-ImageJobLog -LogPath $src -Folder (Join-Path $logRoot 'Logs') -Kind 'SERVICE' -Name 'W11' -Status 'OK' -Now ([datetime]'2026-12-14 09:05')
     Assert-Equal (Test-Path -LiteralPath (Join-Path $logRoot 'Logs/SERVICE-W11_20261214-0905_OK.log')) $true 'job log: copied as <kind>-<name>_<time>_<status>.log'
+    Save-ImageJobLog -LogPath $src -Folder (Join-Path $logRoot 'Logs') -Kind 'SERVICE' -Name 'W11' -Status 'OK' -Now ([datetime]'2026-12-14 09:05')
+    Assert-Equal @(Get-ChildItem (Join-Path $logRoot 'Logs') -Filter '*.log').Count 2 'second attempt in the same minute keeps both logs'
     Save-ImageJobLog -LogPath (Join-Path $logRoot 'missing.log') -Folder (Join-Path $logRoot 'Logs') -Kind 'VERSION' -Name 'W11' -Status 'FAILED'
 } finally { Remove-Item -LiteralPath $logRoot -Recurse -Force -ErrorAction SilentlyContinue }
 foreach ($f in 'Update-OfflineImage.ps1', 'Capture-VMImage.ps1', 'Invoke-ImageVersion.ps1') {

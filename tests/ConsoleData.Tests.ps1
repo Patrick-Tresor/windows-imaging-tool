@@ -312,6 +312,18 @@ try {
     Assert-Equal ((Get-ImageInstalledKBs -ImagePath $keyed) -join ',') 'KB5044284' 'history counts for the file it was written for'
     Set-Content -LiteralPath $keyed -Value 'a different, replaced image'
     Assert-Equal "$(@(Get-ImageServicingHistory -ImagePath $keyed).Count)|$((Get-ImageInstalledKBs -ImagePath $keyed) -join ',')" '0|' 'history written for another file is ignored'
+    # Make the replacement indistinguishable by length, timestamp and even the first 4 KiB.
+    $fixture = New-Object byte[] 8192
+    [IO.File]::WriteAllBytes($keyed, $fixture)
+    $written = [IO.File]::GetLastWriteTimeUtc($keyed)
+    Add-ImageServicingRecord -ImagePath $keyed -Results @($res[0])
+    Assert-Equal @(Get-ImageServicingHistory -ImagePath $keyed -VerifyContent).Count 1 'verified history belongs to these exact bytes'
+    $fixture[-1] = 1
+    [IO.File]::WriteAllBytes($keyed, $fixture)
+    [IO.File]::SetLastWriteTimeUtc($keyed, $written)
+    Assert-Equal @(Get-ImageServicingHistory -ImagePath $keyed -VerifyContent).Count 0 'servicing cannot skip a KB after an equal-metadata image substitution'
+    Set-Content -LiteralPath (Join-Path $root 'Images/Keyed.updates.json') -Value '{broken'
+    Assert-Equal @(Get-ImageServicingHistory -ImagePath $keyed -WarningAction SilentlyContinue).Count 0 'one corrupt history is isolated from other images'
     $kept = @(Get-ImageServicingHistory -ImagePath $wimPath)
     Set-Content -LiteralPath $keyed -Value 'serviced'
     Add-ImageServicingRecord -ImagePath $keyed -Results @($res[0]) -Date ([datetime]'2026-12-14') -History $kept

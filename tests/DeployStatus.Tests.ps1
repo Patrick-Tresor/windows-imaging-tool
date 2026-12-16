@@ -14,7 +14,8 @@ try {
     Assert-Equal (Get-StatusId -Serial ' 5CG1234XYZ ') '5CG1234XYZ' 'serial names the status file'
     Assert-Equal (Get-StatusId -Serial 'To Be Filled By O.E.M.' -MacAddress '00:15:5D:01:02:03') 'MAC-00155D010203' 'placeholder serial falls back to the MAC'
     Assert-Equal (Get-StatusId -Serial '0000' -MacAddress '00-15-5D-01-02-03') 'MAC-00155D010203' 'all-zero serial falls back to the MAC'
-    Assert-Equal (Get-StatusId -Serial 'AB/12 34') 'AB_12_34' 'unsafe file name characters are replaced'
+    Assert-Equal ((Get-StatusId -Serial 'AB/12 34') -ne (Get-StatusId -Serial 'AB_12_34')) $true 'unsafe file name characters cannot merge two PCs'
+    Assert-Equal (Get-StatusId -Serial 'N/A' -MacAddress '00:12:34:56:78:90') 'MAC-001234567890' 'shared placeholder uses the MAC'
 
     # Where status goes
     $t = Resolve-StatusTarget -ContentRoot 'E:\'
@@ -165,6 +166,9 @@ try {
     Assert-Equal (Test-Path (Join-Path $stick 'Status\junk.json')) $true 'unreadable files stay on the stick'
     Assert-Equal "$(Test-Path (Join-Path $logs 'USB1_20261116-1000_OK.log'))|$(Test-Path (Join-Path $stick 'Logs\USB1_20261116-1000_OK.log'))" 'True|True' 'final logs are copied to Deployment Logs and kept on the stick'
     Assert-Equal (Import-StickDeployStatus -StickRoot $stick -Folder $dash -LogFolder $logs) 0 'a second import adds nothing'
+    Set-Content (Join-Path $stick 'Status\USB1.json') (& $rec 'USB1' '2026-11-17T10:00:00Z')
+    Assert-Equal (Import-StickDeployStatus -StickRoot $stick -Folder $dash -LogFolder $logs) 1 'a newer result without its own log is imported'
+    Assert-Equal (Test-Path (Join-Path $dash 'USB1.log')) $false 'the old live log is no longer shown for the new run'
     Assert-Equal (Import-StickDeployStatus -StickRoot $stick -Folder (Join-Path $stick 'Status')) 0 'a dashboard folder on the stick itself is left alone'
     Assert-Equal (Test-Path (Join-Path $stick 'Status\junk.json')) $true 'self import deletes nothing'
 
