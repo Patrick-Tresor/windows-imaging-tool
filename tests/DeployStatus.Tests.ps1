@@ -14,7 +14,8 @@ try {
     Assert-Equal (Get-StatusId -Serial ' 5CG1234XYZ ') '5CG1234XYZ' 'serial names the status file'
     Assert-Equal (Get-StatusId -Serial 'To Be Filled By O.E.M.' -MacAddress '00:15:5D:01:02:03') 'MAC-00155D010203' 'placeholder serial falls back to the MAC'
     Assert-Equal (Get-StatusId -Serial '0000' -MacAddress '00-15-5D-01-02-03') 'MAC-00155D010203' 'all-zero serial falls back to the MAC'
-    Assert-Equal (Get-StatusId -Serial 'AB/12 34') 'AB_12_34' 'unsafe file name characters are replaced'
+    Assert-Equal ((Get-StatusId -Serial 'AB/12 34') -ne (Get-StatusId -Serial 'AB_12_34')) $true 'unsafe file name characters cannot merge two PCs'
+    Assert-Equal (Get-StatusId -Serial 'N/A' -MacAddress '00:12:34:56:78:90') 'MAC-001234567890' 'shared placeholder uses the MAC'
 
     # Where status goes
     $t = Resolve-StatusTarget -ContentRoot 'E:\'

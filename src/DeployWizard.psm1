@@ -449,8 +449,8 @@ function Resolve-TargetDisk {
         @{ Expression = { $b = "$($_.BusType)"; if ($rank.ContainsKey($b)) { $rank[$b] } else { 9 } } }, Number |
         Select-Object -First 1
     if ($Requested -lt 0 -and $first) {
-        $why = if ($first.Number -in $External) { 'the only internal disk, though Windows reports it as external media' } else { 'the first internal disk' }
-        return [pscustomobject]@{ Disk = $first; Choices = $targets; Reason = $why }
+        $why = if ($first.Number -in $External) { 'external or removable media, explicit selection required' } else { 'the first internal disk' }
+        return [pscustomobject]@{ Disk = $first; Choices = $targets; Reason = $why; RequiresChoice = $first.Number -in $External }
     }
     $hit = $targets | Where-Object Number -eq $Requested | Select-Object -First 1
     if ($hit) { return [pscustomobject]@{ Disk = $hit; Choices = $targets; Reason = "disk $Requested, as picked" } }
@@ -484,10 +484,13 @@ function Set-WizardDiskChoices {
     # The initial inventory can be empty until the answer file loads a storage driver.
     # Keep the labels, dropdown and maintenance list in sync with the actual disk objects.
     # -NoDefault: no disk is preselected, so the operator must pick one (disks that look the same, Get-DiskLookalikes).
-    param($Wiz, [object[]]$Disks, [int]$Requested = -1, [switch]$NoDefault)
+    param($Wiz, [object[]]$Disks, [int]$Requested = -1, [switch]$NoDefault, [int[]]$External = @())
     $Wiz.Disks = $Disks
     $Wiz.DiskBox.Items.Clear()
-    $names = @(foreach ($disk in $Disks) { Format-DiskChoice $disk })
+    $names = @(foreach ($disk in $Disks) {
+        $label = Format-DiskChoice $disk
+        if ($disk.Number -in $External) { "External or removable - $label" } else { $label }
+    })
     foreach ($name in $names) { [void]$Wiz.DiskBox.Items.Add($name) }
     if ($names.Count -and $NoDefault) {
         $Wiz.DiskBox.SelectedIndex = -1
@@ -497,14 +500,20 @@ function Set-WizardDiskChoices {
             if ($Disks[$i].Number -eq $Requested) { $Wiz.DiskBox.SelectedIndex = $i; break }
         }
     }
-    $Wiz.OneDisk = $names.Count -eq 1
+    $Wiz.OneDisk = $names.Count -eq 1 -and -not $NoDefault
     $Wiz.DiskText.Text = if ($Wiz.OneDisk) { $names[0] } else { '' }
     $Wiz.DiskLabel.Text = if ($Wiz.OneDisk) { 'Windows is installed on this disk, which is erased' }
+                          elseif ($NoDefault -and $External.Count) { 'Check external media carefully. Pick the disk to erase.' }
                           elseif ($NoDefault) { 'These disks look the same: pick the one to erase and install Windows on' }
                           else { 'Disk to erase and install Windows on' }
     $Wiz.DiskBox.Visible = -not $Wiz.OneDisk
     $Wiz.DiskText.Visible = $Wiz.OneDisk
-    $Wiz.EraseDisks.Text = $names -join [Environment]::NewLine
+    $Wiz.EraseTargets = @($Disks | Where-Object { $_.Number -notin $External -and -not $_.IsOffline -and -not $_.IsReadOnly })
+    $Wiz.EraseDisks.Text = @($Wiz.EraseTargets | ForEach-Object { Format-DiskChoice $_ }) -join [Environment]::NewLine
+    if ($Wiz.EraseConfirm) {
+        $Wiz.EraseConfirm.Checked = $false
+        $Wiz.EraseConfirm.Enabled = $Wiz.EraseTargets.Count -gt 0
+    }
 }
 
 function Get-AppChoices {
@@ -685,10 +694,10 @@ function Show-DeployWizard {
     # Page 5: Erase this PC, instead of deploying. Every internal disk (not the USB stick) is overwritten.
     $w.EraseIntro = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 66))
         Text = 'For a PC that leaves the company (given away, sold or recycled): every sector of these disks is overwritten with zeros, so nothing on them can be recovered. No Windows is installed. An erase report is saved in Logs\Erase on the USB stick or share. An SSD takes minutes, a hard disk can take hours.' }
-    $w.EraseDisks = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 76)); Size = (New-Object Drawing.Size(672, 80)); Font = New-Object Drawing.Font('Segoe UI Semibold', 10) }
-    Set-WizardDiskChoices -Wiz $w -Disks $Disks
+    $w.EraseDisks = New-Object Windows.Forms.TextBox -Property @{ ReadOnly = $true; Multiline = $true; ScrollBars = "Vertical"; Location = (New-Object Drawing.Point(0, 76)); Size = (New-Object Drawing.Size(672, 80)); Font = New-Object Drawing.Font('Segoe UI Semibold', 10) }
     $w.EraseConfirm = New-Object Windows.Forms.CheckBox -Property @{ Location = (New-Object Drawing.Point(0, 170)); Size = (New-Object Drawing.Size(672, 26)); ForeColor = (Get-ThemeColor 'Bad')
         Text = 'Erase every disk listed above. Nothing on them can be recovered.' }
+    Set-WizardDiskChoices -Wiz $w -Disks $Disks -External @(Get-ExternalDiskNumbers)
     $pages[5].Controls.AddRange(@($w.EraseIntro, $w.EraseDisks, $w.EraseConfirm))
     $w.EraseConfirm.add_CheckedChanged({ if ($script:wiz.Page -eq 5) { $script:wiz.Next.Enabled = $script:wiz.EraseConfirm.Checked } })
 
@@ -742,7 +751,9 @@ function Show-DeployWizard {
         if ($w.Plan.PSObject.Properties['TargetDisks']) { $w.Disks = $w.Plan.TargetDisks }
         # Disks that can't be told apart: none preselected, the operator picks.
         $sameLooking = $w.Plan.PSObject.Properties['SameLookingDisks'] -and @($w.Plan.SameLookingDisks).Count
-        Set-WizardDiskChoices -Wiz $w -Disks $w.Disks -Requested $a.DiskNumber -NoDefault:$sameLooking
+        $external = @($w.Plan.ExternalDisks | Where-Object { $null -ne $_ })
+        $sameLooking = $sameLooking -or $a.DiskNumber -in $external
+        Set-WizardDiskChoices -Wiz $w -Disks $w.Disks -Requested $a.DiskNumber -NoDefault:$sameLooking -External $external
         if (-not $w.Disks) { throw 'This PC has no internal disk that Windows can be installed on.' }
         $w.Apps.Items.Clear()
         foreach ($c in Get-AppChoices -Selected $a.Applications -Available $w.Plan.AvailableApps) {
@@ -852,7 +863,7 @@ function Show-DeployWizard {
                 }
                 5 {
                     if (-not $w.EraseConfirm.Checked) { return }
-                    $w.Result = [pscustomobject]@{ Erase = $true; Disks = @($w.Disks) }
+                    $w.Result = [pscustomobject]@{ Erase = $true; Disks = @($w.EraseTargets) }
                     $w.Form.DialogResult = 'OK'
                     return
                 }
@@ -999,8 +1010,8 @@ function Update-DeployWizardLayout {
     if ($w.EraseIntro) {
         foreach ($c in $w.EraseIntro, $w.EraseDisks, $w.EraseConfirm) { $c.Width = $width }
         Set-FittedHeight -Control $w.EraseIntro -MaxLines 5
-        Set-FittedHeight -Control $w.EraseDisks -MinLines 1 -MaxLines 6
         Set-FittedHeight -Control $w.EraseConfirm -MaxLines 2
+        $w.EraseDisks.Height = [Math]::Max(40, $pageHeight - $w.EraseIntro.Height - $w.EraseConfirm.Height - 30)
         [void](Set-StackLayout -Controls @($w.EraseIntro, $w.EraseDisks, $w.EraseConfirm) -Top 0 -Gap 12)
     }
 }

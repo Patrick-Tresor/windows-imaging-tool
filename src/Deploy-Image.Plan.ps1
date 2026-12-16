@@ -69,7 +69,7 @@ function Assert-ImageFile([string]$Path, [int]$Index, [switch]$Full) {
             throw "The image can't be used: $($check.Problem). Nothing was erased. Copy the image again."
         }
         Write-DeployLog "Image check, $([IO.Path]::GetFileName($Path)) index $($Index): $($check.Checked)"
-        $script:ImageChecks[$key] = $true
+        $script:ImageChecks[$key] = -not $check.MissingIntegrity
     }
     $key
 }
@@ -119,6 +119,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
         $script:PeDriversLoaded = $true
         if (Import-WinPEDrivers -Folder (Join-Path $Root 'Drivers\_WinPE')) {
             $exclude = @(Get-ContentDiskNumber $Root; Get-ContentDiskNumber $imagePath)
+            $external = @(Get-ExternalDiskNumbers)
             $target = Resolve-TargetDisk -Disks @(Get-Disk) -Requested $Answer.DiskNumber -Exclude $exclude -External $external
         }
     }
@@ -183,11 +184,19 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
 
     # Extra summary lines, shown before ERASE in the wizard and on the console.
     $bl = $Answer.BitLocker
+    $reason = @(
+        if ($target.Disk.Number -in $external) { 'Windows reports external or removable media. Select the disk explicitly.' }
+        if (-not $script:ImageChecks[$sizeKey]) { 'No image integrity table. Verify the source before confirming.' }
+    ) -join ' '
     $details = @(
+        if (-not $script:ImageChecks[$sizeKey]) { 'Warning: No integrity table. Only image readability can be checked.' }
         "BitLocker:    $(if ($bl.Enabled) { "TPM, XtsAes256, at first boot" } else { 'off' })"
     )
 
     [pscustomobject]@{
+        ConfirmationReason = $reason
+        ExternalDisks = $external
+        StagingBytes = [int64]0
         TargetDisk    = $target.Disk
         TargetDisks   = $target.Choices
         SameLookingDisks = $sameLooking
@@ -205,6 +214,21 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
         NameSource    = "template, $($Answer.NamingMode)"
         Details       = $details
     }
+}
+
+function Get-DeployStagingBytes($Content, $AppRoot) {
+    # Count selected packs after the wizard edits them, before opening DiskPart.
+    $folders = @(
+        foreach ($app in $Content.Apps) { Join-Path $AppRoot $app.name }
+        foreach ($task in $Content.Tasks) { if ($task.Phase -in 'FIRSTBOOT','FIRSTLOGON') { $task.Folder } }
+    )
+    [int64]$bytes = 0
+    foreach ($folder in $folders) {
+        foreach ($file in Get-ChildItem -LiteralPath $folder -Recurse -File -Force -ErrorAction Stop) {
+            $bytes += [int64]([Math]::Ceiling($file.Length / 4096.0) * 4096)
+        }
+    }
+    $bytes
 }
 
 function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
@@ -238,6 +262,13 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
     }
     $lookalikes = @(Get-DiskLookalikes -Disk $expected -Disks $all)
     $picked = $Answer.PSObject.Properties['DiskPicked'] -and $Answer.DiskPicked
+    $externalNow = @(Get-ExternalDiskNumbers)
+    if ($number -in $externalNow -and (-not $picked -or $number -notin @($DeployPlan.ExternalDisks))) {
+        throw "Disk $number reports external media. Review the disk in the wizard. Nothing was erased."
+    }
+    if ($script:ImageChecks[$key] -eq $false -and -not $picked) {
+        throw 'This image has no integrity table. Verify the source and confirm in the wizard. Nothing was erased.'
+    }
     if ($lookalikes -and -not $picked) {
         Write-DeployLog (Format-SameLookingDisks -Disks (@($disk) + $lookalikes)) -Level ERROR
         throw "Disks $(@(@($disk) + $lookalikes | Sort-Object Number | ForEach-Object Number) -join ' and ') look the same. Nothing was erased: pick the disk in the wizard."
@@ -246,7 +277,7 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
         $how = if ($lookalikes) { "picked by the operator among disks that look the same ($(@($lookalikes.Number) -join ', '))" } else { 'checked by its model, bus and size instead' }
         Write-DeployLog "Disk $number reports no ID or serial number ($(Get-DiskModelKey $expected)): $how" -Level WARN
     }
-    $check = Get-DeployHardwareCheck -DiskBytes $disk.Size -ImageBytes $imageBytes -RamBytes $DeployPlan.RamBytes
+    $check = Get-DeployHardwareCheck -DiskBytes $disk.Size -ImageBytes $imageBytes -RamBytes $DeployPlan.RamBytes -StagingBytes $DeployPlan.StagingBytes
     if ($check.Stop) { throw $check.Stop }
     if ($DeployPlan.ImageBytes -gt 0 -and $imageBytes -ne $DeployPlan.ImageBytes) {
         throw 'The selected image changed after confirmation. Nothing was erased.'
@@ -261,7 +292,9 @@ function Assert-EraseTargets([object[]]$Disks, [string]$Root, [switch]$Recheck) 
     $confirmed = @($Disks | Where-Object { $_ })
     if (-not $confirmed) { throw 'No disk to erase. Nothing was erased.' }
     $exclude = @(Get-ContentDiskNumber $Root -Verify)
-    $targets = @(Select-TargetDisks -Disks @(Get-Disk -ErrorAction Stop) -Exclude $exclude)
+    $external = @(Get-ExternalDiskNumbers)
+    $targets = @(Select-TargetDisks -Disks @(Get-Disk -ErrorAction Stop) -Exclude ($exclude + $external) |
+        Where-Object { -not $_.IsReadOnly -and -not $_.IsOffline })
     foreach ($d in $confirmed) {
         $now = @($targets | Where-Object { $_.Number -eq $d.Number })
         if ($Recheck) {

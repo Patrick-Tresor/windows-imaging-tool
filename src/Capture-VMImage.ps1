@@ -442,6 +442,7 @@ try {
     }
     Start-BuildStep 'save' -Detail $(if ($staging -notlike "$imagesDir*") { 'Copying the image from the PC''s disk' } else { '' })
 
+    Assert-ImageLock $imageLock
     $newLeaf = Publish-CapturedImage -Staging $staging -ImagesDir $imagesDir -Name $Name -Compression $Compression -Existing $existing -ContentRoot $ContentRoot -State $swap
 
     Write-DeployLog "Captured the disk to $imagesDir\$newLeaf"

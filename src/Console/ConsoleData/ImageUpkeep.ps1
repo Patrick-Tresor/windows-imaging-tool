@@ -109,13 +109,15 @@ function Get-ImageServicingHistory {
         replaced by hand) is ignored, so a fresh image never looks like it already has the old one's updates.
         Older history files have no file key: they count unless the image file was written well after their last entry.
     #>
-    param([Parameter(Mandatory)][string]$ImagePath)
+    param([Parameter(Mandatory)][string]$ImagePath, [switch]$VerifyContent)
     $path = Get-ImageServicingHistoryPath -ImagePath $ImagePath
     if (-not (Test-Path -LiteralPath $path)) { return @() }
-    $data = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+    try { $data = Get-Content -Raw -LiteralPath $path -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
+    catch { Write-Warning "Cannot read servicing history $path. Updates are unverified."; return @() }
     $history = @($data.history | Where-Object { $_ })
     $file = New-Object IO.FileInfo $ImagePath
     if (-not $file.Exists -or -not $history) { return $history }
+    if ($VerifyContent -and (-not $data.sha256 -or $data.sha256 -ne (Get-FileSha256 -Path $ImagePath))) { return @() }
     if ("$($data.key)") {
         if ("$($data.key)" -ne (Get-ImageFileKey -ImagePath $ImagePath)) { return @() }
         return $history
@@ -253,7 +255,7 @@ function Add-ImageServicingRecord {
         packages  = @($Results | ForEach-Object { [pscustomobject]@{ index = $_.index; package = $_.package; result = $_.result } })
     }
     Save-JsonFile -Path (Get-ImageServicingHistoryPath -ImagePath $ImagePath) -InputObject ([pscustomobject]@{
-        key = Get-ImageFileKey -ImagePath $ImagePath; history = @($history) }) -Depth 5
+        sha256 = Get-FileSha256 -Path $ImagePath; key = Get-ImageFileKey -ImagePath $ImagePath; history = @($history) }) -Depth 5
 }
 
 function ConvertTo-PsLiteral([string]$Value) {

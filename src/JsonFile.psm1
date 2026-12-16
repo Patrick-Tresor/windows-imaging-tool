@@ -117,4 +117,17 @@ function ConvertFrom-IsoTime {
     if ($Local) { $d.ToLocalTime() } else { $d }
 }
 
-Export-ModuleMember -Function Save-JsonFile, Save-AtomicTextFile, Read-JsonFile, Get-JsonFileSnapshot, ConvertFrom-IsoTime
+# Serials some makers leave in the BIOS of boards they did not fill in: many PCs share them, so a reimage job keyed by
+# one could be taken by the wrong PC, and a computer name made from one would be the same on every PC (HP Pavilion
+# laptops answer 'Chassis Serial Number' for Win32_SystemEnclosure).
+$script:GenericSerials = @('', '0', '00000000', '0123456789', '1234567890', 'NONE', 'N/A', 'NA', 'DEFAULT STRING', 'DEFAULT',
+    'TO BE FILLED BY O.E.M.', 'TO BE FILLED BY OEM', 'SYSTEM SERIAL NUMBER', 'SERIAL NUMBER', 'INVALID', 'NOT APPLICABLE',
+    'NOT SPECIFIED', 'CHASSIS SERIAL NUMBER', 'XXXXXXXX')
+
+function Test-HardwareSerial {
+    param([AllowEmptyString()][AllowNull()][string]$Serial)
+    $s = "$Serial".Trim().ToUpperInvariant()
+    -not ($s -in $script:GenericSerials -or $s -match '^(.)\1+$')
+}
+
+Export-ModuleMember -Function Test-HardwareSerial, Save-JsonFile, Save-AtomicTextFile, Read-JsonFile, Get-JsonFileSnapshot, ConvertFrom-IsoTime

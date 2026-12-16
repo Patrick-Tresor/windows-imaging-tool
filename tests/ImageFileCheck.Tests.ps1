@@ -107,6 +107,7 @@ try {
     $noTable = Join-Path $dir 'NoTable.wim'
     New-FakeWim -Path $noTable -NoIntegrity
     $r = Test-ImageFile -Path $noTable
+    Assert-Equal $r.MissingIntegrity $true 'the deploy can require confirmation for an image without a table'
     Assert-Equal "$($r.Ok)|$($r.Checked -like '*no integrity table*')" 'True|True' 'an image with no integrity table passes on its header, and the log says the chunks were not checked'
 
     # A big image: only three chunks are read, so it stays fast whatever the size.

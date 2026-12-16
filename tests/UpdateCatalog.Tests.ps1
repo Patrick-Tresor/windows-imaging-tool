@@ -142,6 +142,10 @@ $upd = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'Updates'); $other = [IO.Pat
 $cp = [IO.Path]::Combine($upd, 'windows11.0-kb5043080-x64_953449672073f8fb99badb4cc6d5d7849b9c83e8.msu')
 $lcu = [IO.Path]::Combine($upd, 'windows11.0-kb5143899-x64_d866c29a70d6675bcaee067dc5e21d20e05c889e.msu')
 $net = [IO.Path]::Combine($upd, 'windows11.0-kb5049622-x64-ndp481_abc.msu')
+$blocked = try { $null = Get-CheckpointPlan -Paths @($lcu, 'copy-kb5112000-x64.msu'); $false } catch { $true }
+Assert-Equal $blocked $true 'reject unclassified MSUs alongside a cumulative update'
+$link = 'https://example.invalid/windows11.0-kb5043080-x64.msu?token=test'
+Assert-Equal (@(ConvertFrom-CatalogDownloadDialog "files[0].url = '$link';")[0]) $link 'preserve query strings on dependencies'
 $plan = Get-CheckpointPlan -Paths @($cp, $lcu, $net)
 Assert-Equal "$((@($plan.Apply) | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ',')|$([IO.Path]::GetFileName(@($plan.Checkpoints)[0]))|$($plan.Together)" "$([IO.Path]::GetFileName($lcu)),$([IO.Path]::GetFileName($net))|$([IO.Path]::GetFileName($cp))|True" 'checkpoint: DISM gets the newest cumulative update and .NET, not KB5043080 on its own'
 $plan = Get-CheckpointPlan -Paths @([IO.Path]::Combine($other, [IO.Path]::GetFileName($cp)), $lcu)

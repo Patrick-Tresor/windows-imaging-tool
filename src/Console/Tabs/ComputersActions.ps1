@@ -188,9 +188,9 @@ function Stop-ComputerReimage {
     foreach ($r in $rows) {
         $job = Find-ReimageJobByName -ContentRoot $share -ComputerName $r.Name -Index $index
         if ($job) {
-            Remove-ReimageJob -ContentRoot $share -Serial $job.serial; $n++
+            Remove-ReimageJob -ContentRoot $share -Serial $job.serial -RequestId $job.id -RequestedAt $job.requestedAt; $n++
             $statusFolder = Get-DashboardFolder
-            if ($statusFolder) { try { Remove-AgentJob -StatusFolder $statusFolder -Serial $job.serial } catch { } }
+            if ($statusFolder) { try { Remove-AgentJob -StatusFolder $statusFolder -Serial $job.serial -RequestId $job.id } catch { } }
         }
     }
     Show-ComputerRows

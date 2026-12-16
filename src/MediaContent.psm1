@@ -378,13 +378,16 @@ function Set-MediaBootFiles {
         @([IO.Path]::Combine($exDir, 'bootmgfw_EX.efi'), [IO.Path]::Combine($MediaDir, 'EFI', 'Boot', 'bootx64.efi')),
         @([IO.Path]::Combine($exDir, 'bootmgr_EX.efi'), [IO.Path]::Combine($MediaDir, 'bootmgr.efi'))
     )
-    $missing = @($pairs | Where-Object { -not [IO.File]::Exists($_[0]) } | ForEach-Object { [IO.Path]::GetFileName($_[0]) })
+    $missing = @($pairs | Where-Object { -not [IO.File]::Exists($_[0]) -or [IO.FileInfo]::new($_[0]).Length -eq 0 } | ForEach-Object { [IO.Path]::GetFileName($_[0]) })
     if ($missing) {
         throw "This WinPE has no boot files signed with Microsoft's 2023 certificate ($($missing -join ', ') missing in Windows\Boot\EFI_EX). Install the current Windows ADK WinPE add-on, or build with the 2011 boot files."
     }
     foreach ($p in $pairs) {
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($p[1]))
         [IO.File]::Copy($p[0], $p[1], $true)
+        if ((Get-FileHash -LiteralPath $p[0] -ErrorAction Stop).Hash -ne (Get-FileHash -LiteralPath $p[1] -ErrorAction Stop).Hash) {
+            throw "The copied boot manager could not be verified at $($p[1])."
+        }
     }
     # The boot manager's fonts: the 2023 one reads the _EX fonts, copied under their usual names.
     $fontsEx = [IO.Path]::Combine($MountDir, 'Windows', 'Boot', 'Fonts_EX')

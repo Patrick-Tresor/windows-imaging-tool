@@ -286,6 +286,9 @@ try {
         function Get-Partition { [pscustomobject]@{ DiskNumber=1; PartitionNumber=1 } }
         Assert-Throws { Assert-DeployLetters -DiskNumber 0 -Drives @('W:\') } '*Drive W:*Nothing was erased*' 'apply: refuse another disk on W before partitioning'
         Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*Cannot verify S:*' 'apply: never write to another disk'
+        function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; PartitionNumber=$(if ($DriveLetter -eq 'S') {3} else {1}) } }
+        Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*Unexpected partition*' 'apply: refuse reversed EFI and Windows'
+        function Get-Volume { [pscustomobject]@{ FileSystem='FAT32' } }
         function Get-Partition { [pscustomobject]@{ DiskNumber=0; PartitionNumber=1 } }
         Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*separate*' 'apply: separate EFI and OS partitions required'
     }
@@ -300,6 +303,7 @@ try {
     [IO.File]::WriteAllText($part,'')
     Assert-Throws { Assert-AppliedWindows $offline } '*winload.efi*' 'apply: empty boot loader cannot proceed'
     function Assert-AppliedWindows { }
+    function Get-Volume { param($DriveLetter) [pscustomobject]@{ FileSystem=$(if ($DriveLetter -eq 'S') {'FAT32'} else {'NTFS'}) } }
     function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; PartitionNumber=$(if ($DriveLetter -eq 'S') {1} else {3}) } }
     Assert-Throws { Install-DeployImage @install } '*exited with code 2*' 'apply: a DISM error stops the deploy'
     [IO.File]::Open($applyPlan.ImagePath, 'Open', 'ReadWrite', 'None').Dispose()

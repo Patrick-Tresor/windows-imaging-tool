@@ -133,11 +133,18 @@ function Convert-ImageToEsd {
 }
 
 function Get-ImageFileKey {
-    # The image file's size and last write time: something cached about an image is only used for the very same file.
+    # Include the WIM header (image GUID and resource locations) in the cheap list key.
     param([Parameter(Mandatory)][string]$ImagePath)
     $f = New-Object IO.FileInfo $ImagePath
     if (-not $f.Exists) { return '' }
-    "$($f.Length)|$($f.LastWriteTimeUtc.ToString('o'))"
+    try { $stream = [IO.File]::Open($ImagePath, 'Open', 'Read', 'ReadWrite, Delete') }
+    catch { return '' }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $reader = [IO.BinaryReader]::new($stream)
+        $header = [BitConverter]::ToString($sha.ComputeHash($reader.ReadBytes(4096)))
+        "$($f.Length)|$($f.LastWriteTimeUtc.ToString('o'))|$header"
+    } finally { $sha.Dispose(); $stream.Dispose() }
 }
 
 function Get-ImageJobLogFolder {
@@ -156,7 +163,14 @@ function Save-ImageJobLog {
         [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Status, [datetime]$Now = (Get-Date))
     try {
         New-Item -ItemType Directory -Path $Folder -Force -ErrorAction Stop | Out-Null
-        Copy-Item -LiteralPath $LogPath -Destination (Join-Path $Folder ("{0}-{1}_{2:yyyyMMdd-HHmm}_{3}.log" -f $Kind, $Name, $Now, $Status)) -ErrorAction Stop
+        $stem = "{0}-{1}_{2:yyyyMMdd-HHmm}" -f $Kind, $Name, $Now
+        $destination = Join-Path $Folder ("${stem}_$Status.log")
+        try { [IO.File]::Copy($LogPath, $destination, $false) }
+        catch [IO.IOException] {
+            if ([IO.File]::Exists($destination)) {
+                [IO.File]::Copy($LogPath, (Join-Path $Folder ("$stem-$([guid]::NewGuid().ToString('N'))_$Status.log")), $false)
+            }
+        }
     } catch { }
 }
 
@@ -199,7 +213,12 @@ function Get-ImageVersions {
         $info = $null
         $infoPath = Join-Path $d.FullName 'version.json'
         if (Test-Path -LiteralPath $infoPath) { try { $info = Get-Content -Raw -LiteralPath $infoPath | ConvertFrom-Json } catch { } }
-        $archived = [datetime]::ParseExact($version.Substring(0, 13), $script:StampFormat, [Globalization.CultureInfo]::InvariantCulture)
+        $archived = [datetime]::MinValue
+        if (-not [datetime]::TryParseExact($version.Substring(0, 13), $script:StampFormat, [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::None, [ref]$archived)) {
+            Write-Warning "Ignoring an invalid archive date in $($d.Name)."
+            continue
+        }
         [pscustomobject]@{
             Version   = $version
             Archived  = $archived
@@ -210,13 +229,15 @@ function Get-ImageVersions {
             Folder    = $d.FullName
         }
     }
-    @($versions | Sort-Object Archived, Version -Descending)
+    @($versions | Sort-Object Archived, @{ Expression = {
+        if ($_.Version.Length -gt 13) { [double]$_.Version.Substring(14) } else { 0 }
+    }} -Descending)
 }
 
 function Get-ImageVersionUsage {
     # Version -> names of the answer files deploying it, for one image. '' is the current image.
     param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ImageName)
-    Get-AnswerFileUsage -ContentRoot $ContentRoot -Keys {
+    Get-AnswerFileUsage -ContentRoot $ContentRoot -RequireComplete -Keys {
         param($a) if ((Split-Path ($a.ImageFile -replace '\\', '/') -Leaf) -eq $ImageName) { "$($a.ImageVersion)" }
     }.GetNewClosure()
 }
@@ -227,7 +248,8 @@ function Invoke-ImageVersionRetention {
     # (e.g. the version just rolled back to), are never deleted. Returns the versions deleted.
     param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ImagePath, [int]$Keep = 2, [string[]]$Protect = @())
     if ($Keep -le 0) { return @() }
-    $pinned = @((Get-ImageVersionUsage -ContentRoot $ContentRoot -ImageName (Split-Path $ImagePath -Leaf)).Keys) + $Protect
+    try { $pinned = @((Get-ImageVersionUsage -ContentRoot $ContentRoot -ImageName (Split-Path $ImagePath -Leaf)).Keys) + $Protect }
+    catch { Write-Warning "Skipping version cleanup. $($_.Exception.Message)"; return }
     $old = @(Get-ImageVersionsToPrune -ImagePath $ImagePath -Keep $Keep -Pinned $pinned)
     foreach ($v in $old) { Remove-ImageVersion -ImagePath $ImagePath -Version $v.Version }
     $old
@@ -412,6 +434,10 @@ function Publish-CapturedImage {
             if ((Split-Path $Staging -Parent) -ne $ImagesDir.TrimEnd('\', '/')) {
                 $destinationStage = Join-Path $ImagesDir ".capture-$([guid]::NewGuid().ToString('N')).tmp"
                 [IO.File]::Copy($incoming, $destinationStage)
+                if ((Get-FileHash -LiteralPath $incoming -Algorithm SHA256 -ErrorAction Stop).Hash -ne
+                    (Get-FileHash -LiteralPath $destinationStage -Algorithm SHA256 -ErrorAction Stop).Hash) {
+                    throw 'Capture copy failed verification. The previous image was left unchanged.'
+                }
                 $incoming = $destinationStage
             }
             if ([IO.File]::Exists($destination)) {
@@ -535,25 +561,38 @@ function Lock-Image {
     }
     $bytes = (New-Object Text.UTF8Encoding $false).GetBytes((ConvertTo-Json -InputObject ([pscustomobject]$record)))
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
-    for ($try = 0; $try -lt 2; $try++) {
-        try {
-            # CreateNew is atomic, on a share too: of two consoles only one creates the file.
-            $fs = [IO.File]::Open($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
-            try { $fs.Write($bytes, 0, $bytes.Length) } finally { $fs.Dispose() }
-            return [pscustomobject]@{ Path = $path; Token = $record.token; Operation = $Operation }
-        } catch [IO.IOException] {
-            $lockArgs = @{ ImagePath = $ImagePath; Now = $Now; StaleHours = $StaleHours }
-            if ($ProcessAlive) { $lockArgs.ProcessAlive = $ProcessAlive }
-            $held = Get-ImageLock @lockArgs
-            if (-not $held) { continue }   # released in between: try again
-            if (-not $held.Stale -or $try -gt 0) {
-                throw "$name is being changed: $($held.Text). Wait for it to finish, then try again. If that job no longer runs, right-click the image and choose Remove lock."
-            }
-            & $OnNote "Took over a stale lock on $name ($($held.Text)): $($held.StaleWhy)."
-            try { [IO.File]::Delete($path) } catch { throw "$name has a stale lock ($($held.Text)) that can't be removed: delete $path." }
-        }
+    # The server releases this exclusive handle if the process dies. Keep the guard
+    # file in place so a waiter never opens a different inode during replacement.
+    try { $guard = [IO.File]::Open("$path.guard", 'OpenOrCreate', 'ReadWrite', 'None') }
+    catch {
+        $busy = Get-ImageLock -ImagePath $ImagePath
+        throw "$name is being changed: $($busy.Text). Wait for it to finish, then try again. If that job no longer runs, right-click the image and choose Remove lock."
     }
-    throw "Could not lock $name. Try again."
+    $acquired = $false
+    try {
+        for ($try = 0; $try -lt 2; $try++) {
+            try {
+                # CreateNew is atomic, on a share too: of two consoles only one creates the file.
+                $fs = [IO.File]::Open($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+                try { $fs.Write($bytes, 0, $bytes.Length) } finally { $fs.Dispose() }
+                $acquired = $true
+                return [pscustomobject]@{ Path = $path; Token = $record.token; Operation = $Operation; Guard = $guard }
+            } catch [IO.IOException] {
+                $lockArgs = @{ ImagePath = $ImagePath; Now = $Now; StaleHours = $StaleHours }
+                if ($ProcessAlive) { $lockArgs.ProcessAlive = $ProcessAlive }
+                $held = Get-ImageLock @lockArgs
+                if (-not $held) { continue }   # released in between: try again
+                if (-not $held.Stale -or $try -gt 0) {
+                    throw "$name is being changed: $($held.Text). Wait for it to finish, then try again. If that job no longer runs, right-click the image and choose Remove lock."
+                }
+                & $OnNote "Took over a stale lock on $name ($($held.Text)): $($held.StaleWhy)."
+                $latest = Get-ImageLock @lockArgs
+                if (-not $latest -or -not $latest.Stale -or $latest.Token -ne $held.Token) { continue }
+                try { [IO.File]::Delete($path) } catch { throw "$name has a stale lock ($($held.Text)) that can't be removed: delete $path." }
+            }
+        }
+        throw "Could not lock $name. Try again."
+    } finally { if (-not $acquired) { $guard.Dispose() } }
 }
 
 function Remove-ImageLock {
@@ -566,24 +605,37 @@ function Remove-ImageLock {
     param([Parameter(Mandatory)][string]$ImagePath, [Parameter(Mandatory)][AllowEmptyString()][string]$Token)
     $path = Get-ImageLockPath -ImagePath $ImagePath
     if (-not [IO.File]::Exists($path)) { return $false }
-    $data = try { [IO.File]::ReadAllText($path) | ConvertFrom-Json } catch { $null }
-    # An unreadable lock has no token: the operator saw it as unreadable (empty token) and may remove it.
-    if ("$(if ($data) { $data.token })" -ne $Token) { return $false }
-    [IO.File]::Delete($path)
-    $true
+    try { $guard = [IO.File]::Open("$path.guard", 'OpenOrCreate', 'ReadWrite', 'None') } catch { return $false }
+    try {
+        $data = try { [IO.File]::ReadAllText($path) | ConvertFrom-Json } catch { $null }
+        # An unreadable lock has no token: the operator saw it as unreadable (empty token) and may remove it.
+        if ("$(if ($data) { $data.token })" -ne $Token) { return $false }
+        [IO.File]::Delete($path)
+        $true
+    } finally { $guard.Dispose() }
+}
+
+function Assert-ImageLock {
+    param([Parameter(Mandatory)]$Lock)
+    $Lock.Guard.Flush($true)
+    $data = [IO.File]::ReadAllText($Lock.Path) | ConvertFrom-Json -ErrorAction Stop
+    if ($data.token -ne $Lock.Token) { throw 'Image lock ownership changed. Operation stopped.' }
 }
 
 function Unlock-Image {
     # Releases a lock Lock-Image returned. Only this job's own lock (same token) is deleted.
     param($Lock)
-    if (-not $Lock -or -not $Lock.Path -or -not [IO.File]::Exists($Lock.Path)) { return }
-    $data = try { [IO.File]::ReadAllText($Lock.Path) | ConvertFrom-Json } catch { $null }
-    if ($data -and "$($data.token)" -eq $Lock.Token) { try { [IO.File]::Delete($Lock.Path) } catch { } }
+    if (-not $Lock -or -not $Lock.Guard -or -not $Lock.Guard.CanWrite) { return }
+    try {
+        Assert-ImageLock $Lock
+        [IO.File]::Delete($Lock.Path)
+    } catch { Write-Warning "Image lock was not released. $($_.Exception.Message)" }
+    finally { $Lock.Guard.Dispose() }
 }
 
 #endregion
 
-Export-ModuleMember -Function Get-ImageJobLogFolder, Save-ImageJobLog, Get-ImageLockPath, Get-ImageLock, Lock-Image, Unlock-Image, Remove-ImageLock, Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Get-VerifiedImageEditions, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileKey, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
+Export-ModuleMember -Function Get-ImageJobLogFolder, Save-ImageJobLog, Get-ImageLockPath, Get-ImageLock, Lock-Image, Assert-ImageLock, Unlock-Image, Remove-ImageLock, Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Get-VerifiedImageEditions, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileKey, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
     Save-ImageVersion, Restore-ImageVersion, Remove-ImageVersion, Get-ImageVersionsToPrune,
     Get-ImageVersionUsage, Invoke-ImageVersionRetention,
     Test-ImageHardLinks

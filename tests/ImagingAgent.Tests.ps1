@@ -46,6 +46,10 @@ try {
     Assert-Equal "$($current.serial)|$($current.AmbiguousName)" 'NEW11|False' 'a fast clock cannot hide a replacement PC'
     [IO.File]::SetLastWriteTime((Join-Path $clocks 'Agents/OLD11.json'), $now.AddSeconds(-1))
     Assert-Equal (@(Get-AgentCheckIns -StatusFolder $clocks -Now $now)[0].AmbiguousName) $true 'two live agents sharing a name block reimaging'
+    $slow = New-AgentCheckIn -Identity ([pscustomobject]@{serial='NEW11';uuid='NEW11'}) -AgentId NEW11 -ComputerName DUPLICATE -Now $now.AddHours(-2)
+    Save-AgentCheckIn -StatusFolder $clocks -Record $slow
+    [IO.File]::SetLastWriteTime((Join-Path $clocks 'Agents/NEW11.json'), $now)
+    Assert-Equal (@(Get-AgentCheckIns -StatusFolder $clocks -Now $now)[0].AmbiguousName) $true 'a slow clock cannot hide a second live PC'
     $record = New-AgentCheckIn -Identity $identity -Network ([pscustomobject]@{ ipAddresses = @('10.1.2.34', '192.168.56.1'); macAddress = 'AA-BB' }) `
         -Deploy ([pscustomobject]@{ answerFile = 'Staff-W11'; image = 'Win11.wim'; toolVersion = 'abc1234'; deployedAt = '2026-11-20T10:00:00' }) `
         -AgentId 'agent-1' -ComputerName 'pc01' -Account 'CORP\PC01$' -AccountSid 'S-1-5-21-1-2-3-1104' -FreeC 50GB -Result 'Result: Ready' -CheckInSeconds 120 -Now $now
@@ -239,6 +243,10 @@ try {
 
     # A reimage scheduled for later: signed with its time, kept by the agent until then, and expires an hour after it.
     $at = $now.AddHours(5)
+    Assert-Throws { New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -BootWim $wim -Now $now -SetFolderAccess {} } '*pending or running*' 'never overwrite an unclaimed payload'
+    Remove-AgentJob -StatusFolder $status -Serial ABC123 -RequestId wrong
+    Assert-Equal (Get-AgentJob -StatusFolder $status -Serial ABC123).id $job.id 'stale cancellation preserves a newer job'
+    Remove-AgentJob -StatusFolder $status -Serial ABC123 -RequestId $job.id
     $later = New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -BootWim $wim -Now $now -StartAt $at -SetFolderAccess { param($f, $a) }
     $readLater = Get-AgentJob -StatusFolder $status -Serial 'ABC123'
     Assert-Equal ((Get-AgentJobText $readLater) -match '(?m)^startAt=') $true 'the signature covers startAt'
@@ -250,6 +258,7 @@ try {
     $moved.startAt = $now.AddMinutes(2).ToUniversalTime().ToString('o')
     Assert-Equal ((Test-AgentJob -Job $moved -PublicKeys @($public) -Identity $mine -Now $now.AddMinutes(1)) -like '*not signed*') $true 'a changed start time is refused'
     Assert-Equal "$(Test-AgentFeature -Agent ([pscustomobject]@{ features = @('startAt') }) -Feature 'startAt')|$(Test-AgentFeature -Agent ([pscustomobject]@{ serial = 'x' }) -Feature 'startAt')" 'True|False' 'old agents do not report scheduled jobs'
+    Remove-AgentJob -StatusFolder $status -Serial ABC123 -RequestId $later.id
     $job = New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -BootWim $wim -Now $now -SetFolderAccess { param($f, $a) }
 
     Remove-AgentJob -StatusFolder $status -Serial 'ABC123' -JobFileOnly
@@ -260,7 +269,7 @@ try {
     Assert-Equal (Test-Path (Join-Path $jobDir 'planted.txt')) $false 'the job folder is made fresh'
     Assert-Equal ($job2.id -ne $job.id) $true 'each job has its own id'
     Assert-Throws { New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -BootWim $wim -SetFolderAccess { param($f, $a) Set-Content (Join-Path $f 'x') 'y' } } '*while it was made*' 'a file written into the folder while it was made stops the job'
-    Assert-Equal (Test-Path $jobDir) $false 'and the folder is removed'
+    Assert-Equal (Get-AgentJob -StatusFolder $status -Serial ABC123).id $job2.id 'a failed staging attempt preserves the pending job'
     Assert-Throws { New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -BootWim (Join-Path $root 'none.wim') -SetFolderAccess { param($f, $a) } } '*No network boot image*' 'no boot image, no job'
     Assert-Throws { New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn ([pscustomobject]@{ serial = 'S1'; computerName = 'X' }) -BootWim $wim } '*no id*' 'an agent with no id gets no job'
     Remove-AgentJob -StatusFolder $status -Serial 'ABC123'
@@ -322,7 +331,7 @@ try {
         ConvertTo-Json -Depth 5 | Set-Content (Join-Path $status 'GWHZLG3.json')
     Set-Content $resultTxt ("GWHZLG3 (Dell Inc. Latitude 5521) - Ready, with warnings: BitLocker`r`n" + ('  {0,-8} {1,-13} {2}' -f 'OK', 'Domain join', 'Joined') + "`r`n" + ('  {0,-8} {1,-13} {2}' -f 'WARNING', 'BitLocker', 'Off (FullyDecrypted)'))
     $off = [pscustomobject]@{ Results = @([pscustomobject]@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, (Get-BitLockerCheck -BitLocker ([pscustomobject]@{ VolumeStatus = 'FullyDecrypted'; ProtectionStatus = 'Off'; EncryptionPercentage = 0; Protectors = @() }))) }
-    $on = [pscustomobject]@{ Results = @([pscustomobject]@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, (Get-BitLockerCheck -BitLocker ([pscustomobject]@{ VolumeStatus = 'EncryptionInProgress'; ProtectionStatus = 'Off'; EncryptionPercentage = 5; Protectors = @('Tpm', 'RecoveryPassword') }))) }
+    $on = [pscustomobject]@{ Results = @([pscustomobject]@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, (Get-BitLockerCheck -BitLocker ([pscustomobject]@{ VolumeStatus = 'FullyEncrypted'; ProtectionStatus = 'On'; EncryptionPercentage = 100; Protectors = @('Tpm', 'RecoveryPassword') }))) }
     $sync = @{ ToolDir = $tool; ResultPath = $resultTxt; StatusFolder = $status; Serial = 'GWHZLG3'; Now = $now }
     Assert-Equal @(Sync-AgentDeployChecks @sync -Run $off).Count 0 'still off: nothing changes'
     Assert-Equal ((Get-Content -Raw (Join-Path $status 'GWHZLG3.json') | ConvertFrom-Json).state) 'Warning' 'the row still warns while it is off'
@@ -330,7 +339,7 @@ try {
     Assert-Throws { Sync-AgentDeployChecks @sync -Run $on } 'an unreachable share must leave the check pending'
     $sync.StatusFolder = $status
     $bl = @(Sync-AgentDeployChecks @sync -Run $on)[0]
-    Assert-Equal "$($bl.result)|$($bl.detail)" 'Passed|Encrypting, 5 % done (Tpm, RecoveryPassword)' 'turned on by the task: the check passes'
+    Assert-Equal "$($bl.result)|$($bl.detail)" 'Passed|On (Tpm, RecoveryPassword)' 'turned on by the task: the check passes'
     $saved = Get-Content -Raw (Join-Path $status 'GWHZLG3.json') | ConvertFrom-Json
     Assert-Equal "$(@($saved.checks | Where-Object name -eq 'BitLocker')[0].result)|$($saved.state)|$(@($saved.warnings).Count)" 'Passed|Succeeded|0' 'the Dashboard row is Ready again'
     Import-Module (Join-Path $repo 'src/DeployStatus.psm1')

@@ -49,6 +49,11 @@ function Assert-DeployLetters([int]$DiskNumber, [switch]$AfterPartition, [string
             if (-not $parts[0].PartitionNumber -or $parts[0].PartitionNumber -in $seen) {
                 throw 'Cannot verify separate EFI and Windows partitions. Image application stopped.'
             }
+            $expected = if ($letter -eq 'S') { 1 } else { 3 }
+            $fs = if ($letter -eq 'S') { 'FAT32' } else { 'NTFS' }
+            if ($parts[0].PartitionNumber -ne $expected -or (Get-Volume -DriveLetter $letter -ErrorAction Stop).FileSystem -ne $fs) {
+                throw "Unexpected partition or filesystem on drive $letter. Image application stopped."
+            }
             $seen += $parts[0].PartitionNumber
         }
     }
@@ -192,6 +197,11 @@ function Set-DeployRecovery([int]$DiskNumber) {
         New-RecoveryLetterScript -DiskNumber $DiskNumber -Letter $letter | Set-Content -LiteralPath $dp -Encoding ascii
         Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
         $assigned = $true
+        $owner = @(Get-Partition -DriveLetter $letter -ErrorAction Stop)
+        if ($owner.Count -ne 1 -or $owner[0].DiskNumber -ne $DiskNumber -or $owner[0].PartitionNumber -ne 4 -or
+            (Get-Volume -DriveLetter $letter -ErrorAction Stop).FileSystem -ne 'NTFS') {
+            throw 'Cannot verify the recovery partition.'
+        }
         $reDir = "${letter}:\Recovery\WindowsRE"
         [void][IO.Directory]::CreateDirectory($reDir)
         [IO.File]::Copy($winre, [IO.Path]::Combine($reDir, 'Winre.wim'), $true)

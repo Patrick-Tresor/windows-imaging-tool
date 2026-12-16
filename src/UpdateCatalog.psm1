@@ -89,7 +89,7 @@ function ConvertFrom-CatalogDownloadDialog {
     # (the checkpoint update and the latest one); both are needed, in the same folder.
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Html)
     @([regex]::Matches($Html, "files\[\d+\]\.url\s*=\s*'([^']+)'") | ForEach-Object { $_.Groups[1].Value } |
-        Where-Object { $_ -match '\.(msu|cab)$' } | Select-Object -Unique)
+        Where-Object { $uri = $_ -as [uri]; $uri -and $uri.IsAbsoluteUri -and $uri.AbsolutePath -match '\.(msu|cab)$' } | Select-Object -Unique)
 }
 
 function Get-UpdatePackageInfo {
@@ -134,6 +134,9 @@ function Get-CheckpointPlan {
         if ($name -match '^windows(10|11)\.0-') {
             if ($family -and $family -ne $Matches[1]) { throw "Package $name does not match Windows $family." }
             $family = $Matches[1]
+        }
+        if ($name -match '\.msu$' -and -not $item.Cumulative -and $item.Kind -in 'Other','Windows') {
+            throw "Cannot identify $name. Use the original catalog filename to verify the update type."
         }
         if ($item.Cumulative) {
             $item

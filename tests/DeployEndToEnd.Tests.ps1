@@ -74,6 +74,7 @@ function Set-DeployConsole { }
 function Assert-WinPETools { }   # wpeutil.exe and drvload.exe are WinPE's own; the runner is full Windows
 function Start-ProgressWindow { $false }
 function Find-ContentRoot { $env:E2E_ROOT }
+function Get-Volume { param($DriveLetter) [pscustomobject]@{ FileSystem=$(if ($DriveLetter -eq 'S') {'FAT32'} else {'NTFS'}) } }
 function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; PartitionNumber=$(if ($DriveLetter -eq 'S') {1} else {3}) } }
 function Get-ContentDiskNumber { }   # a network share: no disk (no output, as the real one)
 function Connect-StatusFolder {

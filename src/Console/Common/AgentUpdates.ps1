@@ -86,7 +86,8 @@ $script:agentQuery = {
             try {
                 $null = New-AgentJob -StatusFolder $folder -PrivateKey $key -CheckIn $a -Action update -SourceDir $srcDir -Message 'Agent update'
                 $script:agentUpdatesSent[$serial] = $script:agentCode
-                $script:agentUpdateRetryAt.Remove($serial)
+                # Allow time for a check-in before attempting another failed install.
+                $script:agentUpdateRetryAt[$serial] = (Get-Date).AddMinutes(5)
             } catch {
                 $script:agentUpdateRetryAt[$serial] = (Get-Date).AddSeconds(30)
                 "Could not send $($a.computerName) the new agent: $($_.Exception.Message)"

@@ -54,8 +54,8 @@ try {
     New-Item -ItemType Directory -Path $vm | Out-Null
     $base = Join-Path $vm 'Ref.vmdk'
     $delta = Join-Path $vm 'Ref-000001.vmdk'
-    Set-Content -LiteralPath $base -Value "# Disk DescriptorFile`nversion=1`nparentCID=ffffffff`ncreateType=`"monolithicSparse`"" -Encoding Ascii
-    Set-Content -LiteralPath $delta -Value "# Disk DescriptorFile`nversion=1`nparentFileNameHint=`"Ref.vmdk`"`ncreateType=`"monolithicSparse`"" -Encoding Ascii
+    Set-Content -LiteralPath $base -Value "# Disk DescriptorFile`nversion=1`nCID=12345678`nparentCID=ffffffff`ncreateType=`"monolithicSparse`"" -Encoding Ascii
+    Set-Content -LiteralPath $delta -Value "# Disk DescriptorFile`nversion=1`nparentCID=12345678`nparentFileNameHint=`"Ref.vmdk`"`ncreateType=`"monolithicSparse`"" -Encoding Ascii
 
     $noReader = Get-CaptureDiskChecklist -DiskPath $base
     Assert-Equal $noReader.Passed $false 'a VMDK without qemu-img does not pass'
@@ -122,6 +122,10 @@ try {
     Assert-Equal (Test-ConvertedDiskReusable -ConvertedPath $copy -SourcePath $base) $false 'another disk does not reuse the copy'
     Remove-ConvertedDisk $copy -SourcePath $base
     Assert-Equal (Test-Path $copy) $true 'cannot clean another source disk conversion'
+    $stamp = [IO.File]::GetLastWriteTimeUtc($copy)
+    [IO.File]::WriteAllBytes($copy, [byte[]](2..17))
+    [IO.File]::SetLastWriteTimeUtc($copy, $stamp)
+    Assert-Equal (Test-ConvertedDiskReusable $copy $delta) $false 'same stamp with changed content cannot be reused'
     [IO.File]::SetLastWriteTimeUtc($copy, [datetime]::UtcNow.AddHours(-1))
     Assert-Equal (Test-ConvertedDiskReusable $copy $delta) $false 'same size conversion with a changed timestamp is not reused'
     [IO.File]::WriteAllBytes($copy, [byte[]]@())

@@ -149,7 +149,7 @@ try {
     # A KB an earlier update job installed in every selected edition is not downloaded or added again
     # (the 4 GB KB5143899 was downloaded again for an image that already had it).
     # The history is read once, before the image file is replaced, so the record written after the swap keeps it.
-    $priorHistory = @(Get-ImageServicingHistory -ImagePath $image.FullName)
+    $priorHistory = @(Get-ImageServicingHistory -ImagePath $image.FullName -VerifyContent)
     $have = @(if (-not $Reinstall) { Get-ImageInstalledKBs -ImagePath $image.FullName -Index @($indices.ImageIndex) -History $priorHistory })
     if ($Reinstall) { Write-DeployLog 'Reinstall anyway: updates the image history lists as installed are added again.' }
     if ($LatestUpdate) {
@@ -414,6 +414,7 @@ try {
         throw 'The staged image could not be verified. The original image was left unchanged.'
     }
     & $assertUnchanged
+    Assert-ImageLock $imageLock
     $kept = Save-ImageVersion -ImagePath $image.FullName -ReplacementPath $publishPath -Reason 'Replaced by an offline update' -Note ($packages.Name -join ', ')
     $published = $true
     $backup = $kept.Folder
