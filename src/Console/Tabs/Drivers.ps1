@@ -9,9 +9,17 @@ function Update-Drivers {
     if (Test-ContentRoot $script:root) {
         $catalog = Get-DriverCatalog -ContentRoot $script:root
         try { [void](Repair-DriverCatalogModels -ContentRoot $script:root -Catalog $catalog) } catch { }
+        # A pack counted before shows its last count at once (not Checking... each time the tab opens); the count
+        # running in the background puts the new one in place.
+        if ($script:driverCountRoot -ne $script:root) { $script:driverCountKnown = @{}; $script:driverCountRoot = $script:root }
+        $script:driverCountShown = @{}
         foreach ($r in Get-DriverCatalogRows -ContentRoot $script:root -DeferCount -Catalog $catalog) {
             $row = [ImagingTool.DriverRow]::new()
             foreach ($p in 'Maker', 'Model', 'Sku', 'MachineType', 'ModelPattern', 'Path', 'Status') { $row.$p = $r.$p }
+            if ($row.Status -eq 'Checking...' -and $script:driverCountKnown.ContainsKey("$($row.Path)")) {
+                $row.Status = $script:driverCountKnown["$($row.Path)"]
+                $script:driverCountShown[$row] = $row.Status
+            }
             $script:drivers.Add($row)
         }
         Start-DriverCounts
@@ -39,8 +47,12 @@ function Start-DriverCounts {
         $byPath = @{}
         $data = $result.Output | Select-Object -Last 1
         foreach ($r in $data.Rows) { if ($r.Path) { $byPath[$r.Path] = $r.Status } }
+        if ($data -and -not $result.Error) { $script:driverCountKnown = $byPath }
         foreach ($row in $script:drivers) {
-            if ($row.Status -ne 'Checking...' -or $row.Busy) { continue }
+            # A row still waiting, or still showing the last count (or the newer pack note put over it).
+            $shown = $script:driverCountShown -and $script:driverCountShown.ContainsKey($row) -and -not $row.DownloadJob -and
+                ($row.Status -eq $script:driverCountShown[$row] -or "$($row.Status)" -like 'Newer pack*')
+            if (($row.Status -ne 'Checking...' -and -not $shown) -or $row.Busy -or ($shown -and ($result.Error -or -not $data))) { continue }
             $row.Status = if ($row.Path -and $byPath[$row.Path]) { $byPath[$row.Path] } else { 'Check failed' }
             if ($result.Error) { $row.StatusTip = $result.Error }
         }
@@ -148,10 +160,11 @@ function Start-DriverUpdateCheck([object[]]$Rows, [object[]]$Unknown) {
     }
     if ($script:driverUpdateCheck) { return }
     $argsForCheck = @((Join-Path $script:consoleDir 'DriverPacks.psm1'), (Join-Path $script:consoleDir 'DriverReport.psm1'), $script:root, $Rows, $Unknown)
-    $script:driverUpdateCheck = Start-ConsoleCall -Context $script:root -TimeoutSeconds 180 -Arguments $argsForCheck -Work {
+    # A runspace kept between checks (Get-ConsoleRunspace): its modules are imported once.
+    $script:driverUpdateCheck = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'driverUpdates') -Context $script:root -TimeoutSeconds 180 -Arguments $argsForCheck -Work {
         param($Module, $Report, $Root, $rows, $unknown)
-        Import-Module $Module -DisableNameChecking -ErrorAction Stop
-        Import-Module $Report -DisableNameChecking -ErrorAction Stop
+        if (-not (Get-Module DriverPacks)) { Import-Module $Module -DisableNameChecking -ErrorAction Stop }
+        if (-not (Get-Module DriverReport)) { Import-Module $Report -DisableNameChecking -ErrorAction Stop }
         $u = Get-DriverPackUpdates -ContentRoot $Root
         $missing = try { Get-MissingDriverPacks -ContentRoot $Root -Rows $rows -UnknownModels $unknown } catch { [pscustomobject]@{ Packs = @(); NotFound = @(); Errors = @("$($_.Exception.Message)") } }
         [pscustomobject]@{ Updates = @($u.Updates); Missing = $missing }

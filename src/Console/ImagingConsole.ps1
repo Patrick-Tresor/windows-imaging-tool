@@ -28,12 +28,15 @@ if (-not $script:selfTest -and (-not $isAdmin -or [Threading.Thread]::CurrentThr
     return
 }
 
+# The console's C# types are compiled once and kept (Add-CompiledType), not at every start.
+Import-Module (Join-Path $PSScriptRoot 'CompiledType.psm1')
+
 if ($HideConsole) {
     # -WindowStyle Hidden can leave the window up for a moment, or for good when it was opened another way (the .cmd
     # run as administrator from an older copy, a shortcut); hiding it here catches those. Tools the console runs
     # inline (cmd /c, winget, dism) share this hidden window, so they don't flash one either.
     try {
-        Add-Type -Namespace ImagingTool -Name ConsoleWindow -MemberDefinition @'
+        Add-CompiledType -Namespace ImagingTool -Name ConsoleWindow -MemberDefinition @'
 [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
 [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 '@
@@ -46,7 +49,7 @@ if ($HideConsole) {
 # PowerShell's icon. Its own app ID, set before any window opens, gives it a taskbar button of its own that shows
 # the window's icon (the logo, Set-ConsoleLogo in XamlWindow.psm1).
 try {
-    Add-Type -Namespace ImagingTool -Name AppId -MemberDefinition @'
+    Add-CompiledType -Namespace ImagingTool -Name AppId -MemberDefinition @'
 [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
 '@
     [void][ImagingTool.AppId]::SetCurrentProcessExplicitAppUserModelID('ImagingTool.ImagingConsole')

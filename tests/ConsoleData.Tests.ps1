@@ -139,6 +139,44 @@ try {
     } $root
     Assert-Equal "$($none[0].EditionChoices.Count)|$($none[0].Indexes)" '0|' 'a failed edition query gives no selectable placeholder'
 
+    # What DISM said is kept in %LOCALAPPDATA%\ImagingConsole\image-info.json: the next console start shows the
+    # editions and builds without asking DISM again, until the image changes.
+    $savedLocal = $env:LOCALAPPDATA
+    $env:LOCALAPPDATA = Join-Path $root 'LocalAppData'
+    try {
+        $kept = & (Get-Module ConsoleData) {
+            param($dir)
+            $script:dismCalls = 0
+            $script:editionCache = @{}; $script:VersionCache = @{}; $script:imageInfoLoaded = $false
+            function Get-WindowsImage {
+                param($ImagePath, $Index)
+                $script:dismCalls++
+                if (-not $Index) { [pscustomobject]@{ ImageIndex = 1; ImageName = 'Enterprise' } }
+                else { [pscustomobject]@{ Version = '10.0.26200.4'; Architecture = 9; EditionId = 'Enterprise'; InstallationType = 'Client' } }
+            }
+            $first = Get-ImageList -ContentRoot $dir
+            $asked = $script:dismCalls
+            # A new console: nothing in memory, DISM refuses every call.
+            $script:editionCache = @{}; $script:VersionCache = @{}; $script:imageInfoLoaded = $false
+            function Get-WindowsImage { $script:dismCalls++; throw 'DISM should not be asked' }
+            $script:dismCalls = 0
+            $second = Get-ImageList -ContentRoot $dir
+            $again = $script:dismCalls
+            Add-Content -LiteralPath (Join-Path $dir 'Images/Win11.wim') -Value 'changed'
+            $third = Get-ImageList -ContentRoot $dir
+            @{ First = $first; Second = $second; Third = $third; Asked = $asked; Again = $again; Changed = $script:dismCalls }
+        } $root
+        $w = $kept.Second | Where-Object Name -eq 'Win11.wim'
+        Assert-Equal ($kept.Asked -gt 0) $true 'image info: DISM asked the first time'
+        Assert-Equal $kept.Again 0 'image info: the next console start does not ask DISM for unchanged images'
+        Assert-Equal "$($w.Indexes)|$($w.Release)|$($w.SupportsCatalog)" '1: Enterprise|Windows 11 25H2, build 26200.4|True' 'image info: editions, build and architecture come back from the file'
+        Assert-Equal ($kept.Changed -gt 0) $true 'image info: a changed image is asked again'
+        Assert-Equal (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'ImagingConsole/image-info.json')) $true 'image info: kept in the console settings folder'
+    } finally {
+        $env:LOCALAPPDATA = $savedLocal
+        & (Get-Module ConsoleData) { $script:editionCache = @{}; $script:VersionCache = @{}; $script:imageInfoLoaded = $false }
+    }
+
     # A fresh capture has no update history: its build tells which cumulative update it holds (looked up once in the
     # catalog by the Images tab, kept in UpdateBuilds.json).
     $buildCache = Join-Path $root 'UpdateBuilds.json'

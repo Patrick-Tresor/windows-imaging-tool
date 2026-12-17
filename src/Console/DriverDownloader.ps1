@@ -5,8 +5,9 @@
 
 # A driver library row. C# so the grid redraws a row's Status and bar when a download moves on, and still a plain
 # type the editable grid can add rows of and bind two-way.
+Import-Module (Join-Path $PSScriptRoot 'CompiledType.psm1')   # Add-CompiledType: compiled once, not at every start
 if (-not ('ImagingTool.DriverRow' -as [type])) {
-    Add-Type -TypeDefinition @'
+    Add-CompiledType -TypeDefinition @'
 using System.ComponentModel;
 namespace ImagingTool {
     public class DriverRow : INotifyPropertyChanged {

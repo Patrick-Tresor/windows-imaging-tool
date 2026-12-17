@@ -784,16 +784,17 @@ function Protect-SecretFolder {
         Limits <content root>\config\secrets (the answer file key and the agent signing key) to Administrators, SYSTEM
         and the account running this, with nothing inherited. The content root is usually the deploy share, and a
         folder there inherits the drive's rights (often Users or Authenticated Users): anyone who could read the keys
-        could decrypt every template password or sign jobs for every agent. Once per folder per session; a failure only
-        warns. Off Windows (tests) it does nothing.
+        could decrypt every template password or sign jobs for every agent. Once per folder per session, also when it
+        fails: a failure only warns, once (on a share that refuses icacls, every template check ran it again, twice
+        per template, at every refresh). Off Windows (tests) it does nothing.
     #>
     param([Parameter(Mandatory)][string]$Path, [scriptblock]$Icacls = { param([string[]]$IcaclsArgs) $o = & icacls.exe @IcaclsArgs 2>&1; [pscustomobject]@{ Code = $LASTEXITCODE; Output = (@($o) -join ' ') } })
     if (-not $PSBoundParameters.ContainsKey('Icacls') -and [Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { return }
     if (-not [IO.Directory]::Exists($Path) -or $script:ProtectedSecretFolders.Contains($Path)) { return }
     $me = try { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } catch { '' }
     $r = & $Icacls (@($Path, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F') + @(if ($me) { "*${me}:(OI)(CI)F" }))
-    if ($r.Code -eq 0) { [void]$script:ProtectedSecretFolders.Add($Path) }
-    else { Write-Warning "Could not limit $Path to administrators (icacls exit $($r.Code)): $($r.Output)" }
+    [void]$script:ProtectedSecretFolders.Add($Path)
+    if ($r.Code -ne 0) { Write-Warning "Could not limit $Path to administrators (icacls exit $($r.Code)): $($r.Output)" }
 }
 
 function Join-ContentPath {
