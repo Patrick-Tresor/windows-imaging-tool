@@ -111,6 +111,7 @@ try {
         Assert-Throws { Assert-DeployTarget $testAnswer $testPlan $root } '*external media*Nothing was erased*' 'losing WMI after confirmation cannot clear the external-disk warning'
         $testPlan.ExternalDisks = @()
         function Test-ImageFile { [pscustomobject]@{ Ok = $true; MissingIntegrity = $true } }
+        $script:ImageChecks = @{}   # checked afresh (a changed file): the result is not in the wizard's cache
         Assert-Throws { Assert-DeployTarget $testAnswer $testPlan $root } '*no integrity table*Nothing was erased*' 'unattended deployment needs a verifiable image'
         $disk | Add-Member -NotePropertyName IsReadOnly -NotePropertyValue $true
         Assert-Throws { Assert-EraseTargets @($disk) $root } '*Nothing was erased*' 'bulk erase cannot clear read-only protection'
@@ -297,7 +298,9 @@ try {
     $applyPlan.ImageKey = $goodKey
     # A damaged or incomplete image file stops before diskpart (2026-12-13 list, item 9).
     $script:imageCheck = [pscustomobject]@{ Ok = $false; Problem = 'the image file is damaged: chunk 2 of 4 does not match its checksum'; Checked = '' }
-    # Keep the successful wizard cache to prove it is bypassed before partitioning.
+    # The final check reuses the wizard's quick check for the same file (no full read, Patrick 2026-12-17); a file
+    # checked afresh (changed since, so not in the cache) still stops before partitioning.
+    $script:ImageChecks = @{}
     Reset-Records
     Assert-Throws { Install-DeployImage @install } "The image can't be used: the image file is damaged*Nothing was erased*" 'apply: a damaged image stops before the erase'
     Assert-Equal @(Get-LoggedAt 'ERROR' | Where-Object { $_ -like '*Image check*damaged*' }).Count 1 'apply: the image check is logged'
