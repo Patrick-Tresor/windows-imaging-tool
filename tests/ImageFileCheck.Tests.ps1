@@ -124,5 +124,7 @@ try {
 # Deploy-Image.Plan.ps1 runs it while planning and again right before diskpart.
 $plan = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.Plan.ps1')
 Assert-Equal ([regex]::Matches($plan, 'Assert-ImageFile -Path').Count) 2 'the plan and the final check before diskpart both check the image file'
+# The quick check runs while the wizard waits: no progress step, or the progress window covers the wizard.
+Assert-Equal ($plan -match '\$progress = if \(\$Full\)') $true 'only the full check before diskpart reports "Verifying the image" progress'
 
 Complete-Tests

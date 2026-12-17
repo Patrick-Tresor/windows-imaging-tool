@@ -60,10 +60,11 @@ function Assert-ImageFile([string]$Path, [int]$Index, [switch]$Full) {
     if (-not $stamp) { throw 'Cannot identify the selected image. Nothing was erased.' }
     $key = "$Path|$Index|$stamp"
     if ($Full -or -not $script:ImageChecks.ContainsKey($key)) {
-        $check = Test-ImageFile -Path $Path -Index $Index -Full:$Full -OnProgress {
-            param($percent)
-            Update-NativeStepStatus -Step "Verifying the image: $percent %" -Percent 7
-        }
+        # Only the full check before diskpart reports progress. The quick check runs while the wizard waits for the
+        # operator: a "Verifying the image" step there would replace "Waiting for the operator", so the progress window
+        # would show itself over the wizard and the dashboard would say the deploy had started (2026-12-17, HP Pavilion).
+        $progress = if ($Full) { { param($percent) Update-NativeStepStatus -Step "Verifying the image: $percent %" -Percent 7 } }
+        $check = Test-ImageFile -Path $Path -Index $Index -Full:$Full -OnProgress $progress
         if (-not $check.Ok) {
             Write-DeployLog "Image check, $Path index $($Index): $($check.Problem)" -Level ERROR
             throw "The image can't be used: $($check.Problem). Nothing was erased. Copy the image again."
