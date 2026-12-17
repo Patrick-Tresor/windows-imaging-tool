@@ -32,6 +32,7 @@ function Invoke-ConsoleStartup([string]$Name, [string]$ContentRoot) {
         $bad = @($lines | Where-Object { $_ -match '^(STOPPED|ERROR|ASKED):' })
         Assert-Equal ($bad -join ' | ') '' "$Name : no error, stop or question at start"
         Assert-Equal @($lines | Where-Object { $_ -like 'TAB: *' }).Count 9 "$Name : every tab opened"
+        Assert-Equal @($lines | Where-Object { $_ -match '^TIMING Tab' } | Sort-Object { ($_ -split ' ')[1] } -Unique).Count 9 "$Name : layout timing captured for every tab"
         Assert-Equal ($lines -contains 'CLOSED') $true "$Name : the console closed normally"
         Assert-Equal $p.ExitCode 0 "$Name : exit code 0"
         $crash = [IO.Path]::Combine($env:LOCALAPPDATA, 'ImagingConsole', 'console-error.log')
@@ -49,6 +50,23 @@ $root = Join-Path ([IO.Path]::GetTempPath()) ("console-root-" + [guid]::NewGuid(
 try {
     Initialize-ContentRoot -Path $root
     Invoke-ConsoleStartup -Name 'new content root' -ContentRoot $root
+    # Exercise repeated template references and populated tables on Windows.
+    # These timings are diagnostic. Shared CI machines have variable load.
+    $source = Join-Path $root 'sample.msi'
+    Set-Content -LiteralPath $source 'test fixture'
+    foreach ($i in 1..16) {
+        New-Application -ContentRoot $root -Name "Sample-$i" -Source $source -Command 'msiexec /i sample.msi /qn' | Out-Null
+    }
+    $template = Get-Content -LiteralPath (Join-Path $root 'Templates/Default.xml') -Raw
+    $apps = 1..6 | ForEach-Object { '<application order="{0}">Sample-{0}</application>' -f $_ }
+    $template = $template.Replace('</applications>', ($apps -join '') + '</applications>')
+    foreach ($i in 1..24) { Set-Content -LiteralPath (Join-Path $root "Templates/Site-$i.xml") -Value $template -Encoding UTF8 }
+    [void][IO.Directory]::CreateDirectory((Join-Path $root 'Status'))
+    foreach ($i in 1..40) {
+        @{ id="PC-$i"; serial="PC-$i"; computerName="PC-$i"; state='Succeeded'; updated=(Get-Date).ToString('o') } |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $root "Status/PC-$i.json") -Encoding UTF8
+    }
+    Invoke-ConsoleStartup -Name 'populated content root' -ContentRoot $root
 } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
 
 # The startup-check mode stays a test switch: it never shows a message box, never changes Defender, and is off
