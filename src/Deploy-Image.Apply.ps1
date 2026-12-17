@@ -32,6 +32,19 @@ function Invoke-PcErase([object[]]$Disks, $Hardware, [string]$Root, [string]$Too
     Write-DeployLog 'Every disk is erased. No Windows was installed: turn the PC off.'
 }
 
+function Get-DriveVolumePath([string]$Letter) {
+    # The \\?\Volume{GUID}\ path behind a drive letter, from mountvol (part of WinPE). Empty when the letter is not in use.
+    $out = @(& mountvol.exe "$($Letter):\" /L 2>$null)
+    @($out | ForEach-Object { "$_".Trim() } | Where-Object { $_ -like '\\?\Volume{*}\' })[0]
+}
+
+function Get-DeployLetterFileSystem([string]$Letter) {
+    # Get-Volume does not always see the EFI partition's letter in WinPE; the drive itself still reports FAT32.
+    $fs = try { "$((Get-Volume -DriveLetter $Letter -ErrorAction Stop).FileSystem)" } catch { '' }
+    if (-not $fs) { $fs = try { ([IO.DriveInfo]::new("$($Letter):\")).DriveFormat } catch { '' } }
+    $fs
+}
+
 function Get-DeployLetterPartition([string]$Letter, [int]$DiskNumber, [switch]$AfterPartition, [int]$Tries = 5) {
     # Right after DiskPart, the Storage cache in WinPE can still hold the old layout, so Get-Partition does not see the
     # new S: and W: yet (HP 5CD5486G4X, 2026-12-17: "Cannot verify S: on disk 0" on a correctly partitioned disk).
@@ -46,13 +59,22 @@ function Get-DeployLetterPartition([string]$Letter, [int]$DiskNumber, [switch]$A
             # The same partition, asked for by disk instead of by letter.
             $parts = @(try { Get-Partition -DiskNumber $DiskNumber -ErrorAction Stop | Where-Object { "$($_.DriveLetter)" -eq $Letter } } catch { })
         }
+        if ($AfterPartition -and $parts.Count -ne 1) {
+            # In WinPE the EFI partition can be listed with no letter although DiskPart gave it S: (HP 5CD5486G4X,
+            # 2026-12-17: partition 1 letter ' ', W: listed). Match the volume behind the letter instead.
+            $volume = try { Get-DriveVolumePath $Letter } catch { '' }
+            if ($volume) {
+                $parts = @(try { Get-Partition -DiskNumber $DiskNumber -ErrorAction Stop | Where-Object { @($_.AccessPaths) -contains $volume } } catch { })
+            }
+        }
         if ($parts.Count -eq 1 -and $null -ne $parts[0].DiskNumber -and $parts[0].DiskNumber -eq $DiskNumber) { return $parts }
         if ($try -lt $Tries) { Start-Sleep -Seconds 2 }
     }
     if ($AfterPartition) {
-        $found = @(try { Get-Partition -DiskNumber $DiskNumber -ErrorAction Stop | ForEach-Object { "partition $($_.PartitionNumber) letter '$($_.DriveLetter)' type $($_.GptType)" } } catch { "none: $($_.Exception.Message)" })
+        $found = @(try { Get-Partition -DiskNumber $DiskNumber -ErrorAction Stop | ForEach-Object { "partition $($_.PartitionNumber) letter '$($_.DriveLetter)' type $($_.GptType) paths $(@($_.AccessPaths) -join ' ')" } } catch { "none: $($_.Exception.Message)" })
         $byLetter = @(try { Get-Partition -DriveLetter $Letter -ErrorAction Stop | ForEach-Object { "disk $($_.DiskNumber) partition $($_.PartitionNumber)" } } catch { "none: $($_.Exception.Message)" })
-        try { Write-DeployLog "Drive $($Letter): after DiskPart. By letter: $($byLetter -join '; '). On disk $($DiskNumber): $($found -join '; ')." -Level WARN } catch { }
+        $volume = try { Get-DriveVolumePath $Letter } catch { '' }
+        try { Write-DeployLog "Drive $($Letter): after DiskPart. Volume: '$volume'. By letter: $($byLetter -join '; '). On disk $($DiskNumber): $($found -join '; ')." -Level WARN } catch { }
     }
     return $parts
 }
@@ -78,7 +100,7 @@ function Assert-DeployLetters([int]$DiskNumber, [switch]$AfterPartition, [string
             $fs = if ($letter -eq 'S') { 'FAT32' } else { 'NTFS' }
             $type = if ($letter -eq 'S') { 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b' } else { 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7' }
             if ($parts[0].PartitionNumber -ne $expected -or "$($parts[0].GptType)".Trim('{}') -ne $type -or
-                (Get-Volume -DriveLetter $letter -ErrorAction Stop).FileSystem -ne $fs) {
+                (Get-DeployLetterFileSystem $letter) -ne $fs) {
                 throw "Unexpected partition or filesystem on drive $letter. Image application stopped."
             }
             $seen += $parts[0].PartitionNumber

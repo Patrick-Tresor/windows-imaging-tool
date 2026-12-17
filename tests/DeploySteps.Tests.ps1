@@ -310,6 +310,7 @@ try {
     & {
         function Start-Sleep { }
         function Update-HostStorageCache { $script:cacheRefreshes++ }
+        function Get-DriveVolumePath { }
         # Right after DiskPart the Storage cache can miss the new letters; a refresh and a second ask must find them.
         $script:cacheRefreshes = 0
         $script:partitionAsks = @{}
@@ -332,6 +333,22 @@ try {
             [pscustomobject]@{ DiskNumber=0; PartitionNumber=3; DriveLetter='W'; GptType='{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}' }
         }
         Assert-DeployLetters -DiskNumber 0 -AfterPartition
+        # WinPE lists the EFI partition with no letter although DiskPart gave it S: (HP, 2026-12-17): the volume behind
+        # S: must be that partition.
+        function Get-DriveVolumePath { param($Letter) if ($Letter -eq 'S') { '\\?\Volume{11111111-0000-0000-0000-000000000001}\' } }
+        function Get-Partition {
+            param($DriveLetter, $DiskNumber)
+            if ($DriveLetter -eq 'S') { throw 'No MSFT_Partition objects found' }
+            if ($DriveLetter -eq 'W') { return [pscustomobject]@{ DiskNumber=0; PartitionNumber=3; DriveLetter='W'; GptType='{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}' } }
+            [pscustomobject]@{ DiskNumber=0; PartitionNumber=1; DriveLetter=[char]0; GptType='{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
+                AccessPaths=@($script:efiPath) }
+            [pscustomobject]@{ DiskNumber=0; PartitionNumber=3; DriveLetter='W'; GptType='{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'; AccessPaths=@('W:\') }
+        }
+        $script:efiPath = '\\?\Volume{11111111-0000-0000-0000-000000000001}\'
+        Assert-DeployLetters -DiskNumber 0 -AfterPartition
+        $script:efiPath = '\\?\Volume{22222222-0000-0000-0000-000000000002}\'
+        Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*Cannot verify S:*' 'apply: S: on another volume than the EFI partition is refused'
+        function Get-DriveVolumePath { }
         function Get-Partition { throw 'unknown' }
         Assert-Throws { Assert-DeployLetters -DiskNumber 0 -Drives @('S:\') } '*owner is unknown*Nothing was erased*' 'apply: refuse unidentifiable S before partitioning'
         function Get-Partition { [pscustomobject]@{ DiskNumber=1; PartitionNumber=1 } }
@@ -357,6 +374,7 @@ try {
     Assert-Throws { Assert-AppliedWindows $offline } '*winload.efi*' 'apply: empty boot loader cannot proceed'
     function Assert-AppliedWindows { }
     function Update-HostStorageCache { }
+    function Get-DriveVolumePath { }
     function Get-Volume { param($DriveLetter) [pscustomobject]@{ FileSystem=$(if ($DriveLetter -eq 'S') {'FAT32'} else {'NTFS'}) } }
     function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; PartitionNumber=$(if ($DriveLetter -eq 'S') {1} else {3})
         GptType=$(if ($DriveLetter -eq 'S') {'{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'} else {'{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'}) } }
