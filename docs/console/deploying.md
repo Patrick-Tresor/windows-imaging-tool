@@ -22,7 +22,7 @@ requires a verified image size and enough disk capacity. It rechecks the model, 
 available identifiers. The tool excludes removable storage, iSCSI, Fibre Channel and unknown
 bus types from deployment and bulk erase. It ignores placeholder IDs such as 0000. When
 disks share identifiers or lack IDs and have the same model, bus and size, the wizard
-preselects none of them and asks you to pick (an `Unattended` template opens the wizard instead of counting down,
+preselects none of them and asks you to pick (the deploy opens the wizard instead of counting down,
 and a reimage from the console waits in the wizard too: its status on the Dashboard says "Waiting for the operator: disks 0 and 1 look the same, pick the disk at this PC", and nothing is erased until someone there picks). A missing or replaced target, an unverifiable index or insufficient space
 stops deployment. If S: or W: is in use, it must belong to the target disk.
 After partitioning, the tool verifies that both letters point to separate partitions on that disk.
@@ -42,7 +42,7 @@ To retire a PC instead, click **Erase this PC...** in the wizard (in red, apart 
 whole list before starting, then verifies each disk again immediately before erasing it.
 If a disk changes, disappears or holds deployment content, the tool skips it and all remaining
 disks. The report keeps the results of completed erases. A disk added after confirmation is left alone.
-`Unattended` templates skip the wizard after their
-countdown (the progress window's **Change settings** button, or any key on the
-console, opens it instead), and `Deploy-Image.ps1 -AnswerFile <name> -NoPrompt` skips it
+With one template the deploy skips the wizard after a 10 second
+countdown; with several, the wizard asks only which template and then deploys. During the countdown the progress window's **Change settings** button, or any key on the
+console, opens the full wizard instead, and `Deploy-Image.ps1 -AnswerFile <name> -NoPrompt` skips it
 entirely.

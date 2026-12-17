@@ -536,7 +536,6 @@
             <DataGrid x:Name="GridAnswers" IsReadOnly="True" VerticalAlignment="Top">
               <DataGrid.Columns>
                 <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" ElementStyle="{StaticResource KeyCell}"/>
-                <DataGridTextColumn Header="Mode" Binding="{Binding Mode}" Width="90"/>
                 <DataGridTextColumn Header="Image" Binding="{Binding Image}" Width="2*"/>
                 <DataGridTextColumn Header="Apps" Binding="{Binding Apps}" Width="50"/>
                 <DataGridTextColumn Header="Joins" Binding="{Binding Joins}" Width="*"/>

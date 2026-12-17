@@ -112,7 +112,10 @@ try {
         $testPlan.ExternalDisks = @()
         function Test-ImageFile { [pscustomobject]@{ Ok = $true; MissingIntegrity = $true } }
         $script:ImageChecks = @{}   # checked afresh (a changed file): the result is not in the wizard's cache
-        Assert-Throws { Assert-DeployTarget $testAnswer $testPlan $root } '*no integrity table*Nothing was erased*' 'unattended deployment needs a verifiable image'
+        # Images are checked at capture and update on the console PC; a missing integrity table no longer stops a deploy
+        # or opens the wizard (Patrick, 2026-12-17).
+        $msg = try { Assert-DeployTarget $testAnswer $testPlan $root; '' } catch { $_.Exception.Message }
+        Assert-Equal ($msg -like '*integrity*') $false 'an image with no integrity table deploys without the wizard'
         $disk | Add-Member -NotePropertyName IsReadOnly -NotePropertyValue $true
         Assert-Throws { Assert-EraseTargets @($disk) $root } '*Nothing was erased*' 'bulk erase cannot clear read-only protection'
         $packs = Join-Path $root 'payload'
