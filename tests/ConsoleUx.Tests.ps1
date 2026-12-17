@@ -257,4 +257,9 @@ foreach ($status in 'Checking...', 'Check failed', 'No .inf files', 'Missing fol
     Assert-Equal ($state.Next.Go -eq 'media') ($status -eq '2 drivers') "Home readiness reflects driver status $status"
     Assert-Equal ($state.Summary -match 'ready for') ($status -eq '2 drivers') "Home summary agrees for $status"
 }
+$script:rowsLibrary = @(@{ Kind = 'Task' }, @{ Kind = 'Application' }, @{ Kind = 'Application' })
+$script:drivers = @([pscustomobject]@{ Status = '2 drivers' }, [pscustomobject]@{ IsDownloadEntry = $true; UnknownModel = @{ Maker = 'Dell' } })
+$state = Get-HomeState
+Assert-Equal $state.Next.Go 'drivers' 'an unrecognized model still directs Home to the driver library'
+Assert-Equal ($state.Counts.Count -eq 5 -and ($state.Counts | ForEach-Object Count) -join ',' -eq '1,1,2,1,1') $true 'Home counts exclude download-only rows'
 Complete-Tests 'All console page tests passed.'

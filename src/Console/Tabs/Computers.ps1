@@ -165,5 +165,7 @@ function Select-ComputerRow([string]$Name) {
 }
 
 # The search box: narrows the grid as you type (the full list stays in $script:rowsComputers); Esc clears it, as on every tab.
-$ui.TxtFilterComputers.Add_TextChanged({ Set-ListFilter -Grid $ui.GridComputers -Rows $script:rowsComputers -Box $ui.TxtFilterComputers })
+$ui.TxtFilterComputers.Add_TextChanged({
+    Request-ListFilter $ui.TxtFilterComputers $script:rowsComputers.Count { Set-ListFilter -Grid $ui.GridComputers -Rows $script:rowsComputers -Box $ui.TxtFilterComputers }
+})
 Add-FilterBoxEscape $ui.TxtFilterComputers

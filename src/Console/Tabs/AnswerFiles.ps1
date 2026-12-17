@@ -4,9 +4,11 @@
 function Update-Answers { Start-InventoryRefresh -Pages Answers }
 
 function Show-AnswerRows([object[]]$Rows, [object[]]$Choices) {
+    $keep = $ui.GridAnswers.SelectedItem.FullName
     $script:rowsAnswers = $rows
     $ui.GridAnswers.ItemsSource = $script:rowsAnswers
     $ui.TxtAnswerIssues.Text = ''; $ui.TxtAnswerIssues.Visibility = 'Collapsed'
+    if ($keep) { $ui.GridAnswers.SelectedItem = $rows | Where-Object FullName -eq $keep | Select-Object -First 1 }
     Update-MediaAnswers -Choices $Choices
 }
 

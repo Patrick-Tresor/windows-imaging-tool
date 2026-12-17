@@ -24,15 +24,23 @@ function Get-HomeStaleStick {
 
 function Get-HomeState {
     # What Home shows: the checks, the counts and the one next step. A plain object, so tests can check it.
-    $images = @($script:rowsImages | Where-Object { $_ -and -not ($_.PSObject.Properties['IsJobEntry'] -and $_.IsJobEntry) })
-    $answers = @($script:rowsAnswers | Where-Object { $_ })
-    $library = @($script:rowsLibrary | Where-Object { $_ })
-    $driverRows = @($script:drivers | Where-Object { $_ })
-    $packs = @($driverRows | Where-Object { -not $_.IsDownloadEntry -and -not $_.UnknownModel })
-    $unknown = @($driverRows | Where-Object { $_.UnknownModel })
-    $brokenPacks = @($packs | Where-Object { "$($_.Status)" -in 'Missing folder', 'No .inf files', 'Check failed' })
-    $checkingPacks = $packs.Status -contains 'Checking...'
-    $live = @($script:dashboardLive | Where-Object { $_ })
+    $images = @(foreach ($image in $script:rowsImages) { if ($image -and -not $image.IsJobEntry) { $image } })
+    $answers = @(foreach ($answer in $script:rowsAnswers) { if ($answer) { $answer } })
+    $appCount = 0; $taskCount = 0
+    foreach ($item in $script:rowsLibrary) {
+        if ($item.Kind -eq 'Application') { $appCount++ }
+        elseif ($item.Kind -eq 'Task') { $taskCount++ }
+    }
+    $packCount = 0; $unknownCount = 0; $brokenCount = 0; $checkingPacks = $false
+    foreach ($driver in $script:drivers) {
+        if (-not $driver) { continue }
+        if ($driver.UnknownModel) { $unknownCount++; continue }
+        if ($driver.IsDownloadEntry) { continue }
+        $packCount++
+        if ($driver.Status -eq 'Checking...') { $checkingPacks = $true }
+        elseif ($driver.Status -in 'Missing folder', 'No .inf files', 'Check failed') { $brokenCount++ }
+    }
+    $live = $script:dashboardLive
     $sum = Get-DeploymentSummary -Rows $live
     $stale = Get-HomeStaleStick
     $ready = $script:dashLocation -and $script:dashLocation.Root -eq $script:root
@@ -41,26 +49,29 @@ function Get-HomeState {
 
     $checks = New-Object Collections.ArrayList
     $oldImages = @($images | Where-Object { $_.UpdatedWarn })
-    $usedImages = @($answers | ForEach-Object { "$($_.Image)" -replace ' \(version .*$', '' } | Where-Object { $_ } | Select-Object -Unique)
     if (-not $images) { [void]$checks.Add((New-HomeCheck 'Images' 'No image yet: capture one from a reference PC or VM.' 'Error' 'Capture an image...' 'capture')) }
     elseif ($oldImages) { [void]$checks.Add((New-HomeCheck 'Images' "Check Windows updates for $(($oldImages | ForEach-Object Name) -join ', ')." 'Warning' 'Images' 'images')) }
     else {
-        $names = @($images | Where-Object { $usedImages -contains $_.Name } | ForEach-Object Name)
+        $usedImages = @{}
+        foreach ($answer in $answers) {
+            if ($answer.Image) { $usedImages[($answer.Image -replace ' \(version .*$', '')] = $true }
+        }
+        $names = @(foreach ($image in $images) { if ($usedImages.ContainsKey($image.Name)) { $image.Name } })
         if (-not $names) { $names = @($images | ForEach-Object Name) }
         [void]$checks.Add((New-HomeCheck 'Images' "$(@($names | Select-Object -First 2) -join ', ')$(if ($names.Count -gt 2) { ' and more' }), recently updated across all editions." 'Success' 'Images' 'images'))
     }
-    $badAnswers = @($answers | Where-Object { "$($_.Status)" -ne 'Ready' })
+    $badAnswers = @(foreach ($answer in $answers) { if ($answer.Status -ne 'Ready') { $answer } })
     if (-not $answers) { [void]$checks.Add((New-HomeCheck 'Templates' 'None yet: a template picks the image, apps and settings of a PC.' 'Error' 'New template...' 'answer-new')) }
     elseif ($badAnswers) { [void]$checks.Add((New-HomeCheck 'Templates' "$(($badAnswers | ForEach-Object Name) -join ', '): $(if ($badAnswers.Count -eq 1) { "$($badAnswers[0].Status)" } else { 'problems to fix' })." 'Error' 'Templates' 'answers')) }
     else { [void]$checks.Add((New-HomeCheck 'Templates' "$($answers.Count) template$(if ($answers.Count -ne 1) { 's' }), all ready." 'Success' 'Templates' 'answers')) }
-    if ($unknown -or $brokenPacks) {
+    if ($unknownCount -or $brokenCount) {
         $bits = @()
-        if ($unknown) { $bits += "$($unknown.Count) model$(if ($unknown.Count -ne 1) { 's' }) seen on the network $(if ($unknown.Count -ne 1) { 'have' } else { 'has' }) no pack" }
-        if ($brokenPacks) { $bits += "$($brokenPacks.Count) pack$(if ($brokenPacks.Count -ne 1) { 's' }) to review" }
+        if ($unknownCount) { $bits += "$unknownCount model$(if ($unknownCount -ne 1) { 's' }) seen on the network $(if ($unknownCount -ne 1) { 'have' } else { 'has' }) no pack" }
+        if ($brokenCount) { $bits += "$brokenCount pack$(if ($brokenCount -ne 1) { 's' }) to review" }
         [void]$checks.Add((New-HomeCheck 'Driver Library' (($bits -join ', ') + '.') 'Warning' 'Driver Library' 'drivers'))
     } elseif ($checkingPacks) {
         [void]$checks.Add((New-HomeCheck 'Driver Library' 'Checking driver folders...' 'Pending' 'Driver Library' 'drivers'))
-    } else { [void]$checks.Add((New-HomeCheck 'Driver Library' "$($packs.Count) model$(if ($packs.Count -ne 1) { 's' }) in the library, none missing." 'Success' 'Driver Library' 'drivers')) }
+    } else { [void]$checks.Add((New-HomeCheck 'Driver Library' "$packCount model$(if ($packCount -ne 1) { 's' }) in the library, none missing." 'Success' 'Driver Library' 'drivers')) }
     [void]$checks.Add($(if ($share) { New-HomeCheck 'Network share' "$share. Deployed PCs report to its Status folder." 'Success' 'Deploy Settings' 'settings' }
         else { New-HomeCheck 'Network share' 'Not set: PCs deploy from USB sticks only, and report back through the stick.' 'Success' 'Deploy Settings' 'settings' }))
 
@@ -77,9 +88,9 @@ function Get-HomeState {
         @{ Icon = [char]0xE9D2; Title = "$($sum.Failed) deployment$(if ($sum.Failed -ne 1) { 's' }) need$(if ($sum.Failed -eq 1) { 's' }) attention"; Detail = 'Open the Dashboard to see what failed and its log.'; Button = 'Open dashboard'; Go = 'dashboard-attention' }
     } elseif ($stale) {
         @{ Icon = [char]0xE88E; Title = 'Next step: update the USB stick'; Detail = $stale.Message; Button = 'Update the stick'; Go = 'stick-update'; Button2 = 'Media'; Go2 = 'media' }
-    } elseif ($unknown) {
-        @{ Icon = [char]0xE950; Title = 'Driver packs are missing'; Detail = "$($unknown.Count) model$(if ($unknown.Count -ne 1) { 's' }) deployed without its pack. The console looks for them by itself."; Button = 'Driver Library'; Go = 'drivers' }
-    } elseif ($brokenPacks) {
+    } elseif ($unknownCount) {
+        @{ Icon = [char]0xE950; Title = 'Driver packs are missing'; Detail = "$unknownCount model$(if ($unknownCount -ne 1) { 's' }) deployed without its pack. The console looks for them by itself."; Button = 'Driver Library'; Go = 'drivers' }
+    } elseif ($brokenCount) {
         @{ Icon = [char]0xE950; Title = 'Review driver packs'; Detail = 'Some driver folders are missing, empty or could not be checked.'; Button = 'Driver Library'; Go = 'drivers' }
     } elseif ($oldImages) {
         @{ Icon = [char]0xEDA2; Title = "Check $($oldImages[0].Name)"; Detail = 'A recent Windows cumulative update could not be confirmed for every edition.'; Button = 'Images'; Go = 'images' }
@@ -106,9 +117,9 @@ function Get-HomeState {
         Next    = [pscustomobject]$next
         Counts  = @(
             New-HomeCount 'Images' $images.Count
-            New-HomeCount 'Drivers' $packs.Count
-            New-HomeCount 'Apps' @($library | Where-Object Kind -eq 'Application').Count
-            New-HomeCount 'Tasks' @($library | Where-Object Kind -eq 'Task').Count
+            New-HomeCount 'Drivers' $packCount
+            New-HomeCount 'Apps' $appCount
+            New-HomeCount 'Tasks' $taskCount
             New-HomeCount 'Templates' $answers.Count
         )
         DeployCounts = @(

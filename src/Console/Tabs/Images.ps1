@@ -4,10 +4,12 @@
 function Update-Images { Start-InventoryRefresh -Pages Images }
 
 function Show-ImageRows([object[]]$Rows) {
+    $keep = $ui.GridImages.SelectedItem.FullName
     $script:rowsImages = $Rows
     $ui.GridImages.ItemsSource = $script:rowsImages
     # A capture, update or rollback running now shows in its image's Status (a captured image not here yet: a row on top).
     Update-ImageRowJobs
+    if ($keep) { $ui.GridImages.SelectedItem = $Rows | Where-Object FullName -eq $keep | Select-Object -First 1 }
     Start-ImageBuildLookup
 }
 

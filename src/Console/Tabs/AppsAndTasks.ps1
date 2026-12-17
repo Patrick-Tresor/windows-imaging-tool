@@ -87,5 +87,7 @@ $ui.GridLibrary.Add_SelectionChanged({
 })
 
 # The search box: narrows the grid as you type (the full list stays in $script:rowsLibrary); Esc clears it, as on every tab.
-$ui.TxtFilterLibrary.Add_TextChanged({ Set-ListFilter -Grid $ui.GridLibrary -Rows $script:rowsLibrary -Box $ui.TxtFilterLibrary })
+$ui.TxtFilterLibrary.Add_TextChanged({
+    Request-ListFilter $ui.TxtFilterLibrary $script:rowsLibrary.Count { Set-ListFilter -Grid $ui.GridLibrary -Rows $script:rowsLibrary -Box $ui.TxtFilterLibrary }
+})
 Add-FilterBoxEscape $ui.TxtFilterLibrary

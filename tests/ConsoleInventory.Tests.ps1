@@ -67,6 +67,29 @@ try {
     & $next.Done $data $next.Context
     Assert-Equal ([bool]($rowsAnswers[0].Issues -like 'Application Sample has no*')) $false 'a new pass detects repaired packs'
     Assert-Equal $rowsLibrary[0].UsedBy 'Default' 'a new pass reads changed templates even in a reused runspace'
+    # No Windows image is mounted. A fake DISM response checks that the
+    # worker which generated the cards receives the Catalog answer too.
+    $setup = [powershell]::Create()
+    try {
+        $setup.Runspace = $worker
+        [void]$setup.AddScript({
+            & (Get-Module ConsoleData) {
+                function script:Get-WindowsImage {
+                    param($ImagePath, $Index)
+                    [pscustomobject]@{ ImageIndex=1; ImageName='Windows'; Version='10.0.26200.10253'; Architecture=9 }
+                }
+            }
+        }.ToString()).Invoke()
+    } finally { $setup.Dispose() }
+    Set-Content -LiteralPath (Join-Path $root 'Images/Win11-Enterprise.wim') -Value 'fixture'
+    $inventoryBuilds['26200.10253'] = @{ Update=$null; Problem='offline' }
+    Start-InventoryRefresh -Pages Images
+    $imageCall = $inventoryCall
+    $result = Invoke-InventoryRead $imageCall
+    & $imageCall.Done $result $imageCall.Context
+    Assert-Equal $rowsImages[0].UsedBy 'Default, Office' 'background image rows retain template usage'
+    Assert-Equal "$($rowsImages[0].LookupBuild)" '' 'an unavailable build is not queried in a loop'
+    Assert-Equal $rowsImages[0].UpgradeOptions[0].Target '26H2' 'background image rows keep upgrade metadata'
     Start-InventoryRefresh -Pages Answers
     $old = $inventoryCall
     $oldData = Invoke-InventoryRead $old

@@ -3,12 +3,14 @@
 
 function Update-Drivers {
     Stop-ConsoleCall $script:driverCounts
+    $script:driverCounts = $null
     $script:driversEdited = $false
     $script:drivers.Clear()
     if (Test-ContentRoot $script:root) {
-        try { [void](Repair-DriverCatalogModels -ContentRoot $script:root) } catch { }
-        foreach ($r in Get-DriverCatalogRows -ContentRoot $script:root -DeferCount) {
-            $row = New-Object ImagingTool.DriverRow
+        $catalog = Get-DriverCatalog -ContentRoot $script:root
+        try { [void](Repair-DriverCatalogModels -ContentRoot $script:root -Catalog $catalog) } catch { }
+        foreach ($r in Get-DriverCatalogRows -ContentRoot $script:root -DeferCount -Catalog $catalog) {
+            $row = [ImagingTool.DriverRow]::new()
             foreach ($p in 'Maker', 'Model', 'Sku', 'MachineType', 'ModelPattern', 'Path', 'Status') { $row.$p = $r.$p }
             $script:drivers.Add($row)
         }
@@ -58,6 +60,7 @@ function Add-UnknownModelRows([object[]]$Unknown) {
     # Not saved in the catalog (IsDownloadEntry); the background check finds each one's pack and downloads it once a
     # day at most (Start-MissingDriverDownloads), then the library refresh shows the real row. Right-click:
     # No pack needed, for a model that deploys fine with Windows inbox drivers.
+    $downloads = @($script:drivers | Where-Object { $_.DownloadJob })
     foreach ($m in @($unknown | Where-Object { "$($_.Drivers)" -ne 'Folder missing' })) {
         $row = New-Object ImagingTool.DriverRow
         $row.Maker = "$($m.Maker)"; $row.Model = "$($m.Model)"; $row.Sku = "$($m.Sku)"; $row.MachineType = "$($m.MachineType)"
@@ -65,6 +68,16 @@ function Add-UnknownModelRows([object[]]$Unknown) {
         $row.StatusTip = "Deployed without its driver pack ($($m.Drivers)): $($m.Computers). The console looks for its pack at the maker and downloads it by itself. Right-click: No pack needed, when Windows inbox drivers are enough."
         $row.IsDownloadEntry = $true
         $row.UnknownModel = $m
+        # Jobs can acquire a progress row while the worker reads check-ins.
+        # Keep the existing progress rather than duplicating a model.
+        $active = $false
+        foreach ($item in $downloads) {
+            if (Test-DriverRowForPack -Row $row -Pack $item.DownloadJob.Packs[$item.DownloadIndex]) {
+                $active = $true
+                break
+            }
+        }
+        if ($active) { continue }
         $script:drivers.Insert(0, $row)
     }
 }
@@ -251,5 +264,7 @@ $ui.BtnDriverImport.Add_Click({ Invoke-Safely {
 } })
 
 # The search box: narrows the grid as you type (the full list stays in $script:rowsDrivers); Esc clears it, as on every tab.
-$ui.TxtFilterDrivers.Add_TextChanged({ Set-ListFilter -Grid $ui.GridDrivers -Rows $script:rowsDrivers -Box $ui.TxtFilterDrivers })
+$ui.TxtFilterDrivers.Add_TextChanged({
+    Request-ListFilter $ui.TxtFilterDrivers $script:rowsDrivers.Count { Set-ListFilter -Grid $ui.GridDrivers -Rows $script:rowsDrivers -Box $ui.TxtFilterDrivers }
+})
 Add-FilterBoxEscape $ui.TxtFilterDrivers

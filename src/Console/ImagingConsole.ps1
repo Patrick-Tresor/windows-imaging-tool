@@ -163,7 +163,7 @@ $script:root = $config.contentRoot
 $script:drivers = New-Object 'Collections.ObjectModel.ObservableCollection[ImagingTool.DriverRow]'
 # The full, unfiltered rows of each list grid; the "Filter rows" boxes only narrow what the grid shows.
 $script:rowsImages = @(); $script:rowsAnswers = @(); $script:rowsLibrary = @()
-; $script:buildLookup = $null
+$script:buildLookup = $null
 $script:rowsDrivers = $null; $script:rowsComputers = @()
 $script:dashboardLive = @(); $script:dashboardHistory = @()
 

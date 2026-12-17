@@ -406,7 +406,10 @@ $script:consoleRefreshTimer.Add_Tick({
 })
 $script:consoleRefreshTimer.Start()
 # The search box: narrows the list as you type; Esc clears it, as on every tab (Add-FilterBoxEscape).
-$ui.TxtFilterDash.Add_TextChanged({ $script:dashFocusId = $null; Invoke-Safely { Show-DashboardRows } })
+$ui.TxtFilterDash.Add_TextChanged({
+    $script:dashFocusId = $null
+    Request-ListFilter $ui.TxtFilterDash ($script:dashboardLive.Count + $script:dashboardHistory.Count) { Show-DashboardRows }
+})
 Add-FilterBoxEscape $ui.TxtFilterDash
 
 $ui.Tabs.Add_SelectionChanged({
@@ -454,4 +457,5 @@ $window.Dispatcher.Add_UnhandledException({
 $window.Add_Closing({ $script:ConsoleClosing = $true })
 $window.Add_Closed({ Close-ProgressHub; Close-ConsoleCalls })
 $window.Add_Closed({ if ($script:dashNotifyIcon) { try { $script:dashNotifyIcon.Visible = $false; $script:dashNotifyIcon.Dispose() } catch { } } })
+$window.Add_Closed({ foreach ($timer in $script:filterTimers.Values) { $timer.Stop() } })
 $window.Add_Closed({ $script:consoleRefreshTimer.Stop() })

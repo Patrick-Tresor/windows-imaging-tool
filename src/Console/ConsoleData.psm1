@@ -201,8 +201,8 @@ function Repair-DriverCatalogModels {
     # Rows saved from Dell's catalog before 2026-12-07 have the product line twice ("Latitude Latitude 5531"). That
     # model matches no PC, so those PCs deployed without their pack. Writes the catalog back once with the model
     # fixed (its folder keeps its name) and returns the models it fixed.
-    param([Parameter(Mandatory)][string]$ContentRoot)
-    $catalog = Get-DriverCatalog -ContentRoot $ContentRoot
+    param([Parameter(Mandatory)][string]$ContentRoot, $Catalog)
+    if (-not $Catalog) { $Catalog = Get-DriverCatalog -ContentRoot $ContentRoot }
     $fixed = foreach ($e in @($catalog.entries | Where-Object { $_ -and $_.PSObject.Properties['model'] })) {
         $model = "$($e.model)".Trim()
         $clean = $model -replace '^(\S+)\s+\1\s+', '$1 '
@@ -237,8 +237,8 @@ function Get-DriverCatalogRows {
     # Flattens catalog entries into uniform rows for a grid, with a status column showing whether the folder is populated.
     # A virtual machine row with no folder (the Microsoft Corporation Virtual Machine row older content roots were
     # created with) is not listed, so the next save drops it: a VM needs no pack.
-    param([Parameter(Mandatory)][string]$ContentRoot, [switch]$DeferCount)
-    $catalog = Get-DriverCatalog -ContentRoot $ContentRoot
+    param([Parameter(Mandatory)][string]$ContentRoot, [switch]$DeferCount, $Catalog)
+    if (-not $Catalog) { $Catalog = Get-DriverCatalog -ContentRoot $ContentRoot }
     $folderStatus = @{}
     foreach ($e in $catalog.entries) {
         if (-not "$($e.path)".Trim() -and (Test-VirtualMachineModel -Maker $e.maker -Model "$($e.model) $($e.modelPattern)")) { continue }
