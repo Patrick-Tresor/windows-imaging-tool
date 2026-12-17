@@ -304,8 +304,17 @@ function Get-DeploymentStatus {
         $badPercent = $null -ne $s.percent -and -not [int]::TryParse("$($s.percent)", [ref]$percent)
         $warnings = @($s.warnings | Where-Object { $_ })
         if ($badPercent) { $warnings += 'The status record has an invalid progress value.' }
-        if ($state -eq 'Running' -and (-not $updated -or $updated -gt $Now.AddMinutes(1))) {
-            $updated = $file.LastWriteTimeUtc.ToLocalTime()
+        if ($state -eq 'Running') {
+            # The times in the record come from the PC's own clock. A PC whose clock is behind (a flat clock battery: an
+            # X1 Yoga said 2024-04-01) looked Stalled while it was still applying the image (2026-12-17, R90N2PJE).
+            # When the file was written well after the time it holds, its times are moved by that gap.
+            $written = $file.LastWriteTimeUtc.ToLocalTime()
+            if (-not $updated -or $updated -gt $Now.AddMinutes(1)) { $updated = $written }
+            elseif ($written -gt $updated.AddMinutes(5)) {
+                $shift = $written - $updated
+                $updated = $written
+                if ($started) { $started += $shift }
+            }
             if ($updated -gt $Now.AddMinutes(1)) { $state = 'Stalled' }
         }
         if ($state -eq 'Running' -and $updated -and ($Now - $updated).TotalMinutes -ge $StaleMinutes) { $state = 'Stalled' }
