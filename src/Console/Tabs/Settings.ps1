@@ -43,12 +43,10 @@ function Update-WiredWarning {
     $ui.TxtSettingsProblem.Text = ''
     $ui.TxtWiredWarning.Text = ''
     if (-not $ui.ChkNetworkSignIn.IsChecked) { return }
-    try {
-        $trust = Get-WiredSignInTrust -ServerNames ($ui.TxtRadiusServerNames.Text -split '[;,\s]+') -TrustedRootThumbprint $ui.TxtRadiusRootThumbprint.Text
-        if (-not $trust) {
-            $ui.TxtWiredWarning.Text = 'Server verification is off. A fake server could collect sign-in responses. Enter the RADIUS names and trusted root CA thumbprint.'
-        }
-    } catch { $ui.TxtWiredWarning.Text = $_.Exception.Message }
+    # Both RADIUS boxes empty is fine (no server check, Patrick 2026-12-17: no standing warning for it; Save still
+    # asks once). Only a half-filled pair or a bad value shows a line here.
+    try { $null = Get-WiredSignInTrust -ServerNames ($ui.TxtRadiusServerNames.Text -split '[;,\s]+') -TrustedRootThumbprint $ui.TxtRadiusRootThumbprint.Text }
+    catch { $ui.TxtWiredWarning.Text = $_.Exception.Message }
 }
 
 function Set-ShareTestText([string]$Text, [string]$Brush) {

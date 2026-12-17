@@ -51,7 +51,7 @@ try {
     Assert-Equal "$($ui.TxtShareTest.Text)|$($ui.TxtShareWarning.Text)" '|' 'editing clears both results'
 
     $ui.ChkNetworkSignIn.IsChecked = $true
-    Assert-Equal ($ui.TxtWiredWarning.Text -like '*verification is off*') $true 'blank wired trust shows the risk'
+    Assert-Equal $ui.TxtWiredWarning.Text '' 'blank RADIUS boxes: no standing warning line'
     Invoke-Button $ui.BtnSettingsSave
     Assert-Equal $question 'ASKED: unverified wired sign-in' 'unchecked server requires explicit consent'
     $ui.TxtRadiusServerNames.Text = 'radius.example.org'
