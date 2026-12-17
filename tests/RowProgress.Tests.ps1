@@ -124,12 +124,12 @@ $t0 = [DateTime]::new(2026, 12, 12, 20, 0, 0, [DateTimeKind]::Utc)
 $sv = { param($id, $name, $state, $pct, $detail, [bool]$busy) [pscustomobject]@{ Id = $id; Name = $name; State = $state; Percent = $pct; Detail = $detail; Indeterminate = $busy } }
 $updJob = @{ Rows = @((& $sv 'download' 'Downloading the latest cumulative update' 'done' 100 '' $false), (& $sv 'copy' 'Copying the image to the work folder' 'done' 100 '' $false),
         (& $sv 'update' 'Adding the updates' 'running' 50 'Windows 11 Pro - adding KB5143899' $false), (& $sv 'export' 'Exporting the updated image' 'pending' 0 '' $false),
-        (& $sv 'save' 'Saving it in Images' 'pending' 0 '' $false)); Started = $t0; RowTarget = @{ Weights = $script:ImageUpdateStepWeights } }
+        (& $sv 'verify' 'Checking the updated image' 'pending' 0 '' $false), (& $sv 'save' 'Saving it in Images' 'pending' 0 '' $false)); Started = $t0; RowTarget = @{ Weights = $script:ImageUpdateStepWeights } }
 $cp = Get-CardProgressValues -State ([pscustomobject]@{ Job = $updJob; Status = [pscustomobject]@{ Text = 'x'; Failed = $false } }) -Now $t0.AddMinutes(10)
-Assert-Equal "$($cp.Active)|$($cp.PercentText)|$($cp.StepText)|$($cp.Title)|$($cp.Detail)" 'True|47%|Step 3 of 5|Adding the updates|Windows 11 Pro - adding KB5143899' 'card: weighted percent of the whole update, its step and what DISM is on'
-Assert-Equal $cp.TimeText 'about 12 min left' 'card: time left for the whole job'
+Assert-Equal "$($cp.Active)|$($cp.PercentText)|$($cp.StepText)|$($cp.Title)|$($cp.Detail)" 'True|44%|Step 3 of 6|Adding the updates|Windows 11 Pro - adding KB5143899' 'card: weighted percent of the whole update, its step and what DISM is on'
+Assert-Equal $cp.TimeText 'about 13 min left' 'card: time left for the whole job'
 $cp = Get-CardProgressValues -State ([pscustomobject]@{ Job = $updJob; Status = [pscustomobject]@{ Text = 'x'; Failed = $false } }) -Weights @{} -Now $t0.AddMinutes(10)
-Assert-Equal $cp.PercentText '50%' 'card: without weights every step counts the same'
+Assert-Equal $cp.PercentText '41%' 'card: without weights every step counts the same'
 $cp = Get-CardProgressValues -State ([pscustomobject]@{ Job = @{ Rows = @(); Started = $t0 }; Status = [pscustomobject]@{ Text = 'Starting'; Failed = $false } }) -Now $t0.AddSeconds(5)
 Assert-Equal "$($cp.Active)|$($cp.Indeterminate)|$($cp.Title)|$($cp.PercentText)|$($cp.TimeText)" 'True|True|Starting||5s so far' 'card: before the first step, a moving bar and the time so far'
 $cp = Get-CardProgressValues -State ([pscustomobject]@{ Job = $updJob; Status = [pscustomobject]@{ Text = 'Update failed: DISM error 0x800f081f'; Failed = $true } })

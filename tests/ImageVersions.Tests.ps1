@@ -158,6 +158,24 @@ try {
     $decoded = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($cmd[-1]))
     Assert-Equal ($cmd -contains '-EncodedCommand' -and $decoded -like "& 'C:\Tool\src\Invoke-ImageVersion.ps1' -ImagePath '*Win11.wim' -Version '20261015-1430'") $true 'rollback command names the version, built like the others'
     Assert-Throws { Get-ImageVersionArguments -ScriptPath 'x' -ContentRoot $root -ImageName 'Win11.wim' } 'rollback needs a version'
+    $cmd = Get-ImageCheckArguments -ScriptPath 'C:\Tool\src\Test-GoldenImage.ps1' -ImagePath "\\srv\Deploy\Images\O'Brien.wim" -ProgressFile 'p.json'
+    $decoded = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($cmd[-1]))
+    Assert-Equal $decoded "& 'C:\Tool\src\Test-GoldenImage.ps1' -ImagePath '\\srv\Deploy\Images\O''Brien.wim' -ProgressFile 'p.json'" 'Check image command quotes the path'
+
+    # The full check's record (Images\<name>.check.json) and the card's line.
+    $checked = Join-Path $root 'Checked.wim'
+    [IO.File]::WriteAllText($checked, 'captured image')
+    Assert-Equal (Get-ImageCheckText -ImagePath $checked) 'Not checked yet' 'card: an image never checked'
+    Save-ImageCheckRecord -ImagePath $checked -Ok $true -Detail 'checksums of 4 of 4 chunks match' -Now ([datetime]'2026-12-17 10:00')
+    Assert-Equal (Get-ImageCheckText -ImagePath $checked) 'Checked 2026-12-17, no damage' 'card: the last check and its date'
+    Save-ImageCheckRecord -ImagePath $checked -Ok $false -Detail 'The image is damaged: chunk 3 of 4' -Now ([datetime]'2026-12-17 11:00')
+    Assert-Equal (Get-ImageCheckText -ImagePath $checked) 'Check failed 2026-12-17: The image is damaged: chunk 3 of 4' 'card: a failed check says why'
+    [IO.File]::WriteAllText($checked, 'updated image, longer')
+    Assert-Equal (Get-ImageCheckText -ImagePath $checked) 'Not checked since it changed' 'card: a record for an earlier file does not count'
+    foreach ($f in 'Capture-VMImage.ps1', 'Update-OfflineImage.ps1') {
+        $code = Get-Content -Raw (Join-Path $repo "src/$f")
+        Assert-Equal ($code -match '(?s)Test-ImageIntegrity.*Save-ImageCheckRecord') $true "$f checks the whole image before publishing it and records it"
+    }
 
     # A new capture replaces the image: the old one becomes a version and the new one moves in from staging.
     function global:Write-DeployLog { param($Message, $Level) }

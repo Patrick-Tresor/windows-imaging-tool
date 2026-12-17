@@ -73,7 +73,7 @@ function Assert-AppliedWindows([string]$Root) {
 function Install-DeployImage($Answer, $DeployPlan, [string]$Root) {
     $imagePath = $DeployPlan.ImagePath
     # Share read access with DISM and other PCs, but prohibit writers, replacement and rollback until apply ends.
-    Set-DeployStatus -Step 'Verifying the image' -Percent 7
+    Set-DeployStatus -Step 'Checking the disk' -Percent 7
     try { $source = [IO.File]::Open($imagePath, 'Open', 'Read', 'Read') }
     catch { throw "Cannot hold the selected image open. Nothing was erased. $($_.Exception.Message)" }
     try {
@@ -86,7 +86,9 @@ function Install-DeployImage($Answer, $DeployPlan, [string]$Root) {
         Assert-DeployLetters -DiskNumber $answer.DiskNumber -AfterPartition
 
         # 2. Apply the image.
-        $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\', '/CheckIntegrity', '/Verify')
+        # No /CheckIntegrity: DISM would read the whole image before copying anything (25 min for 15 GB on a 100 Mbit
+        # link). Patrick (2026-12-17): just apply the image.
+        $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\', '/Verify')
         # The longest step: DISM's percentage maps to 10-70 % overall. The window on this PC follows every few seconds;
         # the dashboard gets a write at most every 15 s (Update-NativeStepStatus).
         Set-DeployStatus -Step 'Applying the image' -Percent 10

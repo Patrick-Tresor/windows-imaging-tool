@@ -8,6 +8,17 @@ Updated; right-click a header to show Editions). Right-click in either view to
 [update an image](#updating-an-image), restore [earlier versions](#image-versions-and-rollback),
 or open the job log with **What happened**. Double-click an idle image for **Versions...**.
 
+## Checking an image for damage
+
+Every capture and every **Update image** reads the whole new image file before it is saved in `Images`: each chunk
+is compared with the checksums DISM stored, and each edition must open (step **Checking the image**). A damaged
+file is never published. The deploy does not read the image again before applying it, so copying starts right away.
+The card shows the last check: **Checked 2026-12-17, no damage**, **Check failed ...** (orange),
+**Not checked since it changed** or **Not checked yet**. To check an image again later, for example after it was
+copied to another server or disk, right-click it and choose **Check image** (it reads the whole file, so it takes a
+few minutes; the image can't be updated or rolled back meanwhile). Its log is `CHECK-<name>` under **What happened**.
+Without the console: `src\Test-GoldenImage.ps1 -ImagePath <image file>`.
+
 The update date tracks the latest Windows cumulative update recorded for every edition.
 When editions received the same update on different days, the oldest installation date counts.
 The date turns orange after 45 days or when the tool cannot confirm matching coverage.
@@ -52,7 +63,7 @@ in the image: [docs/REFERENCE-PC.md](../REFERENCE-PC.md).
    or a server share (`\\server\share\Images`). An image saved outside the open content root
    shows on the Images tab when the console opens that folder's content root.
 5. Review and click Start. The capture shows on top of the Images list with its step (copy,
-   read, capture, save), its bar and the time left, until the image is there.
+   read, capture, check, save), its bar and the time left, until the image is there.
 Every capture leaves out files Windows makes again by itself: the page file, hibernation file,
 recycle bin, Windows Update downloads, Delivery Optimization cache, `Windows.old` and upgrade
 leftovers, and crash dumps (the list is `Get-CaptureExclusionList` in `src\ImageVersions.psm1`).

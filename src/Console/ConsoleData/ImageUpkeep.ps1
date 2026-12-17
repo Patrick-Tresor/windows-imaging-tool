@@ -383,6 +383,21 @@ function Get-ImageVersionArguments {
     ConvertTo-EncodedArguments $cmd
 }
 
+function Get-ImageCheckArguments {
+    # Command line for Test-GoldenImage.ps1 (Images > right-click > Check image), run by the console hidden, with its
+    # step on the image's card: reading a whole image takes minutes.
+    param(
+        [Parameter(Mandatory)][string]$ScriptPath,
+        [Parameter(Mandatory)][string]$ImagePath,
+        [string]$ProgressFile,
+        [string]$LogPath
+    )
+    $cmd = "& $(ConvertTo-PsLiteral $ScriptPath) -ImagePath $(ConvertTo-PsLiteral $ImagePath)"
+    if ($ProgressFile) { $cmd += " -ProgressFile $(ConvertTo-PsLiteral $ProgressFile)" }
+    if ($LogPath) { $cmd += " -LogPath $(ConvertTo-PsLiteral $LogPath)" }
+    ConvertTo-EncodedArguments $cmd
+}
+
 function Get-ImageUpdateArguments {
     # Command line for Update-OfflineImage.ps1, run by the console hidden, with a card in the Progress window.
     param(

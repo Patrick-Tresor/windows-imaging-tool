@@ -215,6 +215,7 @@ function Get-ImageList {
         $details = @(if (-not $SkipRelease) { Get-ImageEditionDetails -File $f -Editions $editions })
         $builds = @($details | ForEach-Object { "$($_.Version)" })
         $summary = Get-ImageUpdateSummary -File $f -Versions $versions -Now $Now -Indexes @($editions | ForEach-Object ImageIndex) -Builds $builds
+        $checkText = try { Get-ImageCheckText -ImagePath $f.FullName -Key $key } catch { '' }
         [pscustomobject]@{
             Name     = $f.Name
             SizeGB   = [Math]::Round($f.Length / 1GB, 2)
@@ -230,6 +231,9 @@ function Get-ImageList {
             Updated  = $summary.Updated
             UpdatedDateText = $summary.UpdatedDateText
             InstalledKBs = $summary.InstalledKBs
+            # Its last full check for damage (Images\<name>.check.json): after a capture, an update or Check image.
+            CheckText = $checkText
+            CheckWarn = $checkText -like 'Check failed*'
             UpdatedDetail = $summary.Detail
             UpdatedWarn   = $summary.Warn
             LastAttempt   = $summary.LastAttempt
@@ -903,10 +907,10 @@ function Get-DeploymentHistoryRows {
 }
 
 function Get-ImageLogPath {
-    # The newest capture or image update log of an image (Logs\CAPTURE-VM-<name>_... or SERVICE-<name>_...), for the
-    # Images tab's What happened menu item; $null when there is none.
+    # The newest capture, image update or image check log of an image (Logs\CAPTURE-VM-<name>_..., SERVICE-<name>_...,
+    # CHECK-<name>_...), for the Images tab's What happened menu item; $null when there is none.
     param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ImageName)
-    $pattern = "^(CAPTURE-VM|CAPTURE|SERVICE)-$([regex]::Escape($ImageName))$"
+    $pattern = "^(CAPTURE-VM|CAPTURE|SERVICE|CHECK)-$([regex]::Escape($ImageName))$"
     @(Get-DeploymentLogs -ContentRoot $ContentRoot | Where-Object { $_.Serial -match $pattern } | Sort-Object When -Descending |
         Select-Object -First 1 | ForEach-Object FullName)[0]
 }
@@ -988,7 +992,7 @@ Export-ModuleMember -Function Format-ImageRelease, Test-VirtualMachineModel, Get
     Get-AnswerFilePath, Get-AnswerFileIssues, Get-AnswerFileRows, Get-ImageUsage,
     Get-NewAnswer, Test-SavedPassword, Save-AnswerFromEditor, Split-JoinAccount, Get-DomainJoinProblem, Get-ApplicationList, New-Application,
     Get-TaskUsage, Get-TaskList, Get-LibraryRows, Save-Task, Remove-LibraryItem,
-    Get-ImageVersionRows, Remove-ImageVersions, Get-ImageVersionArguments,
+    Get-ImageVersionRows, Remove-ImageVersions, Get-ImageVersionArguments, Get-ImageCheckArguments,
     Get-ImageEditions,
     Get-UpdateKB, Get-UpdatePackageRows, Get-BuildUpdate, Set-BuildUpdateResult, Get-ImageServicingHistory, Get-ImageInstalledKBs, Add-ImageServicingRecord, Get-ImageUpdateArguments,
     Get-ApplicationUsage, Save-Application,
