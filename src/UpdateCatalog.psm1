@@ -9,15 +9,12 @@ Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 
 $script:CatalogUrl = 'https://www.catalog.update.microsoft.com'
 
-# Feature updates by enablement package: a small .msu that switches on the next release of the same build family
-# (Windows 10 21H2 and 22H2, Windows 11 23H2, 25H2 and 26H2). It is not a cumulative update: it goes after the
-# cumulative update it needs, never in place of it.
-$script:EnablementKbs = @('KB5003791', 'KB5015684', 'KB5027397', 'KB5054156', 'KB5121794')
+. (Join-Path $PSScriptRoot 'UpdateCatalog.Upgrade.ps1')
 
 function Test-EnablementPackage {
     # True for the file of a known enablement package (windows11.0-kb5121794-x64.msu and so on).
     param([AllowEmptyString()][string]$Name)
-    $Name -match '(?i)kb(\d{6,8})' -and "KB$($Matches[1])" -in $script:EnablementKbs
+    $Name -match '(?i)kb(\d{6,8})' -and "KB$($Matches[1])" -in $script:UpgradeRules.KB
 }
 
 function Get-WindowsReleaseName {
@@ -308,6 +305,7 @@ function Find-LatestCumulativeUpdate {
     #>
     param(
         [Parameter(Mandatory)][string]$Build,
+        [switch]$MetadataOnly,
         [scriptblock]$Request = { param($Url, $Body) if ($null -ne $Body) { Invoke-CatalogRequest -Url $Url -Body $Body } else { Invoke-CatalogRequest -Url $Url } }
     )
     $release = Get-WindowsReleaseName -Build $Build
@@ -326,6 +324,7 @@ function Find-LatestCumulativeUpdate {
     if (-not $best -and -not $rowCount) { throw 'The Microsoft Update Catalog page could not be read (its layout may have changed).' }
     if (-not $best) { throw "No cumulative update for $release found in the Microsoft Update Catalog." }
 
+    if ($MetadataOnly) { return $best }
     $ids = '[{"size":0,"languages":"","uidInfo":"' + $best.Id + '","updateID":"' + $best.Id + '"}]'
     try { $dialog = & $Request "$script:CatalogUrl/DownloadDialog.aspx" ('updateIDs=' + [Uri]::EscapeDataString($ids)) }
     catch { throw "Could not read the download links of $($best.Kb): $($_.Exception.Message)" }
@@ -485,5 +484,6 @@ function Remove-AppliedUpdateFiles {
     [pscustomobject]@{ Deleted = $deleted; Failed = $failed }
 }
 
-Export-ModuleMember -Function Get-WindowsReleaseName, Test-EnablementPackage, Get-UpdatePackageInfo, Get-CheckpointPlan, Select-ManualUpdatePackages, Get-FileSha256, Test-SameFileContent, ConvertFrom-CatalogSearch, Select-LatestCumulativeUpdate, ConvertFrom-CatalogDownloadDialog,
+Export-ModuleMember -Function Get-ImageUpgradeOptions, Save-EnablementPackage, Assert-EnablementFile, Assert-UpgradePrerequisite, Get-UpgradeOutcome,
+    Get-WindowsReleaseName, Test-EnablementPackage, Get-UpdatePackageInfo, Get-CheckpointPlan, Select-ManualUpdatePackages, Get-FileSha256, Test-SameFileContent, ConvertFrom-CatalogSearch, Select-LatestCumulativeUpdate, ConvertFrom-CatalogDownloadDialog,
     Get-UpdateFileOrder, Find-LatestCumulativeUpdate, Select-CumulativeUpdateForBuild, Find-CumulativeUpdateForBuild, Save-LatestCumulativeUpdate, Get-SavedCumulativeUpdate, Remove-AppliedUpdateFiles
