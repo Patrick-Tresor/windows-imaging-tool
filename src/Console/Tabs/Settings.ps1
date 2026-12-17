@@ -107,7 +107,6 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     $network = $null
     if ($ui.ChkNetworkSignIn.IsChecked) {
         if (-not $ui.TxtSharePath.Text.Trim() -or -not $ui.TxtShareUser.Text.Trim()) {
-            $ui.ExpSettingsShare.IsExpanded = $true
             $ui.TxtSettingsProblem.Text = 'Wired sign-in needs a content share and account. Enter both or turn off 802.1X.'
             return
         }
@@ -115,11 +114,9 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
         try { $trust = Get-WiredSignInTrust -ServerNames $names -TrustedRootThumbprint $ui.TxtRadiusRootThumbprint.Text }
         catch {
             $ui.TxtSettingsProblem.Text = $_.Exception.Message
-            $ui.ExpSettingsShare.IsExpanded = $true
             return
         }
         if (-not $trust) {
-            $ui.ExpSettingsShare.IsExpanded = $true
             if ($script:selfTest) { Write-SelfTestLine 'ASKED: unverified wired sign-in'; return }
             $question = 'WinPE cannot verify the RADIUS server. A fake server could collect sign-in responses. Save with server verification off?'
             if ([Windows.MessageBox]::Show($window, $question, 'Wired sign-in', 'YesNo', 'Warning', 'No') -ne 'Yes') { return }
