@@ -17,6 +17,7 @@ param(
 # as usual but off screen, visits every tab, and closes by itself; every error message goes to that file instead of a
 # message box, so the Windows checks catch a console that stops at start.
 $script:selfTest = "$env:IMAGING_CONSOLE_SELFTEST"
+if ($script:selfTest) { $script:startClock = [Diagnostics.Stopwatch]::StartNew() }
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -161,13 +162,15 @@ $script:root = $config.contentRoot
 # bind two-way and redraw a row's download progress.
 $script:drivers = New-Object 'Collections.ObjectModel.ObservableCollection[ImagingTool.DriverRow]'
 # The full, unfiltered rows of each list grid; the "Filter rows" boxes only narrow what the grid shows.
-$script:rowsImages = @(); $script:rowsAnswers = @(); $script:rowsLibrary = @(); $script:buildLookup = $null
+$script:rowsImages = @(); $script:rowsAnswers = @(); $script:rowsLibrary = @()
+$script:buildLookup = $null
 $script:rowsDrivers = $null; $script:rowsComputers = @()
 $script:dashboardLive = @(); $script:dashboardHistory = @()
 
 # Shared helpers, the agents and the content root bar (src\Console\Common), then one file per tab.
 . (Join-Path $PSScriptRoot 'Common\Helpers.ps1')
 . (Join-Path $PSScriptRoot 'Common\AgentUpdates.ps1')
+. (Join-Path $PSScriptRoot 'Common\Inventory.ps1')
 . (Join-Path $PSScriptRoot 'Common\ContentRoot.ps1')
 
 # One file per tab (src\Console\Tabs), in the order of the top menu.
@@ -187,18 +190,25 @@ Update-TemplateFolder   # AnswerFiles -> Templates, once
 Update-All
 
 Invoke-Safely { Initialize-WinPEPassword }
-Invoke-Safely { Update-AdkStatus | Out-Null }
 if ($script:selfTest) {
     # Off screen, every tab once (each tab's refresh and first-visit work runs), then closed after the timers ticked.
     $window.WindowStartupLocation = 'Manual'; $window.Left = -20000; $window.Top = -20000; $window.ShowActivated = $false
-    $script:selfTestTabs = @($ui.Tabs.Items)
+    # Time WPF through the first layout after each switch. Keep background
+    # data loading separate from the time the window takes to respond.
+    $window.Add_ContentRendered({ Write-SelfTestLine "TIMING Startup $($script:startClock.ElapsedMilliseconds)" })
+    $script:selfTestTabs = @($ui.Tabs.Items | Where-Object { $_ -ne $ui.TabHome }) + @($ui.TabHome)
     $script:selfTestTimer = [Windows.Threading.DispatcherTimer]::new()
     $script:selfTestTimer.Interval = [timespan]::FromSeconds(1)
     $script:selfTestTimer.Add_Tick({
         if ($script:selfTestTabs.Count) {
             $tab = $script:selfTestTabs[0]; $script:selfTestTabs = @($script:selfTestTabs | Select-Object -Skip 1)
             Write-SelfTestLine "TAB: $($tab.Header)"
+            $script:tabClock = [Diagnostics.Stopwatch]::StartNew()
             $ui.Tabs.SelectedItem = $tab
+            $script:handlerMs = $script:tabClock.ElapsedMilliseconds
+            [void]$window.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::ContextIdle, [action]{
+                Write-SelfTestLine "TIMING $($ui.Tabs.SelectedItem.Name) $($script:tabClock.ElapsedMilliseconds) handler=$script:handlerMs"
+            })
         } else {
             $script:selfTestTimer.Stop()
             $window.Close()

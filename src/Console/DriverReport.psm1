@@ -67,8 +67,20 @@ function Get-DriverReportRecords {
     $known = @{}
     foreach ($r in $all) { if ($r.serial) { $known["$($r.serial)"] = $true } }
     $all += @(Get-AgentCheckInRecords -StatusFolder $StatusFolder | Where-Object { $_ -and -not $known.ContainsKey("$($_.serial)") })
-    $all | Group-Object { if ($_.serial) { "$($_.serial)" } else { "$($_.maker)|$($_.model)" } } |
-        ForEach-Object { $_.Group | Sort-Object date -Descending | Select-Object -First 1 }
+    # Keep the newest row per computer without sorting a collection for each serial.
+    $newest = @{}
+    foreach ($r in $all) {
+        $key = if ($r.serial) { "$($r.serial)" } else { "$($r.maker)|$($r.model)" }
+        if (-not $newest.ContainsKey($key) -or $r.date -gt $newest[$key].date) { $newest[$key] = $r }
+    }
+    foreach ($key in @($newest.Keys | Sort-Object)) { $newest[$key] }
+}
+
+function Get-DriverModelGroups {
+    # One catalog lookup per hardware identity, even across a fleet of identical PCs.
+    param([string]$ContentRoot, [string]$StatusFolder)
+    Get-DriverReportRecords -ContentRoot $ContentRoot -StatusFolder $StatusFolder |
+        Group-Object -Property maker, model, sku, machineType
 }
 
 function Get-UnknownModels {
@@ -80,7 +92,8 @@ function Get-UnknownModels {
     param([Parameter(Mandatory)][string]$ContentRoot)
     $catalog = Get-DriverCatalog -ContentRoot $ContentRoot
     $driverRoot = Join-Path $ContentRoot 'Drivers'
-    $open = foreach ($r in Get-DriverReportRecords -ContentRoot $ContentRoot) {
+    $open = foreach ($group in Get-DriverModelGroups -ContentRoot $ContentRoot) {
+        $r = $group.Group[0]
         # Virtual machines need no driver pack (don't show the Microsoft Virtual Machine).
         if (Test-VirtualMachineModel -Maker $r.maker -Model $r.model) { continue }
         $id = [pscustomobject]@{ Maker = $r.maker; Model = $r.model; Sku = $r.sku; MachineType = $r.machineType }
@@ -88,11 +101,7 @@ function Get-UnknownModels {
         $now = $m.Status
         if ($now -eq 'Matched' -and -not (Test-Path -LiteralPath (Join-ContentPath $driverRoot $m.Path))) { $now = 'MissingFolder' }
         if ($now -in 'Matched', 'InboxOnly') { continue }   # fixed since that deployment
-        $r | Add-Member -NotePropertyName CurrentStatus -NotePropertyValue $now -Force -PassThru
-    }
-
-    $open | Group-Object { "$($_.maker)|$($_.model)|$($_.sku)|$($_.machineType)" } | ForEach-Object {
-        $pcs = @($_.Group | Sort-Object date -Descending)
+        $pcs = @($group.Group | Sort-Object date -Descending)
         $first = $pcs[0]
         [pscustomobject]@{
             Maker       = $first.maker
@@ -103,14 +112,15 @@ function Get-UnknownModels {
             PCs         = $pcs.Count
             Computers   = (@($pcs | ForEach-Object { if ($_.computerName) { $_.computerName } else { $_.serial } }) -join ', ')
             LastSeen    = $first.date
-            Drivers     = switch ($first.CurrentStatus) {
+            Drivers     = switch ($now) {
                               'Fallback'      { 'Maker fallback' }
                               'MissingFolder' { 'Folder missing' }
                               default         { 'Inbox only' }
                           }
             Serials     = @($pcs.serial)
         }
-    } | Sort-Object @{ e = 'PCs'; Descending = $true }, Maker, Model
+    }
+    $open | Sort-Object @{ e = 'PCs'; Descending = $true }, Maker, Model
 }
 
 function Get-FleetDriverPackPaths {
@@ -122,7 +132,8 @@ function Get-FleetDriverPackPaths {
     #>
     param([Parameter(Mandatory)][string]$ContentRoot, [string]$StatusFolder)
     $catalog = Get-DriverCatalog -ContentRoot $ContentRoot
-    $paths = foreach ($r in @(Get-DriverReportRecords -ContentRoot $ContentRoot -StatusFolder $StatusFolder)) {
+    $paths = foreach ($group in Get-DriverModelGroups -ContentRoot $ContentRoot -StatusFolder $StatusFolder) {
+        $r = $group.Group[0]
         $id = [pscustomobject]@{ Maker = $r.maker; Model = $r.model; Sku = $r.sku; MachineType = $r.machineType }
         $m = Find-DriverCatalogMatch -Identity $id -Catalog $catalog
         if ($m.Status -in 'Matched', 'Fallback' -and $m.Path) { ("$($m.Path)" -replace '/', '\').Trim('\') }

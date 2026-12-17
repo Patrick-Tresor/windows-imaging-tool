@@ -398,10 +398,6 @@ $script:consoleRefreshTimer.Add_Tick({
             $script:nextConsoleRefresh.Notices = $now.AddSeconds(30)
             Start-DashboardRefresh -NoticesOnly
         }
-        if ($tab -eq $ui.TabComputers -and $script:nextConsoleRefresh.Computers -le $now) {
-            $script:nextConsoleRefresh.Computers = $now.AddSeconds(30)
-            Start-ConsoleAgentRefresh
-        }
         if ($tab -in @($ui.TabDashboard, $ui.TabComputers) -and $script:nextConsoleRefresh.Agents -le $now) {
             $script:nextConsoleRefresh.Agents = $now.AddSeconds(3)
             Start-ConsoleAgentRefresh
@@ -410,7 +406,10 @@ $script:consoleRefreshTimer.Add_Tick({
 })
 $script:consoleRefreshTimer.Start()
 # The search box: narrows the list as you type; Esc clears it, as on every tab (Add-FilterBoxEscape).
-$ui.TxtFilterDash.Add_TextChanged({ $script:dashFocusId = $null; Invoke-Safely { Show-DashboardRows } })
+$ui.TxtFilterDash.Add_TextChanged({
+    $script:dashFocusId = $null
+    Request-ListFilter $ui.TxtFilterDash ($script:dashboardLive.Count + $script:dashboardHistory.Count) { Show-DashboardRows }
+})
 Add-FilterBoxEscape $ui.TxtFilterDash
 
 $ui.Tabs.Add_SelectionChanged({
@@ -420,22 +419,24 @@ $ui.Tabs.Add_SelectionChanged({
     if ($e.OriginalSource -eq $ui.Tabs -and $script:root) {
         $tab = $ui.Tabs.SelectedItem
         try {
-            if ($tab -eq $ui.TabDashboard) { Update-Dashboard }
-            elseif ($tab -eq $ui.TabImages) { Update-Images }
-            elseif ($tab -eq $ui.TabAnswers) { Update-Answers }
-            elseif ($tab -eq $ui.TabLibrary) { Update-Library }
-            elseif ($tab -eq $ui.TabDrivers -and -not $script:driversEdited) { Update-Drivers }
+            if ($tab -eq $ui.TabDashboard) {
+                $script:nextConsoleRefresh.Dashboard = (Get-Date).AddSeconds(10)
+                Update-Dashboard
+            }
+            elseif ($tab -eq $ui.TabImages) { Start-InventoryRefresh -Pages Images -OnOpen }
+            elseif ($tab -eq $ui.TabAnswers) { Start-InventoryRefresh -Pages Answers -OnOpen }
+            elseif ($tab -eq $ui.TabLibrary) { Start-InventoryRefresh -Pages Library -OnOpen }
+            elseif ($tab -eq $ui.TabDrivers -and -not $script:driversEdited -and -not $script:driverCounts) { Update-Drivers }
         } catch { Show-Error "Refresh failed: $($_.Exception.Message)" }
     }
     if ($e.OriginalSource -eq $ui.Tabs -and $ui.Tabs.SelectedItem -eq $ui.TabMedia) {
         # No Refresh or Check again buttons: the sticks are looked at each time the tab opens, in the background (the
-        # list shown last stays until then). The ADK is checked again only while it is not ready: it was checked at
-        # start, and a build checks it again.
+        # list shown last stays until then). Probe the ADK until ready, then check again before a build.
         try {
             if (-not $ui.CmbUsb.Items.Count) { $ui.TxtUsbMode.Text = 'Looking for USB sticks...' }
             $script:nextConsoleRefresh.Usb = (Get-Date).AddSeconds(5)
             Start-UsbDiskRefresh
-            if ($script:usbBuildReady -ne $true) { Update-AdkStatus | Out-Null }
+            Start-AdkProbe
         } catch { $ui.TxtUsbMode.Text = "Refresh failed: $($_.Exception.Message)" }
     }
     if ($e.OriginalSource -eq $ui.Tabs -and $ui.Tabs.SelectedItem -eq $ui.TabComputers) {
@@ -456,4 +457,5 @@ $window.Dispatcher.Add_UnhandledException({
 $window.Add_Closing({ $script:ConsoleClosing = $true })
 $window.Add_Closed({ Close-ProgressHub; Close-ConsoleCalls })
 $window.Add_Closed({ if ($script:dashNotifyIcon) { try { $script:dashNotifyIcon.Visible = $false; $script:dashNotifyIcon.Dispose() } catch { } } })
+$window.Add_Closed({ foreach ($timer in $script:filterTimers.Values) { $timer.Stop() } })
 $window.Add_Closed({ $script:consoleRefreshTimer.Stop() })
