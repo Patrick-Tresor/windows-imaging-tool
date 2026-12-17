@@ -135,10 +135,15 @@ function Get-ComputerAccessNote($Probe, [string]$ComputersSid) {
     $share = Get-StatusAccessRule -Descriptor $Probe.ShareSecurity -ComputersSid $ComputersSid
     $folder = Get-StatusAccessRule -Descriptor $Probe.FolderSecurity -ComputersSid $ComputersSid -Folder
     $checks = @(
-        if ($share -ne 'Found') { "share Change ($(if ($share -eq 'Unknown') { 'unverified' } else { 'review rules' }))" }
-        if ($folder -ne 'Found') { "Status folder Modify ($(if ($folder -eq 'Unknown') { 'unverified' } else { 'review inheritance and rules' }))" }
+        if ($share -ne 'Found') { 'Change on the share' }
+        if ($folder -ne 'Found') { 'Modify on the Status folder and its contents' }
     )
-    if ($checks) { "Check Domain Computers permissions on the server. $($checks -join ', ')." }
+    if (-not $checks) { return }
+    if ($share -eq 'Unknown' -or $folder -eq 'Unknown') {
+        "Could not verify $($checks -join ' and ') for Domain Computers."
+    } else {
+        "Review the Domain Computers rules for $($checks -join ' and ')."
+    }
 }
 
 function Test-ShareConnection {

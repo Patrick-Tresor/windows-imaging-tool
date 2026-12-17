@@ -33,6 +33,10 @@ $p = @(Get-DeploySettingsProblems -SharePath '\\SRV01\Deploy' -ShareUser 'CORP\s
 Assert-Equal ($p[0]) 'Type the password of CORP\svc-deploy.' 'an account with no password saved needs one'
 $p = @(Get-DeploySettingsProblems -SharePath '\\SRV01\Deploy' -ShareUser 'svc-deploy@corp.example.com' -NewPassword 'x')
 Assert-Equal $p.Count 0 'a UPN account with a typed password is fine'
+$p = @(Get-DeploySettingsProblems -SharePath '\\SRV01\Deploy' -NewPassword 'test')
+Assert-Equal ($p[0] -like '*guest access*') $true 'a password alone cannot silently test the current session'
+$p = @(Get-DeploySettingsProblems -SharePath '\\SRV01\Deploy' -ShareUser 'CORP\svc-deploy' -NewPassword '/x')
+Assert-Equal ($p[0] -like '*starts with /*') $true 'reject passwords that WinPE cannot use before saving'
 $p = @(Get-DeploySettingsProblems -ShareUser 'DOMAIN\x')
 Assert-Equal $p.Count 0 'no share ignores the account'
 
@@ -93,7 +97,8 @@ try {
     Assert-Equal "$($cred.User)|$($cred.Password)" 'CORP\svc-deploy|N3w-Pass!' 'WinPE decrypts the share password from the settings'
 
     # USB only (share emptied): no account; the encrypted password stays so typing the share again finds it.
-    $null = Save-DeploySettingsPage -ContentRoot $root -SharePath '' -ShareUser 'CORP\svc-deploy'
+    $null = Save-DeploySettingsPage -ContentRoot $root -SharePath '' -ShareUser 'CORP\svc-deploy' -NewPassword 'hidden'
+    Assert-Equal (Get-SharePassword $root) 'N3w-Pass!' 'a disabled password field cannot overwrite the saved secret'
     $s = Get-DeploySettings -ContentRoot $root
     Assert-Equal "$($s.share.path)|$($s.share.user)" '|' 'USB only clears the share and account'
     $v = Get-DeploySettingsView -ContentRoot $root
@@ -134,6 +139,8 @@ try {
         Assert-Equal $t.AccountTested $null 'a missing folder cannot report a verified account'
         $t = Test-ShareConnection -SharePath $content
         Assert-Equal $t.AccountTested $false 'a writable local path is not an account test'
+        $native = & $data { param($path) Invoke-ShareProbe -Path $path } $content
+        Assert-Equal ($native.FolderSecurity.Length -gt 0) $true 'the native read obtains the real Status folder security descriptor'
 
         # Native ACL reads require Windows. These are synthetic ACLs, never applied to a folder.
         $dc = 'S-1-5-21-123-456-789-515'
@@ -147,14 +154,14 @@ try {
                     FolderSecurity = Get-TestDescriptor "(A;OICI;0x1301bf;;;$dc)" }
         $review = { param($probe, $sid) Get-ComputerAccessNote $probe $sid }
         Assert-Equal (& $data $review $rules $dc) '' 'share Change and inheritable Modify for Domain Computers'
-        Assert-Equal ((& $data $review $rules '') -like '*unverified*') $true 'unknown machine domain is not a pass'
+        Assert-Equal ((& $data $review $rules '') -like '*Could not verify*') $true 'unknown machine domain is not a pass'
         $rules.FolderSecurity = Get-TestDescriptor "(A;;FA;;;$dc)"
         Assert-Equal ((& $data $review $rules $dc) -like '*Status folder*') $true 'folder-only access misses inheritance'
         $rules.FolderSecurity = Get-TestDescriptor '(A;OICI;FA;;;WD)'
         $rules.ShareSecurity = Get-TestDescriptor "(D;;FW;;;$dc)(A;;FA;;;WD)"
-        Assert-Equal ((& $data $review $rules $dc) -like '*share Change*') $true 'deny entries require a review even with a broad allow'
+        Assert-Equal ((& $data $review $rules $dc) -like '*Change on the share*') $true 'deny entries require a review even with a broad allow'
         $rules.ShareSecurity = Get-TestDescriptor '(A;;FR;;;AU)'
-        Assert-Equal ((& $data $review $rules $dc) -like '*share Change*') $true 'share read alone is insufficient'
+        Assert-Equal ((& $data $review $rules $dc) -like '*Change on the share*') $true 'share read alone is insufficient'
     }
 
     # Inject only inside the private module scope. No test sends credentials to a server.
@@ -175,7 +182,7 @@ try {
         Test-ShareConnection -SharePath '\\SRV01\Deploy' -User 'svc@example.org' -Password 'test'
     }
     Assert-Equal $t.AccountTested $true 'explicit UPN sign-in is distinguished from current access'
-    Assert-Equal ($t.Warning -like '*Images*share Change*unverified*Status folder*unverified*') $true 'an account write cannot hide missing images or unverified computer access'
+    Assert-Equal ($t.Warning -like '*Images*Could not verify*Change on the share*Status folder*Domain Computers*') $true 'an account write cannot hide missing images or unverified computer access'
     $t = Test-ShareConnection -SharePath '\\SRV01\Deploy' -User 'CORP\svc-deploy'
     Assert-Equal ($t.Message -like 'No password for*') $true 'no password: not even tried'
     $t = Test-ShareConnection -SharePath '\\SRV01\Deploy' -User 'CORP\svc-deploy' -Password '/x'

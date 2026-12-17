@@ -88,6 +88,12 @@ function Get-DeploySettingsProblems {
                 $out += "The account must look like DOMAIN\user or user@domain.com, not $ShareUser."
             } elseif ($ShareUser -match '^DOMAIN\\') { $out += "$ShareUser is the example value. Type your own domain and account." }
             elseif (-not $PasswordSaved -and -not $NewPassword) { $out += "Type the password of $ShareUser." }
+            elseif ($NewPassword) {
+                try { $null = ConvertTo-NetUsePassword -Password $NewPassword }
+                catch { $out += $_.Exception.Message }
+            }
+        } elseif ($NewPassword) {
+            $out += 'Enter a user name or clear the password for guest access.'
         }
     }
     $out
@@ -126,7 +132,8 @@ function Save-DeploySettingsPage {
     if (-not $s.PSObject.Properties['share'] -or -not $s.share) { $s | Add-Member -NotePropertyName share -NotePropertyValue ([pscustomobject]@{}) -Force }
     $set = { param($o, $n, $v) if ($o.PSObject.Properties[$n]) { $o.$n = $v } else { $o | Add-Member -NotePropertyName $n -NotePropertyValue $v } }
 
-    # The password typed now, encrypted into the settings.
+    # Disabled password fields in USB-only mode must not replace the saved password.
+    if (-not $SharePath) { $NewPassword = '' }
     if ($NewPassword) {
         $key = Get-AnswerKey -ContentRoot $ContentRoot -Create
         & $set $s.share 'encryptedPassword' (Protect-AnswerPassword -Password $NewPassword -Key $key)

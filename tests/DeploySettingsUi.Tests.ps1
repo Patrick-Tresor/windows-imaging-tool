@@ -60,6 +60,7 @@ try {
     $ui.TxtRadiusRootThumbprint.Text = 'A' * 40
     Assert-Equal "$($ui.TxtWiredWarning.Text)|$($ui.TxtSettingsProblem.Text)" '|' 'fixing the trust pair clears errors'
     $ui.TxtShareUser.Text = ''
+    $ui.PwdShare.Password = ''
     Invoke-Button $ui.BtnSettingsSave
     Assert-Equal ($ui.TxtSettingsProblem.Text -like '*needs a content share and account*') $true 'wired sign-in requires an account'
     $ui.ChkNetworkSignIn.IsChecked = $false

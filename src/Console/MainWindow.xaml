@@ -953,13 +953,14 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <TextBox x:Name="TxtSharePath" Grid.Column="1" AutomationProperties.Name="Content share" ToolTip="For example \\SERVER01\Deploy."/>
                   </Grid>
-                  <TextBlock Style="{StaticResource Hint}" Margin="120,6,0,0" Text="For first boot, Domain Computers needs Change on the share and Modify on the Status folder."/>
+                  <TextBlock Style="{StaticResource Hint}" Margin="120,6,0,0" Text="For first boot, give Domain Computers Change on the share and Modify on the Status folder."/>
                 </StackPanel>
                 <Border Grid.Row="1" Grid.ColumnSpan="3" Height="1" VerticalAlignment="Center" Background="{DynamicResource LineBrush}"/>
                 <StackPanel Grid.Row="2">
                   <TextBlock FontWeight="SemiBold" Text="Account"/>
                   <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="WinPE uses this account to access the share. Passwords are stored encrypted. Leave blank for guest access."
                              ToolTip="The password is saved encrypted (AES-256) in deploy-settings.json, like the templates' passwords: there is no password file."/>
+                  <TextBlock x:Name="TxtShareWarning" Style="{StaticResource SettingsFeedback}" Foreground="{DynamicResource WarningBrush}"/>
                 </StackPanel>
                 <StackPanel x:Name="PnlShareAccount" Grid.Row="2" Grid.Column="2">
                   <Grid>
@@ -976,14 +977,14 @@
                         <TextBlock x:Name="TxtSharePwState" VerticalAlignment="Center" Style="{StaticResource Hint}" Margin="12,0,0,0"/>
                       </DockPanel>
                       <TextBlock x:Name="TxtShareTest" Style="{StaticResource SettingsFeedback}"/>
-                      <TextBlock x:Name="TxtShareWarning" Style="{StaticResource SettingsFeedback}" Foreground="{DynamicResource WarningBrush}"/>
                     </StackPanel>
                   </Grid>
                 </StackPanel>
                 <Border Grid.Row="3" Grid.ColumnSpan="3" Height="1" VerticalAlignment="Center" Background="{DynamicResource LineBrush}"/>
                 <StackPanel Grid.Row="4">
                   <TextBlock FontWeight="SemiBold" Text="Wired network sign-in"/>
-                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Use 802.1X if your network requires it. Rebuild boot media after changing these settings."/>
+                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Rebuild boot media after changing 802.1X settings."/>
+                  <TextBlock x:Name="TxtWiredWarning" Style="{StaticResource SettingsFeedback}" Foreground="{DynamicResource WarningBrush}"/>
                 </StackPanel>
                 <StackPanel Grid.Row="4" Grid.Column="2">
                   <CheckBox x:Name="ChkNetworkSignIn" Margin="120,0,0,0" Content="Use this account for wired sign-in (802.1X)"/>
@@ -995,7 +996,6 @@
                     <Label Grid.Row="2" Content="Root CA" Target="{Binding ElementName=TxtRadiusRootThumbprint}"/>
                     <TextBox x:Name="TxtRadiusRootThumbprint" Grid.Row="2" Grid.Column="1" ToolTip="Enter the trusted root CA's 40-digit SHA-1 thumbprint. WinPE uses config\wired-root.cer or this PC's Trusted Root certificates."/>
                   </Grid>
-                  <TextBlock x:Name="TxtWiredWarning" Style="{StaticResource SettingsFeedback}" Margin="120,8,0,0" Foreground="{DynamicResource WarningBrush}"/>
                 </StackPanel>
               </Grid>
             </Expander>

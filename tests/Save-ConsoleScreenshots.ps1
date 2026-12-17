@@ -29,7 +29,7 @@ $c['TxtSharePath'].Text = '\\SERVER01\Deploy'
 $c['TxtShareUser'].Text = 'CORP\svc-deploy'
 $c['TxtSharePwState'].Text = 'Password saved.'
 $c['TxtShareTest'].Text = 'Connected as CORP\svc-deploy. Status is writable.'
-$c['TxtShareWarning'].Text = 'Check Domain Computers permissions on the server. Share Change could not be verified.'
+$c['TxtShareWarning'].Text = 'Could not verify Change on the share for Domain Computers.'
 $c['ChkNetworkSignIn'].IsChecked = $true
 $c['TxtWiredWarning'].Text = 'Server verification is off. A fake server could collect sign-in responses. Enter the RADIUS names and trusted root CA thumbprint.'
 $c['GridImages'].ItemsSource = @(
@@ -182,7 +182,7 @@ try {
     # Deploy Settings scrolled to the end: the wired sign-in.
     $c['Tabs'].SelectedItem = $c['TabSettings']
     $win.UpdateLayout(); $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
-    $c['TxtWiredWarning'].BringIntoView()
+    $c['TxtRadiusRootThumbprint'].BringIntoView()
     Start-Sleep -Milliseconds 400
     $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle); $win.UpdateLayout()
     $w = [int]($win.Content.ActualWidth); $h = [int]($win.Content.ActualHeight)
