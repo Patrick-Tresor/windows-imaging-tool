@@ -259,6 +259,16 @@ $ui.CmbUsb.Add_SelectionChanged({ Invoke-Safely { Update-UsbMode; Update-StaleSt
 $ui.PwdWinPE.Add_PasswordChanged({ Update-WinPEPasswordAgain })
 $ui.BtnAdkDownload.Add_Click({ Invoke-Safely { Start-Process (Get-AdkDownloadUrl) } })
 
+function Show-TemplatePasswordProblems {
+    # Before anything is erased: a template password the stick can't decrypt makes WinPE ask for it at every deploy.
+    # False (and the reason shown) when there is one.
+    param([string]$Folder, [string[]]$Names)
+    $problems = @(Get-TemplatePasswordProblems -ContentRoot $script:root -Folder $Folder -Names $Names)
+    if (-not $problems) { return $true }
+    Show-Error ("The stick would ask for passwords at every deploy:`n`n" + (@($problems | Select-Object -First 4) -join "`n`n") + "`n`nThen build the stick again.")
+    $false
+}
+
 function Start-UsbMediaBuild {
     param($Disk, [string]$ExistingStickRoot)
     if (-not (Test-RootReady)) { return }
@@ -294,6 +304,8 @@ function Start-UsbMediaBuild {
         }
         $problems = @(Get-NetworkStickProblems -Settings (Get-DeploySettings -ContentRoot $script:root) -ShareAnswerFiles $shareNames -ShareUnreachable:$unreachable)
         if ($problems) { Show-Error $problems[0]; return }
+        # The share's templates must open with the key this build puts in boot.wim, or WinPE asks for their passwords.
+        if (-not $unreachable -and -not (Show-TemplatePasswordProblems -Folder (Get-TemplateFolder -Root $share))) { return }
         $text = if ($disk.Ours) { "USB disk $($disk.Label) becomes a WinPE-only stick: WinPE is replaced and any images, drivers and apps on it are deleted (its Logs folder is kept)." }
             else { "Everything on USB disk $($disk.Label) will be erased." }
         $text += "`n`nAt deploy it loads everything from $share, so the PC needs a network cable."
@@ -318,6 +330,7 @@ function Start-UsbMediaBuild {
         if (-not $names) { $ui.TxtUsbMode.Text = 'Choose at least one template for the stick in Build media.'; return }
         $content = Get-MediaContent -ContentRoot $script:root -AnswerFiles $names @packArgs
         if ($content.Problems) { Show-Error ("The USB stick would not deploy:`n`n" + ($content.Problems -join "`n`n")); return }
+        if (-not (Show-TemplatePasswordProblems -Folder (Get-TemplateFolder -Root $script:root) -Names $names)) { return }
         $text = if ($disk.Ours) { "Update USB disk $($disk.Label) in place? WinPE is replaced, changed files are copied, and files no longer needed are deleted. Logs are kept." }
             else { "Erase everything on USB disk $($disk.Label) and build media?" }
         if ($packArgs.ContainsKey('DriverPacks') -and -not $packs) { $text += " No driver packs will be copied, so the deployed PCs will use Windows inbox drivers." }
