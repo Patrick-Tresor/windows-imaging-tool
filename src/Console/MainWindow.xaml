@@ -880,8 +880,8 @@
         <Border DockPanel.Dock="Top" Style="{StaticResource PageHeader}">
           <DockPanel>
             <Button x:Name="BtnSettingsSave" DockPanel.Dock="Right" Content="Save" Style="{StaticResource HeaderAction}" MinWidth="96"/>
-            <TextBlock x:Name="TxtSettingsProblem" DockPanel.Dock="Right" MaxWidth="480" VerticalAlignment="Center" Margin="16,0,0,0" Foreground="{DynamicResource ErrorBrush}"
-                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+            <TextBlock x:Name="TxtSettingsProblem" DockPanel.Dock="Right" MaxWidth="460" VerticalAlignment="Center" Margin="16,0,16,0"
+                       TextWrapping="Wrap" Foreground="{DynamicResource ErrorBrush}"/>
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource SectionTitle}" Text="Deploy Settings"/>
               <TextBlock Style="{StaticResource TitleInfo}" AutomationProperties.Name="About this page"
@@ -897,7 +897,12 @@
                 <Setter Property="FontWeight" Value="SemiBold"/>
                 <Setter Property="Margin" Value="0"/>
               </Style>
-              <!-- Each section folds away with its title; the ones not in use start folded. -->
+              <Style x:Key="SettingsFeedback" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                <Setter Property="Margin" Value="0,8,0,0"/>
+                <Style.Triggers>
+                  <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+                </Style.Triggers>
+              </Style>
               <Style x:Key="SettingsSection" TargetType="Expander" BasedOn="{StaticResource CardExpander}">
                 <Setter Property="Margin" Value="0,12,0,0"/>
                 <Setter Property="IsExpanded" Value="True"/>
@@ -911,8 +916,8 @@
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
                 <StackPanel>
-                  <TextBlock FontWeight="SemiBold" Text="Folder this console works on"/>
-                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Where the images, drivers, apps, tasks and templates live. Change... applies at once, without Save."/>
+                  <TextBlock FontWeight="SemiBold" Text="Working folder"/>
+                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Stores your images, drivers, apps, tasks and templates. Changing this folder takes effect immediately."/>
                 </StackPanel>
                 <Grid Grid.Column="2" VerticalAlignment="Top">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -934,31 +939,28 @@
               </Grid>
             </Expander>
 
-            <!-- 1. The server and the account, in one card: the share, the account WinPE and the
-                 console sign in with, and the domain controller the Computers tab reads. -->
             <Expander x:Name="ExpSettingsShare" Style="{StaticResource SettingsSection}">
               <Expander.Header><TextBlock Style="{StaticResource SettingsHead}" Text="Network share and account"/></Expander.Header>
-              <!-- Two rows, each with what it is for on the left and its boxes on the right. -->
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
                 <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="20"/><RowDefinition/><RowDefinition Height="20"/><RowDefinition/></Grid.RowDefinitions>
                 <StackPanel>
                   <TextBlock FontWeight="SemiBold" Text="Content share"/>
-                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="The content root on your server, for network boot, Computers and the Dashboard. Leave it empty for USB sticks only."/>
+                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Used by network boot, Computers and the Dashboard. Leave blank for USB only."/>
                 </StackPanel>
                 <StackPanel Grid.Column="2">
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <TextBox x:Name="TxtSharePath" Grid.Column="1" AutomationProperties.Name="Content share" ToolTip="For example \\SERVER01\Deploy."/>
                   </Grid>
-                  <TextBlock Style="{StaticResource Hint}" Margin="120,8,0,0" Text="Give Domain Computers Modify on its Status folder, or PCs show Stalled after first boot."
-                             ToolTip="After the restart, Windows reports as the computer account: give Domain Computers Modify on the share's Status folder, or the PC shows Stalled after first boot."/>
+                  <TextBlock Style="{StaticResource Hint}" Margin="120,6,0,0" Text="For first boot, give Domain Computers Change on the share and Modify on the Status folder."/>
                 </StackPanel>
                 <Border Grid.Row="1" Grid.ColumnSpan="3" Height="1" VerticalAlignment="Center" Background="{DynamicResource LineBrush}"/>
                 <StackPanel Grid.Row="2">
                   <TextBlock FontWeight="SemiBold" Text="Account"/>
-                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Reads the share and writes to its Status folder. Leave it empty if the share allows guests. The password is saved encrypted."
+                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="WinPE uses this account to access the share. Passwords are stored encrypted. Leave blank for guest access."
                              ToolTip="The password is saved encrypted (AES-256) in deploy-settings.json, like the templates' passwords: there is no password file."/>
+                  <TextBlock x:Name="TxtShareWarning" Style="{StaticResource SettingsFeedback}" Foreground="{DynamicResource WarningBrush}"/>
                 </StackPanel>
                 <StackPanel x:Name="PnlShareAccount" Grid.Row="2" Grid.Column="2">
                   <Grid>
@@ -966,32 +968,33 @@
                     <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
                     <Label Content="User name" Target="{Binding ElementName=TxtShareUser}"/>
                     <TextBox x:Name="TxtShareUser" Grid.Column="1" ToolTip="CORP\svc-deploy or svc-deploy@corp.example.com"/>
-                    <Label Grid.Row="2" Content="Password"/>
-                    <DockPanel Grid.Row="2" Grid.Column="1">
-                      <TextBlock x:Name="TxtSharePwState" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0" Foreground="{DynamicResource MutedBrush}"/>
-                      <PasswordBox x:Name="PwdShare" Padding="4,3" VerticalContentAlignment="Center"/>
-                    </DockPanel>
-                    <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal">
-                      <Button x:Name="BtnShareTest" Content="Test connection"/>
-                      <TextBlock x:Name="TxtShareTest" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="360"/>
+                    <Label Grid.Row="2" Content="Password" Target="{Binding ElementName=PwdShare}"/>
+                    <PasswordBox x:Name="PwdShare" Grid.Row="2" Grid.Column="1" Padding="4,3" VerticalContentAlignment="Center"/>
+                    <StackPanel Grid.Row="4" Grid.Column="1">
+                      <DockPanel>
+                        <Button x:Name="BtnShareTest" DockPanel.Dock="Left" Content="Test connection" VerticalAlignment="Top"
+                                ToolTip="Check access to the share and Status folder, then inspect computer permission rules. This does not test wired sign-in."/>
+                        <TextBlock x:Name="TxtSharePwState" VerticalAlignment="Center" Style="{StaticResource Hint}" Margin="12,0,0,0"/>
+                      </DockPanel>
+                      <TextBlock x:Name="TxtShareTest" Style="{StaticResource SettingsFeedback}"/>
                     </StackPanel>
                   </Grid>
                 </StackPanel>
                 <Border Grid.Row="3" Grid.ColumnSpan="3" Height="1" VerticalAlignment="Center" Background="{DynamicResource LineBrush}"/>
                 <StackPanel Grid.Row="4">
                   <TextBlock FontWeight="SemiBold" Text="Wired network sign-in"/>
-                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="For networks that ask PCs to sign in (802.1X). Leave both boxes empty to skip the server check. Rebuild the media after a change."
-                             ToolTip="WinPE signs in with the account above. PEAP checks the RADIUS server against the names and root certificate; leave both empty to sign in without checking, like the network's Group Policy profile."/>
+                  <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Rebuild boot media after changing 802.1X settings."/>
+                  <TextBlock x:Name="TxtWiredWarning" Style="{StaticResource SettingsFeedback}" Foreground="{DynamicResource WarningBrush}"/>
                 </StackPanel>
                 <StackPanel Grid.Row="4" Grid.Column="2">
-                  <CheckBox x:Name="ChkNetworkSignIn" Margin="120,0,0,0" Content="Sign in to the wired network with this account (802.1X)"/>
+                  <CheckBox x:Name="ChkNetworkSignIn" Margin="120,0,0,0" Content="Use this account for wired sign-in (802.1X)"/>
                   <Grid Margin="0,10,0,0" IsEnabled="{Binding IsChecked, ElementName=ChkNetworkSignIn}">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
-                    <Label Content="RADIUS servers"/>
-                    <TextBox x:Name="TxtRadiusServerNames" Grid.Column="1" ToolTip="Fully qualified DNS names of the RADIUS servers, separated by semicolons. Leave this and the thumbprint empty to sign in without checking the server, like the network&apos;s Group Policy profile."/>
-                    <Label Grid.Row="2" Content="Root CA"/>
-                    <TextBox x:Name="TxtRadiusRootThumbprint" Grid.Row="2" Grid.Column="1" ToolTip="The trusted root CA's 40-digit SHA-1 certificate thumbprint. The build adds that CA to WinPE from config\wired-root.cer or this PC&apos;s Trusted Root certificates. Empty with no server names: no server check."/>
+                    <Label Content="RADIUS servers" Target="{Binding ElementName=TxtRadiusServerNames}"/>
+                    <TextBox x:Name="TxtRadiusServerNames" Grid.Column="1" ToolTip="Exact server DNS names separated by semicolons, for example radius1.example.org and radius2.example.org."/>
+                    <Label Grid.Row="2" Content="Root CA" Target="{Binding ElementName=TxtRadiusRootThumbprint}"/>
+                    <TextBox x:Name="TxtRadiusRootThumbprint" Grid.Row="2" Grid.Column="1" ToolTip="Enter the trusted root CA's 40-digit SHA-1 thumbprint. WinPE uses config\wired-root.cer or this PC's Trusted Root certificates."/>
                   </Grid>
                 </StackPanel>
               </Grid>

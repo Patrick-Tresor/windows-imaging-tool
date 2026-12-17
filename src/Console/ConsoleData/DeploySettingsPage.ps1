@@ -5,7 +5,9 @@
 
 function Get-UncRoot([string]$Path) {
     # \\server\share\Status -> \\server\share; $null for anything that is not a UNC path.
-    if ("$Path".Trim() -match '^(\\\\[^\\/]+\\[^\\/]+)') { $Matches[1] } else { $null }
+    $unc = "$Path".Trim().TrimEnd('\')
+    if ($unc -match '(?:^|\\)\.{1,2}(?:\\|$)' -or $unc -match '[/:*?"<>|\x00-\x1f]') { return $null }
+    if ($unc -match '^(\\\\[^\\\s]+\\[^\\]+)(?:\\[^\\]+)*$') { $Matches[1] } else { $null }
 }
 
 function Test-ExampleShare([string]$Path) {
@@ -51,9 +53,12 @@ function Get-SharePassword {
     # The share account's password as text, for the console's connection test and the Computers tab: decrypted from
     # deploy-settings.json. $null when none is saved, or when it was saved with another content root's key (it can't
     # be read: Get-DeploySettingsView says PasswordOtherKey and the page asks for it again).
-    param([Parameter(Mandatory)][string]$ContentRoot)
+    param([Parameter(Mandatory)][string]$ContentRoot, [string]$ExpectedShare, [string]$ExpectedUser)
     $s = Get-DeploySettings -ContentRoot $ContentRoot
     if (-not ($s.PSObject.Properties['share'] -and $s.share)) { return $null }
+    # A background test must never send the saved secret to an edited destination or user.
+    if ($ExpectedShare -and $ExpectedShare.TrimEnd('\') -ne "$($s.share.path)".Trim().TrimEnd('\')) { return $null }
+    if ($ExpectedUser -and $ExpectedUser -ne "$($s.share.user)".Trim()) { return $null }
     $enc = if ($s.share.PSObject.Properties['encryptedPassword']) { "$($s.share.encryptedPassword)" } else { '' }
     if ((Get-SharePasswordState -ContentRoot $ContentRoot -Encrypted $enc) -eq 'Saved') {
         return Unprotect-AnswerPassword -Value $enc -Key (Get-AnswerKey -ContentRoot $ContentRoot)
@@ -83,6 +88,12 @@ function Get-DeploySettingsProblems {
                 $out += "The account must look like DOMAIN\user or user@domain.com, not $ShareUser."
             } elseif ($ShareUser -match '^DOMAIN\\') { $out += "$ShareUser is the example value. Type your own domain and account." }
             elseif (-not $PasswordSaved -and -not $NewPassword) { $out += "Type the password of $ShareUser." }
+            elseif ($NewPassword) {
+                try { $null = ConvertTo-NetUsePassword -Password $NewPassword }
+                catch { $out += $_.Exception.Message }
+            }
+        } elseif ($NewPassword) {
+            $out += 'Enter a user name or clear the password for guest access.'
         }
     }
     $out
@@ -121,7 +132,8 @@ function Save-DeploySettingsPage {
     if (-not $s.PSObject.Properties['share'] -or -not $s.share) { $s | Add-Member -NotePropertyName share -NotePropertyValue ([pscustomobject]@{}) -Force }
     $set = { param($o, $n, $v) if ($o.PSObject.Properties[$n]) { $o.$n = $v } else { $o | Add-Member -NotePropertyName $n -NotePropertyValue $v } }
 
-    # The password typed now, encrypted into the settings.
+    # Disabled password fields in USB-only mode must not replace the saved password.
+    if (-not $SharePath) { $NewPassword = '' }
     if ($NewPassword) {
         $key = Get-AnswerKey -ContentRoot $ContentRoot -Create
         & $set $s.share 'encryptedPassword' (Protect-AnswerPassword -Password $NewPassword -Key $key)
@@ -141,69 +153,20 @@ function Save-DeploySettingsPage {
 }
 
 function Get-ShareErrorText([int]$Code) {
-    # net use's error number, as one short sentence for the admin console.
+    # Windows network error, as one short sentence for the admin console.
     switch ($Code) {
         5    { 'access denied: the account may not open this share' }
         53   { 'the server was not found (check the name and the network)' }
         67   { 'the share was not found on that server' }
         86   { 'wrong password' }
-        1219 { 'this PC is already connected to that server with another account; disconnect it (net use) or test from another PC' }
+        1219 { 'Windows reported a session conflict. The account could not be verified' }
         1326 { 'wrong user name or password' }
         1327 { 'the account may not sign in (account restriction)' }
         1330 { 'the password has expired' }
         1331 { 'the account is disabled' }
         1909 { 'the account is locked out' }
-        default { if ($Code -lt 0) { 'net use gave no error number' } else { "net use error $Code" } }
+        default { "Windows error $Code" }
     }
-}
-
-function Test-ShareConnection {
-    <#
-    .SYNOPSIS
-        Signs in to the share with the account (net use), checks it has an Images folder and that the Dashboard's
-        Status folder can be written, then disconnects. A connection this PC already had is used as it is and left open.
-        Ok is false on the first problem; Message is one line for the page. Never throws.
-    #>
-    param(
-        [Parameter(Mandatory)][string]$SharePath,
-        [string]$User,
-        [string]$Password,
-        [string]$NetExe = 'net.exe'
-    )
-    $ErrorActionPreference = 'Continue'
-    $SharePath = $SharePath.Trim().TrimEnd('\')
-    $status = $SharePath + '\Status'
-    $opened = @()
-    $fail = { param($m) [pscustomobject]@{ Ok = $false; Message = $m } }
-    try {
-        foreach ($root in @(@(Get-UncRoot $SharePath) | Where-Object { $_ })) {
-            if (-not $User) { continue }
-            $listed = @(& $NetExe use 2>&1 | ForEach-Object { "$_" }) -match [regex]::Escape($root)
-            if ($listed) { continue }
-            if (-not $Password) { return & $fail "No password for $User. Type it first." }
-            $netPassword = try { ConvertTo-NetUsePassword -Password $Password } catch { return & $fail $_.Exception.Message }
-            $out = @(& $NetExe use $root $netPassword "/user:$User" /persistent:no 2>&1)
-            if ($LASTEXITCODE -ne 0) {
-                $text = (@($out) | ForEach-Object { "$_" }) -join "`n"
-                $code = if ($text -match 'System error (\d+)') { [int]$Matches[1] } elseif ($text -match '\b(\d{1,5})\b') { [int]$Matches[1] } else { -1 }
-                return & $fail "Could not connect to ${root}: $(Get-ShareErrorText $code)."
-            }
-            $opened += $root
-        }
-        if (-not [IO.Directory]::Exists($SharePath)) { return & $fail "Connected, but $SharePath does not exist or the account can't open it." }
-        $notes = @()
-        if (-not [IO.Directory]::Exists([IO.Path]::Combine($SharePath, 'Images'))) { $notes += 'no Images folder there yet (is this the content root?)' }
-        try {
-            [void][IO.Directory]::CreateDirectory($status)
-            $probe = [IO.Path]::Combine($status, ".write-test-$([guid]::NewGuid().ToString('N')).tmp")
-            [IO.File]::WriteAllText($probe, 'test')
-            [IO.File]::Delete($probe)
-        } catch { return & $fail "Connected, but the account can't write to $status, so the Dashboard gets no progress: $($_.Exception.Message)" }
-        $msg = "Connected$(if ($User) { " as $User" }). The Dashboard folder $status can be written."
-        if ($notes) { $msg += " Note: $($notes -join '; ')." }
-        [pscustomobject]@{ Ok = $true; Message = $msg }
-    } catch { & $fail "Test failed: $($_.Exception.Message)" }
-    finally { foreach ($r in $opened) { & $NetExe use $r /delete /y 2>&1 | Out-Null } }
 }
 
 #endregion

@@ -20,10 +20,18 @@ One card for the server, the account and the wired network:
 - **Content share**: the content root on your server, left empty for USB sticks only. The Computers tab and the
   network boot image need it; with a share, every PC, USB ones too, reports to its `Status` folder for the
   Dashboard.
-- **Account** (**User name** and **Password**): the account WinPE signs in with (Reinstall agent on the Computers tab uses it
-  too): type its password in the console (saved encrypted in `deploy-settings.json`, like the templates'
-  passwords, no password file) and click **Test connection** to check the sign-in and that the Dashboard's
-  `Status` folder can be written.
+- **Account** is the account WinPE uses to access the share. The console encrypts the password in
+  `deploy-settings.json`. Re-enter it after changing the share path or username. For guest access, leave the
+  account blank.
+- **Test connection** uses a separate Windows network session for the supplied account. It leaves existing
+  drive mappings alone. With a blank account the test checks the current PC's access, which may use an
+  existing connection. Only a test with an account checks the supplied credentials.
+- The test creates a temporary file in `Status` and deletes it on close. It checks the share and folder
+  permission rules without changing them. After first boot, PCs use their computer accounts. Check that
+  Domain Computers has **Change** on the share and **Modify** on `Status`, inherited by files and subfolders.
+  Deny rules, custom groups or unreadable permissions can require a manual review. A warning about computer
+  access can appear even when the account test passes. Confirm effective access with a deployed PC.
+  The share test does not test wired authentication.
 - **Wired network sign-in (802.1X)**: for switch ports that only let a PC through once it signs in (Windows
   does it with a Group Policy wired profile; a PC in WinPE gets a restricted address where only DNS answers).
   WinPE starts Wired AutoConfig (`WinPE-Dot3Svc`, in every boot image), signs in with the account above
@@ -32,8 +40,10 @@ One card for the server, the account and the wired network:
   root certificates of its own): from `config/wired-root.cer` in the content root when it is there, otherwise from
   the building PC's Trusted Root certificates (a domain PC already has the enterprise CA). If neither has it, the
   build stops and says so. The certificate must match the thumbprint.
-  Leave both boxes empty to sign in without checking the server, the same as the network's Group Policy wired
-  profile; filling only one of them is refused. Save the settings and rebuild existing boot media before
+  If both fields are empty, WinPE cannot verify the server. An impostor could collect sign-in responses.
+  The console warns before saving this configuration and defaults to **No**. Use this only for a network
+  that explicitly requires it. Providing only one field blocks saving. Wired sign-in requires a share and
+  an account with a password. Save the settings and rebuild existing boot media before
   using it on ports that require 802.1X. `Deploy.log` shows the sign-in results.
 
 Removed on 2026-12-12 to keep the page short: **PCs at once** (no limit now), **Ignore devices** for the driver
