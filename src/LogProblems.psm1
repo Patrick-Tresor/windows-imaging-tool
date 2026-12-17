@@ -32,15 +32,15 @@ $script:KnownProblems = @(
        Title = 'Windows setup refused the template'
        Cause = 'A value in the template is not valid, most often the Product key box (it must be empty or a 5x5 key).'
        Fix   = 'Open the template on the Templates tab, fix or empty the Product key, then update the stick.' }
-    @{ Match = 'error 53\b|network path was not found|System error 53|0x80070035'
+    @{ Match = '\berror 53\b|network path was not found|System error 53|0x80070035'
        Title = "The network share can't be reached"
        Cause = 'The PC has no network path to the server (cable, VLAN, firewall or TCP 445 blocked).'
        Fix   = 'Check the cable and that the PC can reach the server on port 445, or deploy from a stick that holds everything.' }
-    @{ Match = 'System error 86|error 86\b|1326|unknown user name or bad password|logon failure|password is incorrect'
+    @{ Match = 'System error 86|error 86\b|\b1326\b|unknown user name or bad password|logon failure|password is incorrect'
        Title = 'The user name or password was refused'
        Cause = 'The account or password saved for the share or the domain join is wrong or expired.'
        Fix   = 'Type the account and password again on Deploy Settings or in the template, then update the stick.' }
-    @{ Match = 'refused the join account|0x0000052e|domain.*(not be contacted|could not be contacted)|1355\b'
+    @{ Match = 'refused the join account|0x0000052e|domain.*(not be contacted|could not be contacted)|\b1355\b'
        Title = "The PC can't join the domain"
        Cause = 'The join account was refused, or no domain controller answered.'
        Fix   = 'Check the join account and its password in the template, and that the PC is on the domain network.' }
@@ -72,7 +72,7 @@ $script:KnownProblems = @(
        Title = 'The PC is on Wi-Fi only'
        Cause = 'WinPE has no Wi-Fi, so a network reimage needs a cable or a dock.'
        Fix   = 'Plug in a network cable or a dock, then start it again.' }
-    @{ Match = 'copype|Windows (ADK|Assessment and Deployment Kit)|WinPE add-on|Oscdimg'
+    @{ Match = 'copype (failed|is not recognized|was not found)|(ADK|Assessment and Deployment Kit)\b[^.]*(not installed|missing|incomplete)|(Windows ?PE|WinPE) add-on[^.]*(not installed|missing|too old)|Check the Windows ADK|Missing or incomplete boot file'
        Title = 'The Windows ADK is missing or incomplete'
        Cause = 'Building WinPE needs the Windows ADK and its WinPE add-on on this PC.'
        Fix   = 'Install the Windows ADK and the WinPE add-on (same version), then build again.' }
@@ -96,7 +96,7 @@ $script:KnownProblems = @(
        Title = 'Microsoft 365 Apps did not install'
        Cause = 'Office needs the Office Deployment Tool (setup.exe /configure with a configuration file), not OfficeSetup.exe.'
        Fix   = 'Install it with the Office Deployment Tool: setup.exe /configure with a configuration file.' }
-    @{ Match = '\.NET (8|Desktop Runtime)|windowsdesktop-runtime|exit (code )?4\b.*Command Update'
+    @{ Match = '(requires|needs|missing|install)[^.]{0,30}\.NET (8|Desktop Runtime) first|\.NET (8|Desktop Runtime)[^.]{0,30}(is required|is missing|is not installed)|exit (code )?4\b.*Command Update|Command Update.*exit(ed)?( with)?( code)? 4\b'
        Title = 'An app needs the .NET 8 Desktop Runtime'
        Cause = 'The app (for example Dell Command Update) needs .NET 8 installed first.'
        Fix   = 'Add the .NET 8 Desktop Runtime app to the template, before this app.' }
@@ -112,7 +112,7 @@ $script:KnownProblems = @(
        Title = 'No driver pack for this model'
        Cause = 'The Driver Library has no pack that matches this PC''s model.'
        Fix   = 'Find the model on the Driver Library tab (Find a model online), download its pack, then update the stick.' }
-    @{ Match = 'BitLocker'
+    @{ Match = 'BitLocker (NOT enabled|FAILED|protection is still off)'
        Title = 'BitLocker was not turned on'
        Cause = 'BitLocker needs a working TPM and, when required, a place to back up the recovery key.'
        Fix   = 'Check the TPM is on in the firmware and that the recovery key folder or Active Directory backup works.' }
@@ -176,7 +176,7 @@ function Get-LogLineKind {
 }
 
 function Find-KnownProblem {
-    # The KnownProblems rule that explains -Text, or $null. -Context: the log lines just before the problem, read
+    # The KnownProblems rule that explains -Text, or $null. -Context: the failed program's output just before the problem, read
     # only when the message itself matches nothing, and then only for the specific rules (a "timed out" three lines
     # up says nothing about this problem).
     param([string]$Text, [string[]]$Context = @())
@@ -242,7 +242,12 @@ function Get-LogProblems {
         # Not the transcript header ("PSRemotingProtocolVersion: 2.3", "WSManStackVersion: 3.0"...): it names
         # WinRM in every transcript and made the console say remoting was off when it had nothing to do with it.
         $around = @($all[$from..$i] | Where-Object { $_.Trim() -and $_ -notmatch $script:TranscriptHeaderLine })
-        $rule = Find-KnownProblem -Text $k.Text -Context $around
+        # A rule is taken from the lines around only when they are the output of the program that failed (the
+        # indented block right above the problem line), never from the tool's own step lines: "Checking WinRM..."
+        # or "Running copype" above an unrelated error must not explain it.
+        $toolOutput = New-Object Collections.ArrayList
+        for ($j = $i - 1; $j -ge $from -and $all[$j] -match '^\s+\S'; $j--) { [void]$toolOutput.Insert(0, $all[$j]) }
+        $rule = Find-KnownProblem -Text $k.Text -Context @($toolOutput)
         $it = [pscustomobject]@{
             Severity = $k.Severity
             Title    = $(if ($rule) { $rule.Title } else { Get-ProblemTitle -Text $k.Text })
