@@ -47,7 +47,7 @@ shows a message box.
 `DeployWizard.psm1` is the WinForms wizard the technician sees in WinPE (WinPE-NetFX has no WPF). It holds no
 deploy logic: `Deploy-Image.ps1` passes it a script block that reads a template and one (`Get-DeployPlan`)
 that finds the image, driver pack, applications and suggested name, so a missing image shows before anything is
-erased. Its choices come back as a copy of the answer object. `-NoPrompt` and an `Unattended` countdown skip it. With several templates and no
+erased. Its choices come back as a copy of the answer object. `-NoPrompt` and the template's 10 second countdown skip it. With several templates and no
 other reason to ask, it opens with `-TemplateOnly`: the technician picks the template and the deploy starts with
 everything else from it (no name, disk, applications or Confirm pages). A WinPE-only stick deploys like any stick;
 only a network boot with no request from the console waits in the full wizard.
@@ -130,15 +130,15 @@ Media boot in UEFI mode only; the deploy stops on a PC that started WinPE in leg
 
 1. Detect hardware and content root; take a reimage job for this PC's serial if
    the console left one (its template, name and OU win); else choose the
-   template (the default, or a menu in interactive mode).
+   template (the only one, or the operator picks one when there are several).
    The PC is named by the template's naming. A `-ComputerName` or
    `-AnswerFile` parameter wins over it.
 2. Check everything before touching the disk: image, driver pack, applications,
    passwords, computer name (no Windows 11 hardware check: any PC gets Windows). The unattend is built here too and checked
    by `Test-UnattendXml` (each setting in a pass and component that takes it; computer name,
    product key and time zone values Setup accepts), so a setting Windows would reject at
-   "Getting ready" stops the deploy before the erase. Show a summary, then either a countdown
-   (unattended) or a YES prompt (interactive).
+   "Getting ready" stops the deploy before the erase. Show a summary, then a 10 second
+   countdown (none after the operator picked the template).
 3. `diskpart` (script from `New-DiskpartScript`): wipe the disk and create the GPT layout (see below).
 4. `DISM /Apply-Image` the WIM to `W:`.
 5. `DISM /Image:W:\ /Add-Driver /Driver:<pack> /Recurse` for the matched pack.

@@ -22,9 +22,9 @@ A template (`Templates\<name>.xml`) is one deployment profile (it used to be cal
 the console; the format is documented in the commented
 [config/templates/Default.xml](../../config/templates/Default.xml). It sets:
 
-- **mode**: `Interactive` (the deploy wizard opens on the PC) or `Unattended`
-  (start after a 10 second countdown; a key pressed during it opens the wizard
-  instead).
+- **mode**: no longer used (old templates keep it). Every template starts by
+  itself: a 10 second countdown (a key pressed during it opens the wizard), or
+  only the template choice when there are several.
 - **image** and index (the first internal disk is always erased and partitioned again; drivers come from `Drivers`).
 - **applications** installed in order at first boot (see below).
 - **product key**, **user information**, **regional** settings (time zone and
@@ -137,8 +137,8 @@ account.
 
 If a password can't be found or decrypted (a template copied from another
 content root with another key), the deploy wizard shows a **Passwords** page
-right after the template, with one box for each missing password. An
-unattended template that needs one opens the wizard instead of counting
+right after the template, with one box for each missing password. A
+template that needs one opens the wizard instead of counting
 down, and a reimage from the console stops with the name of the missing
 password. That page is the only place a password is typed. Nothing under
 `config\secrets` is ever copied to the stick.

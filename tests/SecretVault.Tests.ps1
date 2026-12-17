@@ -115,7 +115,7 @@ Assert-Equal @(Get-AnswerSecrets -Answer $bare).Count 0 'answer secrets: nothing
 # every password the deploy reads is one Get-AnswerSecrets knows about.
 Assert-Equal ($deploy -match '-MissingSecrets \$missingSecrets -SaveSecrets \$saveSecrets') $true 'wizard is given the missing passwords'
 Assert-Equal ($deploy.Contains('Show-SecretsPrompt') -or $deploy.Contains('Request-DeploySecrets')) $false 'no second password window'
-Assert-Equal ($deploy.Contains('-and -not $needsPasswords) -or $job')) $true 'an unattended answer file that needs passwords opens the wizard'
+Assert-Equal ($deploy.Contains('-not $mustConfirm -and -not $needsPasswords -and')) $true 'a template that needs passwords opens the wizard'
 foreach ($m in [regex]::Matches($deploy, 'Get-DeploySecret -RelativePath \$(\w+(?:\.\w+)+)')) {
     $field = ($m.Groups[1].Value -split '\.')[-1]
     Assert-Equal ((Get-Content -Raw (Join-Path $repo 'src/SecretVault.psm1')) -match [regex]::Escape(".$field")) $true "answer secrets cover $($m.Groups[1].Value)"

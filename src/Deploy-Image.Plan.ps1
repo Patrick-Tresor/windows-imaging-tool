@@ -186,7 +186,6 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
     $bl = $Answer.BitLocker
     $reason = @(
         if ($target.Disk.Number -in $external) { 'Windows reports external or removable media. Select the disk explicitly.' }
-        if (-not $script:ImageChecks[$sizeKey]) { 'No image integrity table. Verify the source before confirming.' }
     ) -join ' '
     $details = @(
         if (-not $script:ImageChecks[$sizeKey]) { 'Warning: No integrity table. Only image readability can be checked.' }
@@ -266,9 +265,6 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
     $wasExternal = $number -in @($DeployPlan.ExternalDisks)
     if (($wasExternal -and -not $picked) -or ($number -in $externalNow -and -not $wasExternal)) {
         throw "Disk $number reports external media. Review the disk in the wizard. Nothing was erased."
-    }
-    if ($script:ImageChecks[$key] -eq $false -and -not $picked) {
-        throw 'This image has no integrity table. Verify the source and confirm in the wizard. Nothing was erased.'
     }
     if ($lookalikes -and -not $picked) {
         Write-DeployLog (Format-SameLookingDisks -Disks (@($disk) + $lookalikes)) -Level ERROR

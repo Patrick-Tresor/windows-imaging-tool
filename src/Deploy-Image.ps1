@@ -166,21 +166,23 @@ try {
         }
     }
 
-    # -NoPrompt and Unattended answer files start without the wizard. A key pressed during
+    # Templates start without the wizard. A key pressed during
     # the countdown opens the wizard instead, so the operator can change anything.
     $deployPlan = $null; $confirmed = $false; $waitStep = 'Waiting for the operator'
     if ($AnswerFile) {
         $answer = & $readAnswer $AnswerFile
-        # Passwords are typed only on the wizard's Passwords page: an Unattended answer file that needs one opens the
-        # wizard instead of counting down.
-        $needsPasswords = ($answer.Mode -eq 'Unattended' -or $pickedTemplate) -and -not $NoPrompt -and -not $job -and @(& $missingSecrets $answer).Count
+        # Passwords are typed only on the wizard's Passwords page: a template that needs one opens the wizard instead
+        # of counting down.
+        $needsPasswords = -not $NoPrompt -and -not $job -and @(& $missingSecrets $answer).Count
         if ($needsPasswords) {
             Write-DeployLog 'The template needs passwords that are not on this media: opening the wizard instead of the countdown' -Level WARN
             if (-not $wizardNotice) { $wizardNotice = 'Some passwords are not on this USB stick: type them on the Passwords page.' }
         }
         if ($NoPrompt) { $confirmed = $true }
-        # A template picked by hand starts like an Unattended one: the operator just chose it.
-        elseif ((($answer.Mode -eq 'Unattended' -or $pickedTemplate) -and -not $mustConfirm -and -not $needsPasswords) -or $job) {
+        # Everything is in the template, so it starts by itself (a 10 second countdown, none after the operator picked
+        # it). The template's old Interactive/Unattended mode no longer matters (Patrick, 2026-12-17).
+        # Only a template whose naming is "Ask the technician" opens the name page.
+        elseif ((-not $mustConfirm -and -not $needsPasswords -and $answer.NamingMode -ne 'Prompt') -or $job) {
             $deployPlan = & $preparePlan $answer
             if ($deployPlan.ConfirmationReason) {
                 $wizardNotice = $deployPlan.ConfirmationReason
