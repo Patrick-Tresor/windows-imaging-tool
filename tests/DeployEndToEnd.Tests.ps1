@@ -76,6 +76,7 @@ function Start-ProgressWindow { $false }
 function Find-ContentRoot { $env:E2E_ROOT }
 function Get-Volume { param($DriveLetter) [pscustomobject]@{ FileSystem=$(if ($DriveLetter -eq 'S') {'FAT32'} else {'NTFS'}) } }
 function Update-HostStorageCache { }   # the runner's real disks must not be read
+function Get-DriveVolumePath { }
 function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; PartitionNumber=$(if ($DriveLetter -eq 'S') {1} else {3})
         GptType=$(if ($DriveLetter -eq 'S') {'{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'} else {'{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'}) } }
 function Get-ContentDiskNumber { }   # a network share: no disk (no output, as the real one)
