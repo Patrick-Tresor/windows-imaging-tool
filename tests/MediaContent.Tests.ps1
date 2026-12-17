@@ -5,6 +5,8 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 Import-Module (Join-Path $repo 'src/Console/ConsoleData.psm1') -Force
 Import-Module (Join-Path $repo 'src/MediaContent.psm1') -Force
+Import-Module (Join-Path $repo 'src/AnswerFile.psm1')
+Import-Module (Join-Path $repo 'src/SecretVault.psm1')
 
 Import-Module (Join-Path $repo 'src/UsbDisk.psm1') -Force
 . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
@@ -188,6 +190,31 @@ try {
     Assert-Equal $p.Count 0 'a share this PC cannot read does not stop the build'
     $p = @(Get-NetworkStickProblems -Settings (& $set '\\IMAGER\Imager' '' '') -ShareAnswerFiles @('Staff', 'Lab'))
     Assert-Equal $p.Count 0 'share with answer files: ready'
+
+    # Template passwords the stick can't decrypt: WinPE would ask for them at every deploy, so the build stops
+    # before erasing (2026-12-17: a WinPE-only stick asked for both passwords on an HP).
+    $tpl = Join-Path $root 'pwcheck'; New-Item -ItemType Directory -Path $tpl -Force | Out-Null
+    Copy-Item (Join-Path $repo 'config/templates/Default.xml') (Join-Path $tpl 'Lab.xml')
+    $a = Read-AnswerFile -Path (Join-Path $tpl 'Lab.xml') -SkipValidation
+    $a.EnableAdministrator = $true
+    $a.Membership = 'Domain'; $a.JoinUser = 'CORP\svc-join'; $a.Domain = 'corp.example.com'
+    $a.JoinPasswordEncrypted = ''; $a.AdminPasswordEncrypted = ''
+    Export-AnswerFile -Answer $a -Path (Join-Path $tpl 'Lab.xml')
+    $p = @(Get-TemplatePasswordProblems -ContentRoot $root -Folder $tpl)
+    Assert-Equal $p.Count 2 'passwords not saved in the template: both listed'
+    Assert-Equal ($p[0] -like 'Template Lab: the Local Administrator password is not saved*') $true 'not saved: names the template and the password'
+    $key = Get-AnswerKey -ContentRoot $root -Create
+    $other = New-AnswerKey
+    $a | Add-Member -NotePropertyName AdminPasswordEncrypted -NotePropertyValue (Protect-AnswerPassword -Password 'Adm' -Key $key) -Force
+    $a | Add-Member -NotePropertyName JoinPasswordEncrypted -NotePropertyValue (Protect-AnswerPassword -Password 'Join' -Key $other) -Force
+    Export-AnswerFile -Answer $a -Path (Join-Path $tpl 'Lab.xml')
+    $p = @(Get-TemplatePasswordProblems -ContentRoot $root -Folder $tpl)
+    Assert-Equal $p.Count 1 'one password saved with this key, one with another'
+    Assert-Equal ($p[0] -like "Template Lab: the Join account password*saved with another key ($(Get-AnswerKeyId $other)*") $true 'another key: named'
+    $a | Add-Member -NotePropertyName JoinPasswordEncrypted -NotePropertyValue (Protect-AnswerPassword -Password 'Join' -Key $key) -Force
+    Export-AnswerFile -Answer $a -Path (Join-Path $tpl 'Lab.xml')
+    Assert-Equal @(Get-TemplatePasswordProblems -ContentRoot $root -Folder $tpl).Count 0 'every password saved with this key: ready'
+    Assert-Equal @(Get-TemplatePasswordProblems -ContentRoot $root -Folder (Join-Path $root 'nowhere')).Count 0 'no template folder (share not readable): nothing'
 }
 finally { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
 

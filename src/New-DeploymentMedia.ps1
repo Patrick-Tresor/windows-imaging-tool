@@ -447,15 +447,16 @@ try {
     # The content root that holds config\secrets: its answer file key decrypts the passwords in the answer files.
     $secretRoot = if ($ContentSource) { $ContentSource } else { Split-Path (Split-Path $SettingsPath -Parent) -Parent }
     $answerKey = Get-AnswerKey -ContentRoot $secretRoot
-    # Answer files whose passwords were saved with another key (copied from another content root): WinPE cannot
-    # decrypt them and asks for them, so an Unattended answer file opens the wizard instead of counting down.
-    foreach ($f in @(Get-ChildItem -LiteralPath (Get-TemplateFolder -Root $secretRoot) -Filter *.xml -File -ErrorAction SilentlyContinue)) {
-        try {
-            foreach ($m in @(Get-AnswerKeyMismatch -Answer (Read-AnswerFile -Path $f.FullName -SkipValidation) -Key $answerKey)) {
-                Write-Warning "Template $($f.BaseName): the $($m.Label) was saved with another console's key ($($m.KeyId)), so WinPE cannot read it and asks for it. Open the template, type it again and Save, then update the stick."
-            }
-        } catch { }
-    }
+    # Templates whose passwords this key can't decrypt (not saved, or saved with another console's key): WinPE asks
+    # for them, so an Unattended template opens the wizard instead of counting down. A WinPE-only stick deploys the
+    # share's templates; the console's Media tab refuses to build in both cases, this covers command-line builds.
+    $templateRoot = if ($ContentFromShare) { "$($stagedSettings.share.path)" } else { $secretRoot }
+    try {
+        $templateNames = if ($ContentFromShare) { @() } else { @($AnswerFiles) }
+        foreach ($p in @(Get-TemplatePasswordProblems -ContentRoot $secretRoot -Folder (Get-TemplateFolder -Root $templateRoot) -Names $templateNames)) {
+            Write-Warning "$p Then update the stick."
+        }
+    } catch { Write-Warning "Could not check the template passwords in $templateRoot`: $($_.Exception.Message)" }
     # The console's public key: the agent on each PC this WinPE deploys takes only the jobs signed with the console's
     # private key (config\secrets\agent-key.xml, made here the first time; it never goes on a stick).
     try {

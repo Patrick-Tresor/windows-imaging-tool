@@ -4,6 +4,7 @@
 
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'ImageVersions.psm1')
+Import-Module (Join-Path $PSScriptRoot 'SecretVault.psm1')  # Get-TemplatePasswordProblems
 Import-Module (Join-Path $PSScriptRoot 'Format.psm1')     # Format-ByteSize
 
 function Get-MediaBuildMode {
@@ -359,6 +360,33 @@ function Get-NetworkStickProblems {
     }
 }
 
+function Get-TemplatePasswordProblems {
+    <#
+    .SYNOPSIS
+        One line per template password that WinPE could not use without asking: not saved in the template, saved
+        with another key, or not readable with this key. Key is the answer file key the build puts in boot.wim (the
+        console's content root, ContentRoot here). Folder holds the templates the stick deploys (the content root's,
+        or the share's for a WinPE-only stick); Names limits the check to those templates. A template that can't be
+        read is left to the other checks. Wrap the call in @().
+    #>
+    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Folder, [string[]]$Names)
+    if (-not [IO.Directory]::Exists($Folder)) { return }
+    $Key = Get-AnswerKey -ContentRoot $ContentRoot
+    $id = if ($Key) { Get-AnswerKeyId $Key } else { '' }
+    $files = if ($Names) { @($Names | ForEach-Object { [IO.Path]::Combine($Folder, "$_.xml") }) } else { @([IO.Directory]::GetFiles($Folder, '*.xml') | Sort-Object) }
+    foreach ($f in $files) {
+        $name = [IO.Path]::GetFileNameWithoutExtension($f)
+        $a = try { Read-AnswerFile -Path $f -SkipValidation } catch { $null }
+        if (-not $a) { continue }
+        foreach ($s in @(Get-AnswerSecrets -Answer $a)) {
+            $why = if (-not (Test-AnswerPasswordText $s.Encrypted)) { 'is not saved in it' }
+                elseif (($s.Encrypted -split ':')[1] -ne $id) { "was saved with another key ($(($s.Encrypted -split ':')[1]), this console has $(if ($id) { $id } else { 'none' }))" }
+                else { try { $null = Unprotect-AnswerPassword -Value $s.Encrypted -Key $Key; $null } catch { "can't be read ($($_.Exception.Message))" } }
+            if ($why) { "Template ${name}: the $($s.Label) $why, so WinPE would ask for it at every deploy. Open the template in Templates, type the password again and Save." }
+        }
+    }
+}
+
 function Test-MediaBootFile([string]$Path) {
     # A partial ADK copy can have a valid file name and DOS header. Check that
     # the PE section table and all nonempty raw sections fit in the file.
@@ -440,4 +468,5 @@ function Set-MediaBootFiles {
     "Boot files signed with Microsoft's 2023 certificate (Windows UEFI CA 2023), $fonts font(s): only PCs whose firmware trusts it start this stick"
 }
 
-Export-ModuleMember -Function Set-MediaBootFiles, Get-MediaBuildMode, Get-MediaSecretExcludes, Get-MediaContent, Get-MediaAnswerChoices, Get-MediaDriverPacks, Get-StickContentChoice, Test-NetworkStick, Get-NetworkStickProblems
+Export-ModuleMember -Function Set-MediaBootFiles, Get-MediaBuildMode, Get-MediaSecretExcludes, Get-MediaContent, Get-MediaAnswerChoices, Get-MediaDriverPacks, Get-StickContentChoice, Test-NetworkStick, Get-NetworkStickProblems,
+    Get-TemplatePasswordProblems

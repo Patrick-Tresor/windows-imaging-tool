@@ -142,7 +142,10 @@ password. That page is the only place a password is typed. Nothing under
 `config\secrets` is ever copied to the stick.
 
 The Templates tab marks such a template **Problem** ("saved with another
-console's key"), and building or updating a stick warns about it. Open the answer
+console's key"). The Media tab refuses to build or update a stick, before
+anything is erased, while a template the stick will deploy has a password that is
+not saved or was saved with another key (for a WinPE-only stick: the templates
+on the share). Open the answer
 file, type those passwords again and **Save**: they are then encrypted with this
 content root's key, and the stick reads them again.
 
