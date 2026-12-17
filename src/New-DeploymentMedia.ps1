@@ -50,8 +50,7 @@ param(
     [switch]$Force,                  # skip the USB erase prompt (the console confirms before calling)
     [string]$UsbDiskFingerprint,
     [string]$UsbDiskUniqueId,         # device ID selected by the console, or read at the start of a command-line build
-    [switch]$VerifyContent,          # verify unchanged candidates by checksum on an offline USB update
-    [ValidateSet('2011', '2023')][string]$BootCertificate = '2011'   # -Target Usb: who signs the stick's boot manager (Set-MediaBootFiles)
+    [switch]$VerifyContent           # verify unchanged candidates by checksum on an offline USB update
 )
 
 $ErrorActionPreference = 'Stop'
@@ -494,10 +493,7 @@ try {
         built = (Get-Date).ToString('yyyy-MM-dd HH:mm'); sources = @($peReport); vmd = $vmdAdded; problem = $peProblem })
     Copy-Item -LiteralPath "$repo\winpe\startnet.cmd" "$mount\Windows\System32\startnet.cmd" -Force
     if ($Target -eq 'Usb') {
-        # Microsoft's 2011 boot certificate expired in October 2026: a stick can use the 2023-signed boot manager.
-        $bootFiles = Set-MediaBootFiles -MountDir $mount -MediaDir (Join-Path $WorkDir 'media') -Certificate $BootCertificate
-        Write-Host $bootFiles
-        $versionRecord['bootCertificate'] = $BootCertificate
+        Test-MediaBootFiles -MediaDir (Join-Path $WorkDir 'media')
         Save-JsonFile -Path "$deployDir\config\tool-version.json" -InputObject $versionRecord
     }
     Complete-BuildStep 'configure' -Detail $(if ($vmdAdded) { 'Intel RST/VMD storage driver in' } else { 'No Intel RST/VMD storage driver (What happened says why)' })

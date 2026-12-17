@@ -218,10 +218,10 @@ try {
 }
 finally { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
 
-# Secure Boot: the 2023-signed boot manager from the mounted boot.wim over copype's 2011 files (2026-12-15 list, item 5).
-$pe = Join-Path ([IO.Path]::GetTempPath()) "boot2023-$([guid]::NewGuid().ToString('N'))"
+# The build stops on missing or cut-short boot files.
+$pe = Join-Path ([IO.Path]::GetTempPath()) "bootfiles-$([guid]::NewGuid().ToString('N'))"
 try {
-    $mountDir = [IO.Path]::Combine($pe, 'mount'); $mediaDir = [IO.Path]::Combine($pe, 'media')
+    $mediaDir = [IO.Path]::Combine($pe, 'media')
     [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($mediaDir, 'EFI', 'Boot'))
     # A PE fixture with a single raw section at 512..1023. The last byte identifies its source.
     function Write-TestBootFile($Path, [byte]$Tag) {
@@ -235,28 +235,10 @@ try {
     $manager = [IO.Path]::Combine($mediaDir, 'bootmgr.efi')
     Write-TestBootFile $boot 1
     [IO.File]::WriteAllBytes($manager, @())
-    Assert-Throws { Set-MediaBootFiles -MountDir $mountDir -MediaDir $mediaDir } '*incomplete*' 'an empty 2011 boot manager is refused'
+    Assert-Throws { Test-MediaBootFiles -MediaDir $mediaDir } '*incomplete*' 'an empty boot manager is refused'
     Write-TestBootFile $manager 2
-    Assert-Equal ((Set-MediaBootFiles -MountDir $mountDir -MediaDir $mediaDir) -match '2011') $true '2011 by default: copype files left as they are'
-    $e = try { Set-MediaBootFiles -MountDir $mountDir -MediaDir $mediaDir -Certificate 2023; '' } catch { $_.Exception.Message }
-    Assert-Equal ($e -match 'bootmgfw_EX\.efi' -and $e -match 'ADK') $true '2023 asked but WinPE has no EFI_EX files: a clear stop'
-    Assert-Equal ([IO.File]::ReadAllBytes($boot)[-1]) 1 'nothing changed when it stops'
-    $ex = [IO.Path]::Combine($mountDir, 'Windows', 'Boot', 'EFI_EX'); $fx = [IO.Path]::Combine($mountDir, 'Windows', 'Boot', 'Fonts_EX')
-    [void][IO.Directory]::CreateDirectory($ex); [void][IO.Directory]::CreateDirectory($fx)
-    $fw = [IO.Path]::Combine($ex, 'bootmgfw_EX.efi')
-    Write-TestBootFile ([IO.Path]::Combine($ex, 'bootmgr_EX.efi')) 4
-    [IO.File]::WriteAllBytes($fw, @())
-    Assert-Throws { Set-MediaBootFiles -MountDir $mountDir -MediaDir $mediaDir -Certificate 2023 } '*incomplete*' 'an empty 2023 EFI file is refused'
-    [IO.File]::WriteAllBytes($fw, [IO.File]::ReadAllBytes($boot)[0..900])
-    Assert-Throws { Set-MediaBootFiles -MountDir $mountDir -MediaDir $mediaDir -Certificate 2023 } '*incomplete*' 'a truncated section is rejected before copying either file'
-    Assert-Equal ([IO.File]::ReadAllBytes($manager)[-1]) 2 'the original boot files remain intact'
-    Write-TestBootFile $fw 3
-    [IO.File]::WriteAllText([IO.Path]::Combine($fx, 'segoe_slboot_EX.ttf'), 'font')
-    $line = Set-MediaBootFiles -MountDir $mountDir -MediaDir $mediaDir -Certificate 2023
-    Assert-Equal ([IO.File]::ReadAllBytes($boot)[-1]) 3 'the 2023 boot manager becomes bootx64.efi'
-    Assert-Equal ([IO.File]::ReadAllBytes($manager)[-1]) 4 'and bootmgr.efi'
-    Assert-Equal ([IO.File]::Exists([IO.Path]::Combine($mediaDir, 'EFI', 'Microsoft', 'Boot', 'Fonts', 'segoe_slboot.ttf'))) $true 'its fonts go in under their usual names'
-    Assert-Equal ($line -match '2023') $true 'the build log says which certificate'
+    Test-MediaBootFiles -MediaDir $mediaDir
+    Assert-Equal ([IO.File]::ReadAllBytes($manager)[-1]) 2 'complete boot files pass and stay as they are'
 }
 finally { Remove-Item -LiteralPath $pe -Recurse -Force -ErrorAction SilentlyContinue }
 

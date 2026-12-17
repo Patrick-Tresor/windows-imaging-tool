@@ -319,6 +319,9 @@
                         <TextBlock x:Name="Release" Text="{Binding Release}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Release}"/>
                         <TextBlock x:Name="Installed" Text="{Binding InstalledKBs}" TextTrimming="CharacterEllipsis"
                                    FontSize="12" Foreground="{DynamicResource MutedBrush}" ToolTip="{Binding InstalledKBs}"/>
+                        <!-- Its last full check for damage (after capture, Update image or right-click > Check image). -->
+                        <TextBlock x:Name="Checked" Text="{Binding CheckText}" TextTrimming="CharacterEllipsis"
+                                   FontSize="12" Foreground="{DynamicResource MutedBrush}" ToolTip="{Binding CheckText}" Margin="0,2,0,0"/>
                         <TextBlock Text="Used by" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,8,0,1"/>
                         <TextBlock x:Name="UsedBy" Text="{Binding UsedBy}" TextWrapping="Wrap"/>
                         <TextBlock x:Name="VersionsLabel" Text="Earlier versions" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,8,0,1"/>
@@ -369,6 +372,8 @@
                     </Grid>
                     <DataTemplate.Triggers>
                       <DataTrigger Binding="{Binding InstalledKBs, FallbackValue=''}" Value=""><Setter TargetName="Installed" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                      <DataTrigger Binding="{Binding CheckText, FallbackValue=''}" Value=""><Setter TargetName="Checked" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                      <DataTrigger Binding="{Binding CheckWarn, FallbackValue=False}" Value="True"><Setter TargetName="Checked" Property="Foreground" Value="{DynamicResource WarningBrush}"/></DataTrigger>
                       <DataTrigger Binding="{Binding Versions, FallbackValue=0}" Value="0"><Setter TargetName="VersionsLabel" Property="Visibility" Value="Collapsed"/><Setter TargetName="VersionsCount" Property="Visibility" Value="Collapsed"/></DataTrigger>
                       <DataTrigger Binding="{Binding LockText, FallbackValue=''}" Value=""><Setter TargetName="Locked" Property="Visibility" Value="Collapsed"/></DataTrigger>
                       <DataTrigger Binding="{Binding UpdatedWarn}" Value="True"><Setter TargetName="Updated" Property="Foreground" Value="{DynamicResource WarningBrush}"/></DataTrigger>
@@ -634,7 +639,6 @@
               </DockPanel>
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="10"/><RowDefinition/></Grid.RowDefinitions>
                 <Label Grid.Row="0" Content="WinPE password" VerticalAlignment="Top" Target="{Binding ElementName=PwdWinPE}"/>
                 <StackPanel Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2">
                   <StackPanel Orientation="Horizontal">
@@ -647,13 +651,6 @@
                   <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"
                              Text="At least 8 characters. The other passwords go inside the boot image, encrypted with it."
                              ToolTip="Required, at least 8 characters. WinPE asks for this one password when it starts, and nothing else: the join, local Administrator and other passwords go inside the boot image, encrypted with it. Remembered for your Windows account on this PC after a build."/>
-                </StackPanel>
-                <Label Grid.Row="2" Content="Secure Boot" VerticalAlignment="Top" Target="{Binding ElementName=ChkBoot2023}"/>
-                <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2">
-                  <CheckBox x:Name="ChkBoot2023" Content="Boot files signed with Microsoft's 2023 certificate"
-                            ToolTip="Microsoft's 2011 boot certificate expired in October 2026. PCs whose firmware blocks it start only a stick with the 2023-signed boot files; PCs whose firmware does not have the 2023 certificate yet start only the 2011 ones. Leave it off unless a PC refuses to start the stick (Secure Boot violation). Needs the current ADK WinPE add-on."/>
-                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"
-                             Text="Only for PCs that refuse the stick with a Secure Boot error."/>
                 </StackPanel>
               </Grid>
             </DockPanel>
@@ -968,26 +965,12 @@
               <StackPanel Grid.Row="6" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,1,0,0">
                 <TextBlock Style="{StaticResource SettingsName}" Text="Wired sign-in"/>
                 <TextBlock Style="{StaticResource SettingsInfo}" AutomationProperties.Name="About wired sign-in"
-                           ToolTip="For switch ports that let a PC through only once it signs in (802.1X). WinPE signs in with the account above. RADIUS servers: exact DNS names separated by semicolons. Root CA: the trusted root's 40-digit SHA-1 thumbprint (config\wired-root.cer or this PC's Trusted Root certificates). Leave both empty to skip the server check. Rebuild the boot media after a change."/>
+                           ToolTip="For switch ports that let a PC through only once it signs in (802.1X). WinPE signs in with the account above. Save copies the RADIUS server names and root CA from this PC's own wired network profile (Group Policy), so WinPE checks the server before it sends the account. Rebuild the boot media after a change."/>
               </StackPanel>
               <StackPanel Grid.Row="6" Grid.Column="1">
                 <CheckBox x:Name="ChkNetworkSignIn" Content="Sign in to the wired network with this account (802.1X)"/>
-                <Grid Margin="0,10,0,0">
-                  <Grid.Style>
-                    <Style TargetType="Grid">
-                      <Setter Property="Visibility" Value="Collapsed"/>
-                      <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsChecked, ElementName=ChkNetworkSignIn}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
-                      </Style.Triggers>
-                    </Style>
-                  </Grid.Style>
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                  <Label Content="RADIUS servers" Target="{Binding ElementName=TxtRadiusServerNames}" Margin="0,0,8,0" Padding="0" VerticalAlignment="Center"/>
-                  <TextBox x:Name="TxtRadiusServerNames" Grid.Column="1" ToolTip="Exact server DNS names separated by semicolons, for example radius1.example.org; radius2.example.org."/>
-                  <Label Grid.Column="2" Content="Root CA" Target="{Binding ElementName=TxtRadiusRootThumbprint}" Margin="12,0,8,0" Padding="0" VerticalAlignment="Center"/>
-                  <TextBox x:Name="TxtRadiusRootThumbprint" Grid.Column="3" ToolTip="Enter the trusted root CA's 40-digit SHA-1 thumbprint. WinPE uses config\wired-root.cer or this PC's Trusted Root certificates."/>
-                </Grid>
-                <TextBlock x:Name="TxtWiredWarning" Style="{StaticResource SettingsFeedback}" Foreground="{DynamicResource WarningBrush}"/>
+                <!-- The RADIUS names and root CA come from this PC's own wired profile at Save (Patrick, 2026-12-17). -->
+                <TextBlock x:Name="TxtWiredTrust" Style="{StaticResource SettingsFeedback}"/>
               </StackPanel>
             </Grid>
           </Border>

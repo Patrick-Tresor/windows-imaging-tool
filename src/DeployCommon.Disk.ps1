@@ -51,8 +51,9 @@ function Get-ImageAppliedSize {
 function Test-ImageFile {
     <#
     .SYNOPSIS
-        Validate the header and resource bounds. Sample for the wizard. Before partitioning,
-        -Full checks every chunk and reads the whole file if there is no integrity table.
+        Validate the header and resource bounds and a sample of chunk checksums (the deploy: quick at any size).
+        -Full checks every chunk, or reads the whole file if there is no integrity table: run on the console PC after a
+        capture or an update and by Check image (Test-ImageIntegrity), never by the deploy (Patrick, 2026-12-17).
     .OUTPUTS
         Ok, Problem (one short line), Checked (what was checked, for the log).
     #>

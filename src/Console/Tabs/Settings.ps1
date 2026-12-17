@@ -13,10 +13,12 @@ function Update-Settings {
     $script:savedShare = $v
     $ui.TxtSettingsProblem.Text = ''
     $ui.ChkNetworkSignIn.IsChecked = Test-WiredSignInEnabled $s
-    $ui.TxtRadiusServerNames.Text = @($s.network.serverNames) -join '; '
-    $ui.TxtRadiusRootThumbprint.Text = "$($s.network.trustedRootThumbprint)"
+    $script:savedWiredTrust = $null
+    if (Test-WiredSignInEnabled $s) {
+        try { $script:savedWiredTrust = Get-WiredSignInTrust -ServerNames @($s.network.serverNames) -TrustedRootThumbprint "$($s.network.trustedRootThumbprint)" } catch { }
+    }
     Update-SettingsState
-    Update-WiredWarning
+    Update-WiredTrustText
 }
 
 function Update-SettingsState {
@@ -39,16 +41,12 @@ function Update-SettingsState {
                                else { 'Enter the account password.' }
 }
 
-function Update-WiredWarning {
+function Update-WiredTrustText {
+    # One muted line under the tick box: what the saved settings check, or where Save will read it from.
     $ui.TxtSettingsProblem.Text = ''
-    $ui.TxtWiredWarning.Text = ''
-    if (-not $ui.ChkNetworkSignIn.IsChecked) { return }
-    try {
-        $trust = Get-WiredSignInTrust -ServerNames ($ui.TxtRadiusServerNames.Text -split '[;,\s]+') -TrustedRootThumbprint $ui.TxtRadiusRootThumbprint.Text
-        if (-not $trust) {
-            $ui.TxtWiredWarning.Text = 'Server verification is off. A fake server could collect sign-in responses. Enter the RADIUS names and trusted root CA thumbprint.'
-        }
-    } catch { $ui.TxtWiredWarning.Text = $_.Exception.Message }
+    $ui.TxtWiredTrust.Text = if (-not $ui.ChkNetworkSignIn.IsChecked) { '' }
+        elseif ($script:savedWiredTrust) { "Checks the RADIUS server $($script:savedWiredTrust.ServerNames -join ', ') (root CA $($script:savedWiredTrust.TrustedRootThumbprint.Substring(0, 8))...)." }
+        else { "Save copies the RADIUS server and root CA from this PC's wired network profile." }
 }
 
 function Set-ShareTestText([string]$Text, [string]$Brush) {
@@ -58,10 +56,8 @@ function Set-ShareTestText([string]$Text, [string]$Brush) {
 $ui.TxtSharePath.Add_TextChanged({ Update-SettingsState })
 $ui.PwdShare.Add_PasswordChanged({ Update-SettingsState })
 $ui.TxtShareUser.Add_TextChanged({ Update-SettingsState })
-$ui.ChkNetworkSignIn.Add_Checked({ Update-WiredWarning })
-$ui.ChkNetworkSignIn.Add_Unchecked({ Update-WiredWarning })
-$ui.TxtRadiusServerNames.Add_TextChanged({ Update-WiredWarning })
-$ui.TxtRadiusRootThumbprint.Add_TextChanged({ Update-WiredWarning })
+$ui.ChkNetworkSignIn.Add_Checked({ Update-WiredTrustText })
+$ui.ChkNetworkSignIn.Add_Unchecked({ Update-WiredTrustText })
 
 $ui.BtnShareTest.Add_Click({ Invoke-Safely {
     $target = $ui.TxtSharePath.Text.Trim()
@@ -110,15 +106,12 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
             $ui.TxtSettingsProblem.Text = 'Wired sign-in needs a content share and account. Enter both or turn off 802.1X.'
             return
         }
-        $names = @($ui.TxtRadiusServerNames.Text -split '[;,\s]+')
-        try { $trust = Get-WiredSignInTrust -ServerNames $names -TrustedRootThumbprint $ui.TxtRadiusRootThumbprint.Text }
-        catch {
-            $ui.TxtSettingsProblem.Text = $_.Exception.Message
-            return
-        }
+        # The RADIUS names and root CA come from this PC's own wired profile (the network's Group Policy one).
+        $found = Get-LocalWiredSignInTrust
+        $trust = $found.Trust
         if (-not $trust) {
             if ($script:selfTest) { Write-SelfTestLine 'ASKED: unverified wired sign-in'; return }
-            $question = 'WinPE cannot verify the RADIUS server. A fake server could collect sign-in responses. Save with server verification off?'
+            $question = "$($found.Problem) WinPE will not check the RADIUS server, so a fake server could collect sign-in responses. Save anyway?"
             if ([Windows.MessageBox]::Show($window, $question, 'Wired sign-in', 'YesNo', 'Warning', 'No') -ne 'Yes') { return }
         }
         $network = [pscustomobject]@{ signIn = $true; serverNames = @(if ($trust) { $trust.ServerNames }); trustedRootThumbprint = $(if ($trust) { $trust.TrustedRootThumbprint } else { '' }) }

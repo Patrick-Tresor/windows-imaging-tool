@@ -71,6 +71,20 @@ function Start-ImageUpdate {
     if (-not $image) { return }
     [void](Show-UpdateImageDialog -Owner $window -ContentRoot $script:root -SrcDir $srcDir -Image $image)
 }
+function Start-ImageCheck {
+    # Reads the whole image and compares every chunk with its checksums (Test-GoldenImage.ps1), hidden, the step on
+    # the card. Capture and Update image already do this before they publish; this is for later, e.g. after a copy.
+    if (-not (Test-RootReady)) { return }
+    $image = Get-SelectedImage
+    if (-not $image) { return }
+    $getArgs = {
+        param($ProgressFile, $LogPath)
+        Get-ImageCheckArguments -ScriptPath (Join-Path $srcDir 'Test-GoldenImage.ps1') -ImagePath $image.FullName -ProgressFile $ProgressFile -LogPath $LogPath
+    }
+    $job = Start-ConsoleJob -Name 'image-check' -ArgumentList $getArgs
+    $null = Start-RowJob -Job $job -Title "Checking $($image.Name)" -Grid 'images' -Keys @($image.Name) -FailedWord 'Image damaged or unreadable' `
+        -Noun 'check' -Owner $window -OnFinished { try { Update-Images } catch { } }
+}
 function Remove-SelectedImageLock {
     # A lock left by a console that crashed or was closed mid-job (Images\<name>.lock): removed after the operator
     # confirms that job no longer runs. Otherwise it would block the image for 24 hours (Get-ImageLock).
@@ -96,6 +110,7 @@ Add-RowJobMenu -DataGrid $ui.GridImages -Grid 'images' -FallbackLog {
 } -Items @(
     @{ Header = 'Update image...'; Click = { Start-ImageUpdate }; When = $imageReady }
     @{ Header = 'Versions...'; Click = { Show-ImageVersions }; When = $imageReady }
+    @{ Header = 'Check image'; Click = { Start-ImageCheck }; When = $imageReady }
     # Only for a lock this console's own jobs don't hold (their row is busy then).
     @{ Header = 'Remove lock...'; Click = { Remove-SelectedImageLock }; When = { param($row) [bool]"$($row.LockText)" -and (Test-ImageActionReady $row) } }
 )
