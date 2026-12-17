@@ -51,12 +51,12 @@ function Get-ImageAppliedSize {
 function Test-ImageFile {
     <#
     .SYNOPSIS
-        Validate the header and resource bounds. Sample for the wizard. Before partitioning,
-        -Full checks every chunk and reads the whole file if there is no integrity table.
+        Validate the header and resource bounds and the checksums of a few chunks (-Samples), spread over the file.
+        Quick at any size: the deploy does not read the whole image before applying it (Patrick, 2026-12-17).
     .OUTPUTS
         Ok, Problem (one short line), Checked (what was checked, for the log).
     #>
-    param([Parameter(Mandatory)][string]$Path, [int]$Index = 1, [int]$Samples = 3, [switch]$Full, [scriptblock]$OnProgress)
+    param([Parameter(Mandatory)][string]$Path, [int]$Index = 1, [int]$Samples = 3)
     $fail = { param($Why) [pscustomobject]@{ Ok = $false; Problem = $Why; Checked = '' } }
     if (-not [IO.File]::Exists($Path)) { return & $fail 'the image file is missing' }
     $stream = $null
@@ -88,19 +88,7 @@ function Test-ImageFile {
         if ($named['lookup table'].Size -le 0 -or $named['XML data'].Size -le 0) { return & $fail 'the image file has no lookup table or XML data (incomplete capture?)' }
         $checked = "header, $count edition(s), $(Format-ByteSize $length)"
         $table = $named['integrity table']
-        $clock = [Diagnostics.Stopwatch]::StartNew()
         if ($table.Size -eq 0) {
-            # With no checksums, verify readability without claiming integrity.
-            if ($Full) {
-                $buffer = New-Object byte[] (4MB)
-                while ($stream.Position -lt $length) {
-                    if (-not $stream.Read($buffer, 0, $buffer.Length)) { return & $fail 'the image file is incomplete' }
-                    if ($OnProgress -and $clock.ElapsedMilliseconds -ge 2000) {
-                        $null = & $OnProgress ([int](100 * $stream.Position / $length))
-                        $clock.Restart()
-                    }
-                }
-            }
             return [pscustomobject]@{ Ok = $true; MissingIntegrity = $true; Problem = ''; Checked = "$checked; no integrity table, chunk hashes not checked" }
         }
         if ($table.Size -lt 12 -or $table.Size -gt 64MB) { return & $fail 'the image integrity table has an invalid size' }
@@ -113,7 +101,7 @@ function Test-ImageFile {
         if ($chunk -le 0 -or $chunk -gt 64MB -or $entries -le 0 -or 12 + 20 * [int64]$entries -gt $tableBytes.Length -or [Math]::Ceiling($covered / $chunk) -ne $entries) {
             return & $fail 'the image integrity table does not match the file (damaged or incomplete image)'
         }
-        $countToRead = if ($Full) { [int]$entries } else { [Math]::Min([int]$entries, [Math]::Max(1, $Samples)) }
+        $countToRead = [Math]::Min([int]$entries, [Math]::Max(1, $Samples))
         $sha = [Security.Cryptography.SHA1]::Create()
         try {
             $data = New-Object byte[] $chunk
@@ -131,10 +119,6 @@ function Test-ImageFile {
                     $read += $part
                 }
                 $actual = $sha.ComputeHash($data, 0, $size)
-                if ($OnProgress -and $clock.ElapsedMilliseconds -ge 2000) {
-                    $null = & $OnProgress ([int](100 * ($n + 1) / $countToRead))
-                    $clock.Restart()
-                }
                 $expected = New-Object byte[] 20
                 [Array]::Copy($tableBytes, 12 + 20 * $i, $expected, 0, 20)
                 if ([BitConverter]::ToString($actual) -ne [BitConverter]::ToString($expected)) {

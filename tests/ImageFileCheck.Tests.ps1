@@ -91,9 +91,7 @@ try {
     $damaged[208 + 2200] = $damaged[208 + 2200] -bxor 0xFF
     [IO.File]::WriteAllBytes($bad, $damaged)
     Assert-Equal (Test-ImageFile -Path $bad).Ok $true 'a quick preview can miss a damaged chunk'
-    Assert-Equal ((Test-ImageFile -Path $bad -Full).Problem -like '*chunk 3 of 4*') $true 'final verification checks unsampled chunks'
     Assert-Equal (Test-ImageFile -Path $bad -Samples 100).Ok $false 'a higher sample count is honored'
-    Assert-Equal ((Test-ImageFile -Path $wim -Full).Checked -like '*4 of 4*') $true 'final verification reads every checksum'
 
     $notWim = Join-Path $dir 'NotWim.wim'
     $plain = [byte[]]$bytes.Clone(); $plain[0] = [byte][char]'X'
@@ -124,7 +122,7 @@ try {
 # Deploy-Image.Plan.ps1 runs it while planning and again right before diskpart.
 $plan = Get-Content -Raw (Join-Path $repo 'src/Deploy-Image.Plan.ps1')
 Assert-Equal ([regex]::Matches($plan, 'Assert-ImageFile -Path').Count) 2 'the plan and the final check before diskpart both check the image file'
-# The quick check runs while the wizard waits: no progress step, or the progress window covers the wizard.
-Assert-Equal ($plan -match '\$progress = if \(\$Full\)') $true 'only the full check before diskpart reports "Verifying the image" progress'
+# The check runs while the wizard waits: no progress step, or the progress window covers the wizard. No full read.
+Assert-Equal ($plan -match 'Verifying the image|Test-ImageFile[^\r\n]*-Full') $false 'the image is never read in full before it is applied, and the check shows no progress step'
 
 Complete-Tests

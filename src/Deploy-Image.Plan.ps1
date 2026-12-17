@@ -54,17 +54,16 @@ function Get-ContentDiskNumber([string]$Root, [switch]$Verify) {
     }
 }
 
-function Assert-ImageFile([string]$Path, [int]$Index, [switch]$Full) {
-    # Only the quick wizard check can be reused. Always verify again under the final read lock.
+function Assert-ImageFile([string]$Path, [int]$Index) {
+    # The quick check (header, a few chunk checksums), once per file version: the final check before diskpart reuses
+    # the wizard's result unless the file changed. No full read: the deploy goes straight to applying the image.
     $stamp = Get-ImageFileKey -ImagePath $Path
     if (-not $stamp) { throw 'Cannot identify the selected image. Nothing was erased.' }
     $key = "$Path|$Index|$stamp"
-    if ($Full -or -not $script:ImageChecks.ContainsKey($key)) {
-        # Only the full check before diskpart reports progress. The quick check runs while the wizard waits for the
-        # operator: a "Verifying the image" step there would replace "Waiting for the operator", so the progress window
-        # would show itself over the wizard and the dashboard would say the deploy had started (2026-12-17, HP Pavilion).
-        $progress = if ($Full) { { param($percent) Update-NativeStepStatus -Step "Verifying the image: $percent %" -Percent 7 } }
-        $check = Test-ImageFile -Path $Path -Index $Index -Full:$Full -OnProgress $progress
+    if (-not $script:ImageChecks.ContainsKey($key)) {
+        # No progress step: this runs while the wizard waits, and a step there would replace "Waiting for the operator",
+        # so the progress window would cover the wizard (2026-12-17, HP Pavilion).
+        $check = Test-ImageFile -Path $Path -Index $Index
         if (-not $check.Ok) {
             Write-DeployLog "Image check, $Path index $($Index): $($check.Problem)" -Level ERROR
             throw "The image can't be used: $($check.Problem). Nothing was erased. Copy the image again."
@@ -242,7 +241,7 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
     }
     $path = $DeployPlan.ImagePath
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Image no longer available: $path. Nothing was erased." }
-    $key = Assert-ImageFile -Path $path -Index $Answer.ImageIndex -Full
+    $key = Assert-ImageFile -Path $path -Index $Answer.ImageIndex
     if ($key -ne $DeployPlan.ImageKey) { throw 'The selected image changed after confirmation. Nothing was erased.' }
     $imageBytes = Get-ImageAppliedSize -ImagePath $path -Index $Answer.ImageIndex -VerifyIndex
     if ($imageBytes -le 0) {

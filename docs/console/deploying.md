@@ -26,8 +26,8 @@ preselects none of them and asks you to pick (an `Unattended` template opens the
 and a reimage from the console waits in the wizard too: its status on the Dashboard says "Waiting for the operator: disks 0 and 1 look the same, pick the disk at this PC", and nothing is erased until someone there picks). A missing or replaced target, an unverifiable index or insufficient space
 stops deployment. If S: or W: is in use, it must belong to the target disk.
 After partitioning, the tool verifies that both letters point to separate partitions on that disk.
-Right before partitioning, the tool checks every chunk of the image against its integrity table ("Verifying the image"),
-so DISM then applies it with `/Verify` only, without reading the whole image a second time. The tool checks for the Windows kernel,
+The image itself gets a quick check (its header and a few chunk checksums), then DISM applies it with `/Verify`:
+the whole image is never read just to check it, so copying starts right after partitioning. The tool checks for the Windows kernel,
 UEFI loader and the SYSTEM and SOFTWARE registry hives before injecting drivers and rebooting. Windows Recovery
 (`Winre.wim` from the image) goes on the Recovery partition; an image without it only gives a warning.
 BitLocker, if set, starts at first boot.
