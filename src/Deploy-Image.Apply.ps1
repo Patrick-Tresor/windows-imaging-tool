@@ -32,6 +32,31 @@ function Invoke-PcErase([object[]]$Disks, $Hardware, [string]$Root, [string]$Too
     Write-DeployLog 'Every disk is erased. No Windows was installed: turn the PC off.'
 }
 
+function Get-DeployLetterPartition([string]$Letter, [int]$DiskNumber, [switch]$AfterPartition, [int]$Tries = 5) {
+    # Right after DiskPart, the Storage cache in WinPE can still hold the old layout, so Get-Partition does not see the
+    # new S: and W: yet (HP 5CD5486G4X, 2026-12-17: "Cannot verify S: on disk 0" on a correctly partitioned disk).
+    # After partitioning, refresh the cache and ask again a few times before giving up.
+    if (-not $AfterPartition) { $Tries = 1 }
+    for ($try = 1; $try -le $Tries; $try++) {
+        if ($AfterPartition -and (Get-Command Update-HostStorageCache -ErrorAction SilentlyContinue)) {
+            try { Update-HostStorageCache -ErrorAction Stop } catch { }
+        }
+        $parts = @(try { Get-Partition -DriveLetter $Letter -ErrorAction Stop } catch { })
+        if ($AfterPartition -and $parts.Count -ne 1) {
+            # The same partition, asked for by disk instead of by letter.
+            $parts = @(try { Get-Partition -DiskNumber $DiskNumber -ErrorAction Stop | Where-Object { "$($_.DriveLetter)" -eq $Letter } } catch { })
+        }
+        if ($parts.Count -eq 1 -and $null -ne $parts[0].DiskNumber -and $parts[0].DiskNumber -eq $DiskNumber) { return $parts }
+        if ($try -lt $Tries) { Start-Sleep -Seconds 2 }
+    }
+    if ($AfterPartition) {
+        $found = @(try { Get-Partition -DiskNumber $DiskNumber -ErrorAction Stop | ForEach-Object { "partition $($_.PartitionNumber) letter '$($_.DriveLetter)' type $($_.GptType)" } } catch { "none: $($_.Exception.Message)" })
+        $byLetter = @(try { Get-Partition -DriveLetter $Letter -ErrorAction Stop | ForEach-Object { "disk $($_.DiskNumber) partition $($_.PartitionNumber)" } } catch { "none: $($_.Exception.Message)" })
+        try { Write-DeployLog "Drive $($Letter): after DiskPart. By letter: $($byLetter -join '; '). On disk $($DiskNumber): $($found -join '; ')." -Level WARN } catch { }
+    }
+    return $parts
+}
+
 function Assert-DeployLetters([int]$DiskNumber, [switch]$AfterPartition, [string[]]$Drives = [IO.Directory]::GetLogicalDrives()) {
     # A letter on the disk being cleaned will be released by DiskPart. Other volumes must stay untouched.
     if (-not $AfterPartition -and -not (Get-Command Get-Partition -ErrorAction SilentlyContinue)) {
@@ -40,7 +65,7 @@ function Assert-DeployLetters([int]$DiskNumber, [switch]$AfterPartition, [string
     $seen = @()
     foreach ($letter in 'S','W') {
         if (-not $AfterPartition -and "$($letter):\" -notin $drives) { continue }
-        $parts = @(try { Get-Partition -DriveLetter $letter -ErrorAction Stop } catch { })
+        $parts = @(Get-DeployLetterPartition -Letter $letter -DiskNumber $DiskNumber -AfterPartition:$AfterPartition)
         if ($parts.Count -ne 1 -or $null -eq $parts[0].DiskNumber -or $parts[0].DiskNumber -ne $DiskNumber) {
             if ($AfterPartition) { throw "Cannot verify $($letter): on disk $DiskNumber. Image application stopped." }
             throw "Drive $($letter): is in use outside the target disk or its owner is unknown. Nothing was erased."
