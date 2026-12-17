@@ -115,7 +115,7 @@ if ($UpgradeTo) { $steps += , @('upgrade', "Checking the $UpgradeTo upgrade") }
 if ($LatestUpdate) { $steps += , @('download', 'Downloading the latest cumulative update') }
 Start-BuildProgress -Path $ProgressFile -Title "Updating $($image.Name)" -LogPath $logPath -Steps (@($steps) + @(
     @('copy', 'Copying the image to the work folder'), @('update', 'Adding the updates'),
-    @('export', 'Exporting the updated image'), @('save', 'Saving it in Images')))
+    @('export', 'Exporting the updated image'), @('verify', 'Checking the updated image'), @('save', 'Saving it in Images')))
 
 $jobDir = $null
 $mounted = $false
@@ -276,7 +276,7 @@ try {
         # itself can say the image is up to date; with cached info the log and the card say so.
         $checked = $LatestUpdate -and $fromCatalog
         $why = if (-not $LatestUpdate) { 'Selected packages already installed' } elseif ($checked) { 'Cumulative update already up to date' } else { 'Catalog unreachable, used cached info' }
-        foreach ($step in 'copy', 'update', 'export', 'save') { Complete-BuildStep $step -State skipped -Detail $why }
+        foreach ($step in 'copy', 'update', 'export', 'verify', 'save') { Complete-BuildStep $step -State skipped -Detail $why }
         if (-not $LatestUpdate) { Write-DeployLog "$why. The image was not changed." }
         elseif ($checked) { Write-DeployLog "$($image.Name) is already up to date for cumulative updates. The Windows version was not changed." }
         else { Write-DeployLog "Catalog unreachable, used cached info: $($image.Name) has every update downloaded so far, but a newer one may exist. The image was not changed. Try Update image again when the Microsoft Update Catalog can be reached." -Level WARN }
@@ -445,6 +445,7 @@ try {
         Write-DeployLog $reason -Level WARN
         Add-ImageServicingRecord -ImagePath $image.FullName -Results $results -Captured $image.LastWriteTime -History $priorHistory
         Complete-BuildStep 'export' -State skipped -Detail $reason
+        Complete-BuildStep 'verify' -State skipped -Detail $reason
         Complete-BuildStep 'save' -State skipped -Detail $reason
         Stop-BuildProgress
         $status = 'OK'
@@ -496,6 +497,12 @@ try {
     }
 
     Complete-BuildStep 'export' -Detail "build $($builds -join ', ')"
+    # The full check of the new file before it replaces the image: every chunk against its checksums, every edition
+    # opens. The deploy does not check it again (Patrick, 2026-12-17: just apply the image).
+    Start-BuildStep 'verify'
+    $integrity = Test-ImageIntegrity -ImagePath $outFile -OnProgress { param($pct) Set-BuildStepProgress 'verify' -Percent $pct }
+    Write-DeployLog "Image check passed: $($integrity.Checked)"
+    Complete-BuildStep 'verify' -Detail 'No damage found'
     Start-BuildStep 'save' -Detail $imagesDir
     # Copy to the destination volume before touching the current image. One swap publishes the new image and archives the old.
     $publishPath = Join-Path $imagesDir ".serviced-$([guid]::NewGuid().ToString('N')).tmp"
@@ -511,6 +518,9 @@ try {
     $published = $true
     $backup = $kept.Folder
     Write-DeployLog "Kept the previous version in $backup"
+    # The published file is the checked one (same SHA-256, compared above).
+    try { Save-ImageCheckRecord -ImagePath $image.FullName -Ok $true -Detail $integrity.Checked }
+    catch { Write-DeployLog "Could not record the image check: $($_.Exception.Message)" -Level WARN }
 
     try {
         Add-ImageServicingRecord -ImagePath $image.FullName -Results $results -UpgradeStatus $upgradeStatus `

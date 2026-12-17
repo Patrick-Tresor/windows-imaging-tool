@@ -320,6 +320,7 @@ $captureSteps = @(
     , @('capture', 'Capturing the image')
 )
 if ($Compression -eq 'recovery') { $captureSteps += , @('compress', 'Compressing to the smallest size (.esd)') }
+$captureSteps += , @('verify', 'Checking the image')
 $captureSteps += , @('save', 'Saving to the Images folder')
 Start-BuildProgress -Path $ProgressFile -Title "Capturing $Name" -LogPath $logPath -Steps $captureSteps
 
@@ -440,12 +441,23 @@ try {
         Write-DeployLog ("Compressed to {0} (.esd, {1}% of the .wim) in {2:hh\:mm\:ss}." -f (Format-ByteSize $esdSize), [int](100 * $esdSize / [Math]::Max(1, $wimSize)), $compressClock.Elapsed)
         Complete-BuildStep 'compress' -Detail ("{0}, {1}% of Maximum" -f (Format-ByteSize $esdSize), [int](100 * $esdSize / [Math]::Max(1, $wimSize)))
     }
+    # The full check, here and not at deploy: every chunk against the checksums DISM just stored, every edition opens.
+    # A damaged capture is never published, so the deploy can just apply the image (Patrick, 2026-12-17).
+    $captured = if ($Compression -eq 'recovery') { $esd } else { $wim }
+    Start-BuildStep 'verify'
+    $verifyClock = [Diagnostics.Stopwatch]::StartNew()
+    $integrity = Test-ImageIntegrity -ImagePath $captured -OnProgress { param($pct) Set-BuildStepProgress 'verify' -Percent $pct }
+    Write-DeployLog ("Image check passed in {0:hh\:mm\:ss}: {1}" -f $verifyClock.Elapsed, $integrity.Checked)
+    Complete-BuildStep 'verify' -Detail 'No damage found'
     Start-BuildStep 'save' -Detail $(if ($staging -notlike "$imagesDir*") { 'Copying the image from the PC''s disk' } else { '' })
 
     Assert-ImageLock $imageLock
     $newLeaf = Publish-CapturedImage -Staging $staging -ImagesDir $imagesDir -Name $Name -Compression $Compression -Existing $existing -ContentRoot $ContentRoot -State $swap
 
     Write-DeployLog "Captured the disk to $imagesDir\$newLeaf"
+    # The published copy matches the checked one (Publish-CapturedImage compares SHA-256 after a copy).
+    try { Save-ImageCheckRecord -ImagePath ([IO.Path]::Combine($imagesDir, $newLeaf)) -Ok $true -Detail $integrity.Checked }
+    catch { Write-DeployLog "Could not record the image check: $($_.Exception.Message)" -Level WARN }
     Complete-BuildStep 'save' -Detail "Images\$newLeaf"
     $status = 'OK'
     Stop-BuildProgress

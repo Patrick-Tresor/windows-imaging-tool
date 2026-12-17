@@ -64,7 +64,7 @@ try {
         $dest = [IO.Directory]::CreateDirectory("$file-applied").FullName
         $source = [IO.File]::Open($file, 'Open', 'Read', 'Read')
         try {
-            $check = Test-ImageFile -Path $file -Index 1
+            $check = Test-ImageFile -Path $file -Index 1 -Full
             Assert-Equal $check.Ok $true "$file passes pre-deployment verification $($check.Problem)"
             Invoke-Dism @('/Apply-Image', "/ImageFile:$file", '/Index:1', "/ApplyDir:$dest", '/CheckIntegrity', '/Verify')
             $expected = if ($file -eq $plain) { 'edition two' } else { 'edition one' }

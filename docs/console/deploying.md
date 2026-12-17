@@ -12,10 +12,10 @@ is unknown, the summary says that capacity was not checked.
 When you pick the template, the wizard checks the WIM or ESD header, edition and resource bounds.
 It samples the first, middle and last chunks when checksums are available.
 
-Before erasing, the tool checks every available chunk checksum while holding the image open
-for reading through DISM application. This may take several minutes over USB or a network.
-For images without an integrity table, the tool reads the entire file to detect read failures.
-Without checksums it cannot detect every change to the contents.
+The whole image is not read again before erasing: capture and Update image already checked every chunk before
+they saved it (see [Checking an image for damage](images.md#checking-an-image-for-damage)), so the deploy just
+applies it. The image is held open for reading until DISM is done, so nothing can replace it meanwhile.
+An image without checksums needs your confirmation in the wizard.
 
 Tick the erase confirmation and click **Deploy**. Immediately before erasing, the tool
 requires a verified image size and enough disk capacity. It rechecks the model, bus, size and

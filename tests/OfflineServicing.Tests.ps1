@@ -32,6 +32,9 @@ function Get-WindowsImage {
     }
 }
 function Invoke-Native { param($FilePath, $ArgumentList, [switch]$NoThrow) return 0 }
+# The full image check (Test-ImageIntegrity) reads a real WIM; the stand-ins are text files. A 'damagedOutput' run fails it.
+function Test-ImageIntegrity { param($ImagePath, $OnProgress) if ($state.Case -eq 'damagedOutput') { throw 'The image is damaged: chunk 2 of 4.' }; [pscustomobject]@{ Checked = 'stand-in'; NoChecksums = $false } }
+function Save-ImageCheckRecord { param($ImagePath, $Ok, $Detail) $state.CheckRecorded = $true }
 function Clear-StaleImageMounts { param($WorkRoot) }
 function Invoke-NativeWithProgress {
     param($FilePath, $ArgumentList, $OnProgress, [switch]$NoThrow)
@@ -127,7 +130,7 @@ function Test-ServicingRun([string]$Case, [int]$Code) {
     }
     Assert-Equal $state.Row.Busy $true "$Case - live status while processing packages"
     Assert-Equal $state.Row.Failed $false "$Case - fallback does not report a failed job"
-    $failed = $Code -eq 7 -or $Case -in 'lateFailure','replaced','damagedCopy'
+    $failed = $Code -eq 7 -or $Case -in 'lateFailure','replaced','damagedCopy','damagedOutput'
     Assert-Equal $view.Failed $failed "$Case - terminal result"
     Assert-Equal $view.Rows[0].State $(if ($Case -eq 'manual') { 'skipped' } else { 'reused' }) "$Case - fallback label"
     Assert-Equal (Test-Path $manual) $true "$Case - inapplicable manual package retained"
@@ -137,6 +140,7 @@ function Test-ServicingRun([string]$Case, [int]$Code) {
     $expected = if ($success) { 'updated' } elseif ($Case -eq 'replaced') { 'another capture' } else { 'original' }
     Assert-Equal ([IO.File]::ReadAllText($ImagePath)) $expected "$Case - published only after installation"
     Assert-Equal @(Get-ImageVersions -ImagePath $ImagePath).Count ([int]$success) "$Case - no redundant backup"
+    Assert-Equal ([bool]$state.CheckRecorded) $success "$Case - the full image check is recorded only for a published image"
     if ($Case -ne 'manual') {
         Assert-Equal (($state.Packages -like '*.msu') -join ',') $cu "$Case - only target CU is passed to DISM"
         Assert-Equal ($state.Files -join ',') "$cp,$cu" "$Case - isolated checkpoint and target in staging"
@@ -352,6 +356,7 @@ try {
     Test-ServicingRun 'replaced' 0
     Test-ServicingRun 'lowSpace' 0
     Test-ServicingRun 'damagedCopy' 0
+    Test-ServicingRun 'damagedOutput' 0   # the full check of the new file fails: the image stays as it was
     Test-AlreadyInstalled 'cacheBusy'
     Test-AlreadyInstalled 'catalog'
     Test-AlreadyInstalled 'cached'

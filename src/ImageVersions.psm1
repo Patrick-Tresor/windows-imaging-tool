@@ -635,7 +635,59 @@ function Unlock-Image {
 
 #endregion
 
-Export-ModuleMember -Function Get-ImageJobLogFolder, Save-ImageJobLog, Get-ImageLockPath, Get-ImageLock, Lock-Image, Assert-ImageLock, Unlock-Image, Remove-ImageLock, Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Get-VerifiedImageEditions, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileKey, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
+#region Image check (the full check, on the console PC)
+
+function Get-ImageCheckPath {
+    # Images\<name>.check.json, next to the image: the result of its last full check.
+    param([Parameter(Mandatory)][string]$ImagePath)
+    [IO.Path]::Combine((Split-Path $ImagePath -Parent), [IO.Path]::GetFileNameWithoutExtension($ImagePath) + '.check.json')
+}
+
+function Test-ImageIntegrity {
+    <#
+    .SYNOPSIS
+        The full check of an image file: every chunk against the checksums DISM stored at capture (/CheckIntegrity),
+        then every edition opens. Throws a short line when it is damaged; returns what was checked.
+        Run after a capture and an update, before the file is published, and by the console's Check image. The deploy
+        does not repeat it (Patrick, 2026-12-17: just apply the image), so a published image has always been checked.
+    #>
+    param([Parameter(Mandatory)][string]$ImagePath, [scriptblock]$OnProgress)
+    $check = Test-ImageFile -Path $ImagePath -Full -OnProgress $OnProgress
+    if (-not $check.Ok) { throw "The image is damaged: $($check.Problem)." }
+    $editions = @(Get-VerifiedImageEditions -ImagePath $ImagePath)
+    $what = "$($check.Checked); $($editions.Count) edition(s) open"
+    if ($check.MissingIntegrity) { $what += ' (no checksums in this image: it was only read through)' }
+    [pscustomobject]@{ Checked = $what; NoChecksums = [bool]$check.MissingIntegrity }
+}
+
+function Save-ImageCheckRecord {
+    # Writes Images\<name>.check.json for the image as it is now (Get-ImageFileKey), so the Images card can say when
+    # it was last checked. A file changed since (update, rollback, copy) no longer matches the record.
+    param([Parameter(Mandatory)][string]$ImagePath, [Parameter(Mandatory)][bool]$Ok, [string]$Detail, [datetime]$Now = (Get-Date))
+    Save-JsonFile -Path (Get-ImageCheckPath $ImagePath) -InputObject ([pscustomobject]@{
+        image = (Split-Path $ImagePath -Leaf); checked = $Now.ToString('o'); ok = $Ok; detail = "$Detail"
+        key = (Get-ImageFileKey -ImagePath $ImagePath) })
+}
+
+function Get-ImageCheckText {
+    # One line for the Images card: 'Checked 2026-12-17, no damage', 'Check failed 2026-12-17: ...', or
+    # 'Not checked since it changed' / 'Not checked yet' (right-click > Check image).
+    param([Parameter(Mandatory)][string]$ImagePath, [string]$Key)   # Key: Get-ImageFileKey's answer, when the caller has it
+    $record = try { Read-JsonFile -Path (Get-ImageCheckPath $ImagePath) } catch { $null }
+    if (-not $record -or -not $record.checked) { return 'Not checked yet' }
+    # PowerShell 7's ConvertFrom-Json already turns the ISO time into a DateTime; 5.1 leaves the text.
+    $when = try {
+        if ($record.checked -is [datetime]) { $record.checked.ToString('yyyy-MM-dd') }
+        else { ([datetimeoffset]::Parse("$($record.checked)", [Globalization.CultureInfo]::InvariantCulture)).LocalDateTime.ToString('yyyy-MM-dd') }
+    } catch { '' }
+    if (-not $Key) { $Key = Get-ImageFileKey -ImagePath $ImagePath }
+    if ("$($record.key)" -ne $Key) { return 'Not checked since it changed' }
+    if ($record.ok -eq $true) { "Checked $when, no damage" } else { "Check failed $($when): $($record.detail)" }
+}
+
+#endregion
+
+Export-ModuleMember -Function Get-ImageCheckPath, Test-ImageIntegrity, Save-ImageCheckRecord, Get-ImageCheckText, Get-ImageJobLogFolder, Save-ImageJobLog, Get-ImageLockPath, Get-ImageLock, Lock-Image, Assert-ImageLock, Unlock-Image, Remove-ImageLock, Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Get-VerifiedImageEditions, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileKey, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
     Save-ImageVersion, Restore-ImageVersion, Remove-ImageVersion, Get-ImageVersionsToPrune,
     Get-ImageVersionUsage, Invoke-ImageVersionRetention,
     Test-ImageHardLinks

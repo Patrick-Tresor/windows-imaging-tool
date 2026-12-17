@@ -319,6 +319,9 @@
                         <TextBlock x:Name="Release" Text="{Binding Release}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Release}"/>
                         <TextBlock x:Name="Installed" Text="{Binding InstalledKBs}" TextTrimming="CharacterEllipsis"
                                    FontSize="12" Foreground="{DynamicResource MutedBrush}" ToolTip="{Binding InstalledKBs}"/>
+                        <!-- Its last full check for damage (after capture, Update image or right-click > Check image). -->
+                        <TextBlock x:Name="Checked" Text="{Binding CheckText}" TextTrimming="CharacterEllipsis"
+                                   FontSize="12" Foreground="{DynamicResource MutedBrush}" ToolTip="{Binding CheckText}" Margin="0,2,0,0"/>
                         <TextBlock Text="Used by" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,8,0,1"/>
                         <TextBlock x:Name="UsedBy" Text="{Binding UsedBy}" TextWrapping="Wrap"/>
                         <TextBlock x:Name="VersionsLabel" Text="Earlier versions" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,8,0,1"/>
@@ -369,6 +372,8 @@
                     </Grid>
                     <DataTemplate.Triggers>
                       <DataTrigger Binding="{Binding InstalledKBs, FallbackValue=''}" Value=""><Setter TargetName="Installed" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                      <DataTrigger Binding="{Binding CheckText, FallbackValue=''}" Value=""><Setter TargetName="Checked" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                      <DataTrigger Binding="{Binding CheckWarn, FallbackValue=False}" Value="True"><Setter TargetName="Checked" Property="Foreground" Value="{DynamicResource WarningBrush}"/></DataTrigger>
                       <DataTrigger Binding="{Binding Versions, FallbackValue=0}" Value="0"><Setter TargetName="VersionsLabel" Property="Visibility" Value="Collapsed"/><Setter TargetName="VersionsCount" Property="Visibility" Value="Collapsed"/></DataTrigger>
                       <DataTrigger Binding="{Binding LockText, FallbackValue=''}" Value=""><Setter TargetName="Locked" Property="Visibility" Value="Collapsed"/></DataTrigger>
                       <DataTrigger Binding="{Binding UpdatedWarn}" Value="True"><Setter TargetName="Updated" Property="Foreground" Value="{DynamicResource WarningBrush}"/></DataTrigger>

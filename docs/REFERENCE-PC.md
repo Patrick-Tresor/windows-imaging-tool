@@ -128,7 +128,8 @@ On the admin PC, in the console: **Images > Capture an image...**
    so the time left shows once the percent starts moving. A
    content root on a USB drive or a network share gets the image written on this PC's disk first and
    copied over at the end. The capture skips DISM's slower /Verify checks; the image
-   keeps its checksums. The log ends the capture with its time and speed in MB/s.
+   keeps its checksums, and the tool then reads the whole new file against them (**Checking the image**) before it
+   saves it. The log ends the capture with its time and speed in MB/s.
 
 ## 9. Put the VM back
 

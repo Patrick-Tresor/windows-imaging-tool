@@ -39,7 +39,7 @@ namespace ImagingTool {
 
 # How long each step of an image update takes, roughly, for the card's one percent for the whole job (adding the
 # updates is most of it). Steps not named count 1.
-$script:ImageUpdateStepWeights = @{ download = 4; copy = 8; update = 70; export = 15; save = 3 }
+$script:ImageUpdateStepWeights = @{ download = 4; copy = 8; update = 64; export = 15; verify = 6; save = 3 }
 
 function Start-RowJob {
     # Follows a Start-ConsoleJob job in rows of -Grid ('images' or 'computers'). -Keys: the image name (file name or base
