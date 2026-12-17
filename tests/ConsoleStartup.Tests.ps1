@@ -14,9 +14,11 @@ Import-Module (Join-Path $repo 'src/Console/ConsoleData.psm1') -Force
 $console = Join-Path $repo 'src/Console/ImagingConsole.ps1'
 $shell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"   # the console always runs in Windows PowerShell 5.1
 
-function Invoke-ConsoleStartup([string]$Name, [string]$ContentRoot, [int]$MaxTabMs = 3000) {
-    $work = Join-Path ([IO.Path]::GetTempPath()) ("console-start-" + [guid]::NewGuid().ToString('N'))
+function Invoke-ConsoleStartup([string]$Name, [string]$ContentRoot, [int]$MaxTabMs = 3000, [string]$KeepSettings) {
+    # -KeepSettings: a folder for the console's settings that stays for the next call (a second start on the same PC).
+    $work = if ($KeepSettings) { $KeepSettings } else { Join-Path ([IO.Path]::GetTempPath()) ("console-start-" + [guid]::NewGuid().ToString('N')) }
     $result = Join-Path $work 'result.txt'
+    Remove-Item -LiteralPath $result -Force -ErrorAction SilentlyContinue
     $saved = @{ APPDATA = $env:APPDATA; LOCALAPPDATA = $env:LOCALAPPDATA; IMAGING_CONSOLE_SELFTEST = $env:IMAGING_CONSOLE_SELFTEST }
     try {
         # Its own settings folders, so the test never reads or changes this PC's console settings.
@@ -46,7 +48,7 @@ function Invoke-ConsoleStartup([string]$Name, [string]$ContentRoot, [int]$MaxTab
         Assert-Equal (Test-Path -LiteralPath $crash) $false "$Name : no console-error.log"
     } finally {
         foreach ($k in $saved.Keys) { Set-Item -Path "Env:$k" -Value $saved[$k] -ErrorAction SilentlyContinue; if ($null -eq $saved[$k]) { Remove-Item "Env:$k" -ErrorAction SilentlyContinue } }
-        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+        if (-not $KeepSettings) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
 
@@ -104,8 +106,14 @@ function New-BusyContentRoot([string]$Path) {
 $root = Join-Path ([IO.Path]::GetTempPath()) ("console-busy-" + [guid]::NewGuid().ToString('N'))
 try {
     New-BusyContentRoot -Path $root
-    Invoke-ConsoleStartup -Name 'busy content root' -ContentRoot $root
-} finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+    # Twice with the same settings folder: the first start on a PC, then every start after it.
+    $settings = Join-Path ([IO.Path]::GetTempPath()) ("console-start-" + [guid]::NewGuid().ToString('N'))
+    Invoke-ConsoleStartup -Name 'busy content root' -ContentRoot $root -KeepSettings $settings
+    Invoke-ConsoleStartup -Name 'busy content root, next start' -ContentRoot $root -KeepSettings $settings
+} finally {
+    Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+    if ($settings) { Remove-Item -LiteralPath $settings -Recurse -Force -ErrorAction SilentlyContinue }
+}
 
 # The startup-check mode stays a test switch: it never shows a message box, never changes Defender, and is off
 # unless the variable is set.

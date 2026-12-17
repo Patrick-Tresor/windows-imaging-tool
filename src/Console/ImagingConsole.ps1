@@ -137,8 +137,10 @@ Import-Module (Join-Path $srcDir 'NetworkSignIn.psm1') -Force   # Test-WiredSign
 . (Join-Path $PSScriptRoot 'BuildProgress.ps1')
 . (Join-Path $PSScriptRoot 'RowProgress.ps1')
 . (Join-Path $PSScriptRoot 'BackgroundWork.ps1')
+$script:startSteps = @("code loaded $([int]$script:startClock.Elapsed.TotalMilliseconds) ms")
 
 $form = New-ConsoleWindow 'MainWindow.xaml'
+$script:startSteps += "window built $([int]$script:startClock.Elapsed.TotalMilliseconds) ms"
 $window = $form.Window
 $ui = $form.Controls
 
@@ -187,6 +189,7 @@ $script:dashboardLive = @(); $script:dashboardHistory = @()
 . (Join-Path $PSScriptRoot 'Tabs\Dashboard.ps1')
 . (Join-Path $PSScriptRoot 'Tabs\Home.ps1')        # after the others: Home reads their rows
 . (Join-Path $PSScriptRoot 'Common\Layout.ps1')    # details panels, motion
+$script:startSteps += "pages ready $([int]$script:startClock.Elapsed.TotalMilliseconds) ms"
 
 Update-TemplateFolder   # AnswerFiles -> Templates, once
 $loadClock = [Diagnostics.Stopwatch]::StartNew()
@@ -220,7 +223,7 @@ if ($script:selfTest) {
         }
     })
     $window.Add_Loaded({
-        Write-SelfTestLine ('STARTUP: window shown after {0} ms (first load of every page {1} ms)' -f [int]$script:startClock.Elapsed.TotalMilliseconds, $script:firstLoadMs)
+        Write-SelfTestLine ('STARTUP: window shown after {0} ms (first load of every page {1} ms; {2})' -f [int]$script:startClock.Elapsed.TotalMilliseconds, $script:firstLoadMs, ($script:startSteps -join ', '))
         $script:selfTestTimer.Start()
     })
 }
