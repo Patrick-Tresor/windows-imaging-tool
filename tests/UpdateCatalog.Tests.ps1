@@ -62,6 +62,8 @@ $fake = { param($Url, $Body) $requests.Add("$Url|$Body"); if ($Url -like '*Searc
 $found = Find-LatestCumulativeUpdate -Build '10.0.26100.1' -Request $fake
 Assert-Equal "$($found.Kb)|$($found.Urls.Count)" 'KB5066835|2' 'finds the update and its files'
 Assert-Equal ($requests[1] -like "*DownloadDialog.aspx|updateIDs=*$($ids[1])*") $true 'asks the download dialog for that update'
+$metadata = Find-LatestCumulativeUpdate -Build '10.0.26100.1' -MetadataOnly -Request $fake
+Assert-Equal "$($metadata.Kb)|$($requests.Count)" 'KB5066835|3' 'opening the update dialog only reads the search page'
 # 26H2 (26300) shares 25H2's update: when no row says 26H2, the 25H2 row is used.
 $html25 = $html -replace 'Version 24H2', 'Version 25H2' -replace 'version 24H2', 'version 25H2'
 $searches = [Collections.Generic.List[string]]::new()

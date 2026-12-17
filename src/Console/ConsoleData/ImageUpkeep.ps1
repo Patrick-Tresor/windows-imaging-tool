@@ -224,6 +224,7 @@ function Get-ImageUpdateSummary {
     # tells which one the image holds (Get-BuildUpdate); LookupBuild asks the Images tab to look it up first.
     param($File, [object[]]$Versions, [datetime]$Now, [int[]]$Indexes, [string[]]$Builds = @())
     $history = @(Get-ImageServicingHistory -ImagePath $File.FullName)
+    $upgradeStatus = @($history | Where-Object { $_.upgradeStatus } | Select-Object -Last 1 -ExpandProperty upgradeStatus) -join ''
     $byIndex = @{}
     foreach ($job in $history) {
         foreach ($pkg in $job.packages) {
@@ -249,6 +250,8 @@ function Get-ImageUpdateSummary {
         $recent = $history[-1]
         if (-not ($recent.packages | Where-Object result -eq 'Installed')) {
             $attempt = "$($recent.date) - no packages installed"
+        } elseif ($recent.upgradeStatus) {
+            $attempt = $null
         } elseif (-not $last) {
             $attempt = "$($recent.date) - Windows update coverage unverified"
         } elseif ($recent.date -notin $byIndex.Values.Date) {
@@ -297,6 +300,7 @@ function Get-ImageUpdateSummary {
         elseif ($lookup) { "Build ${build}: looking up its cumulative update in the Microsoft Update Catalog." }
         elseif ($missing) { "Build ${build}: $missing." }
         else { 'Windows cumulative update coverage could not be verified.' }
+        if ($upgradeStatus) { $upgradeStatus }
         if ($attempt) { "Last attempt $attempt." }
     )
     $withKBs = if ($kbs) { "$label ($($kbs -join ', '))" } else { $label }
@@ -306,6 +310,7 @@ function Get-ImageUpdateSummary {
         Updated = (@($withKBs, $fresh.Text) | Where-Object { $_ }) -join ', '
         Detail = $detail -join ' '
         Warn = $fresh.Warn -or -not ($last -or $cu)
+        UpgradeStatus = $upgradeStatus
         LastAttempt = $attempt
         LookupBuild = $lookup
     }
@@ -317,6 +322,7 @@ function Add-ImageServicingRecord {
         [Parameter(Mandatory)][string]$ImagePath,
         [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Results,
         [string[]]$Builds = @(),
+        [string]$UpgradeStatus,
         [switch]$Cleanup,
         [switch]$ResetBase,
         [datetime]$Date = (Get-Date),
@@ -335,6 +341,7 @@ function Add-ImageServicingRecord {
         date      = $Date.ToString('yyyy-MM-dd HH:mm')
         captured  = $captureDate
         builds    = @($Builds)
+        upgradeStatus = $UpgradeStatus
         cleanup   = [bool]$Cleanup
         resetBase = [bool]$ResetBase
         packages  = @($Results | ForEach-Object { [pscustomobject]@{ index = $_.index; package = $_.package; result = $_.result } })
@@ -378,6 +385,7 @@ function Get-ImageUpdateArguments {
         [Parameter(Mandatory)][string]$ScriptPath,
         [Parameter(Mandatory)][string]$ImagePath,
         [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$Packages,
+        [string]$UpgradeTo,
         [switch]$LatestUpdate,
         [int[]]$Index,
         [switch]$Cleanup,
@@ -386,10 +394,11 @@ function Get-ImageUpdateArguments {
         [string]$ProgressFile,
         [string]$LogPath
     )
-    if (-not $Packages -and -not $LatestUpdate) { throw 'Tick "Download the latest cumulative update" or add an update package (.msu or .cab).' }
+    if (-not $Packages -and -not $LatestUpdate -and -not $UpgradeTo) { throw 'Tick "Download the latest cumulative update" or add an update package (.msu or .cab).' }
     if ($ResetBase -and -not $Cleanup) { throw 'Reset base needs component cleanup turned on.' }
     $cmd = "& $(ConvertTo-PsLiteral $ScriptPath) -ImagePath $(ConvertTo-PsLiteral $ImagePath)"
     if ($Packages) { $cmd += ' -PackagePath ' + (($Packages | ForEach-Object { ConvertTo-PsLiteral $_ }) -join ',') }
+    if ($UpgradeTo) { $cmd += ' -UpgradeTo ' + (ConvertTo-PsLiteral $UpgradeTo) }
     if ($LatestUpdate) { $cmd += ' -LatestUpdate' }
     if ($Index) { $cmd += " -Index $($Index -join ',')" }
     if ($Cleanup) { $cmd += ' -Cleanup' }

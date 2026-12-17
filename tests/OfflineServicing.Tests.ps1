@@ -230,9 +230,93 @@ function Test-AlreadyInstalled([string]$Case) {
     }
 }
 
+function Test-FeatureUpgrade([string]$Case) {
+    $state = @{ Case = $Case; Code = 0; Packages = @(); Auto = 0; Checked = 0 }
+    $folder = Join-Path $base "feature-$Case"
+    $ImagePath = Join-Path $folder 'Images/25H2.wim'
+    $WorkDir = Join-Path $folder 'work'
+    $ProgressFile = Join-Path $folder 'progress.json'
+    $LogPath = Join-Path $folder 'service.log'
+    $updates = Join-Path $folder 'Updates'
+    [void][IO.Directory]::CreateDirectory($updates)
+    [void][IO.Directory]::CreateDirectory((Split-Path $ImagePath -Parent))
+    [IO.File]::WriteAllText($ImagePath, 'original')
+    $kb = 'windows11.0-kb5121794-x64.msu'
+    $manualFile = Join-Path $updates $kb
+    [IO.File]::WriteAllText($manualFile, 'stand-in')
+    $UpgradeTo = '26H2'
+    $PackagePath = @($manualFile)
+    $LatestUpdate = $false; $ResetBase = $false; $Reinstall = $false; $Cleanup = $true; $Index = @()
+    if ($Case -in 'automatic','unavailable') { $PackagePath = @() }
+    if ($Case -eq 'pending') { $state.Code = 3010 }
+    if ($Case -eq 'rejected') { $state.Code = -2146498530 }
+    if ($Case -eq 'wrongKB') { $PackagePath = @($manualFile.Replace('5121794','5054156')) }
+    if ($Case -in 'monthly','combined') {
+        $cu = Join-Path $updates 'windows11.0-kb5143899-x64.msu'
+        [IO.File]::WriteAllText($cu, 'cumulative')
+        $PackagePath += $cu
+        if ($Case -eq 'monthly') { $UpgradeTo = '' }
+    }
+    function Get-WindowsImage {
+        param($ImagePath, $Index)
+        $version = if ($Case -in 'old','combined' -and $ImagePath -notlike '*serviced.wim') { '10.0.26200.4000' }
+                   elseif ($Case -eq 'unsupported') { '10.0.22631.10253' }
+                   elseif ($ImagePath -like '*serviced.wim' -and $Case -notin 'monthly','unchanged','pending' -and $Index -ne 2) { '10.0.26300.10253' }
+                   else { '10.0.26200.10253' }
+        [pscustomobject]@{ Version = $version; ImageIndex = $Index; Architecture = 9; InstallationType = 'Client' }
+    }
+    function Get-WindowsPackage {
+        param($Path)
+        if ($Case -eq 'pending') { [pscustomobject]@{ PackageName = 'Package_for_KB5121794~31bf3856ad364e35~amd64~~1.0'; PackageState = 'InstallPending' } }
+        if ($Case -eq 'combined') { [pscustomobject]@{ PackageName = 'Package_for_RollupFix~31bf3856ad364e35~amd64~~26100.10253.1.1'; PackageState = 'Installed' } }
+    }
+    function Assert-EnablementFile {
+        param($Path, $Upgrade, $Architecture)
+        $state.Checked++
+        if ($Case -eq 'untrusted') { throw 'untrusted signer' }
+        if (-not $Path.StartsWith($WorkDir) -or $Upgrade.KB -ne 'KB5121794' -or $Architecture -ne 9) { throw 'Wrong staged upgrade.' }
+    }
+    function Save-EnablementPackage {
+        param($Upgrade, $Architecture, $Folder)
+        $state.Auto++
+        if ($Case -eq 'unavailable') { throw 'No package offered.' }
+        $path = Join-Path $Folder $kb
+        [IO.File]::WriteAllText($path, 'download')
+        $path
+    }
+    if ($Case -eq 'historyFailure') { function Add-ImageServicingRecord { throw 'History unavailable.' } }
+    $global:ServicingTwoEditions = $Case -eq 'partial'
+    try { & $worker } finally { $global:ServicingTwoEditions = $false }
+    $view = Get-BuildStepView (Read-BuildProgress $ProgressFile)
+    $success = $Case -in 'manual','automatic','pending','monthly','combined'
+    if ($view.Failed -eq $success) { Write-Host (Get-Content -Raw $LogPath) }
+    Assert-Equal $view.Failed (-not $success) "$Case - upgrade outcome"
+    Assert-Equal ([IO.File]::ReadAllText($ImagePath)) $(if ($success) { 'updated' } else { 'original' }) "$Case - expected image published"
+    Assert-Equal (Test-Path $manualFile) $true "$Case - the original enablement file is preserved"
+    if ($Case -eq 'monthly') {
+        Assert-Equal ($state.Packages -join ',') 'windows11.0-kb5143899-x64.msu' 'no implicit feature upgrade, even with the file in Updates'
+        Assert-Equal $state.Checked 0 'no enablement staging without consent'
+    } elseif ($success) {
+        $entry = @(Get-ImageServicingHistory -ImagePath $ImagePath -VerifyContent)[0]
+        Assert-Equal $entry.upgradeStatus $(if ($Case -eq 'pending') { '26H2 (KB5121794) - Pending first boot. Confirm the release after deployment.' } else { '26H2 (KB5121794) - Build verified.' }) "$Case - distinguish pending from verified builds"
+        Assert-Equal $state.Checked 1 "$Case - verify the selected package exactly once"
+        Assert-Equal $state.Auto ([int]($Case -eq 'automatic')) "$Case - a local package takes priority"
+        $archive = @(Get-ImageVersions -ImagePath $ImagePath)[0]
+        Assert-Equal ([IO.File]::ReadAllText($archive.ImagePath)) 'original' "$Case - the original remains available for rollback"
+        if ($Case -eq 'combined') { Assert-Equal ($state.Packages -join ',') "windows11.0-kb5143899-x64.msu,$kb" 'install prerequisite before feature enablement' }
+    } elseif ($Case -in 'wrongKB','old','untrusted','unavailable','unsupported') {
+        Assert-Equal $state.Packages.Count 0 "$Case - stop before adding a package"
+    } elseif ($Case -eq 'historyFailure') {
+        Assert-Equal ((Get-Content -Raw $LogPath) -like '*Restored the previous image*') $true 'post-publication failure triggers rollback'
+    }
+}
+
 $base = Join-Path ([IO.Path]::GetTempPath()) ('offline-' + [guid]::NewGuid())
 try {
     Test-ServicingRun 'cached' 0
+    foreach ($featureCase in 'manual','monthly','automatic','pending','wrongKB','unsupported','partial','rejected','old','combined','untrusted','unavailable','unchanged','historyFailure') {
+        Test-FeatureUpgrade $featureCase
+    }
     Test-ServicingRun 'mixed' 0
     Test-ServicingRun 'inapplicable' -2146498530
     Test-ServicingRun 'manual' -2146498530

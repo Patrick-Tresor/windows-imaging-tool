@@ -100,26 +100,27 @@ function Format-ImageRelease {
 }
 
 $script:VersionCache = @{}
-function Get-ImageEditionVersions {
-    # Each edition's version ('10.0.26300.10253'), in edition order; empty when one cannot be read.
+function Get-ImageEditionDetails {
+    # Keep the edition and architecture along with the build for compatibility checks.
     param($File, [object[]]$Editions)
     if (-not $Editions) { return @() }
     # The console refreshes the list whenever the tab opens. Avoid repeating
     # slow DISM detail queries for an unchanged image, especially over SMB.
     $key = "$($File.LastWriteTimeUtc.Ticks)|$($File.Length)|$($Editions.ImageIndex -join ',')"
     $cached = $script:VersionCache[$File.FullName]
-    if ($cached -and $cached.Key -eq $key) { return $cached.Versions }
-    $versions = [Collections.Generic.List[string]]::new()
+    if ($cached -and $cached.Key -eq $key) { return $cached.Details }
+    $details = [Collections.Generic.List[object]]::new()
     foreach ($edition in $Editions) {
-        $version = $edition.Version
-        if (-not $version) {
-            try { $version = (Get-WindowsImage -ImagePath $File.FullName -Index $edition.ImageIndex -ErrorAction Stop).Version }
+        $detail = $edition
+        if (-not $detail.Version) {
+            try { $detail = Get-WindowsImage -ImagePath $File.FullName -Index $edition.ImageIndex -ErrorAction Stop }
             catch { return @() }
         }
-        $versions.Add("$version")
+        if (-not $detail.Version) { return @() }
+        $details.Add($detail)
     }
-    $script:VersionCache[$File.FullName] = @{ Key = $key; Versions = $versions.ToArray() }
-    $versions.ToArray()
+    $script:VersionCache[$File.FullName] = @{ Key = $key; Details = $details.ToArray() }
+    $details.ToArray()
 }
 
 function Get-ImageReleaseLabel {
@@ -156,7 +157,8 @@ function Get-ImageList {
         }
         $choices = @($editions | ForEach-Object { "$($_.ImageIndex): $($_.ImageName)" })
         $versions = @(Get-ImageVersions -ImagePath $f.FullName)
-        $builds = @(if (-not $SkipRelease) { Get-ImageEditionVersions -File $f -Editions $editions })
+        $details = @(if (-not $SkipRelease) { Get-ImageEditionDetails -File $f -Editions $editions })
+        $builds = @($details | ForEach-Object { "$($_.Version)" })
         $summary = Get-ImageUpdateSummary -File $f -Versions $versions -Now $Now -Indexes @($editions | ForEach-Object ImageIndex) -Builds $builds
         [pscustomobject]@{
             Name     = $f.Name
@@ -164,6 +166,10 @@ function Get-ImageList {
             Indexes  = $choices -join '; '
             EditionChoices = $choices
             Release  = Get-ImageReleaseLabel -Editions $editions -Versions $builds
+            EditionBuilds = $builds
+            SupportsCatalog = $details.Count -gt 0 -and -not @($details | Where-Object { "$($_.Architecture)" -notin '9','amd64','x64' })
+            UpgradeOptions = @(Get-ImageUpgradeOptions -Versions $builds -Editions $details)
+            UpgradeStatus = $summary.UpgradeStatus
             Versions = $versions.Count
             Updated  = $summary.Updated
             UpdatedDateText = $summary.UpdatedDateText

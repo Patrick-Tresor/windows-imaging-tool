@@ -20,10 +20,16 @@
     then used from Updates\Catalog\<build> with a warning. With none, the packages picked by hand are
     added; with none of those either, the error says to download the .msu by hand.
 
+    -UpgradeTo explicitly selects a supported enablement release. Without it the job excludes known
+    enablement packages. Supply the original signed CAB or MSU with -PackagePath, or the job tries the
+    servicing PC's Windows Update service. It never upgrades the servicing PC.
+
     Order matters: a standalone servicing stack update (SSU) goes before the cumulative
     update, an enablement package (KB5121794 for 26H2) after the cumulative update it needs, and the .NET
     cumulative update after them. Windows 11 24H2 "checkpoint" updates
     must all be in the same folder: DISM finds the earlier checkpoint next to the later one.
+.EXAMPLE
+    .\src\Update-OfflineImage.ps1 -ImagePath D:\DeployShare\Images\Win11-20261213.wim -UpgradeTo 26H2 -LatestUpdate -Cleanup
 .EXAMPLE
     .\src\Update-OfflineImage.ps1 -ImagePath D:\DeployShare\Images\Win11-24H2-Enterprise.wim `
         -PackagePath D:\DeployShare\Updates\windows11.0-kb5044284-x64.msu -Cleanup
@@ -33,6 +39,7 @@ param(
     [Parameter(Mandatory)][string]$ImagePath,
     [string[]]$PackagePath = @(),                     # ordered by Get-CheckpointPlan with any catalog packages
     [switch]$LatestUpdate,                            # download the newest cumulative update first
+    [ValidatePattern('^\d{2}H[12]$')][string]$UpgradeTo, # explicit target release, for example 26H2
     [int[]]$Index,                                    # default: every edition in the image
     [switch]$Cleanup,                                 # DISM /StartComponentCleanup after the updates
     [switch]$ResetBase,                               # with -Cleanup: smaller, but the updates can no longer be removed
@@ -73,7 +80,7 @@ function Copy-ImageFileLive {
         } finally { $out.Dispose() }
     } finally { $in.Dispose() }
 }
-if (-not $LatestUpdate -and -not $PackagePath) { throw 'Give -PackagePath, -LatestUpdate or both.' }
+if (-not $LatestUpdate -and -not $PackagePath -and -not $UpgradeTo) { throw 'Choose -LatestUpdate, -PackagePath or -UpgradeTo.' }
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -104,6 +111,7 @@ New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
 $logPath = if ($LogPath) { $LogPath } else { Join-Path $WorkDir "Update-OfflineImage-$([guid]::NewGuid().ToString('N')).log" }
 Set-DeployLogPath -Path $logPath -New
 $steps = @()
+if ($UpgradeTo) { $steps += , @('upgrade', "Checking the $UpgradeTo upgrade") }
 if ($LatestUpdate) { $steps += , @('download', 'Downloading the latest cumulative update') }
 Start-BuildProgress -Path $ProgressFile -Title "Updating $($image.Name)" -LogPath $logPath -Steps (@($steps) + @(
     @('copy', 'Copying the image to the work folder'), @('update', 'Adding the updates'),
@@ -116,6 +124,12 @@ $published = $false
 $publishPath = $null
 $status = 'FAILED'
 $results = @()
+$upgrade = $null
+$upgradeFile = $null
+$upgradeStatus = ''
+$originalVersions = @{}
+$packageStates = @{}
+$restartIndexes = @()
 
 # The content root's Updates folder (the dialog's list), or the work folder's cache for an image outside a content root.
 $updatesDir = if ((Split-Path $imagesDir -Leaf) -eq 'Images') { Join-Path $contentRoot 'Updates' } else { Join-Path $WorkDir 'Updates' }
@@ -140,11 +154,42 @@ try {
     if ($LatestUpdate -and "$($info.Architecture)" -notin '9', 'amd64', 'x64') {
         throw 'Automatic catalog lookup supports x64 images. Turn it off and select packages for this architecture.'
     }
+    $details = @($info)
     foreach ($edition in @($indices | Select-Object -Skip 1)) {
         $other = Get-WindowsImage -ImagePath $image.FullName -Index $edition.ImageIndex
+        $details += $other
         if ($other.Architecture -ne $info.Architecture -or ([version]$other.Version).Build -ne ([version]$build).Build) {
             throw 'Select editions with the same build and architecture for one update job.'
         }
+    }
+    # Enablement is opt-in even when someone left a package in the shared Updates folder.
+    $enablement = @($PackagePath | Where-Object { Test-EnablementPackage ([IO.Path]::GetFileName($_)) })
+    $PackagePath = @($PackagePath | Where-Object { $_ -and $_ -notin $enablement })
+    if ($UpgradeTo) {
+        Start-BuildStep 'upgrade' -Detail "Checking all selected editions for $UpgradeTo"
+        $upgrade = Get-ImageUpgradeOptions -Target $UpgradeTo -Versions @($details.Version) -Editions $details
+        if (-not $upgrade) { throw "No supported enablement path from $build to $UpgradeTo for these editions." }
+        if ($ResetBase) { throw 'Leave ResetBase off for a feature upgrade.' }
+        if ($enablement.Count -gt 1 -or ($enablement -and (Get-UpdatePackageInfo -Path $enablement[0]).KB -ne $upgrade.KB)) {
+            throw "Select only the $($upgrade.KB) enablement package for $UpgradeTo."
+        }
+        $jobDir = New-ImagingWorkDirectory -Root $WorkDir -Kind service
+        $stage = Join-Path $jobDir 'Enablement'
+        [void][IO.Directory]::CreateDirectory($stage)
+        if ($enablement) {
+            $upgradeFile = Join-Path $stage ([IO.Path]::GetFileName($enablement[0]))
+            Copy-Item -LiteralPath $enablement[0] -Destination $upgradeFile -ErrorAction Stop
+            if (-not (Test-SameFileContent -Path $upgradeFile -Other $enablement[0])) { throw 'The enablement package changed while staging.' }
+        } else {
+            Set-BuildStepProgress 'upgrade' -Detail "Looking for $($upgrade.KB) through Windows Update or WSUS"
+            $upgradeFile = Save-EnablementPackage -Upgrade $upgrade -Architecture $info.Architecture -Folder $stage
+        }
+        Assert-EnablementFile -Path $upgradeFile -Upgrade $upgrade -Architecture $info.Architecture
+        Write-DeployLog "Requested $UpgradeTo for $build using $($upgrade.KB), SHA-256 $(Get-FileSha256 -Path $upgradeFile)"
+        Complete-BuildStep 'upgrade' -Detail "$($upgrade.KB) verified for $UpgradeTo"
+    } elseif ($enablement) {
+        Write-DeployLog 'Skipped enablement packages. A version change requires an explicit upgrade target.' -Level WARN
+        if (-not $LatestUpdate -and -not $PackagePath) { throw 'Choose Upgrade to in the dialog or specify -UpgradeTo to apply an enablement package.' }
     }
     # A KB an earlier update job installed in every selected edition is not downloaded or added again
     # (the 4 GB KB5143899 was downloaded again for an image that already had it).
@@ -152,6 +197,9 @@ try {
     $priorHistory = @(Get-ImageServicingHistory -ImagePath $image.FullName -VerifyContent)
     $have = @(if (-not $Reinstall) { Get-ImageInstalledKBs -ImagePath $image.FullName -Index @($indices.ImageIndex) -History $priorHistory })
     if ($Reinstall) { Write-DeployLog 'Reinstall anyway: updates the image history lists as installed are added again.' }
+    if ($upgrade -and $upgrade.KB -in $have) {
+        throw "$($upgrade.KB) was already staged. Check the release after the deployed PC restarts."
+    }
     if ($LatestUpdate) {
         # Before anything is copied: when the catalog fails, the image is not touched.
         Start-BuildStep 'download'
@@ -187,7 +235,7 @@ try {
             $fromCatalog = $false
             if (-not $latest -and -not $alreadyHas) {
                 $why = "$catalogError Put its .msu from the Microsoft Update Catalog in $updatesDir and pick it in Update image."
-                if (-not $PackagePath) { throw $why }
+                if (-not $PackagePath -and -not $upgradeFile) { throw $why }
             }
         }
         if ($alreadyHas) {
@@ -219,14 +267,18 @@ try {
         Write-DeployLog "Left out, the image already has them: $(($repeat | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ', ')"
         $PackagePath = @($PackagePath | Where-Object { $_ -notin $repeat })
     }
+    if ($upgradeFile) { $PackagePath = @($PackagePath) + @($upgradeFile) }
+    if (@($PackagePath | Where-Object { $_ -ne $upgradeFile -and (Test-EnablementPackage ([IO.Path]::GetFileName($_))) })) {
+        throw 'An unexpected enablement package was included in the cumulative download. Image unchanged.'
+    }
     if (-not @($PackagePath | Where-Object { $_ }).Count) {
         # Nothing left to add: the image is left as it is, with no new version and no history entry. Only the catalog
         # itself can say the image is up to date; with cached info the log and the card say so.
         $checked = $LatestUpdate -and $fromCatalog
-        $why = if (-not $LatestUpdate) { 'Selected packages already installed' } elseif ($checked) { 'Image already up to date' } else { 'Catalog unreachable, used cached info' }
+        $why = if (-not $LatestUpdate) { 'Selected packages already installed' } elseif ($checked) { 'Cumulative update already up to date' } else { 'Catalog unreachable, used cached info' }
         foreach ($step in 'copy', 'update', 'export', 'save') { Complete-BuildStep $step -State skipped -Detail $why }
         if (-not $LatestUpdate) { Write-DeployLog "$why. The image was not changed." }
-        elseif ($checked) { Write-DeployLog "$($image.Name) is already up to date. The image was not changed." }
+        elseif ($checked) { Write-DeployLog "$($image.Name) is already up to date for cumulative updates. The Windows version was not changed." }
         else { Write-DeployLog "Catalog unreachable, used cached info: $($image.Name) has every update downloaded so far, but a newer one may exist. The image was not changed. Try Update image again when the Microsoft Update Catalog can be reached." -Level WARN }
         Stop-BuildProgress
         $status = 'OK'
@@ -247,10 +299,13 @@ try {
     }
     # An update stopped half way leaves its copy mounted and DISM refuses the next mount.
     foreach ($line in @(Clear-StaleImageMounts -WorkRoot $WorkDir)) { Write-DeployLog $line -Level WARN }
-    $jobDir = New-ImagingWorkDirectory -Root $WorkDir -Kind service
+    if (-not $jobDir) { $jobDir = New-ImagingWorkDirectory -Root $WorkDir -Kind service }
     # The checkpoint update (KB5043080 for 24H2 and later) is not added on its own: DISM gets the newest cumulative
     # update and reads the checkpoint from the same folder (adding it alone fails with 0x80070228).
     $plan = Get-CheckpointPlan -Paths @($packages | ForEach-Object FullName) -Build $build -Architecture $info.Architecture -CatalogKb $latest.Kb -CatalogFiles $latest.Files
+    if ($upgrade -and -not $upgrade.Ready -and -not $plan.Newest) {
+        throw "$UpgradeTo requires $($upgrade.Prerequisite) or later. Add the latest cumulative update first."
+    }
     # Reserve space for every package copied into this job before the first large copy.
     $bundle = @(if ($plan.Newest) { $plan.Checkpoints; $plan.Newest })
     $required = $imageBytes * 3 + 10GB
@@ -324,6 +379,7 @@ try {
     }
     foreach ($t in $targets) {
         $before = (Get-WindowsImage -ImagePath $sourceWim -Index $t.ImageIndex).Version
+        $originalVersions[$t.ImageIndex] = $before
         Write-DeployLog "Mounting index $($t.ImageIndex) ($($t.ImageName), build $before)"
         & $live $t 0 'mounting' @('/Mount-Image', "/ImageFile:$sourceWim", "/Index:$($t.ImageIndex)", "/MountDir:$mountDir")
         $mounted = $true
@@ -331,9 +387,18 @@ try {
         $k = 1
         foreach ($pkg in $packages) {
             $kb = if ($pkg.Name -match '(?i)kb(\d{6,8})') { "KB$($Matches[1])" } else { $pkg.BaseName }
+            $isUpgrade = $upgrade -and $pkg.FullName -eq $upgradeFile
+            if ($isUpgrade -and ([version]$before).Revision -lt $upgrade.Minimum) {
+                Assert-UpgradePrerequisite -Upgrade $upgrade -Version $before -Packages @(Get-WindowsPackage -Path $mountDir -ErrorAction Stop)
+            }
             $code = & $live $t $k $(if ($packages.Count -gt 1) { "adding $kb ($k of $($packages.Count))" } else { "adding $kb" }) `
                 @("/Image:$mountDir", '/Add-Package', "/PackagePath:$($pkg.FullName)", "/ScratchDir:$scratchDir") -NoThrow
             $code = @($code)[-1]
+            if ($null -eq $code) { throw "No DISM result for $($pkg.Name)." }
+            if ($code -eq $rebootRequired) { $restartIndexes += $t.ImageIndex }
+            if ($isUpgrade -and $code -in $notApplicable) {
+                throw "$($upgrade.KB) does not apply to index $($t.ImageIndex). Discarding all changes."
+            }
             $k++
             $result = if ($code -eq 0 -or $code -eq $rebootRequired) { 'Installed' }
                       elseif ($code -in $notApplicable) { 'Not applicable' }
@@ -343,13 +408,22 @@ try {
             $results += [pscustomobject]@{ index = $t.ImageIndex; package = $pkg.Name; result = $result }
         }
 
+        if ($upgrade) {
+            $stateRow = Get-WindowsPackage -Path $mountDir -ErrorAction Stop | Where-Object {
+                $_.PackageName -match "(?:^|[_-])$($upgrade.KB)(?:~|[_-])" -and $_.PackageState -in 'Installed','InstallPending'
+            } | Select-Object -First 1
+            $packageStates[$t.ImageIndex] = "$($stateRow.PackageState)"
+            if ($stateRow.PackageState -eq 'InstallPending') { $restartIndexes += $t.ImageIndex }
+        }
         if (-not ($results | Where-Object { $_.index -eq $t.ImageIndex -and $_.result -eq 'Installed' })) {
             & $live $t $k 'no applicable updates' @('/Unmount-Image', "/MountDir:$mountDir", '/Discard')
             $mounted = $false
             $done++
             continue
         }
-        if ($Cleanup) {
+        if ($Cleanup -and $upgrade -and $t.ImageIndex -in $restartIndexes) {
+            Write-DeployLog 'Component cleanup deferred because package installation requires a restart.'
+        } elseif ($Cleanup) {
             $cleanupArgs = @("/Image:$mountDir", '/Cleanup-Image', '/StartComponentCleanup', "/ScratchDir:$scratchDir")
             if ($ResetBase) { $cleanupArgs += '/ResetBase' }
             & $live $t $k 'cleaning up replaced components' $cleanupArgs
@@ -403,6 +477,24 @@ try {
         } -Expected $editions
     }
 
+    # Validate the final format, including the compressed ESD. Do not publish
+    # mixed success across indexes or confuse an accepted package with a new build.
+    $outcomes = @(foreach ($t in $targets) {
+        $version = [version](Get-WindowsImage -ImagePath $outFile -Index $t.ImageIndex -ErrorAction Stop).Version
+        if ($upgrade) {
+            $outcome = Get-UpgradeOutcome -Upgrade $upgrade -Version $version -Original $originalVersions[$t.ImageIndex] -PackageState $packageStates[$t.ImageIndex] -Restart ($t.ImageIndex -in $restartIndexes)
+            Write-DeployLog "Index $($t.ImageIndex) exported as $version. $UpgradeTo - $outcome."
+            $outcome
+        } elseif ($version.Build -ne ([version]$build).Build) {
+            throw "An update unexpectedly changed the Windows release to $version. Select a feature upgrade explicitly."
+        }
+    })
+    if ($upgrade) {
+        $upgradeStatus = "$UpgradeTo ($($upgrade.KB)) - " + $(if ('Pending first boot' -in $outcomes) { 'Pending first boot. Confirm the release after deployment.' }
+            elseif ('Restart required' -in $outcomes) { 'Build verified. Restart required after deployment.' } else { 'Build verified.' })
+        Write-DeployLog $upgradeStatus
+    }
+
     Complete-BuildStep 'export' -Detail "build $($builds -join ', ')"
     Start-BuildStep 'save' -Detail $imagesDir
     # Copy to the destination volume before touching the current image. One swap publishes the new image and archives the old.
@@ -420,12 +512,25 @@ try {
     $backup = $kept.Folder
     Write-DeployLog "Kept the previous version in $backup"
 
-    Add-ImageServicingRecord -ImagePath $image.FullName -Results $results `
-        -Builds $builds -Captured $image.LastWriteTime -History $priorHistory `
-        -Cleanup:$Cleanup -ResetBase:$ResetBase
+    try {
+        Add-ImageServicingRecord -ImagePath $image.FullName -Results $results -UpgradeStatus $upgradeStatus `
+            -Builds $builds -Captured $image.LastWriteTime -History $priorHistory `
+            -Cleanup:$Cleanup -ResetBase:$ResetBase
+    } catch {
+        # Publication succeeded but its history could not be recorded. Roll back
+        # only this job's unchanged output while it still owns the image lock.
+        $recordError = $_.Exception.Message
+        Assert-ImageLock $imageLock
+        if (-not (Test-SameFileContent -Path $outFile -Other $image.FullName)) {
+            throw "Could not record the update. The published file changed, so automatic rollback stopped. $recordError"
+        }
+        $null = Restore-ImageVersion -ImagePath $image.FullName -Version $kept.Version
+        $published = $false
+        throw "Could not record the update. Restored the previous image. $recordError"
+    }
     if ((Split-Path $imagesDir -Leaf) -eq 'Images') {
         try {
-            $pruned = @(Invoke-ImageVersionRetention -ContentRoot $contentRoot -ImagePath $image.FullName)
+            $pruned = @(Invoke-ImageVersionRetention -ContentRoot $contentRoot -ImagePath $image.FullName -Protect @($kept.Version))
             if ($pruned) { Write-DeployLog "Deleted older versions beyond the keep limit: $(($pruned.Version) -join ', ')" }
         } catch { Write-DeployLog "Could not apply the keep limit: $($_.Exception.Message)" -Level WARN }
     }
@@ -454,7 +559,7 @@ try {
             if ($r.Failed) { Write-DeployLog "Could not delete from $($updatesDir): $($r.Failed -join ', ')" -Level WARN }
         }
     } catch { Write-DeployLog "The image was saved but package cleanup failed: $($_.Exception.Message)" -Level WARN }
-    Complete-BuildStep 'save' -Detail $(if ($backup) { 'Previous version kept' } else { '' })
+    Complete-BuildStep 'save' -Detail $(if ($upgradeStatus) { $upgradeStatus } elseif ($backup) { 'Previous version kept' } else { '' })
     Stop-BuildProgress
     $status = 'OK'
 }
