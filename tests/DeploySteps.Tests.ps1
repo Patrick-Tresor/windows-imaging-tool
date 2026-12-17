@@ -308,6 +308,30 @@ try {
     $script:ImageChecks = @{}
     Assert-Equal $script:native.Count 0 'apply: no diskpart or DISM for any rejected target'
     & {
+        function Start-Sleep { }
+        function Update-HostStorageCache { $script:cacheRefreshes++ }
+        # Right after DiskPart the Storage cache can miss the new letters; a refresh and a second ask must find them.
+        $script:cacheRefreshes = 0
+        $script:partitionAsks = @{}
+        function Get-Volume { param($DriveLetter) [pscustomobject]@{ FileSystem = $(if ($DriveLetter -eq 'S') { 'FAT32' } else { 'NTFS' }) } }
+        function Get-Partition {
+            param($DriveLetter, $DiskNumber)
+            if (-not $DriveLetter) { return }
+            $script:partitionAsks[$DriveLetter] = 1 + [int]$script:partitionAsks[$DriveLetter]
+            if ($script:partitionAsks[$DriveLetter] -lt 2) { throw 'No MSFT_Partition objects found' }
+            if ($DriveLetter -eq 'S') { [pscustomobject]@{ DiskNumber=0; PartitionNumber=1; GptType='{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}' } }
+            else { [pscustomobject]@{ DiskNumber=0; PartitionNumber=3; GptType='{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}' } }
+        }
+        Assert-DeployLetters -DiskNumber 0 -AfterPartition
+        Assert-Equal ($script:cacheRefreshes -ge 2) $true 'apply: the Storage cache is refreshed after partitioning'
+        # Found by disk when the letter query still misses it.
+        function Get-Partition {
+            param($DriveLetter, $DiskNumber)
+            if ($DriveLetter) { throw 'No MSFT_Partition objects found' }
+            [pscustomobject]@{ DiskNumber=0; PartitionNumber=1; DriveLetter='S'; GptType='{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}' }
+            [pscustomobject]@{ DiskNumber=0; PartitionNumber=3; DriveLetter='W'; GptType='{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}' }
+        }
+        Assert-DeployLetters -DiskNumber 0 -AfterPartition
         function Get-Partition { throw 'unknown' }
         Assert-Throws { Assert-DeployLetters -DiskNumber 0 -Drives @('S:\') } '*owner is unknown*Nothing was erased*' 'apply: refuse unidentifiable S before partitioning'
         function Get-Partition { [pscustomobject]@{ DiskNumber=1; PartitionNumber=1 } }
@@ -332,6 +356,7 @@ try {
     [IO.File]::WriteAllText($part,'')
     Assert-Throws { Assert-AppliedWindows $offline } '*winload.efi*' 'apply: empty boot loader cannot proceed'
     function Assert-AppliedWindows { }
+    function Update-HostStorageCache { }
     function Get-Volume { param($DriveLetter) [pscustomobject]@{ FileSystem=$(if ($DriveLetter -eq 'S') {'FAT32'} else {'NTFS'}) } }
     function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; PartitionNumber=$(if ($DriveLetter -eq 'S') {1} else {3})
         GptType=$(if ($DriveLetter -eq 'S') {'{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'} else {'{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'}) } }
