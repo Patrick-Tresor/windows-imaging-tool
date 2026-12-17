@@ -181,7 +181,7 @@ try {
     # Deploy Settings scrolled to the end: the wired sign-in.
     $c['Tabs'].SelectedItem = $c['TabSettings']
     $win.UpdateLayout(); $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
-    $c['TxtRadiusRootThumbprint'].BringIntoView()
+    $c['ChkNetworkSignIn'].BringIntoView()
     Start-Sleep -Milliseconds 400
     $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle); $win.UpdateLayout()
     $w = [int]($win.Content.ActualWidth); $h = [int]($win.Content.ActualHeight)

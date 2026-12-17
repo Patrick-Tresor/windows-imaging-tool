@@ -2,8 +2,8 @@
 
 [Back to the README](../../README.md)
 
-One card, one line per setting; point at the (i) beside a setting's name for what it does. The **RADIUS servers**
-and **Root CA** boxes only show while wired sign-in is ticked. **Save** is at the top right of the tab, always visible. Save refuses
+One card, one line per setting; point at the (i) beside a setting's name for what it does. **Save** is at the
+top right of the tab, always visible. Save refuses
 the example values (`\\deploy-server`, `DOMAIN\...`), a share not written `\\server\share` and an account not
 written `DOMAIN\user` or `user@domain`. After a change WinPE reads (share, account, password, wired sign-in),
 the Media tab says so for a stick built before it; **Update USB** updates it.
@@ -36,15 +36,14 @@ The lines under the content root are the server, the account and the wired netwo
 - **Wired network sign-in (802.1X)**: for switch ports that only let a PC through once it signs in (Windows
   does it with a Group Policy wired profile; a PC in WinPE gets a restricted address where only DNS answers).
   WinPE starts Wired AutoConfig (`WinPE-Dot3Svc`, in every boot image), signs in with the account above
-  (PEAP with MS-CHAP v2), renews DHCP, then maps the share. Enter the exact **RADIUS servers** DNS names and the
-  trusted **Root CA**'s 40-digit certificate thumbprint. The build puts that CA in the boot image (WinPE has almost no
-  root certificates of its own): from `config/wired-root.cer` in the content root when it is there, otherwise from
-  the building PC's Trusted Root certificates (a domain PC already has the enterprise CA). If neither has it, the
-  build stops and says so. The certificate must match the thumbprint.
-  If both fields are empty, WinPE cannot verify the server. An impostor could collect sign-in responses.
-  The console warns before saving this configuration and defaults to **No**. Use this only for a network
-  that explicitly requires it. Providing only one field blocks saving. Wired sign-in requires a share and
-  an account with a password. Save the settings and rebuild existing boot media before
+  (PEAP with MS-CHAP v2), renews DHCP, then maps the share. There is nothing to type for the server check:
+  **Save** copies the RADIUS server names and the trusted root CA from this PC's own wired 802.1X profile (the
+  network's Group Policy one, read with `netsh lan export profile`), and the line under the tick box shows what
+  is checked. The build puts that CA in the boot image (WinPE has almost no root certificates of its own): from
+  `config/wired-root.cer` in the content root when it is there, otherwise from the building PC's Trusted Root
+  certificates. If this PC has no such profile (or it uses name patterns rather than exact DNS names), Save says
+  why and asks before saving without the server check, where an impostor could collect sign-in responses.
+  Wired sign-in requires a share and an account with a password. Save the settings and rebuild existing boot media before
   using it on ports that require 802.1X. `Deploy.log` shows the sign-in results.
 
 Removed on 2026-12-12 to keep the page short: **PCs at once** (no limit now), **Ignore devices** for the driver

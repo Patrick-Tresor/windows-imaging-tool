@@ -960,26 +960,12 @@
               <StackPanel Grid.Row="6" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,1,0,0">
                 <TextBlock Style="{StaticResource SettingsName}" Text="Wired sign-in"/>
                 <TextBlock Style="{StaticResource SettingsInfo}" AutomationProperties.Name="About wired sign-in"
-                           ToolTip="For switch ports that let a PC through only once it signs in (802.1X). WinPE signs in with the account above. RADIUS servers: exact DNS names separated by semicolons. Root CA: the trusted root's 40-digit SHA-1 thumbprint (config\wired-root.cer or this PC's Trusted Root certificates). Leave both empty to skip the server check. Rebuild the boot media after a change."/>
+                           ToolTip="For switch ports that let a PC through only once it signs in (802.1X). WinPE signs in with the account above. Save copies the RADIUS server names and root CA from this PC's own wired network profile (Group Policy), so WinPE checks the server before it sends the account. Rebuild the boot media after a change."/>
               </StackPanel>
               <StackPanel Grid.Row="6" Grid.Column="1">
                 <CheckBox x:Name="ChkNetworkSignIn" Content="Sign in to the wired network with this account (802.1X)"/>
-                <Grid Margin="0,10,0,0">
-                  <Grid.Style>
-                    <Style TargetType="Grid">
-                      <Setter Property="Visibility" Value="Collapsed"/>
-                      <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsChecked, ElementName=ChkNetworkSignIn}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
-                      </Style.Triggers>
-                    </Style>
-                  </Grid.Style>
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                  <Label Content="RADIUS servers" Target="{Binding ElementName=TxtRadiusServerNames}" Margin="0,0,8,0" Padding="0" VerticalAlignment="Center"/>
-                  <TextBox x:Name="TxtRadiusServerNames" Grid.Column="1" ToolTip="Exact server DNS names separated by semicolons, for example radius1.example.org; radius2.example.org."/>
-                  <Label Grid.Column="2" Content="Root CA" Target="{Binding ElementName=TxtRadiusRootThumbprint}" Margin="12,0,8,0" Padding="0" VerticalAlignment="Center"/>
-                  <TextBox x:Name="TxtRadiusRootThumbprint" Grid.Column="3" ToolTip="Enter the trusted root CA's 40-digit SHA-1 thumbprint. WinPE uses config\wired-root.cer or this PC's Trusted Root certificates."/>
-                </Grid>
-                <TextBlock x:Name="TxtWiredWarning" Style="{StaticResource SettingsFeedback}" Foreground="{DynamicResource WarningBrush}"/>
+                <!-- The RADIUS names and root CA come from this PC's own wired profile at Save (Patrick, 2026-12-17). -->
+                <TextBlock x:Name="TxtWiredTrust" Style="{StaticResource SettingsFeedback}"/>
               </StackPanel>
             </Grid>
           </Border>
