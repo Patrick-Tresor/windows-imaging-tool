@@ -13,6 +13,7 @@ function Import-StickDashboard([string]$Folder, [string]$Root = $script:root) {
     }
 }
 
+# All the Dashboard's state in one place (the background refresh worker reads and writes several of these).
 $script:dashFilter = 'All'
 $script:dashboardLive = @()
 $script:dashboardHistory = @()
@@ -20,6 +21,13 @@ $script:deploymentStatusCache = @{}
 $script:dashReselecting = $false
 $script:dashGeneration = 0
 $script:pendingDashRefresh = $null
+$script:dashLocation = $null
+$script:dashFocusId = $null
+$script:dashLogRows = $null
+$script:dashLogRowsKey = $null
+$script:dashNoticeId = $null
+$script:dashLastStates = $null
+$script:dashNotifyIcon = $null
 
 # Use the same query for PC history and the dashboard refresh worker.
 $script:deploymentQuery = {
@@ -255,8 +263,6 @@ function Get-DashLogRows {
 
 # A Windows notification (tray balloon: it needs no Start menu shortcut) and a flashing taskbar button when a PC
 # finishes or fails, while the console is not in front on the Dashboard.
-$script:dashLastStates = $null
-$script:dashNotifyIcon = $null
 Add-CompiledType -Namespace ImagingTool -Name TaskbarFlash -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential)] public struct FLASHWINFO { public uint cbSize; public IntPtr hwnd; public uint dwFlags; public uint uCount; public uint dwTimeout; }
 [DllImport("user32.dll")] public static extern bool FlashWindowEx(ref FLASHWINFO pwfi);
