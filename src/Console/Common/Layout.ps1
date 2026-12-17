@@ -251,7 +251,7 @@ $ui.Tabs.Add_SelectionChanged({
     if ($e.OriginalSource -ne $ui.Tabs) { return }
     $page = $ui.Tabs.SelectedContent
     # Motion is a nicety: a failure never stops the page from opening.
-    if ($page -is [Windows.UIElement]) { try { Start-SlideIn $page 0 10 0.22 } catch { } }
+    if ($page -is [Windows.UIElement]) { try { Start-SlideIn $page 0 4 0.10 } catch { } }
 })
 
 #endregion

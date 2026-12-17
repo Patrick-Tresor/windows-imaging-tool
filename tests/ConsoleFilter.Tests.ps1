@@ -72,3 +72,33 @@ $src = Get-ListFilterSource -Rows $rows -Text ''
 Assert-Equal "$($src.GetType().Name)|$($src.Count)" 'Object[]|3' 'grid source: plain rows stay a plain array'
 $one = Get-ListFilterSource -Rows $rows -Text 'iot'
 Assert-Equal "$($one.GetType().Name)|$($one.Count)" 'Object[]|1' 'grid source: one match is still an array'
+
+# Large-list typing is batched per search box. Empty searches and small lists
+# must update synchronously, including the Dashboard's programmatic clear.
+$helpers = Get-Content -Raw (Join-Path $repo 'src/Console/Common/Helpers.ps1')
+$section = $helpers.Substring($helpers.IndexOf('$script:filterTimers ='))
+. ([scriptblock]::Create($section.Substring(0, $section.IndexOf('function Set-ListFilter'))))
+function Invoke-Safely([scriptblock]$Action) { & $Action }
+$box = @{ Name='Filter'; Text='ab' }
+$seen = [Collections.Generic.List[string]]::new()
+Request-ListFilter $box 5 { $seen.Add('small') }
+Assert-Equal ($seen -join ',') 'small' 'small lists filter immediately'
+if ($env:OS -eq 'Windows_NT') {
+    Add-Type -AssemblyName PresentationFramework
+    Request-ListFilter $box 200 { $seen.Add('old') }
+    Request-ListFilter $box 200 { $seen.Add('latest') }
+    Assert-Equal ($seen -join ',') 'small' 'typing does not scan the large list on each key'
+    $frame = [Windows.Threading.DispatcherFrame]::new()
+    $limit = [Windows.Threading.DispatcherTimer]::new()
+    $limit.Interval = [TimeSpan]::FromMilliseconds(450)
+    $limit.Add_Tick({ $limit.Stop(); $frame.Continue = $false })
+    $limit.Start()
+    [Windows.Threading.Dispatcher]::PushFrame($frame)
+    Assert-Equal ($seen -join ',') 'small,latest' 'one update after a burst of typing'
+    Request-ListFilter $box 200 { $seen.Add('cancelled') }
+    $box.Text = ''
+    Request-ListFilter $box 200 { $seen.Add('cleared') }
+    Assert-Equal $filterTimers.Filter.IsEnabled $false 'clear cancels a pending filter'
+    Assert-Equal ($seen -join ',') 'small,latest,cleared' 'clear restores the whole list immediately'
+}
+Complete-Tests

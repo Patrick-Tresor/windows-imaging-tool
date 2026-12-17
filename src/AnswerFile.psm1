@@ -71,9 +71,11 @@ function Read-AnswerFile {
     .SYNOPSIS
         Parses an answer file into a flat object and validates it. Throws one error listing every problem.
     #>
-    param([Parameter(Mandatory)][string]$Path, [switch]$SkipValidation)
+    param([Parameter(Mandatory)][string]$Path, [switch]$SkipValidation, [hashtable]$ReadCache)
 
-    [xml]$xml = Get-Content -Raw -Path $Path
+    # Share parsed templates only within one console refresh. Validated reads always open the file.
+    if ($SkipValidation -and $null -ne $ReadCache -and $ReadCache.ContainsKey($Path)) { return $ReadCache[$Path] }
+    [xml]$xml = Get-Content -Raw -LiteralPath $Path
     $d = $xml.SelectSingleNode('/deployment')
     if (-not $d) { throw "$Path is not a template (no <deployment> root)." }
 
@@ -134,7 +136,10 @@ function Read-AnswerFile {
     # Extra network shares (<shares>) were removed: everything comes from the content share. An older answer file's
     # <shares> section is ignored, and dropped the next time it is saved.
 
-    if ($SkipValidation) { return $a }
+    if ($SkipValidation) {
+        if ($null -ne $ReadCache) { $ReadCache[$Path] = $a }
+        return $a
+    }
     $problems = @(Test-AnswerFile $a)
     if ($problems) { throw "Template $($a.Name) has problems:`n - " + ($problems -join "`n - ") }
     $a
@@ -781,7 +786,7 @@ function Protect-SecretFolder {
         folder there inherits the drive's rights (often Users or Authenticated Users): anyone who could read the keys
         could decrypt every template password or sign jobs for every agent. Once per folder per session, also when it
         fails: a failure only warns, once (on a share that refuses icacls, every template check ran it again, twice
-        per template, each time a tab opened). Off Windows (tests) it does nothing.
+        per template, at every refresh). Off Windows (tests) it does nothing.
     #>
     param([Parameter(Mandatory)][string]$Path, [scriptblock]$Icacls = { param([string[]]$IcaclsArgs) $o = & icacls.exe @IcaclsArgs 2>&1; [pscustomobject]@{ Code = $LASTEXITCODE; Output = (@($o) -join ' ') } })
     if (-not $PSBoundParameters.ContainsKey('Icacls') -and [Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { return }
@@ -864,23 +869,6 @@ function Get-AnswerFileNames {
     $names
 }
 
-$script:AnswerReadCache = @{}
-function Read-AnswerFileCached {
-    # Read-AnswerFile -SkipValidation for the lists that only look at templates (the Templates, Images and Apps and
-    # Tasks tabs, the Media tab's list, Get-AnswerFileUsage): kept while the file has the same size and time, so a
-    # tab that opens reads only the templates that changed. Each list used to parse every template again, several
-    # times per refresh. The object is shared: callers must not change it (the editor reads with Read-AnswerFile).
-    param([Parameter(Mandatory)][string]$Path)
-    $f = [IO.FileInfo]::new($Path)
-    if (-not $f.Exists) { return (Read-AnswerFile -Path $Path -SkipValidation) }
-    $stamp = "$($f.Length)|$($f.LastWriteTimeUtc.Ticks)"
-    $hit = $script:AnswerReadCache[$f.FullName]
-    if ($hit -and $hit.Stamp -eq $stamp -and $hit.Path -ceq $Path) { return $hit.Answer }
-    $a = Read-AnswerFile -Path $Path -SkipValidation
-    $script:AnswerReadCache[$f.FullName] = @{ Stamp = $stamp; Path = $Path; Answer = $a }
-    $a
-}
-
 function Get-AnswerFileUsage {
     # Key -> names of the templates in <content root>\Templates that use it. -Keys gets each template
     # (Read-AnswerFile) and returns what it uses; -Label says how the file is named in the list (default: its name).
@@ -888,12 +876,14 @@ function Get-AnswerFileUsage {
         [Parameter(Mandatory)][string]$ContentRoot,
         [Parameter(Mandatory)][scriptblock]$Keys,
         [scriptblock]$Label = { param($Answer, $File) $File.BaseName },
-        [switch]$RequireComplete
+        [switch]$RequireComplete,
+        [hashtable]$ReadCache
     )
+    if ($RequireComplete) { $ReadCache = $null }
     $usage = @{}
     $onError = if ($RequireComplete) { 'Stop' } else { 'SilentlyContinue' }
     foreach ($f in Get-ChildItem -LiteralPath (Get-TemplateFolder -Root $ContentRoot) -Filter *.xml -File -Force -ErrorAction $onError) {
-        try { $a = Read-AnswerFileCached -Path $f.FullName -ErrorAction Stop }
+        try { $a = Read-AnswerFile -Path $f.FullName -SkipValidation -ReadCache $ReadCache -ErrorAction Stop }
         catch {
             if ($RequireComplete) { throw "Could not check template $($f.Name). No versions deleted. $($_.Exception.Message)" }
             continue
@@ -924,7 +914,7 @@ function Get-DeployShareProblems {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-LanguageList, Get-LanguagePackPlan, Get-DeployShareProblems, Read-AnswerFile, Read-AnswerFileCached, Get-ComputerNameExample, Get-TemplateFolder, Get-TemplateFolderName, Move-LegacyTemplateFolder, Get-AnswerFileNames, Get-AnswerFileUsage, Join-ContentPath, Test-AnswerFile, Resolve-ComputerName, Get-WmiNamingValue, Test-UsableSerial, Select-UsableSerial, Get-PcSerial,
+Export-ModuleMember -Function ConvertTo-LanguageList, Get-LanguagePackPlan, Get-DeployShareProblems, Read-AnswerFile, Get-ComputerNameExample, Get-TemplateFolder, Get-TemplateFolderName, Move-LegacyTemplateFolder, Get-AnswerFileNames, Get-AnswerFileUsage, Join-ContentPath, Test-AnswerFile, Resolve-ComputerName, Get-WmiNamingValue, Test-UsableSerial, Select-UsableSerial, Get-PcSerial,
     ConvertFrom-SecretBytes, Protect-SecretFolder, Resolve-JoinAccount, New-UnattendXml, Test-UnattendXml, Test-UnattendComputerName,
     Test-ProductKeyValue, Test-TimeZoneId, Get-FirstBootTaskCommand, New-FirstBootPlan, Get-AppDefinition, Export-AnswerFile,
     Join-InputLocale, Get-DefaultKeyboardId, Get-RegionalSettings

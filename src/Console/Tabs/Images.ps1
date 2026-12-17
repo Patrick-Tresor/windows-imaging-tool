@@ -1,15 +1,15 @@
 # Images tab of the admin console. Dot-sourced by ImagingConsole.ps1 at script scope, after the shared
 # helpers and loaders, so it uses $ui, $window, $script:root and every function defined there.
 
-function Update-Images {
-    if (-not (Test-ContentRoot $script:root)) { $script:rowsImages = @(); $ui.GridImages.ItemsSource = $null; return }
-    $usage = Get-ImageUsage -ContentRoot $script:root
-    $script:rowsImages = @(Get-ImageList -ContentRoot $script:root | ForEach-Object {
-        $_ | Add-Member -NotePropertyName UsedBy -NotePropertyValue ($(if ($usage.ContainsKey($_.Name)) { $usage[$_.Name] -join ', ' } else { '' })) -PassThru
-    })
+function Update-Images { Start-InventoryRefresh -Pages Images }
+
+function Show-ImageRows([object[]]$Rows) {
+    $keep = $ui.GridImages.SelectedItem.FullName
+    $script:rowsImages = $Rows
     $ui.GridImages.ItemsSource = $script:rowsImages
     # A capture, update or rollback running now shows in its image's Status (a captured image not here yet: a row on top).
     Update-ImageRowJobs
+    if ($keep) { $ui.GridImages.SelectedItem = $Rows | Where-Object FullName -eq $keep | Select-Object -First 1 }
     Start-ImageBuildLookup
 }
 
@@ -33,7 +33,7 @@ function Start-ImageBuildLookup {
         foreach ($b in $builds) {
             $r = @($result.Output | Where-Object { $_.Build -eq $b }) | Select-Object -First 1
             $problem = if ($r) { "$($r.Problem)" } elseif ($result.Error) { "$($result.Error)" } else { 'no answer' }
-            Set-BuildUpdateResult -Build $b -Update $(if ($r) { $r.Update }) -Problem $problem
+            $script:inventoryBuilds[$b] = @{ Update = $r.Update; Problem = $problem }
         }
         Update-Images
     }

@@ -1,10 +1,11 @@
 # Applications and tasks tab of the admin console. Dot-sourced by ImagingConsole.ps1 at script scope, after the shared
 # helpers and loaders, so it uses $ui, $window, $script:root and every function defined there.
 
-function Update-Library {
+function Update-Library { Start-InventoryRefresh -Pages Library }
+
+function Show-LibraryRows([object[]]$Rows) {
     # Applications and tasks in one list (Apps and Tasks tab); the selection stays when the row is still there.
     $keep = $ui.GridLibrary.SelectedItem
-    $rows = @(if (Test-ContentRoot $script:root) { Get-LibraryRows -ContentRoot $script:root })
     $script:rowsLibrary = $rows
     Set-ListFilter -Grid $ui.GridLibrary -Rows $script:rowsLibrary -Box $ui.TxtFilterLibrary
     $shown = @($ui.GridLibrary.ItemsSource | Where-Object { $_ })
@@ -86,5 +87,7 @@ $ui.GridLibrary.Add_SelectionChanged({
 })
 
 # The search box: narrows the grid as you type (the full list stays in $script:rowsLibrary); Esc clears it, as on every tab.
-$ui.TxtFilterLibrary.Add_TextChanged({ Set-ListFilter -Grid $ui.GridLibrary -Rows $script:rowsLibrary -Box $ui.TxtFilterLibrary })
+$ui.TxtFilterLibrary.Add_TextChanged({
+    Request-ListFilter $ui.TxtFilterLibrary $script:rowsLibrary.Count { Set-ListFilter -Grid $ui.GridLibrary -Rows $script:rowsLibrary -Box $ui.TxtFilterLibrary }
+})
 Add-FilterBoxEscape $ui.TxtFilterLibrary
