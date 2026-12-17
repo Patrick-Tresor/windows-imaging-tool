@@ -107,6 +107,10 @@ function Get-BoundMediaMode {
     Get-MediaBuildMode -Target Wim -Options $PSBoundParameters
 }
 Assert-Equal (Get-BoundMediaMode) 'Network' 'network WIM accepts the CLI parameter dictionary'
+# Media tab: a network stick gets -ContentFromShare and no -AnswerFiles (empty there, Start-Process refused the
+# empty argument); an offline stick always gets its content, also with the 2023 boot files ticked.
+$mediaTab = Get-Content -Raw (Join-Path $repo 'src/Console/Tabs/Media.ps1')
+Assert-Equal ($mediaTab -match "if \(\`$fromShare\) \{ \`$buildArgs \+= '-ContentFromShare' \}\s*else \{ \`$buildArgs \+= @\('-ContentSource'") $true 'Media tab: content arguments only for an offline stick'
 Assert-Throws { Get-BoundMediaMode -UsbDiskNumber 0 } '*-Target Usb*' 'network WIM validates actual CLI argument presence'
 
 $transaction = Join-Path ([IO.Path]::GetTempPath()) ('imaging-media-publish-' + [guid]::NewGuid())
