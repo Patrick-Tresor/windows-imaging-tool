@@ -2,11 +2,17 @@
 # account. Dot-sourced into the module, so it shares its scope; its functions are exported there. Runs in WinPE
 # (PowerShell 5.1).
 
+function Get-NetworkStickRoot {
+    # The WinPE-only stick Find-ContentRoot saw (its DEPLOY volume), or nothing when WinPE did not start from one (a
+    # network boot from the console's Computers tab). Someone is at a PC that started from a stick.
+    $script:NetworkStickRoot
+}
+
 function Find-ContentRoot {
     # USB first: any volume labelled DEPLOY that holds an Images folder. Otherwise map the share from settings.
     # Decrypt: turns the share password the console encrypted in the settings into text (Get-ShareCredential).
     param([string]$SettingsPath, [scriptblock]$Decrypt)
-    $networkStick = $null
+    $networkStick = $null; $script:NetworkStickRoot = $null
     foreach ($vol in Get-Volume | Where-Object { $_.DriveLetter -and $_.FileSystemLabel -eq 'DEPLOY' }) {
         $root = "$($vol.DriveLetter):\"
         # .NET, not Test-Path/Join-Path: a volume PowerShell has no drive for makes those fail in WinPE.
@@ -14,6 +20,7 @@ function Find-ContentRoot {
         # A WinPE-only stick (built with "Content from the share"): everything comes from the share below.
         if ([IO.File]::Exists([IO.Path]::Combine($root, 'network-stick.json'))) { $networkStick = $root }
     }
+    $script:NetworkStickRoot = $networkStick
     if ($networkStick) { Write-DeployLog "The USB stick at $networkStick is WinPE only: loading the templates, images, drivers and apps from the network" }
 
     if (-not $SettingsPath -or -not (Test-Path -LiteralPath $SettingsPath)) { throw 'No DEPLOY volume found and no settings file to locate a network share.' }

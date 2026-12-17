@@ -47,7 +47,10 @@ shows a message box.
 `DeployWizard.psm1` is the WinForms wizard the technician sees in WinPE (WinPE-NetFX has no WPF). It holds no
 deploy logic: `Deploy-Image.ps1` passes it a script block that reads a template and one (`Get-DeployPlan`)
 that finds the image, driver pack, applications and suggested name, so a missing image shows before anything is
-erased. Its choices come back as a copy of the answer object. `-NoPrompt` and an `Unattended` countdown skip it.
+erased. Its choices come back as a copy of the answer object. `-NoPrompt` and an `Unattended` countdown skip it. With several templates and no
+other reason to ask, it opens with `-TemplateOnly`: the technician picks the template and the deploy starts with
+everything else from it (no name, disk, applications or Confirm pages). A WinPE-only stick deploys like any stick;
+only a network boot with no request from the console waits in the full wizard.
 
 `DeployProgressWindow.ps1` runs in its own process so it keeps redrawing while DISM runs. It reads
 `X:\Windows\Temp\DeployProgress.json`, which `DeployStatus.psm1` writes on every `Set-DeployStatus`;
