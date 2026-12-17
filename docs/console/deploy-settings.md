@@ -2,7 +2,8 @@
 
 [Back to the README](../../README.md)
 
-Two sections; click a section's title to fold it. **Save** is at the top right of the tab, always visible. Save refuses
+One card, one line per setting; point at the (i) beside a setting's name for what it does. The **RADIUS servers**
+and **Root CA** boxes only show while wired sign-in is ticked. **Save** is at the top right of the tab, always visible. Save refuses
 the example values (`\\deploy-server`, `DOMAIN\...`), a share not written `\\server\share` and an account not
 written `DOMAIN\user` or `user@domain`. After a change WinPE reads (share, account, password, wired sign-in),
 the Media tab says so for a stick built before it; **Update USB** updates it.
@@ -13,9 +14,9 @@ The folder this console works on: a local folder, the USB `DEPLOY` volume or the
 top bar). **Change...** picks another one and applies at once, without **Save** (it is kept in the console's own
 `console.json`); a new folder gets the content folders. **Open** shows it in File Explorer.
 
-## 1. Network share and account
+## Network share and account
 
-One card for the server, the account and the wired network:
+The lines under the content root are the server, the account and the wired network:
 
 - **Content share**: the content root on your server, left empty for USB sticks only. The Computers tab and the
   network boot image need it; with a share, every PC, USB ones too, reports to its `Status` folder for the
