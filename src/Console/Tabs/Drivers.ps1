@@ -7,9 +7,17 @@ function Update-Drivers {
     $script:drivers.Clear()
     if (Test-ContentRoot $script:root) {
         try { [void](Repair-DriverCatalogModels -ContentRoot $script:root) } catch { }
+        # A pack counted before shows its last count at once (not Checking... each time the tab opens); the count
+        # running in the background puts the new one in place.
+        if ($script:driverCountRoot -ne $script:root) { $script:driverCountKnown = @{}; $script:driverCountRoot = $script:root }
+        $script:driverCountShown = @{}
         foreach ($r in Get-DriverCatalogRows -ContentRoot $script:root -DeferCount) {
             $row = New-Object ImagingTool.DriverRow
             foreach ($p in 'Maker', 'Model', 'Sku', 'MachineType', 'ModelPattern', 'Path', 'Status') { $row.$p = $r.$p }
+            if ($row.Status -eq 'Checking...' -and $script:driverCountKnown.ContainsKey("$($row.Path)")) {
+                $row.Status = $script:driverCountKnown["$($row.Path)"]
+                $script:driverCountShown[$row] = $row.Status
+            }
             $script:drivers.Add($row)
         }
         # Models PCs were deployed with (or check in with) that have no pack: "Not in library" rows on top, before the
@@ -27,7 +35,8 @@ function Update-Drivers {
 
 function Start-DriverCounts {
     # Keep the editable rows in place. A completed scan may only fill an unchanged placeholder.
-    $script:driverCounts = Start-ConsoleCall -Context $script:root -TimeoutSeconds 120 -Arguments @($script:consoleDir, $script:root) -Work {
+    # A runspace kept between refreshes (Get-ConsoleRunspace): ConsoleData is imported once, not each time the tab opens.
+    $script:driverCounts = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'driverCounts') -Context $script:root -TimeoutSeconds 120 -Arguments @($script:consoleDir, $script:root) -Work {
         param($dir, $root)
         Import-Module (Join-Path $dir 'ConsoleData.psm1') -DisableNameChecking -ErrorAction Stop
         Get-DriverCatalogRows -ContentRoot $root
@@ -37,8 +46,12 @@ function Start-DriverCounts {
         if ($root -ne $script:root) { return }
         $byPath = @{}
         foreach ($r in $result.Output) { if ($r.Path) { $byPath[$r.Path] = $r.Status } }
+        if (-not $result.Error) { $script:driverCountKnown = $byPath }
         foreach ($row in $script:drivers) {
-            if ($row.Status -ne 'Checking...' -or $row.Busy) { continue }
+            # A row still waiting, or still showing the last count (or the newer pack note put over it).
+            $shown = $script:driverCountShown -and $script:driverCountShown.ContainsKey($row) -and -not $row.DownloadJob -and
+                ($row.Status -eq $script:driverCountShown[$row] -or "$($row.Status)" -like 'Newer pack*')
+            if (($row.Status -ne 'Checking...' -and -not $shown) -or $row.Busy -or ($shown -and $result.Error)) { continue }
             $row.Status = if ($row.Path -and $byPath[$row.Path]) { $byPath[$row.Path] } else { 'Check failed' }
             if ($result.Error) { $row.StatusTip = $result.Error }
         }
@@ -131,7 +144,7 @@ function Start-DriverUpdateCheck([object[]]$Rows) {
     }
     if ($script:driverUpdateCheck) { return }
     $argsForCheck = @((Join-Path $script:consoleDir 'DriverPacks.psm1'), (Join-Path $script:consoleDir 'DriverReport.psm1'), $script:root, $Rows)
-    $script:driverUpdateCheck = Start-ConsoleCall -Context $script:root -TimeoutSeconds 180 -Arguments $argsForCheck -Work {
+    $script:driverUpdateCheck = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'driverUpdates') -Context $script:root -TimeoutSeconds 180 -Arguments $argsForCheck -Work {
         param($Module, $Report, $Root, $rows)
         Import-Module $Module -DisableNameChecking -ErrorAction Stop
         Import-Module $Report -DisableNameChecking -ErrorAction Stop

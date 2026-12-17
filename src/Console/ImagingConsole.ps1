@@ -223,7 +223,7 @@ if ($script:selfTest) {
         }
     })
     $window.Add_Loaded({
-        Write-SelfTestLine ('STARTUP: window shown after {0} ms (first load of every page {1} ms; {2})' -f [int]$script:startClock.Elapsed.TotalMilliseconds, $script:firstLoadMs, ($script:startSteps -join ', '))
+        Write-SelfTestLine ('STARTUP: window shown after {0} ms (first load of every page {1} ms: {2}; {3})' -f [int]$script:startClock.Elapsed.TotalMilliseconds, $script:firstLoadMs, ($script:loadSteps -join ', '), ($script:startSteps -join ', '))
         $script:selfTestTimer.Start()
     })
 }

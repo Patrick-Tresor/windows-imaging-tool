@@ -111,6 +111,11 @@ function Get-ConfiguredShare {
 
 function Update-All {
     $ui.TxtRoot.Text = $script:root
-    Update-Answers; Update-Images; Update-Library; Update-Drivers; Update-Settings; Update-Computers; Update-Dashboard
-    Update-Home
+    # The startup check notes how long each page's load took (STARTUP line).
+    $script:loadSteps = @()
+    foreach ($step in 'Update-Answers', 'Update-Images', 'Update-Library', 'Update-Drivers', 'Update-Settings', 'Update-Computers', 'Update-Dashboard', 'Update-Home') {
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        & $step
+        $script:loadSteps += "$($step -replace '^Update-', '') $([int]$clock.Elapsed.TotalMilliseconds)"
+    }
 }

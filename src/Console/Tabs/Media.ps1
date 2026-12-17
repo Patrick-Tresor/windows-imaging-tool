@@ -10,7 +10,9 @@ function Update-MediaPacks {
     if (-not (Test-ContentRoot $script:root)) { Show-MediaPacks @() @(); return }
     $status = try { Get-DashboardFolder } catch { $null }
     if (-not @($ui.LstMediaPacks.Items).Count) { $ui.TxtMediaPacks.Text = 'Reading the driver packs...' }
-    $script:mediaPackCall = Start-ConsoleCall -Context $script:root -TimeoutSeconds 300 -Arguments @($srcDir, $script:consoleDir, $script:root, $status) -Work {
+    # A runspace kept between refreshes (Get-ConsoleRunspace): its modules are imported once, not each time the
+    # Driver Library opens.
+    $script:mediaPackCall = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'mediaPacks') -Context $script:root -TimeoutSeconds 300 -Arguments @($srcDir, $script:consoleDir, $script:root, $status) -Work {
         param($srcDir, $consoleDir, $root, $status)
         Import-Module ([IO.Path]::Combine($srcDir, 'MediaContent.psm1')) -DisableNameChecking -ErrorAction Stop
         Import-Module ([IO.Path]::Combine($consoleDir, 'DriverReport.psm1')) -DisableNameChecking -ErrorAction Stop
