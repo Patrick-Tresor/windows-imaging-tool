@@ -157,6 +157,10 @@ try {
         Assert-Equal ((& $data $review $rules '') -like '*Could not verify*') $true 'unknown machine domain is not a pass'
         $rules.FolderSecurity = Get-TestDescriptor "(A;;FA;;;$dc)"
         Assert-Equal ((& $data $review $rules $dc) -like '*Status folder*') $true 'folder-only access misses inheritance'
+        foreach ($flags in 'OICIIO', 'OICINP') {
+            $rules.FolderSecurity = Get-TestDescriptor "(A;$flags;FA;;;$dc)"
+            Assert-Equal ((& $data $review $rules $dc) -like '*Status folder*') $true "partial inheritance ($flags) needs review"
+        }
         $rules.FolderSecurity = Get-TestDescriptor '(A;OICI;FA;;;WD)'
         $rules.ShareSecurity = Get-TestDescriptor "(D;;FW;;;$dc)(A;;FA;;;WD)"
         Assert-Equal ((& $data $review $rules $dc) -like '*Change on the share*') $true 'deny entries require a review even with a broad allow'

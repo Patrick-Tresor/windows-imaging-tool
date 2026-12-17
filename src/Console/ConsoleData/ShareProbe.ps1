@@ -118,11 +118,13 @@ function Get-StatusAccessRule {
         # Denies can also apply through group memberships we cannot inspect.
         if ($ace.AceType -ne 'AccessAllowed') { return 'Review' }
         if ($ace.SecurityIdentifier.Value -notin @($ComputersSid, 'S-1-1-0', 'S-1-5-11')) { continue }
-        if ($ace.AceFlags -band [Security.AccessControl.AceFlags]::InheritOnly) { continue }
+        # AceFlags is byte-backed. Windows PowerShell 5.1 needs integer operands for -band.
+        $flags = [int]$ace.AceFlags
+        if ($flags -band [int][Security.AccessControl.AceFlags]::InheritOnly) { continue }
         if ($Folder) {
-            $inherit = [Security.AccessControl.AceFlags]'ContainerInherit, ObjectInherit'
-            if (($ace.AceFlags -band $inherit) -ne $inherit -or
-                ($ace.AceFlags -band [Security.AccessControl.AceFlags]::NoPropagateInherit)) { continue }
+            $inherit = [int][Security.AccessControl.AceFlags]'ContainerInherit, ObjectInherit'
+            if (($flags -band $inherit) -ne $inherit -or
+                ($flags -band [int][Security.AccessControl.AceFlags]::NoPropagateInherit)) { continue }
         }
         $rights = $rights -bor $ace.AccessMask
     }
