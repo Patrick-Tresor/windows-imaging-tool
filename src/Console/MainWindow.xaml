@@ -634,7 +634,6 @@
               </DockPanel>
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="10"/><RowDefinition/></Grid.RowDefinitions>
                 <Label Grid.Row="0" Content="WinPE password" VerticalAlignment="Top" Target="{Binding ElementName=PwdWinPE}"/>
                 <StackPanel Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2">
                   <StackPanel Orientation="Horizontal">
@@ -647,13 +646,6 @@
                   <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"
                              Text="At least 8 characters. The other passwords go inside the boot image, encrypted with it."
                              ToolTip="Required, at least 8 characters. WinPE asks for this one password when it starts, and nothing else: the join, local Administrator and other passwords go inside the boot image, encrypted with it. Remembered for your Windows account on this PC after a build."/>
-                </StackPanel>
-                <Label Grid.Row="2" Content="Secure Boot" VerticalAlignment="Top" Target="{Binding ElementName=ChkBoot2023}"/>
-                <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2">
-                  <CheckBox x:Name="ChkBoot2023" Content="Boot files signed with Microsoft's 2023 certificate"
-                            ToolTip="Microsoft's 2011 boot certificate expired in October 2026. PCs whose firmware blocks it start only a stick with the 2023-signed boot files; PCs whose firmware does not have the 2023 certificate yet start only the 2011 ones. Leave it off unless a PC refuses to start the stick (Secure Boot violation). Needs the current ADK WinPE add-on."/>
-                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"
-                             Text="Only for PCs that refuse the stick with a Secure Boot error."/>
                 </StackPanel>
               </Grid>
             </DockPanel>
