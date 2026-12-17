@@ -178,6 +178,14 @@ Assert-Equal (Format-WinPEDriverReport $report) 'No extra WinPE drivers in this 
 Assert-Equal ((Get-DeployWizardStepIndexes) -join ',') '0,2,4,5,6' 'WinPE: default route hides passwords and app customization'
 Assert-Equal ((Get-DeployWizardStepIndexes -NeedsPasswords) -join ',') '0,1,2,4,5,6' 'WinPE: passwords are shown when needed'
 Assert-Equal ((Get-DeployWizardStepIndexes -CustomizeApps) -join ',') '0,2,3,4,5,6' 'WinPE: app choices only appear after Customize'
+Assert-Equal ((Get-DeployWizardStepIndexes -TemplateOnly) -join ',') '0,5,6' 'WinPE: picking a template is the only question'
+# Several templates: the operator picks one and the deploy starts, no name, disk, applications or Confirm pages (Patrick, 2026-12-17).
+# A WinPE-only stick deploys like any stick; only a network boot with no request from the console waits in the wizard.
+$deployOnly = Get-DeployImageCode
+Assert-Equal ($deployOnly -match 'Show-DeployWizard [^\r\n]*-TemplateOnly') $true 'several templates: Deploy-Image asks only for the template'
+Assert-Equal ($deployOnly -match '\$confirmed = if \(\$pickedTemplate\) \{ \$true \}') $true 'a template picked by hand starts without a countdown'
+Assert-Equal ($deployOnly -match '-not \$NoPrompt -and -not \(Get-NetworkStickRoot\)') $true 'a WinPE-only stick does not force the wizard'
+Assert-Equal ($deployOnly -match '-not \$networkBoot -and -not \$needsPasswords') $false 'a network deploy no longer always opens the wizard'
 # Sidebar text fits its labels even when the font renders wider than Segoe UI (WinPE cut off "Deploy Win").
 if ($env:OS -eq 'Windows_NT') {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing

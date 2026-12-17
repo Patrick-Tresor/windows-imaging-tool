@@ -10,8 +10,10 @@ function Get-DeploySteps { $script:DeploySteps }
 
 function Get-DeployWizardStepIndexes {
     # The fixed indexes also name the panels; optional steps are removed from the display and navigation.
-    param([switch]$NeedsPasswords, [switch]$CustomizeApps)
+    # TemplateOnly: the template is the only question, the rest comes from it.
+    param([switch]$NeedsPasswords, [switch]$CustomizeApps, [switch]$TemplateOnly)
     0
+    if ($TemplateOnly) { 5; 6; return }
     if ($NeedsPasswords) { 1 }
     2
     if ($CustomizeApps) { 3 }
@@ -567,6 +569,7 @@ function Show-DeployWizard {
     .OUTPUTS
         Answer (with DiskNumber, OrganizationalUnit and Applications set to the choices), Plan, ComputerName.
         Or, from Troubleshooting > Maintenance: Erase = $true and Disks (every internal disk, to wipe instead of deploying).
+        With -TemplateOnly: TemplateName, as soon as a template is picked (the deploy takes everything else from it).
     #>
     param(
         [Parameter(Mandatory)]$Hardware,
@@ -578,14 +581,15 @@ function Show-DeployWizard {
         [scriptblock]$MissingSecrets = { @() },             # { param($Answer) } -> Key, Label of each password to type now
         [scriptblock]$SaveSecrets = { },                    # { param($Values, $Secrets) } keeps the typed passwords (Key -> text)
         [object[]]$Disks = (Get-TargetDisks),
-        [string]$Notice                                     # one line shown on the first page, such as why there was no countdown
+        [string]$Notice,                                    # one line shown on the first page, such as why there was no countdown
+        [switch]$TemplateOnly                               # only the template page, its Next button starts the deploy
     )
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     [Windows.Forms.Application]::EnableVisualStyles()
 
     # Event handlers run outside this function's scope, so everything they share lives here.
     $script:wiz = @{
-        Page = 0; Answer = $null; Plan = $null; Disks = $Disks; Result = $null
+        Page = 0; Answer = $null; Plan = $null; Disks = $Disks; Result = $null; TemplateOnly = [bool]$TemplateOnly
         ReadAnswer = $ReadAnswer; PreparePlan = $PreparePlan; ComputerName = $ComputerName
         MissingSecrets = $MissingSecrets; SaveSecrets = $SaveSecrets; Secrets = @(); SecretRows = @()
     }
@@ -708,7 +712,7 @@ function Show-DeployWizard {
     Set-ModernLook -Root $form -Primary $next
     $w.UpdateSteps = {
         $w = $script:wiz
-        $visible = @(if ($w.Page -ne 5) { Get-DeployWizardStepIndexes -NeedsPasswords:([bool]$w.SecretRows.Count) -CustomizeApps:$w.CustomizeApps.Checked })
+        $visible = @(if ($w.Page -ne 5) { Get-DeployWizardStepIndexes -NeedsPasswords:([bool]$w.SecretRows.Count) -CustomizeApps:$w.CustomizeApps.Checked -TemplateOnly:$w.TemplateOnly })
         Set-DeploySidebarStep -Labels $w.Sidebar -Current $w.Page -VisibleIndexes $visible
         # "Step 2 of 5" in the header: the same steps the side list shows (Install Windows and Finish included), so
         # the two never disagree.
@@ -722,7 +726,7 @@ function Show-DeployWizard {
         $w.Title.Text = @('Choose a template', 'Type the passwords', $(if ($w.OneDisk) { 'Name this computer' } else { 'Name this computer and pick the disk' }), 'Choose applications', 'Ready to deploy', 'Erase this PC')[$w.Page]
         & $w.UpdateSteps
         $w.Back.Enabled = $w.Page -gt 0
-        $w.Next.Text = if ($w.Page -eq 4) { 'Deploy' } elseif ($w.Page -eq 5) { 'Erase' } else { 'Next' }
+        $w.Next.Text = if ($w.Page -eq 4 -or ($w.Page -eq 0 -and $w.TemplateOnly)) { 'Deploy' } elseif ($w.Page -eq 5) { 'Erase' } else { 'Next' }
         $w.Next.Enabled = if ($w.Page -eq 4) { $w.Confirm.Checked } elseif ($w.Page -eq 5) { $w.EraseConfirm.Checked } else { $true }
         $w.Maintenance.Visible = $w.Page -eq 0
         $w.Error.Text = ''
@@ -829,6 +833,11 @@ function Show-DeployWizard {
             switch ($w.Page) {
                 0 {
                     if (-not $w.Answer) { throw 'Pick a template that has no problems.' }
+                    if ($w.TemplateOnly) {
+                        $w.Result = [pscustomobject]@{ TemplateName = "$($w.List.SelectedItem)" }
+                        $w.Form.DialogResult = 'OK'
+                        return
+                    }
                     # Passwords that are not on the media: asked for on the next page, all at once.
                     $w.Secrets = @(& $w.MissingSecrets $w.Answer)
                     Set-SecretRows -Wiz $w -Secrets $w.Secrets
