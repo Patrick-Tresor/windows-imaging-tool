@@ -71,11 +71,22 @@ try {
     $old = (Get-Date).AddHours(-2).ToString('o')
     @{ id = 'STALE1'; serial = 'STALE1'; state = 'Running'; percent = 30; started = $old; updated = $old } | ConvertTo-Json |
         Set-Content (Join-Path $folder 'STALE1.json')
+    (Get-Item (Join-Path $folder 'STALE1.json')).LastWriteTime = (Get-Date).AddHours(-2)
     @{ id = 'BAD1'; serial = 'BAD1'; state = 'Failed'; message = 'Image not found'; started = $old; updated = $old; finished = $old } | ConvertTo-Json |
         Set-Content (Join-Path $folder 'BAD1.json')
     Set-Content (Join-Path $folder 'broken.json') '{ not json'
     $rows = @(Get-DeploymentStatus -Folder $folder -StaleMinutes 45)
     Assert-Equal (($rows | Where-Object Id -eq 'STALE1').State) 'Stalled' 'a Running PC with no update for StaleMinutes is Stalled'
+    # A PC whose clock is two years behind keeps writing its file: Running, with times moved to the file's.
+    $clockFolder = New-Item -ItemType Directory -Path (Join-Path $root 'WrongClock')
+    $pcNow = (Get-Date).AddYears(-2)
+    @{ id = 'CLOCK1'; serial = 'CLOCK1'; state = 'Running'; percent = 14; started = $pcNow.AddMinutes(-6).ToString('o'); updated = $pcNow.ToString('o') } |
+        ConvertTo-Json | Set-Content (Join-Path $clockFolder.FullName 'CLOCK1.json')
+    $clockRow = @(Get-DeploymentStatus -Folder $clockFolder.FullName -StaleMinutes 45)[0]
+    Assert-Equal $clockRow.State 'Running' 'a PC with its clock behind is not Stalled while it still writes its status'
+    Assert-Equal ([Math]::Round(((Get-Date) - $clockRow.Started).TotalMinutes)) 6 'its start time is moved by the same gap'
+    (Get-Item (Join-Path $clockFolder.FullName 'CLOCK1.json')).LastWriteTime = (Get-Date).AddHours(-1)
+    Assert-Equal (@(Get-DeploymentStatus -Folder $clockFolder.FullName -StaleMinutes 45)[0]).State 'Stalled' 'it is Stalled once it stops writing'
     Assert-Equal $rows.Count 3 'unreadable status files are skipped'
     $sum = Get-DeploymentSummary -Rows $rows
     Assert-Equal "$($sum.Total)|$($sum.Running)|$($sum.Warning)|$($sum.Failed)" '3|0|1|2' 'summary counts failed and stalled together'
