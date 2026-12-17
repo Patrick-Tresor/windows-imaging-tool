@@ -628,33 +628,6 @@
               </Grid>
             </DockPanel>
           </Border>
-          <Border Style="{StaticResource Card}" Padding="18,14" Margin="0,0,0,12">
-            <DockPanel>
-              <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-                <Border Width="24" Height="24" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,10,0">
-                  <TextBlock Text="3" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-                <TextBlock Text="Protect it and build" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                <TextBlock Text="WinPE asks for this password when it starts." Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="10,1,0,0" TextTrimming="CharacterEllipsis"/>
-              </DockPanel>
-              <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <Label Grid.Row="0" Content="WinPE password" VerticalAlignment="Top" Target="{Binding ElementName=PwdWinPE}"/>
-                <StackPanel Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2">
-                  <StackPanel Orientation="Horizontal">
-                    <PasswordBox x:Name="PwdWinPE" Width="200"/>
-                    <StackPanel x:Name="PnlWinPEAgain" Orientation="Horizontal">
-                      <TextBlock Text="Again" VerticalAlignment="Center" Margin="12,0,8,0"/>
-                      <PasswordBox x:Name="PwdWinPE2" Width="200" AutomationProperties.Name="Confirm WinPE password"/>
-                    </StackPanel>
-                  </StackPanel>
-                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"
-                             Text="At least 8 characters. The other passwords go inside the boot image, encrypted with it."
-                             ToolTip="Required, at least 8 characters. WinPE asks for this one password when it starts, and nothing else: the join, local Administrator and other passwords go inside the boot image, encrypted with it. Remembered for your Windows account on this PC after a build."/>
-                </StackPanel>
-              </Grid>
-            </DockPanel>
-          </Border>
         </StackPanel>
         </ScrollViewer>
         </DockPanel>

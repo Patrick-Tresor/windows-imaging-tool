@@ -446,13 +446,18 @@ try {
     # The content root that holds config\secrets: its answer file key decrypts the passwords in the answer files.
     $secretRoot = if ($ContentSource) { $ContentSource } else { Split-Path (Split-Path $SettingsPath -Parent) -Parent }
     $answerKey = Get-AnswerKey -ContentRoot $secretRoot
+    # The share's own key too, when its templates were saved by a console that used the share as its content root:
+    # WinPE then opens them without asking (a WinPE-only stick or a network boot deploys the share's templates).
+    $shareKey = Get-ShareAnswerKey -SharePath "$($stagedSettings.share.path)"
+    if ($shareKey -eq $answerKey) { $shareKey = '' }
     # Templates whose passwords this key can't decrypt (not saved, or saved with another console's key): WinPE asks
     # for them, so an Unattended template opens the wizard instead of counting down. A WinPE-only stick deploys the
     # share's templates; the console's Media tab refuses to build in both cases, this covers command-line builds.
     $templateRoot = if ($ContentFromShare) { "$($stagedSettings.share.path)" } else { $secretRoot }
     try {
         $templateNames = if ($ContentFromShare) { @() } else { @($AnswerFiles) }
-        foreach ($p in @(Get-TemplatePasswordProblems -ContentRoot $secretRoot -Folder (Get-TemplateFolder -Root $templateRoot) -Names $templateNames)) {
+        $keyShare = if ($ContentFromShare) { "$($stagedSettings.share.path)" } else { '' }
+        foreach ($p in @(Get-TemplatePasswordProblems -ContentRoot $secretRoot -Folder (Get-TemplateFolder -Root $templateRoot) -Names $templateNames -SharePath $keyShare)) {
             Write-Warning "$p Then update the stick."
         }
     } catch { Write-Warning "Could not check the template passwords in $templateRoot`: $($_.Exception.Message)" }
@@ -463,11 +468,13 @@ try {
         [IO.File]::WriteAllText("$deployDir\config\agent-public-key.xml", $agentKey, [Text.Encoding]::ASCII)
         Write-Host "Agent key $(Get-AgentKeyId $agentKey) is in boot.wim: the PCs it deploys take reimage jobs from this console." -ForegroundColor Green
     } catch { Write-Warning "No agent key in boot.wim, so the PCs it deploys take no jobs from the console: $($_.Exception.Message)" }
-    if ($winPEPassword) {
+    $locked = [bool]$winPEPassword
+    if ($locked) {
         # The answer file key, encrypted with the WinPE password, inside boot.wim. WinPE asks for it at start; the key
         # then decrypts the passwords in the answer files and the share password in the settings.
         $secrets = @{}
         if ($answerKey) { $secrets['config\secrets\answer-key.txt'] = $answerKey }
+        if ($shareKey) { $secrets['config\secrets\answer-key-share.txt'] = $shareKey }
         New-SecretVault -Password $winPEPassword -Secrets $secrets | ConvertTo-Json | Set-Content -LiteralPath "$deployDir\config\vault.json" -Encoding ascii
         Write-Host "WinPE password set: WinPE asks for it at start. $(if ($answerKey) { 'The template key is' } else { 'Nothing is' }) inside boot.wim, encrypted with it." -ForegroundColor Green
         $winPEPassword = $null
@@ -481,13 +488,15 @@ try {
         # the whole stick can take the key out of boot.wim.
         [IO.File]::WriteAllText("$deployDir\config\answer-key.txt", $answerKey, [Text.Encoding]::ASCII)
         Write-Host "Template key $(Get-AnswerKeyId $answerKey) is in boot.wim: the passwords encrypted in the templates are used without typing." -ForegroundColor Green
-        if ($Target -eq 'Usb' -and $ContentSource) {
-            Write-Warning 'No WinPE password: anyone with the stick can boot it, and could take the template key out of boot.wim to decrypt the passwords. Set a WinPE password to lock it.'
-        }
-    } elseif ($Target -eq 'Usb' -and $ContentSource) {
+    }
+    if ($shareKey -and -not $locked) {
+        [IO.File]::WriteAllText("$deployDir\config\answer-key-share.txt", $shareKey, [Text.Encoding]::ASCII)
+        Write-Host "The share's template key $(Get-AnswerKeyId $shareKey) is in boot.wim too: the share's templates saved with it open without typing." -ForegroundColor Green
+    }
+    if (-not $answerKey -and -not $locked -and $Target -eq 'Usb' -and $ContentSource) {
         Write-Warning 'No template key in config\secrets: no template has an encrypted password, so the deploy wizard asks for the passwords on its Passwords page.'
     }
-    $answerKey = $null
+    $answerKey = $null; $shareKey = $null
     # What WinPE drivers went in, so Deploy-Image can log it: "no internal disk" is then easy to explain.
     Save-JsonFile -Path "$deployDir\config\winpe-drivers.json" -Depth 4 -InputObject ([ordered]@{
         built = (Get-Date).ToString('yyyy-MM-dd HH:mm'); sources = @($peReport); vmd = $vmdAdded; problem = $peProblem })

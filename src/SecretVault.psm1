@@ -238,6 +238,18 @@ function Get-AnswerKey {
     $key
 }
 
+function Get-ShareAnswerKey {
+    # The share's own template key (<share>\config\secrets\answer-key.txt), when the share is a content root another
+    # console saved its templates on. Read only, nothing changed there; '' when there is none or it can't be read.
+    param([string]$SharePath)
+    if (-not "$SharePath".Trim()) { return '' }
+    try {
+        $p = [IO.Path]::Combine("$SharePath".Trim(), 'config', 'secrets', 'answer-key.txt')
+        if ([IO.File]::Exists($p)) { $k = ([IO.File]::ReadAllText($p)).Trim(); try { $null = Get-AnswerKeyId $k; return $k } catch { } }
+    } catch { }
+    ''
+}
+
 function Find-AnswerKey {
     <#
     .SYNOPSIS
@@ -245,17 +257,36 @@ function Find-AnswerKey {
         or from the content root (network share). .NET calls only: in WinPE, volumes found through DriveInfo have no
         PowerShell drive, so Join-Path and Test-Path fail on them.
     #>
-    param([hashtable]$Vault = @{}, [string]$ScriptRoot, [string]$ContentRoot)
+    # -All: every key found, first one first, each once (boot.wim also carries the share's own key, answer-key-share.txt,
+    # for a WinPE-only stick whose share templates were saved with it). Pick one per password with Select-AnswerKey.
+    param([hashtable]$Vault = @{}, [string]$ScriptRoot, [string]$ContentRoot, [switch]$All)
+    $found = New-Object Collections.Generic.List[string]
     $vk = ConvertTo-SecretKey $script:AnswerKeyFile
-    if ($Vault -and $Vault.ContainsKey($vk) -and $Vault[$vk]) { return "$($Vault[$vk])".Trim() }
+    if ($Vault -and $Vault.ContainsKey($vk) -and $Vault[$vk]) { $found.Add("$($Vault[$vk])".Trim()) }
+    $sk = ConvertTo-SecretKey 'config\secrets\answer-key-share.txt'
+    if ($All -and $Vault -and $Vault.ContainsKey($sk) -and $Vault[$sk]) { $found.Add("$($Vault[$sk])".Trim()) }
     $paths = @()
-    if ($ScriptRoot) { $paths += [IO.Path]::Combine($ScriptRoot, 'config', 'answer-key.txt') }
+    if ($ScriptRoot) { $paths += [IO.Path]::Combine($ScriptRoot, 'config', 'answer-key.txt'), [IO.Path]::Combine($ScriptRoot, 'config', 'answer-key-share.txt') }
     if ($ContentRoot) { $paths += [IO.Path]::Combine($ContentRoot, 'config', 'secrets', 'answer-key.txt') }
     foreach ($p in $paths) {
-        try { if ([IO.File]::Exists($p)) { return ([IO.File]::ReadAllText($p)).Trim() } } catch { }
+        if ($found.Count -and -not $All) { break }
+        try { if ([IO.File]::Exists($p)) { $k = ([IO.File]::ReadAllText($p)).Trim(); if ($k -and -not $found.Contains($k)) { $found.Add($k) } } } catch { }
     }
+    if ($All) { return $found.ToArray() }
+    if ($found.Count) { $found[0] }
+}
+
+function Select-AnswerKey {
+    # The key, of several, that an encrypted password (aes256:<key id>:...) was saved with; the first when none matches
+    # (Unprotect-AnswerPassword then says which key it needs).
+    param([string]$Value, [string[]]$Keys)
+    $keys = @($Keys | Where-Object { $_ })
+    if (-not $keys) { return }
+    $id = ("$Value" -split ':')[1]
+    foreach ($k in $keys) { if ((Get-AnswerKeyId $k) -eq $id) { return $k } }
+    $keys[0]
 }
 
 Export-ModuleMember -Function ConvertTo-SecretKey, New-SecretVault, Unlock-SecretVault, Get-AnswerSecrets,
     New-AnswerKey, Get-AnswerKeyId, Test-AnswerPasswordText, Protect-AnswerPassword,
-    Unprotect-AnswerPassword, Get-AnswerKey, Find-AnswerKey, Get-AnswerKeyMismatch
+    Unprotect-AnswerPassword, Get-AnswerKey, Find-AnswerKey, Select-AnswerKey, Get-ShareAnswerKey, Get-AnswerKeyMismatch

@@ -513,15 +513,6 @@ try {
 } finally { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
 
 # Faster builds: the folders the console adds to Defender's exclusions itself; the Media tab lists them only on failure.
-# The WinPE password is remembered for this account (DPAPI on Windows) and reads back; a bad file gives ''.
-$pwPath = [IO.Path]::Combine([IO.Path]::GetTempPath(), "winpe-pw-$([guid]::NewGuid().ToString('N'))", 'winpe-password.dat')
-Assert-Equal (Read-WinPEPassword -Path $pwPath) '' 'WinPE password: none remembered yet'
-Save-WinPEPassword -Password 'Str0ng pass!' -Path $pwPath
-Assert-Equal (Read-WinPEPassword -Path $pwPath) 'Str0ng pass!' 'WinPE password: remembered and read back'
-Assert-Equal ([IO.File]::ReadAllText($pwPath) -match 'Str0ng') $false 'WinPE password: not saved as plain text'
-[IO.File]::WriteAllText($pwPath, 'not-a-secure-string')
-Assert-Equal (Read-WinPEPassword -Path $pwPath) '' 'WinPE password: an unreadable file is ignored'
-Remove-Item ([IO.Path]::GetDirectoryName($pwPath)) -Recurse -Force
 
 # Deploy Settings: message when a deploy ends.
 

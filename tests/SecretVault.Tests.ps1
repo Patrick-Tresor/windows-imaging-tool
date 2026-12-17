@@ -168,6 +168,18 @@ try {
     Assert-Equal (Find-AnswerKey -ScriptRoot $pe -ContentRoot $root) $key 'find key: boot.wim copy first'
     Assert-Equal (Find-AnswerKey -Vault @{ 'config\secrets\answer-key.txt' = $other } -ScriptRoot $pe -ContentRoot $root) $other 'find key: the WinPE password vault first'
     Assert-Equal ($null -eq (Find-AnswerKey -ScriptRoot (Join-Path $root 'nowhere') -ContentRoot 'Q:\')) $true 'find key: nothing, no error, for a missing drive'
+    # A WinPE-only stick also carries the share's own key (templates another console saved on the share).
+    [IO.File]::WriteAllText((Join-Path $pe 'config/answer-key-share.txt'), $other)
+    $all = @(Find-AnswerKey -All -ScriptRoot $pe -ContentRoot $root)
+    Assert-Equal ($all -join '|') "$key|$other|$k1" 'find key -All: boot.wim key, share key, content root key, each once'
+    Assert-Equal (Find-AnswerKey -ScriptRoot $pe -ContentRoot $root) $key 'find key without -All: still the first one'
+    Assert-Equal ((@(Find-AnswerKey -All -Vault @{ 'config\secrets\answer-key.txt' = $k1; 'config\secrets\answer-key-share.txt' = $other } -ScriptRoot (Join-Path $root 'nowhere'))) -join '|') "$k1|$other" 'find key -All: both keys from the vault'
+    $enc = Protect-AnswerPassword -Password 'Sh4re' -Key $other
+    Assert-Equal (Select-AnswerKey -Value $enc -Keys @($key, $other)) $other 'select key: the one the password was saved with'
+    Assert-Equal (Unprotect-AnswerPassword -Value $enc -Key (Select-AnswerKey -Value $enc -Keys @($key, $other))) 'Sh4re' 'select key: decrypts with the share key'
+    Assert-Equal (Select-AnswerKey -Value 'aes256:00000000:x' -Keys @($key, $other)) $key 'select key: first one when none matches'
+    Assert-Equal (Get-ShareAnswerKey -SharePath $root) $k1 'share key: read from <share>\config\secrets'
+    Assert-Equal (Get-ShareAnswerKey -SharePath (Join-Path $root 'nowhere')) '' 'share key: none there, no error'
 
     # The answer file's encrypted password is what the deploy wizard gets.
     $af = Join-Path $root 'Templates/Default.xml'

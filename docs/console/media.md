@@ -21,9 +21,7 @@ and command line both check the disk identity and partition layout. An existing 
 stick needs exactly two data partitions, **WINPE** (FAT32) and **DEPLOY** (NTFS).
 If a stick has both labels plus another data partition, the tool refuses it.
 An empty fixed USB disk may also be selected. Check the **Driver packs** you need (the packs for the
-models you have, from the Dashboard and the agents' check-ins, start checked), type the
-**WinPE password** (twice the first time; the console remembers it for your Windows
-account on this PC, encrypted). The title band says in a few words what happens to the selected disk (**Disk 2 will be erased**, or **will be updated**; point at it for the stick's name) and holds **Update USB** or **Erase and build...** at its right. The ADK line shows only when the ADK or its WinPE add-on is missing or needs a look.
+models you have, from the Dashboard and the agents' check-ins, start checked). WinPE starts without asking for a password. The title band says in a few words what happens to the selected disk (**Disk 2 will be erased**, or **will be updated**; point at it for the stick's name) and holds **Update USB** or **Erase and build...** at its right. The ADK line shows only when the ADK or its WinPE add-on is missing or needs a look.
 Choose **Offline USB** to copy images, drivers, and apps. **Network USB** contains WinPE and loads deployment content from the share. At deploy
 WinPE maps the share from Deploy Settings and shows every template there, like the network boot
 image, so the PC needs a network cable. To build sticks on another PC from your server, run the console

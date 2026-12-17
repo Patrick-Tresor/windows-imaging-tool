@@ -123,15 +123,17 @@ running it (nothing inherited from the share's folder) the first time it reads o
 makes a key there.
 
 How far that protects them, honestly: the templates on the stick, or a copy
-mailed or left on a share, give nothing away without the key. Every USB stick
-the console builds needs a **WinPE password** (Media tab, 8 characters or
-more; the console remembers it for your Windows account on this PC, encrypted
-with DPAPI in `%LOCALAPPDATA%\ImagingConsole\winpe-password.dat`): the key goes
-inside the boot image encrypted with it (AES-256, key from PBKDF2-SHA256); WinPE
-asks for that one password before it does anything and shuts down after 5 wrong
-tries or **Shut down**. (The network boot image has no WinPE password, since
-nobody is at the PC to type it; its key sits in `Boot\boot.wim` on the share, so
-keep that folder readable only by the share account.)
+mailed or left on a share, give nothing away without the key. The key goes
+inside the boot image as it is, so a stick starts and deploys without anyone
+typing a password; someone with the whole stick could take the key out of
+`boot.wim`, so keep sticks safe. When the share in Deploy Settings has its own
+key (`<share>\config\secrets\answer-key.txt`, templates saved by a console that
+used the share as its content root), the build puts that key in too, so the
+share's templates open on a WinPE-only stick. (`New-DeploymentMedia.ps1
+-WinPEPasswordFile` from the command line still locks the keys with a WinPE
+password that WinPE asks for at start.) The network boot image's key sits in
+`Boot\boot.wim` on the share, so keep that folder readable only by the share
+account.
 
 If a password can't be found or decrypted (a template copied from another
 content root with another key), the deploy wizard shows a **Passwords** page
@@ -144,8 +146,8 @@ password. That page is the only place a password is typed. Nothing under
 The Templates tab marks such a template **Problem** ("saved with another
 console's key"). The Media tab refuses to build or update a stick, before
 anything is erased, while a template the stick will deploy has a password that is
-not saved or was saved with another key (for a WinPE-only stick: the templates
-on the share). Open the answer
+not saved or was saved with a key the stick doesn't carry (for a WinPE-only
+stick: the templates on the share). Open the answer
 file, type those passwords again and **Save**: they are then encrypted with this
 content root's key, and the stick reads them again.
 
