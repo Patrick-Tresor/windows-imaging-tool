@@ -192,7 +192,6 @@ $script:dashboardLive = @(); $script:dashboardHistory = @()
 Update-TemplateFolder   # AnswerFiles -> Templates, once
 Update-All
 
-Invoke-Safely { Initialize-WinPEPassword }
 if ($script:selfTest) {
     # Off screen, every tab once (each tab's refresh and first-visit work runs), then closed after the timers ticked.
     $window.WindowStartupLocation = 'Manual'; $window.Left = -20000; $window.Top = -20000; $window.ShowActivated = $false

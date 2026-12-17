@@ -211,6 +211,10 @@ try {
     $p = @(Get-TemplatePasswordProblems -ContentRoot $root -Folder $tpl)
     Assert-Equal $p.Count 1 'one password saved with this key, one with another'
     Assert-Equal ($p[0] -like "Template Lab: the Join account password*saved with another key ($(Get-AnswerKeyId $other)*") $true 'another key: named'
+    # The share's own key goes into boot.wim too: its templates saved with it are fine.
+    $share = Join-Path $root 'sharekey'; New-Item -ItemType Directory -Path (Join-Path $share 'config/secrets') -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $share 'config/secrets/answer-key.txt'), $other)
+    Assert-Equal @(Get-TemplatePasswordProblems -ContentRoot $root -Folder $tpl -SharePath $share).Count 0 'saved with the share key: the stick carries it, no problem'
     $a | Add-Member -NotePropertyName JoinPasswordEncrypted -NotePropertyValue (Protect-AnswerPassword -Password 'Join' -Key $key) -Force
     Export-AnswerFile -Answer $a -Path (Join-Path $tpl 'Lab.xml')
     Assert-Equal @(Get-TemplatePasswordProblems -ContentRoot $root -Folder $tpl).Count 0 'every password saved with this key: ready'

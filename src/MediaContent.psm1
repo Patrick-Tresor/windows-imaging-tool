@@ -369,10 +369,12 @@ function Get-TemplatePasswordProblems {
         or the share's for a WinPE-only stick); Names limits the check to those templates. A template that can't be
         read is left to the other checks. Wrap the call in @().
     #>
-    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Folder, [string[]]$Names)
+    # SharePath: the share whose own key the build also puts in boot.wim (Get-ShareAnswerKey), so its templates open.
+    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Folder, [string[]]$Names, [string]$SharePath)
     if (-not [IO.Directory]::Exists($Folder)) { return }
-    $Key = Get-AnswerKey -ContentRoot $ContentRoot
-    $id = if ($Key) { Get-AnswerKeyId $Key } else { '' }
+    $keys = @(@((Get-AnswerKey -ContentRoot $ContentRoot), (Get-ShareAnswerKey -SharePath $SharePath)) | Where-Object { $_ })
+    $ids = @($keys | ForEach-Object { Get-AnswerKeyId $_ })
+    $id = if ($ids) { $ids -join ', ' } else { '' }
     $files = if ($Names) { @($Names | ForEach-Object { [IO.Path]::Combine($Folder, "$_.xml") }) } else { @([IO.Directory]::GetFiles($Folder, '*.xml') | Sort-Object) }
     foreach ($f in $files) {
         $name = [IO.Path]::GetFileNameWithoutExtension($f)
@@ -380,8 +382,8 @@ function Get-TemplatePasswordProblems {
         if (-not $a) { continue }
         foreach ($s in @(Get-AnswerSecrets -Answer $a)) {
             $why = if (-not (Test-AnswerPasswordText $s.Encrypted)) { 'is not saved in it' }
-                elseif (($s.Encrypted -split ':')[1] -ne $id) { "was saved with another key ($(($s.Encrypted -split ':')[1]), this console has $(if ($id) { $id } else { 'none' }))" }
-                else { try { $null = Unprotect-AnswerPassword -Value $s.Encrypted -Key $Key; $null } catch { "can't be read ($($_.Exception.Message))" } }
+                elseif ($ids -notcontains ($s.Encrypted -split ':')[1]) { "was saved with another key ($(($s.Encrypted -split ':')[1]), this console has $(if ($id) { $id } else { 'none' }))" }
+                else { try { $null = Unprotect-AnswerPassword -Value $s.Encrypted -Key (Select-AnswerKey -Value $s.Encrypted -Keys $keys); $null } catch { "can't be read ($($_.Exception.Message))" } }
             if ($why) { "Template ${name}: the $($s.Label) $why, so WinPE would ask for it at every deploy. Open the template in Templates, type the password again and Save." }
         }
     }

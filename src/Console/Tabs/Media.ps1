@@ -144,22 +144,6 @@ function Show-UsbDisks([object[]]$disks) {
     Update-StaleStickNote
 }
 
-function Initialize-WinPEPassword {
-    # The password of the last build, remembered for this Windows account: no typing it twice for every update.
-    $script:winPeSaved = Read-WinPEPassword
-    $ui.PwdWinPE.Password = $script:winPeSaved
-    $ui.PwdWinPE2.Password = $script:winPeSaved
-    Update-WinPEPasswordAgain
-}
-
-function Update-WinPEPasswordAgain {
-    # "Again" only when the password is new or changed; the remembered one was already typed twice once.
-    $same = $script:winPeSaved -and $ui.PwdWinPE.Password -eq $script:winPeSaved
-    $ui.PnlWinPEAgain.Visibility = if ($same) { 'Collapsed' } else { 'Visible' }
-    if ($same) { $ui.PwdWinPE2.Password = $script:winPeSaved }
-    elseif ($ui.PwdWinPE2.Password -eq $script:winPeSaved) { $ui.PwdWinPE2.Password = '' }
-}
-
 function Update-UsbMode {
     # Says what Build media will do with the selected stick, in a few words: update one this tool built, or erase
     # any other. The tooltip names the stick.
@@ -256,14 +240,13 @@ $ui.RdoMediaFull.Add_Checked($onMediaKind)
 $ui.RdoMediaShare.Add_Checked($onMediaKind)
 
 $ui.CmbUsb.Add_SelectionChanged({ Invoke-Safely { Update-UsbMode; Update-StaleStickNote } })
-$ui.PwdWinPE.Add_PasswordChanged({ Update-WinPEPasswordAgain })
 $ui.BtnAdkDownload.Add_Click({ Invoke-Safely { Start-Process (Get-AdkDownloadUrl) } })
 
 function Show-TemplatePasswordProblems {
     # Before anything is erased: a template password the stick can't decrypt makes WinPE ask for it at every deploy.
     # False (and the reason shown) when there is one.
-    param([string]$Folder, [string[]]$Names)
-    $problems = @(Get-TemplatePasswordProblems -ContentRoot $script:root -Folder $Folder -Names $Names)
+    param([string]$Folder, [string[]]$Names, [string]$SharePath)
+    $problems = @(Get-TemplatePasswordProblems -ContentRoot $script:root -Folder $Folder -Names $Names -SharePath $SharePath)
     if (-not $problems) { return $true }
     Show-Error ("The stick would ask for passwords at every deploy:`n`n" + (@($problems | Select-Object -First 4) -join "`n`n") + "`n`nThen build the stick again.")
     $false
@@ -283,11 +266,6 @@ function Start-UsbMediaBuild {
         Show-Error 'The selected stick changed. Select the intended stick and try again.'
         return
     }
-    # A stick always has a WinPE password: the answer files' passwords and the key that decrypts them are on it.
-    $pePw = $ui.PwdWinPE.Password
-    if (-not $pePw) { Show-Error 'Type the WinPE password. Every stick needs one: it locks the passwords on the stick.'; [void]$ui.PwdWinPE.Focus(); return }
-    if ($pePw -ne $ui.PwdWinPE2.Password) { Show-Error 'The two WinPE passwords are not the same.'; [void]$ui.PwdWinPE2.Focus(); return }
-    if ($pePw.Length -lt 8) { Show-Error 'The WinPE password needs at least 8 characters.'; [void]$ui.PwdWinPE.Focus(); return }
     $fromShare = if ($ExistingStickRoot) { Test-NetworkStick -StickRoot $ExistingStickRoot } else { $ui.RdoMediaShare.IsChecked -eq $true }
     if ($fromShare) {
         # WinPE only: the share must be set, its account usable at deploy, and hold answer files. A share this PC
@@ -305,7 +283,7 @@ function Start-UsbMediaBuild {
         $problems = @(Get-NetworkStickProblems -Settings (Get-DeploySettings -ContentRoot $script:root) -ShareAnswerFiles $shareNames -ShareUnreachable:$unreachable)
         if ($problems) { Show-Error $problems[0]; return }
         # The share's templates must open with the key this build puts in boot.wim, or WinPE asks for their passwords.
-        if (-not $unreachable -and -not (Show-TemplatePasswordProblems -Folder (Get-TemplateFolder -Root $share))) { return }
+        if (-not $unreachable -and -not (Show-TemplatePasswordProblems -Folder (Get-TemplateFolder -Root $share) -SharePath $share)) { return }
         $text = if ($disk.Ours) { "USB disk $($disk.Label) becomes a WinPE-only stick: WinPE is replaced and any images, drivers and apps on it are deleted (its Logs folder is kept)." }
             else { "Everything on USB disk $($disk.Label) will be erased." }
         $text += "`n`nAt deploy it loads everything from $share, so the PC needs a network cable."
@@ -349,18 +327,11 @@ function Start-UsbMediaBuild {
     if (-not $fromShare -and $packArgs.ContainsKey('DriverPacks')) {
         if ($packs) { $buildArgs += @('-DriverPacks', (ConvertTo-Arg ($packs -join '|'))) } else { $buildArgs += '-NoDriverPacks' }
     }
-    # WinPE password: checked here, handed to the build in a file in %TEMP% that the build deletes once read
-    # (a command line argument would show in the process list).
-    # Required (checked before anything is asked, see the top of this handler).
-    $pwFile = Join-Path $env:TEMP ("winpe-{0}.txt" -f [guid]::NewGuid().ToString('N'))
-    [IO.File]::WriteAllText($pwFile, $pePw, (New-Object Text.UTF8Encoding($false)))
-    try { Save-WinPEPassword -Password $pePw; $script:winPeSaved = $pePw; Update-WinPEPasswordAgain } catch { }
-    $buildArgs += @('-WinPEPasswordFile', (ConvertTo-Arg $pwFile))
+    # No WinPE password: the stick starts without asking anything. The template key goes into boot.wim as it is.
 
     # Its own hidden process: the build takes minutes and must not freeze the console. The Progress window shows
     # each step; What happened reads the build's log for problems.
-    try { $job = Start-ConsoleJob -Name 'media-build' -ArgumentList $buildArgs }
-    catch { [IO.File]::Delete($pwFile); throw }
+    $job = Start-ConsoleJob -Name 'media-build' -ArgumentList $buildArgs
     Show-BuildProgress -Owner $window -ProgressFile $job.ProgressFile -LogPath $job.LogPath -Process $job.Process -Title "Building USB stick $($disk.Label)"
 }
 

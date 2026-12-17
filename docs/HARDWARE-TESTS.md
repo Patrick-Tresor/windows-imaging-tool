@@ -31,7 +31,7 @@ The Latitude 5521 with Intel VMD was used previously. Each new candidate needs f
 
 | # | Test | Pass when |
 |---|------|-----------|
-| 1.1 | Build a stick on the Media tab with a WinPE password | Build ends with "USB media ready" and the boot key line; `config\secrets` is not on the DEPLOY partition |
+| 1.1 | Build a stick on the Media tab | Build ends with "USB media ready" and the boot key line; `config\secrets` is not on the DEPLOY partition |
 | 1.1b | Media tab with a USB stick, a USB hard drive or SSD with files on it and the internal disk | **USB disk** lists only the stick (a stick of any size); `New-DeploymentMedia.ps1 -Target Usb -UsbDiskNumber <external drive>` stops at once with "Disk N is a USB hard drive with partitions on it, not a USB stick. Not erased." (or "an external USB drive...") and the drive is untouched; the build log shows the media type it read |
 | 1.2 | Boot the 5521 from it (F12) | WinPE asks for the password first; a wrong one says "tries left"; Shut down turns the PC off |
 | 1.3 | Ctrl+C at the password window | WinPE restarts; no command prompt |
@@ -41,7 +41,7 @@ The Latitude 5521 with Intel VMD was used previously. Each new candidate needs f
 | 1.6 | Copy logs and Command prompt in the wizard | A `Logs\<serial>-<date>` folder appears on the stick; cmd opens |
 | 1.7 | Full deploy | Progress window shows percent for apply and drivers; no clipped text; PC restarts into Windows, not WinPE |
 | 1.8 | First boot | PC is in the domain, apps and tasks ran (`C:\Windows\Temp\Task-*.log`), clock right |
-| 1.9 | Build media with the WinPE password box empty | One red line asks for it and nothing is erased; with it, template passwords typed in the editor: no Passwords page, `Deploy.log` says "encrypted password(s) decrypted"; the PC joins the domain; the template on the DEPLOY partition shows only `aes256:...` |
+| 1.9 | Build media, boot it | WinPE asks for no password at start; template passwords typed in the editor: no Passwords page, `Deploy.log` says "encrypted password(s) decrypted"; the PC joins the domain; the template on the DEPLOY partition shows only `aes256:...` |
 | 1.10 | Update the stick in place (Media tab) after changing one template | Only the changed files are copied, it is much faster than a full build, and the stick still deploys |
 | 1.11 | USB copy speed | Note the MB/s the build prints for the image |
 | 1.11b | Driver packs as one file each | The build's "Packing each driver pack into one file" step lists the packs (a second build says "packed before"); `Drivers\<maker>\<model>.wim` is on the DEPLOY partition, not the folder; the build prints a `Small files` MB/s line; a deploy shows "Unpacking drivers" then "Injecting drivers", and `W:\_ImagingDrivers` is gone afterwards |
