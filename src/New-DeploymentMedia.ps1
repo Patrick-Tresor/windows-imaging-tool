@@ -126,7 +126,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaCopy.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Format.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'DeployStatus.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'DriverPackFile.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot 'Console\DriverPacks.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Console\DriverPacks.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'DeployCommon.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'DeployWizard.psm1') -Function New-WinPEWallpaper -Force
 Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1') -Force

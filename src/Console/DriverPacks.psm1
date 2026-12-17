@@ -2,7 +2,7 @@
 # models, extracts them into Drivers\<Maker>\<Model> and registers them in driver-catalog.json.
 # The catalog parsers have no Windows dependencies, so they are tested off Windows with sample XML.
 
-Import-Module (Join-Path $PSScriptRoot 'ConsoleData.psm1')
+Import-Module (Join-Path $PSScriptRoot 'ConsoleData.psm1') -DisableNameChecking
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'JsonFile.psm1')
 $ErrorActionPreference = 'Stop'   # a failed download or extraction must stop that pack, not carry on
 

@@ -51,7 +51,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'DeployCommon.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot 'Console\ConsoleData.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Console\ConsoleData.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'ImageVersions.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'BuildSteps.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Format.psm1') -Force

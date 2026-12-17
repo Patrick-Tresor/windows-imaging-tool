@@ -19,8 +19,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $PSScriptRoot 'Console\ConsoleData.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot 'Console\DriverPacks.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Console\ConsoleData.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'Console\DriverPacks.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'BuildSteps.psm1') -Force
 $LogPath = Start-BuildLog -LogPath $LogPath
 if (-not (Test-ContentRoot $ContentRoot)) { throw "$ContentRoot is not a content root. Create it in the console first." }
