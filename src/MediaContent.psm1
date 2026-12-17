@@ -88,7 +88,7 @@ function Read-MediaAnswer {
     if (-not (Test-Path -LiteralPath $path)) { $problems += "Template $name is not in $ContentRoot\$folder."; return (& $out) }
     $files += "$folder\$name.xml"
     $a = $null
-    try { $a = Read-AnswerFile -Path $path -SkipValidation } catch { $problems += "Template $name can't be read: $($_.Exception.Message)" }
+    try { $a = Read-AnswerFileCached -Path $path } catch { $problems += "Template $name can't be read: $($_.Exception.Message)" }
     if (-not $a) { return (& $out) }
 
     $image = "$($a.ImageFile)"

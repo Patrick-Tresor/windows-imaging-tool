@@ -153,6 +153,11 @@ try {
     Assert-Equal ($calls[0] -like "* /inheritance:r /grant:r *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F*") $true 'secrets folder: inheritance removed, administrators and SYSTEM only'
     Protect-SecretFolder -Path $secretDir -Icacls { param([string[]]$IcaclsArgs) $calls.Add('again'); [pscustomobject]@{ Code = 0; Output = '' } }
     Assert-Equal $calls.Count 1 'secrets folder: locked once per session'
+    # A share where icacls is refused: tried once, with one warning, not again at every template check.
+    $refused = Join-Path $root 'secretrefused'; New-Item -ItemType Directory -Path $refused -Force | Out-Null
+    $tries = [Collections.Generic.List[string]]::new()
+    foreach ($i in 1..3) { Protect-SecretFolder -Path $refused -Icacls { param([string[]]$IcaclsArgs) $tries.Add('try'); [pscustomobject]@{ Code = 5; Output = 'Access is denied.' } } -WarningAction SilentlyContinue }
+    Assert-Equal $tries.Count 1 'secrets folder: a refused icacls is not run again at every check'
     Assert-Equal (Get-AnswerKey -ContentRoot $root -Create) $k1 'answer key: made once, then reused'
     Assert-Equal (Test-Path (Join-Path $root 'config/secrets/answer-key.txt')) $true 'answer key: kept in config\secrets (left off the stick)'
 

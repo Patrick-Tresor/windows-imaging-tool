@@ -13,8 +13,9 @@
 # M, the whole job's percent, what DISM is on and the time left, in an ImagingTool.CardProgress on each row (Progress)
 # that changes in place, so the bar's motion never restarts.
 
+Import-Module (Join-Path $PSScriptRoot 'CompiledType.psm1')   # Add-CompiledType: compiled once, not at every start
 if (-not ('ImagingTool.CardProgress' -as [type])) {
-    Add-Type -TypeDefinition @'
+    Add-CompiledType -TypeDefinition @'
 using System.ComponentModel;
 namespace ImagingTool {
     public class CardProgress : INotifyPropertyChanged {

@@ -257,7 +257,7 @@ function Get-DashLogRows {
 # finishes or fails, while the console is not in front on the Dashboard.
 $script:dashLastStates = $null
 $script:dashNotifyIcon = $null
-Add-Type -Namespace ImagingTool -Name TaskbarFlash -MemberDefinition @'
+Add-CompiledType -Namespace ImagingTool -Name TaskbarFlash -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential)] public struct FLASHWINFO { public uint cbSize; public IntPtr hwnd; public uint dwFlags; public uint uCount; public uint dwTimeout; }
 [DllImport("user32.dll")] public static extern bool FlashWindowEx(ref FLASHWINFO pwfi);
 public static void Flash(IntPtr hwnd) {

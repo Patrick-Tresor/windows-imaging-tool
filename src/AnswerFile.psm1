@@ -779,16 +779,17 @@ function Protect-SecretFolder {
         Limits <content root>\config\secrets (the answer file key and the agent signing key) to Administrators, SYSTEM
         and the account running this, with nothing inherited. The content root is usually the deploy share, and a
         folder there inherits the drive's rights (often Users or Authenticated Users): anyone who could read the keys
-        could decrypt every template password or sign jobs for every agent. Once per folder per session; a failure only
-        warns. Off Windows (tests) it does nothing.
+        could decrypt every template password or sign jobs for every agent. Once per folder per session, also when it
+        fails: a failure only warns, once (on a share that refuses icacls, every template check ran it again, twice
+        per template, each time a tab opened). Off Windows (tests) it does nothing.
     #>
     param([Parameter(Mandatory)][string]$Path, [scriptblock]$Icacls = { param([string[]]$IcaclsArgs) $o = & icacls.exe @IcaclsArgs 2>&1; [pscustomobject]@{ Code = $LASTEXITCODE; Output = (@($o) -join ' ') } })
     if (-not $PSBoundParameters.ContainsKey('Icacls') -and [Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { return }
     if (-not [IO.Directory]::Exists($Path) -or $script:ProtectedSecretFolders.Contains($Path)) { return }
     $me = try { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } catch { '' }
     $r = & $Icacls (@($Path, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F') + @(if ($me) { "*${me}:(OI)(CI)F" }))
-    if ($r.Code -eq 0) { [void]$script:ProtectedSecretFolders.Add($Path) }
-    else { Write-Warning "Could not limit $Path to administrators (icacls exit $($r.Code)): $($r.Output)" }
+    [void]$script:ProtectedSecretFolders.Add($Path)
+    if ($r.Code -ne 0) { Write-Warning "Could not limit $Path to administrators (icacls exit $($r.Code)): $($r.Output)" }
 }
 
 function Join-ContentPath {
@@ -863,6 +864,23 @@ function Get-AnswerFileNames {
     $names
 }
 
+$script:AnswerReadCache = @{}
+function Read-AnswerFileCached {
+    # Read-AnswerFile -SkipValidation for the lists that only look at templates (the Templates, Images and Apps and
+    # Tasks tabs, the Media tab's list, Get-AnswerFileUsage): kept while the file has the same size and time, so a
+    # tab that opens reads only the templates that changed. Each list used to parse every template again, several
+    # times per refresh. The object is shared: callers must not change it (the editor reads with Read-AnswerFile).
+    param([Parameter(Mandatory)][string]$Path)
+    $f = [IO.FileInfo]::new($Path)
+    if (-not $f.Exists) { return (Read-AnswerFile -Path $Path -SkipValidation) }
+    $stamp = "$($f.Length)|$($f.LastWriteTimeUtc.Ticks)"
+    $hit = $script:AnswerReadCache[$f.FullName]
+    if ($hit -and $hit.Stamp -eq $stamp -and $hit.Path -ceq $Path) { return $hit.Answer }
+    $a = Read-AnswerFile -Path $Path -SkipValidation
+    $script:AnswerReadCache[$f.FullName] = @{ Stamp = $stamp; Path = $Path; Answer = $a }
+    $a
+}
+
 function Get-AnswerFileUsage {
     # Key -> names of the templates in <content root>\Templates that use it. -Keys gets each template
     # (Read-AnswerFile) and returns what it uses; -Label says how the file is named in the list (default: its name).
@@ -875,7 +893,7 @@ function Get-AnswerFileUsage {
     $usage = @{}
     $onError = if ($RequireComplete) { 'Stop' } else { 'SilentlyContinue' }
     foreach ($f in Get-ChildItem -LiteralPath (Get-TemplateFolder -Root $ContentRoot) -Filter *.xml -File -Force -ErrorAction $onError) {
-        try { $a = Read-AnswerFile -Path $f.FullName -SkipValidation -ErrorAction Stop }
+        try { $a = Read-AnswerFileCached -Path $f.FullName -ErrorAction Stop }
         catch {
             if ($RequireComplete) { throw "Could not check template $($f.Name). No versions deleted. $($_.Exception.Message)" }
             continue
@@ -906,7 +924,7 @@ function Get-DeployShareProblems {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-LanguageList, Get-LanguagePackPlan, Get-DeployShareProblems, Read-AnswerFile, Get-ComputerNameExample, Get-TemplateFolder, Get-TemplateFolderName, Move-LegacyTemplateFolder, Get-AnswerFileNames, Get-AnswerFileUsage, Join-ContentPath, Test-AnswerFile, Resolve-ComputerName, Get-WmiNamingValue, Test-UsableSerial, Select-UsableSerial, Get-PcSerial,
+Export-ModuleMember -Function ConvertTo-LanguageList, Get-LanguagePackPlan, Get-DeployShareProblems, Read-AnswerFile, Read-AnswerFileCached, Get-ComputerNameExample, Get-TemplateFolder, Get-TemplateFolderName, Move-LegacyTemplateFolder, Get-AnswerFileNames, Get-AnswerFileUsage, Join-ContentPath, Test-AnswerFile, Resolve-ComputerName, Get-WmiNamingValue, Test-UsableSerial, Select-UsableSerial, Get-PcSerial,
     ConvertFrom-SecretBytes, Protect-SecretFolder, Resolve-JoinAccount, New-UnattendXml, Test-UnattendXml, Test-UnattendComputerName,
     Test-ProductKeyValue, Test-TimeZoneId, Get-FirstBootTaskCommand, New-FirstBootPlan, Get-AppDefinition, Export-AnswerFile,
     Join-InputLocale, Get-DefaultKeyboardId, Get-RegionalSettings

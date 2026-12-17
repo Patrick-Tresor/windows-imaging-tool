@@ -14,8 +14,9 @@ if (-not $script:ProgressWindows) { $script:ProgressWindows = New-Object Collect
 if (-not $script:WindowlessJobs) { $script:WindowlessJobs = New-Object Collections.ArrayList }
 
 # A C# row so each property change redraws only that bit: a busy bar keeps running while its time counts up.
+Import-Module (Join-Path $PSScriptRoot 'CompiledType.psm1')   # Add-CompiledType: compiled once, not at every start
 if (-not ('ImagingTool.BuildStepRow' -as [type])) {
-    Add-Type -TypeDefinition @'
+    Add-CompiledType -TypeDefinition @'
 using System.ComponentModel;
 namespace ImagingTool {
     public class BuildStepRow : INotifyPropertyChanged {

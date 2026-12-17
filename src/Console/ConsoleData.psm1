@@ -99,7 +99,56 @@ function Format-ImageRelease {
     if ($name) { "$($name -replace ' Version ', ' '), build $build" } else { "Windows build $build" }
 }
 
+#region What DISM says about each image, kept between console starts
+
+# Get-WindowsImage costs a DISM call per image and one more per edition, over the share for most content roots, and
+# the console ran them all again at each start before its window showed. What DISM said is kept here, with each
+# image's key (size, time and WIM header), in %LOCALAPPDATA%\ImagingConsole\image-info.json, and asked again only
+# for an image that changed. A failed read is not kept: it is asked again at the next refresh.
+$script:editionCache = @{}
 $script:VersionCache = @{}
+$script:imageInfoLoaded = $false
+
+function Get-ImageInfoCachePath {
+    if (-not $env:LOCALAPPDATA) { return '' }
+    [IO.Path]::Combine($env:LOCALAPPDATA, 'ImagingConsole', 'image-info.json')
+}
+
+function ConvertTo-ImageInfo($Item, [switch]$Detail) {
+    # The fields the console reads from a Get-WindowsImage result, as plain text (Architecture stays DISM's number).
+    $o = [ordered]@{ ImageIndex = [int]$Item.ImageIndex; ImageName = "$($Item.ImageName)" }
+    if ($Detail) { foreach ($p in 'Version', 'Architecture', 'EditionId', 'InstallationType') { $o[$p] = "$($Item.$p)" } }
+    [pscustomobject]$o
+}
+
+function Import-ImageInfoCache {
+    if ($script:imageInfoLoaded) { return }
+    $script:imageInfoLoaded = $true
+    $path = Get-ImageInfoCachePath
+    if (-not $path -or -not [IO.File]::Exists($path)) { return }
+    try {
+        $saved = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+        foreach ($e in @($saved.editions)) { if ($e.Path -and $e.Key) { $script:editionCache[$e.Path] = @{ Key = $e.Key; Editions = @($e.Editions | Where-Object { $_ }) } } }
+        foreach ($e in @($saved.details)) { if ($e.Path -and $e.Key) { $script:VersionCache[$e.Path] = @{ Key = $e.Key; Details = @($e.Details | Where-Object { $_ }) } } }
+    } catch { }   # a damaged file: DISM is asked again
+}
+
+function Save-ImageInfoCache {
+    # What DISM answered, for the images still there.
+    $path = Get-ImageInfoCachePath
+    if (-not $path) { return }
+    $data = [pscustomobject]@{
+        editions = @(foreach ($k in @($script:editionCache.Keys)) { if ([IO.File]::Exists($k)) { [pscustomobject]@{ Path = $k; Key = $script:editionCache[$k].Key; Editions = @($script:editionCache[$k].Editions) } } })
+        details  = @(foreach ($k in @($script:VersionCache.Keys)) { if ([IO.File]::Exists($k)) { [pscustomobject]@{ Path = $k; Key = $script:VersionCache[$k].Key; Details = @($script:VersionCache[$k].Details) } } })
+    }
+    try {
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+        [IO.File]::WriteAllText($path, ($data | ConvertTo-Json -Depth 6))
+    } catch { }
+}
+
+#endregion
+
 function Get-ImageEditionDetails {
     # Keep the edition and architecture along with the build for compatibility checks.
     param($File, [object[]]$Editions)
@@ -108,18 +157,19 @@ function Get-ImageEditionDetails {
     # slow DISM detail queries for an unchanged image, especially over SMB.
     $key = "$($File.LastWriteTimeUtc.Ticks)|$($File.Length)|$($Editions.ImageIndex -join ',')"
     $cached = $script:VersionCache[$File.FullName]
-    if ($cached -and $cached.Key -eq $key) { return $cached.Details }
+    if ($cached -and $cached.Key -eq $key) { return @($cached.Details) }
     $details = [Collections.Generic.List[object]]::new()
     foreach ($edition in $Editions) {
         $detail = $edition
         if (-not $detail.Version) {
             try { $detail = Get-WindowsImage -ImagePath $File.FullName -Index $edition.ImageIndex -ErrorAction Stop }
-            catch { return @() }
+            catch { $detail = $null }
         }
-        if (-not $detail.Version) { return @() }
-        $details.Add($detail)
+        if (-not $detail -or -not $detail.Version) { return @() }
+        $details.Add((ConvertTo-ImageInfo $detail -Detail))
     }
     $script:VersionCache[$File.FullName] = @{ Key = $key; Details = $details.ToArray() }
+    $script:imageInfoChanged = $true
     $details.ToArray()
 }
 
@@ -138,22 +188,27 @@ function Get-ImageReleaseLabel {
     "Multiple builds ($($perIndex -join '; '))"
 }
 
-$script:editionCache = @{}
 function Get-ImageList {
     param([Parameter(Mandatory)][string]$ContentRoot, [datetime]$Now = (Get-Date), [switch]$SkipRelease)
     $dir = Join-Path $ContentRoot 'Images'
     $files = Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Extension -in '.wim', '.esd' }
+    Import-ImageInfoCache
+    $script:imageInfoChanged = $false
+    $dismHere = $null
     foreach ($f in $files) {
         $editions = @()
         $key = Get-ImageFileKey -ImagePath $f.FullName
         $hit = $script:editionCache[$f.FullName]
-        if ($hit -and $hit.Key -eq $key) { $editions = $hit.Editions }
-        elseif (Get-Command Get-WindowsImage -ErrorAction SilentlyContinue) {
-            try { $editions = @(Get-WindowsImage -ImagePath $f.FullName -ErrorAction Stop) }
-            catch { $editions = @() }
-            if ($editions) { $script:editionCache[$f.FullName] = @{ Key = $key; Editions = $editions } }
-            else { $script:editionCache.Remove($f.FullName) }
+        if ($hit -and $key -and $hit.Key -eq $key) { $editions = @($hit.Editions) }
+        else {
+            if ($null -eq $dismHere) { $dismHere = [bool](Get-Command Get-WindowsImage -ErrorAction SilentlyContinue) }
+            if ($dismHere) {
+                try { $editions = @(Get-WindowsImage -ImagePath $f.FullName -ErrorAction Stop | ForEach-Object { ConvertTo-ImageInfo $_ }) }
+                catch { $editions = @() }
+                if ($editions -and $key) { $script:editionCache[$f.FullName] = @{ Key = $key; Editions = $editions }; $script:imageInfoChanged = $true }
+                else { $script:editionCache.Remove($f.FullName) }
+            }
         }
         $choices = @($editions | ForEach-Object { "$($_.ImageIndex): $($_.ImageName)" })
         $versions = @(Get-ImageVersions -ImagePath $f.FullName)
@@ -186,6 +241,7 @@ function Get-ImageList {
             FullName = $f.FullName
         }
     }
+    if ($script:imageInfoChanged) { Save-ImageInfoCache }
 }
 
 #endregion
@@ -361,10 +417,29 @@ function Get-AnswerFilePath {
     [IO.Path]::Combine((Get-TemplateFolder -Root $ContentRoot), "$Name.xml")
 }
 
+$script:PackReadCache = @{}
+function Read-LibraryPackCached {
+    # Read-AppPack or Read-TaskPack for the lists (Apps and Tasks tab, template checks), kept while its app.json or
+    # task.json has the same size and time: a tab that opens reads only what changed. The definition is shared, so
+    # callers only read it (the editors read with Read-AppPack and Read-TaskPack).
+    param([Parameter(Mandatory)][ValidateSet('Application', 'Task')][string]$Kind, [Parameter(Mandatory)][string]$Root,
+        [Parameter(Mandatory)][string]$Name)
+    $f = [IO.FileInfo]::new([IO.Path]::Combine($Root, $Name, $(if ($Kind -eq 'Task') { 'task.json' } else { 'app.json' })))
+    $stamp = if ($f.Exists) { "$($f.Length)|$($f.LastWriteTimeUtc.Ticks)" } else { '' }
+    $key = "$Kind|$($f.FullName)"
+    $hit = $script:PackReadCache[$key]
+    if ($stamp -and $hit -and $hit.Stamp -eq $stamp -and $hit.Name -ceq $Name) { return $hit.Definition }
+    $d = if ($Kind -eq 'Task') { Read-TaskPack -TaskRoot $Root -Name $Name } else { Read-AppPack -AppRoot $Root -Name $Name }
+    if ($stamp) { $script:PackReadCache[$key] = @{ Stamp = $stamp; Name = $Name; Definition = $d } }
+    $d
+}
+
 function Get-AnswerFileIssues {
     # Validation plus what Deploy-Image.ps1 would trip over on this content root: missing image,
     # applications or password files. Paths outside the content root are not checked.
-    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)]$Answer)
+    # -PackChecks: a table Get-AnswerFileRows shares between the templates of one list, so an application or task
+    # that ten templates use is read and checked once, not ten times.
+    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)]$Answer, [hashtable]$PackChecks = @{})
     $a = $Answer
     @(Test-AnswerFile $a)
     # Passwords saved with another console's answer file key (answer files copied from another content root): the
@@ -380,27 +455,37 @@ function Get-AnswerFileIssues {
     }
     elseif ((& $local $a.ImageFile) -and -not (Test-Path -LiteralPath (Join-ContentPath $ContentRoot $a.ImageFile))) { "Image $($a.ImageFile) is not in the content root." }
     if (& $local $a.AppLocation) {
+        $appRoot = Join-ContentPath $ContentRoot $a.AppLocation
         foreach ($app in $a.Applications) {
-            $appRoot = Join-ContentPath $ContentRoot $a.AppLocation
-            if (-not (Test-Path -LiteralPath (Join-ContentPath $ContentRoot "$($a.AppLocation)\$app\app.json"))) { "Application $app has no $($a.AppLocation)\$app\app.json."; continue }
-            try {
-                $def = Read-AppPack -AppRoot $appRoot -Name $app
-                foreach ($p in Test-AppPack -Definition $def -Folder (Join-Path $appRoot $app) | Where-Object { $_ -notlike 'Warning:*' }) { "Application ${app}: $p" }
-            } catch { "Application ${app}: $($_.Exception.Message)" }
+            $check = "app|$appRoot|$app"
+            if (-not $PackChecks.ContainsKey($check)) {
+                $PackChecks[$check] = @(
+                    if (-not (Test-Path -LiteralPath (Join-ContentPath $ContentRoot "$($a.AppLocation)\$app\app.json"))) { "Application $app has no $($a.AppLocation)\$app\app.json." }
+                    else {
+                        try {
+                            $def = Read-LibraryPackCached -Kind Application -Root $appRoot -Name $app
+                            foreach ($p in Test-AppPack -Definition $def -Folder (Join-Path $appRoot $app) | Where-Object { $_ -notlike 'Warning:*' }) { "Application ${app}: $p" }
+                        } catch { "Application ${app}: $($_.Exception.Message)" }
+                    })
+            }
+            $PackChecks[$check]
         }
     }
     $taskLocation = if ($a.PSObject.Properties['TaskLocation'] -and $a.TaskLocation) { $a.TaskLocation } else { 'Tasks' }
     if (& $local $taskLocation) {
         $taskRoot = Join-ContentPath $ContentRoot $taskLocation
         foreach ($name in @($a.Tasks | Where-Object { $_.PSObject.Properties['Script'] -and $_.Script } | ForEach-Object Script | Select-Object -Unique)) {
-            try {
-                $def = Read-TaskPack -TaskRoot $taskRoot -Name $name
-                foreach ($p in Test-TaskPack -Definition $def -Folder (Join-Path $taskRoot $name)) { "Task ${name}: $p" }
-            } catch { "Task ${name}: $($_.Exception.Message)" }
+            $check = "task|$taskRoot|$name"
+            if (-not $PackChecks.ContainsKey($check)) {
+                $PackChecks[$check] = @(try {
+                    $def = Read-LibraryPackCached -Kind Task -Root $taskRoot -Name $name
+                    foreach ($p in Test-TaskPack -Definition $def -Folder (Join-Path $taskRoot $name)) { "Task ${name}: $p" }
+                } catch { "Task ${name}: $($_.Exception.Message)" })
+            }
+            $PackChecks[$check]
         }
     }
-    # Each password the deploy needs, encrypted in the answer file with this content root's key.
-    $key = Get-AnswerKey -ContentRoot $ContentRoot
+    # Each password the deploy needs, encrypted in the answer file with this content root's key (read above).
     foreach ($s in @(Get-AnswerSecrets -Answer $a)) {
         if ($s.Encrypted) {
             if (-not $key) { "$($s.Label) is encrypted, but config\secrets\answer-key.txt is missing: type it again in the editor."; continue }
@@ -412,11 +497,12 @@ function Get-AnswerFileIssues {
 
 function Get-AnswerFileRows {
     param([Parameter(Mandatory)][string]$ContentRoot)
+    $packChecks = @{}
     Get-ChildItem -LiteralPath (Get-TemplateFolder -Root $ContentRoot) -Filter *.xml -File -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object {
         $row = [ordered]@{ Name = $_.BaseName; Mode = ''; Image = ''; Apps = ''; Joins = ''; Status = ''; Issues = @(); FullName = $_.FullName }
         try {
-            $a = Read-AnswerFile -Path $_.FullName -SkipValidation
-            $issues = @(Get-AnswerFileIssues -ContentRoot $ContentRoot -Answer $a)
+            $a = Read-AnswerFileCached -Path $_.FullName
+            $issues = @(Get-AnswerFileIssues -ContentRoot $ContentRoot -Answer $a -PackChecks $packChecks)
             $row.Mode   = $a.Mode
             $row.Image  = if ($a.ImageVersion) { "$($a.ImageFile) (version $($a.ImageVersion))" } else { $a.ImageFile }
             $row.Apps   = $a.Applications.Count
@@ -570,7 +656,7 @@ function Get-ApplicationList {
                            UsedBy = if ($usage.ContainsKey($_.Name)) { $usage[$_.Name] -join ', ' } else { '' }
                            Status = 'Ready'; Issues = @(); Definition = $null; FullName = $_.FullName }
         try {
-            $d = Read-AppPack -AppRoot $root -Name $_.Name
+            $d = Read-LibraryPackCached -Kind Application -Root $root -Name $_.Name
             $row.Definition = $d
             $row.DisplayName = $d.displayName; $row.Version = $d.version; $row.Type = $d.installerType; $row.Command = $d.command
             $row.Download = $d.downloadUrl
@@ -628,7 +714,7 @@ function Get-TaskList {
                            UsedBy = if ($usage.ContainsKey($_.Name)) { $usage[$_.Name] -join ', ' } else { '' }
                            Status = 'Ready'; Issues = @(); Definition = $null; FullName = $_.FullName }
         try {
-            $d = Read-TaskPack -TaskRoot $root -Name $_.Name
+            $d = Read-LibraryPackCached -Kind Task -Root $root -Name $_.Name
             $row.Definition = $d
             $row.Description = $d.description; $row.Script = $d.script; $row.Type = $d.type; $row.Phase = $d.phase
             $for = @($d.requirements.makers) + @($d.requirements.models)
