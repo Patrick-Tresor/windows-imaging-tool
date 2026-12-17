@@ -19,10 +19,16 @@ function Get-UsbDiskFacts {
     $mediaType = try { "$((Get-CimInstance -ClassName Win32_DiskDrive -Filter "Index=$number" -ErrorAction Stop | Select-Object -First 1).MediaType)" } catch { '' }
     $physical = try { "$((Get-PhysicalDisk -ErrorAction Stop | Where-Object { "$($_.DeviceId)" -eq "$number" } | Select-Object -First 1).MediaType)" } catch { '' }
     # The small reserved partition Windows puts on an empty GPT disk holds no files. Partitions that can't be read
-    # count as one, so an unreadable drive is never taken for an empty one.
+    # count as one, so an unreadable drive is never taken for an empty one. On a disk with no partitions at all
+    # (a new stick, or right after Clear-Disk) Get-Partition -DiskNumber fails with ObjectNotFound: that disk is empty
+    # when Get-Disk also counts none.
     $parts = @()
     try {
-        $all = @(Get-Partition -DiskNumber $number -ErrorAction Stop)
+        $all = @(try { Get-Partition -DiskNumber $number -ErrorAction Stop } catch {
+            $none = "$($_.CategoryInfo.Category)" -eq 'ObjectNotFound' -and
+                $Disk.PSObject.Properties['NumberOfPartitions'] -and [int]$Disk.NumberOfPartitions -eq 0
+            if (-not $none) { throw }
+        })
         $parts = @($all | Where-Object { $_.Type -ne 'Reserved' })
         $count = $parts.Count
         if ($null -ne $Disk.NumberOfPartitions -and $Disk.NumberOfPartitions -ne $all.Count) { $count = -1 }
