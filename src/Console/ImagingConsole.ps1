@@ -197,17 +197,21 @@ if ($script:selfTest) {
     # data loading separate from the time the window takes to respond.
     $window.Add_ContentRendered({ Write-SelfTestLine "TIMING Startup $($script:startClock.ElapsedMilliseconds)" })
     $script:selfTestTabs = @($ui.Tabs.Items | Where-Object { $_ -ne $ui.TabHome }) + @($ui.TabHome)
+    $script:selfTestTimings = New-Object 'Collections.Generic.Queue[object]'
     $script:selfTestTimer = [Windows.Threading.DispatcherTimer]::new()
     $script:selfTestTimer.Interval = [timespan]::FromSeconds(1)
     $script:selfTestTimer.Add_Tick({
         if ($script:selfTestTabs.Count) {
             $tab = $script:selfTestTabs[0]; $script:selfTestTabs = @($script:selfTestTabs | Select-Object -Skip 1)
             Write-SelfTestLine "TAB: $($tab.Header)"
-            $script:tabClock = [Diagnostics.Stopwatch]::StartNew()
+            $clock = [Diagnostics.Stopwatch]::StartNew()
             $ui.Tabs.SelectedItem = $tab
-            $script:handlerMs = $script:tabClock.ElapsedMilliseconds
+            # Queued per tab: a slow layout can let the next tick switch tabs before this callback runs, so it must
+            # not read the selected tab or a shared clock then. Callbacks of one priority run in order.
+            $script:selfTestTimings.Enqueue([pscustomobject]@{ Name = $tab.Name; Clock = $clock; Handler = $clock.ElapsedMilliseconds })
             [void]$window.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::ContextIdle, [action]{
-                Write-SelfTestLine "TIMING $($ui.Tabs.SelectedItem.Name) $($script:tabClock.ElapsedMilliseconds) handler=$script:handlerMs"
+                $t = $script:selfTestTimings.Dequeue()
+                Write-SelfTestLine "TIMING $($t.Name) $($t.Clock.ElapsedMilliseconds) handler=$($t.Handler)"
             })
         } else {
             $script:selfTestTimer.Stop()
