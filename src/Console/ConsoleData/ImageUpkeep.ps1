@@ -310,6 +310,10 @@ function Get-ImageUpdateSummary {
         Updated = (@($withKBs, $fresh.Text) | Where-Object { $_ }) -join ', '
         Detail = $detail -join ' '
         Warn = $fresh.Warn -or -not ($last -or $cu)
+        AppliedUpgrades = @(if ($upgradeStatus) {
+            Get-ImageInstalledKBs -ImagePath $File.FullName -Index $Indexes -History $history |
+                Where-Object { Test-EnablementPackage $_ }
+        })
         UpgradeStatus = $upgradeStatus
         LastAttempt = $attempt
         LookupBuild = $lookup

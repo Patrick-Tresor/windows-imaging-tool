@@ -162,6 +162,12 @@ try {
             throw 'Select editions with the same build and architecture for one update job.'
         }
     }
+    # A KB an earlier update job installed in every selected edition is not downloaded or added again
+    # (the 4 GB KB5143899 was downloaded again for an image that already had it).
+    # The history is read once, before the image file is replaced, so the record written after the swap keeps it.
+    $priorHistory = @(Get-ImageServicingHistory -ImagePath $image.FullName -VerifyContent)
+    $have = @(if (-not $Reinstall) { Get-ImageInstalledKBs -ImagePath $image.FullName -Index @($indices.ImageIndex) -History $priorHistory })
+    if ($Reinstall) { Write-DeployLog 'Reinstall anyway: updates the image history lists as installed are added again.' }
     # Enablement is opt-in even when someone left a package in the shared Updates folder.
     $enablement = @($PackagePath | Where-Object { Test-EnablementPackage ([IO.Path]::GetFileName($_)) })
     $PackagePath = @($PackagePath | Where-Object { $_ -and $_ -notin $enablement })
@@ -169,6 +175,9 @@ try {
         Start-BuildStep 'upgrade' -Detail "Checking all selected editions for $UpgradeTo"
         $upgrade = Get-ImageUpgradeOptions -Target $UpgradeTo -Versions @($details.Version) -Editions $details
         if (-not $upgrade) { throw "No supported enablement path from $build to $UpgradeTo for these editions." }
+        if ($upgrade.KB -in $have) {
+            throw "$($upgrade.KB) was already staged. Check the release after the deployed PC restarts."
+        }
         if ($ResetBase) { throw 'Leave ResetBase off for a feature upgrade.' }
         if ($enablement.Count -gt 1 -or ($enablement -and (Get-UpdatePackageInfo -Path $enablement[0]).KB -ne $upgrade.KB)) {
             throw "Select only the $($upgrade.KB) enablement package for $UpgradeTo."
@@ -190,15 +199,6 @@ try {
     } elseif ($enablement) {
         Write-DeployLog 'Skipped enablement packages. A version change requires an explicit upgrade target.' -Level WARN
         if (-not $LatestUpdate -and -not $PackagePath) { throw 'Choose Upgrade to in the dialog or specify -UpgradeTo to apply an enablement package.' }
-    }
-    # A KB an earlier update job installed in every selected edition is not downloaded or added again
-    # (the 4 GB KB5143899 was downloaded again for an image that already had it).
-    # The history is read once, before the image file is replaced, so the record written after the swap keeps it.
-    $priorHistory = @(Get-ImageServicingHistory -ImagePath $image.FullName -VerifyContent)
-    $have = @(if (-not $Reinstall) { Get-ImageInstalledKBs -ImagePath $image.FullName -Index @($indices.ImageIndex) -History $priorHistory })
-    if ($Reinstall) { Write-DeployLog 'Reinstall anyway: updates the image history lists as installed are added again.' }
-    if ($upgrade -and $upgrade.KB -in $have) {
-        throw "$($upgrade.KB) was already staged. Check the release after the deployed PC restarts."
     }
     if ($LatestUpdate) {
         # Before anything is copied: when the catalog fails, the image is not touched.
@@ -230,7 +230,7 @@ try {
             if ($latest -and $latest.Kb -in $have) { $alreadyHas = $latest; $latest = $null }
             # Never "up to date" from cached info alone: a newer update may be out that the catalog could not show.
             $fallback = if ($alreadyHas) { "Catalog unreachable, used cached info: the image has $($alreadyHas.Kb), the last one downloaded ($($alreadyHas.Saved)). A newer update may exist." }
-                        elseif ($latest) { "Catalog unreachable, used cached info: $($latest.Kb) from $($latest.Saved)." } elseif ($PackagePath) { 'Catalog unreachable: using manual packages only.' }
+                        elseif ($latest) { "Catalog unreachable, used cached info: $($latest.Kb) from $($latest.Saved)." } elseif ($PackagePath -or $upgradeFile) { 'Catalog unreachable. Using only the other selected packages.' }
             Write-DeployLog "Microsoft Update Catalog: $catalogError $fallback" -Level WARN
             $fromCatalog = $false
             if (-not $latest -and -not $alreadyHas) {

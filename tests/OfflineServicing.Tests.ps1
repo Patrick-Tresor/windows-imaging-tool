@@ -248,6 +248,14 @@ function Test-FeatureUpgrade([string]$Case) {
     $PackagePath = @($manualFile)
     $LatestUpdate = $false; $ResetBase = $false; $Reinstall = $false; $Cleanup = $true; $Index = @()
     if ($Case -in 'automatic','unavailable') { $PackagePath = @() }
+    if ($Case -in 'currentCU','alreadyStaged') {
+        $LatestUpdate = $true
+        $state.Find = [pscustomobject]@{ Kb = 'KB5143899'; Title = '2026-12 Cumulative Update (26200.10253)' }
+        $state.Saves = 0; $state.Finds = 0
+        $installed = 'windows11.0-kb5143899-x64.msu'
+        if ($Case -eq 'alreadyStaged') { $installed = $kb; $PackagePath = @() }
+        Add-ImageServicingRecord -ImagePath $ImagePath -Results @([pscustomobject]@{ index = 1; package = $installed; result = 'Installed' })
+    }
     if ($Case -eq 'pending') { $state.Code = 3010 }
     if ($Case -eq 'rejected') { $state.Code = -2146498530 }
     if ($Case -eq 'wrongKB') { $PackagePath = @($manualFile.Replace('5121794','5054156')) }
@@ -288,7 +296,7 @@ function Test-FeatureUpgrade([string]$Case) {
     $global:ServicingTwoEditions = $Case -eq 'partial'
     try { & $worker } finally { $global:ServicingTwoEditions = $false }
     $view = Get-BuildStepView (Read-BuildProgress $ProgressFile)
-    $success = $Case -in 'manual','automatic','pending','monthly','combined'
+    $success = $Case -in 'manual','automatic','pending','monthly','combined','currentCU'
     if ($view.Failed -eq $success) { Write-Host (Get-Content -Raw $LogPath) }
     Assert-Equal $view.Failed (-not $success) "$Case - upgrade outcome"
     Assert-Equal ([IO.File]::ReadAllText($ImagePath)) $(if ($success) { 'updated' } else { 'original' }) "$Case - expected image published"
@@ -297,13 +305,31 @@ function Test-FeatureUpgrade([string]$Case) {
         Assert-Equal ($state.Packages -join ',') 'windows11.0-kb5143899-x64.msu' 'no implicit feature upgrade, even with the file in Updates'
         Assert-Equal $state.Checked 0 'no enablement staging without consent'
     } elseif ($success) {
-        $entry = @(Get-ImageServicingHistory -ImagePath $ImagePath -VerifyContent)[0]
+        if ($Case -eq 'currentCU') {
+            Assert-Equal "$($state.Finds)|$($state.Saves)|$($state.Packages -join ',')" "1|0|$kb" '25H2 with KB5143899 upgrades without downloading the cumulative update again'
+            Assert-Equal ((Get-ImageInstalledKBs -ImagePath $ImagePath -Index 1) -join ',') 'KB5143899,KB5121794' 'preserve the installed cumulative KB alongside the upgrade'
+        }
+        $entry = @(Get-ImageServicingHistory -ImagePath $ImagePath -VerifyContent)[-1]
         Assert-Equal $entry.upgradeStatus $(if ($Case -eq 'pending') { '26H2 (KB5121794) - Pending first boot. Confirm the release after deployment.' } else { '26H2 (KB5121794) - Build verified.' }) "$Case - distinguish pending from verified builds"
         Assert-Equal $state.Checked 1 "$Case - verify the selected package exactly once"
         Assert-Equal $state.Auto ([int]($Case -eq 'automatic')) "$Case - a local package takes priority"
         $archive = @(Get-ImageVersions -ImagePath $ImagePath)[0]
         Assert-Equal ([IO.File]::ReadAllText($archive.ImagePath)) 'original' "$Case - the original remains available for rollback"
+        if ($Case -eq 'pending') {
+            $row = & (Get-Module ConsoleData) {
+                param($root)
+                function Get-WindowsImage {
+                    param($ImagePath, $Index)
+                    [pscustomobject]@{ ImageIndex = 1; ImageName = 'Pro'; Architecture = 9; Version = '10.0.26200.10253' }
+                }
+                Get-ImageList -ContentRoot $root
+            } $folder
+            Assert-Equal $row.UpgradeStatus $entry.upgradeStatus 'the dialog reports a pending release after reopening'
+            Assert-Equal $row.UpgradeOptions.Count 0 'do not offer the staged upgrade a second time'
+        }
         if ($Case -eq 'combined') { Assert-Equal ($state.Packages -join ',') "windows11.0-kb5143899-x64.msu,$kb" 'install prerequisite before feature enablement' }
+    } elseif ($Case -eq 'alreadyStaged') {
+        Assert-Equal "$($state.Auto)|$($state.Finds)|$($state.Packages.Count)" '0|0|0' 'staged upgrade is detected before any new lookup'
     } elseif ($Case -in 'wrongKB','old','untrusted','unavailable','unsupported') {
         Assert-Equal $state.Packages.Count 0 "$Case - stop before adding a package"
     } elseif ($Case -eq 'historyFailure') {
@@ -314,7 +340,7 @@ function Test-FeatureUpgrade([string]$Case) {
 $base = Join-Path ([IO.Path]::GetTempPath()) ('offline-' + [guid]::NewGuid())
 try {
     Test-ServicingRun 'cached' 0
-    foreach ($featureCase in 'manual','monthly','automatic','pending','wrongKB','unsupported','partial','rejected','old','combined','untrusted','unavailable','unchanged','historyFailure') {
+    foreach ($featureCase in 'currentCU','alreadyStaged','manual','monthly','automatic','pending','wrongKB','unsupported','partial','rejected','old','combined','untrusted','unavailable','unchanged','historyFailure') {
         Test-FeatureUpgrade $featureCase
     }
     Test-ServicingRun 'mixed' 0

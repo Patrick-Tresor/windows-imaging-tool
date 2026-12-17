@@ -119,7 +119,7 @@ try {
             if (-not $Index) {
                 [pscustomobject]@{ ImageIndex = 1; ImageName = 'Home; English' }
                 [pscustomobject]@{ ImageIndex = 2; ImageName = 'Pro' }
-            } else { [pscustomobject]@{ Version = '10.0.26200.3' } }
+            } else { [pscustomobject]@{ Version = '10.0.26200.3'; Architecture = $(if ($ImagePath -like '*.esd') { 12 } else { 9 }) } }
         }
         Get-ImageList -ContentRoot $dir
         Add-Content -LiteralPath (Join-Path $dir 'Images/Win11.wim') -Value 'updated'
@@ -128,6 +128,9 @@ try {
     Assert-Equal $refreshed[0].Release 'Windows 11 25H2, build 26200.3' 'a failed build lookup is retried and identical versions are combined'
     Assert-Equal $refreshed[1].Release $mixed.Release 'an unchanged image reuses its complete release label'
     Assert-Equal $refreshed[3].Release 'Windows 11 25H2, build 26200.3' 'a changed image refreshes the build metadata'
+    Assert-Equal "$($refreshed[0].SupportsCatalog)|$($refreshed[3].SupportsCatalog)" 'False|True' 'automatic x64 lookup disabled for ARM64 images'
+    Assert-Equal $refreshed[3].UpgradeOptions[0].Target '26H2' 'the update dialog offers the supported upgrade for a 25H2 WIM'
+    Assert-Equal $mixed.UpgradeOptions.Count 0 'the console excludes mixed editions from release selection'
     $none = & (Get-Module ConsoleData) {
         param($dir)
         Add-Content -LiteralPath (Join-Path $dir 'Images/Small.esd') -Value 'replaced'

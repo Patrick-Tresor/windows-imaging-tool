@@ -168,7 +168,8 @@ function Get-ImageList {
             Release  = Get-ImageReleaseLabel -Editions $editions -Versions $builds
             EditionBuilds = $builds
             SupportsCatalog = $details.Count -gt 0 -and -not @($details | Where-Object { "$($_.Architecture)" -notin '9','amd64','x64' })
-            UpgradeOptions = @(Get-ImageUpgradeOptions -Versions $builds -Editions $details)
+            UpgradeOptions = @(Get-ImageUpgradeOptions -Versions $builds -Editions $details |
+                Where-Object { $_.KB -notin $summary.AppliedUpgrades })
             UpgradeStatus = $summary.UpgradeStatus
             Versions = $versions.Count
             Updated  = $summary.Updated
