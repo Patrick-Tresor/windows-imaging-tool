@@ -338,7 +338,7 @@ try {
     Reset-Records; $script:native.Clear()
     Install-DeployImage @install
     Assert-Equal @($script:native | Where-Object { $_ -like 'diskpart.exe*' }).Count 1 'apply: the confirmed disk is partitioned once'
-    Assert-Equal @($script:native | Where-Object { $_ -like 'dism.exe /Apply-Image*/CheckIntegrity*/Verify*' }).Count 1 'apply: the image is applied once'
+    Assert-Equal @($script:native | Where-Object { $_ -like 'dism.exe /Apply-Image*/Verify*' -and $_ -notlike '*/CheckIntegrity*' }).Count 1 'apply: the image is applied once, without a second integrity pass (checked before diskpart)'
     $script:targetNow = $blank.PSObject.Copy()
     $blankInstall.DeployPlan.TargetDisk = $blank
     Reset-Records; $script:native.Clear()

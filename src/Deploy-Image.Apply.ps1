@@ -86,7 +86,9 @@ function Install-DeployImage($Answer, $DeployPlan, [string]$Root) {
         Assert-DeployLetters -DiskNumber $answer.DiskNumber -AfterPartition
 
         # 2. Apply the image.
-        $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\', '/CheckIntegrity', '/Verify')
+        # No /CheckIntegrity: Assert-DeployTarget just checked every chunk against the same integrity table, before
+        # diskpart. DISM would read the whole image a second time first (25 min for 15 GB on a 100 Mbit link).
+        $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\', '/Verify')
         # The longest step: DISM's percentage maps to 10-70 % overall. The window on this PC follows every few seconds;
         # the dashboard gets a write at most every 15 s (Update-NativeStepStatus).
         Set-DeployStatus -Step 'Applying the image' -Percent 10
