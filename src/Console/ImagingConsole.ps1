@@ -17,6 +17,7 @@ param(
 # as usual but off screen, visits every tab, and closes by itself; every error message goes to that file instead of a
 # message box, so the Windows checks catch a console that stops at start.
 $script:selfTest = "$env:IMAGING_CONSOLE_SELFTEST"
+$script:startClock = [Diagnostics.Stopwatch]::StartNew()   # the startup check reports how long the window took to show
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -161,7 +162,8 @@ $script:root = $config.contentRoot
 # bind two-way and redraw a row's download progress.
 $script:drivers = New-Object 'Collections.ObjectModel.ObservableCollection[ImagingTool.DriverRow]'
 # The full, unfiltered rows of each list grid; the "Filter rows" boxes only narrow what the grid shows.
-$script:rowsImages = @(); $script:rowsAnswers = @(); $script:rowsLibrary = @(); $script:buildLookup = $null
+$script:rowsImages = @(); $script:rowsAnswers = @(); $script:rowsLibrary = @()
+; $script:buildLookup = $null
 $script:rowsDrivers = $null; $script:rowsComputers = @()
 $script:dashboardLive = @(); $script:dashboardHistory = @()
 
@@ -184,27 +186,40 @@ $script:dashboardLive = @(); $script:dashboardHistory = @()
 . (Join-Path $PSScriptRoot 'Common\Layout.ps1')    # details panels, motion
 
 Update-TemplateFolder   # AnswerFiles -> Templates, once
+$loadClock = [Diagnostics.Stopwatch]::StartNew()
 Update-All
+$script:firstLoadMs = [int]$loadClock.Elapsed.TotalMilliseconds
 
 Invoke-Safely { Initialize-WinPEPassword }
 Invoke-Safely { Update-AdkStatus | Out-Null }
 if ($script:selfTest) {
     # Off screen, every tab once (each tab's refresh and first-visit work runs), then closed after the timers ticked.
     $window.WindowStartupLocation = 'Manual'; $window.Left = -20000; $window.Top = -20000; $window.ShowActivated = $false
-    $script:selfTestTabs = @($ui.Tabs.Items)
+    # Each tab is opened twice (TAB: the first time, AGAIN: once every tab was open), and the time the console was
+    # busy opening it (until it is idle again: its refresh and its first drawing) goes in the line, so the checks
+    # show which page is slow to open.
+    $script:selfTestTabs = @($ui.Tabs.Items) + @($ui.Tabs.Items)
+    $script:selfTestSeen = @{}
     $script:selfTestTimer = [Windows.Threading.DispatcherTimer]::new()
     $script:selfTestTimer.Interval = [timespan]::FromSeconds(1)
     $script:selfTestTimer.Add_Tick({
         if ($script:selfTestTabs.Count) {
             $tab = $script:selfTestTabs[0]; $script:selfTestTabs = @($script:selfTestTabs | Select-Object -Skip 1)
-            Write-SelfTestLine "TAB: $($tab.Header)"
+            $clock = [Diagnostics.Stopwatch]::StartNew()
             $ui.Tabs.SelectedItem = $tab
+            $window.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
+            $kind = if ($script:selfTestSeen[$tab]) { 'AGAIN' } else { 'TAB' }
+            $script:selfTestSeen[$tab] = $true
+            Write-SelfTestLine ('{0}: {1} ({2} ms)' -f $kind, "$($tab.Header)", [int]$clock.Elapsed.TotalMilliseconds)
         } else {
             $script:selfTestTimer.Stop()
             $window.Close()
         }
     })
-    $window.Add_Loaded({ $script:selfTestTimer.Start() })
+    $window.Add_Loaded({
+        Write-SelfTestLine ('STARTUP: window shown after {0} ms (first load of every page {1} ms)' -f [int]$script:startClock.Elapsed.TotalMilliseconds, $script:firstLoadMs)
+        $script:selfTestTimer.Start()
+    })
 }
 [void]$window.ShowDialog()
 Write-SelfTestLine 'CLOSED'
