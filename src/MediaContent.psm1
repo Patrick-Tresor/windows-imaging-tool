@@ -391,53 +391,15 @@ function Test-MediaBootFile([string]$Path) {
     finally { if ($reader) { $reader.Dispose() } }
 }
 
-function Set-MediaBootFiles {
+function Test-MediaBootFiles {
     <#
     .SYNOPSIS
-        Which Microsoft certificate signs the stick's boot manager. 2011 (copype's files) boots every PC today;
-        Microsoft's 2011 boot certificate expired in October 2026 and a PC whose firmware revokes it (KB5025885) only
-        starts boot files signed with the Windows UEFI CA 2023. -Certificate 2023 copies those from the mounted
-        boot.wim (Windows\Boot\EFI_EX, Fonts_EX) over the media's boot files, the way Microsoft's
-        Make2023BootableMedia.ps1 does (KB5053484). Such a stick does not start on a PC whose firmware does not
-        trust the 2023 certificate yet. Throws, with nothing changed, when this WinPE has no 2023-signed files.
-        Returns one line for the build log.
+        Stops the build when copype's boot files are missing or cut short.
     #>
-    param([Parameter(Mandatory)][string]$MountDir, [Parameter(Mandatory)][string]$MediaDir,
-          [ValidateSet('2011', '2023')][string]$Certificate = '2011')
-    if ($Certificate -eq '2011') {
-        foreach ($path in [IO.Path]::Combine($MediaDir, 'EFI', 'Boot', 'bootx64.efi'), [IO.Path]::Combine($MediaDir, 'bootmgr.efi')) {
-            if (-not (Test-MediaBootFile $path)) { throw "Missing or incomplete boot file $path. Check the Windows ADK WinPE add-on." }
-        }
-        return "Boot files signed with Microsoft's 2011 certificate (copype's)"
+    param([Parameter(Mandatory)][string]$MediaDir)
+    foreach ($path in [IO.Path]::Combine($MediaDir, 'EFI', 'Boot', 'bootx64.efi'), [IO.Path]::Combine($MediaDir, 'bootmgr.efi')) {
+        if (-not (Test-MediaBootFile $path)) { throw "Missing or incomplete boot file $path. Check the Windows ADK WinPE add-on." }
     }
-    $exDir = [IO.Path]::Combine($MountDir, 'Windows', 'Boot', 'EFI_EX')
-    $pairs = @(
-        @([IO.Path]::Combine($exDir, 'bootmgfw_EX.efi'), [IO.Path]::Combine($MediaDir, 'EFI', 'Boot', 'bootx64.efi')),
-        @([IO.Path]::Combine($exDir, 'bootmgr_EX.efi'), [IO.Path]::Combine($MediaDir, 'bootmgr.efi'))
-    )
-    $missing = @($pairs | Where-Object { -not (Test-MediaBootFile $_[0]) } | ForEach-Object { [IO.Path]::GetFileName($_[0]) })
-    if ($missing) {
-        throw "This WinPE has no boot files signed with Microsoft's 2023 certificate ($($missing -join ', ') missing or incomplete in Windows\Boot\EFI_EX). Install the current Windows ADK WinPE add-on, or build with the 2011 boot files."
-    }
-    foreach ($p in $pairs) {
-        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($p[1]))
-        [IO.File]::Copy($p[0], $p[1], $true)
-        if ((Get-FileHash -LiteralPath $p[0] -ErrorAction Stop).Hash -ne (Get-FileHash -LiteralPath $p[1] -ErrorAction Stop).Hash) {
-            throw "The copied boot manager could not be verified at $($p[1])."
-        }
-    }
-    # The boot manager's fonts: the 2023 one reads the _EX fonts, copied under their usual names.
-    $fontsEx = [IO.Path]::Combine($MountDir, 'Windows', 'Boot', 'Fonts_EX')
-    $fonts = 0
-    if ([IO.Directory]::Exists($fontsEx)) {
-        $dest = [IO.Path]::Combine($MediaDir, 'EFI', 'Microsoft', 'Boot', 'Fonts')
-        [void][IO.Directory]::CreateDirectory($dest)
-        foreach ($f in [IO.Directory]::GetFiles($fontsEx, '*_EX.ttf')) {
-            [IO.File]::Copy($f, [IO.Path]::Combine($dest, ([IO.Path]::GetFileName($f) -replace '_EX\.ttf$', '.ttf')), $true)
-            $fonts++
-        }
-    }
-    "Boot files signed with Microsoft's 2023 certificate (Windows UEFI CA 2023), $fonts font(s): only PCs whose firmware trusts it start this stick"
 }
 
-Export-ModuleMember -Function Set-MediaBootFiles, Get-MediaBuildMode, Get-MediaSecretExcludes, Get-MediaContent, Get-MediaAnswerChoices, Get-MediaDriverPacks, Get-StickContentChoice, Test-NetworkStick, Get-NetworkStickProblems
+Export-ModuleMember -Function Test-MediaBootFiles, Get-MediaBuildMode, Get-MediaSecretExcludes, Get-MediaContent, Get-MediaAnswerChoices, Get-MediaDriverPacks, Get-StickContentChoice, Test-NetworkStick, Get-NetworkStickProblems

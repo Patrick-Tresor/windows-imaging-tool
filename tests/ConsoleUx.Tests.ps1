@@ -143,13 +143,13 @@ Assert-Equal ($detailsXaml -match 'x:Name="TxtDetails"[^>]*IsReadOnly="True"' -a
 # One settings card, one line per setting, explanations in (i) tooltips (Patrick, 2026-12-17: "much smaller").
 foreach ($e in 'ExpSettingsAccount', 'ExpSettingsAd', 'ExpSettingsRoot', 'ExpSettingsShare') { Assert-Equal $byName.ContainsKey($e) $false "Deploy Settings: no separate $e card" }
 $card = $byName['CardSettings'].OuterXml
-foreach ($n in 'TxtRoot', 'BtnBrowseRoot', 'BtnOpenRoot', 'TxtSharePath', 'TxtShareUser', 'PwdShare', 'BtnShareTest', 'ChkNetworkSignIn', 'TxtRadiusServerNames', 'TxtRadiusRootThumbprint') {
+foreach ($n in 'TxtRoot', 'BtnBrowseRoot', 'BtnOpenRoot', 'TxtSharePath', 'TxtShareUser', 'PwdShare', 'BtnShareTest', 'ChkNetworkSignIn', 'TxtWiredTrust') {
     Assert-Equal ($card.Contains("x:Name=""$n""")) $true "Deploy Settings: $n is in the one settings card"
 }
 Assert-Equal $byName.ContainsKey('TxtAdServer') $false 'Deploy Settings: no domain controller box'
 Assert-Equal ($byName['BtnShowProgress'].ParentNode.OuterXml -match 'TxtRoot|BtnBrowseRoot') $false 'Top bar: no content root'
 Assert-Equal ($card -match 'Style="\{StaticResource Hint\}"') $false 'Deploy Settings: no hint lines, the (i) tooltips explain'
-Assert-Equal ($card -match '(?s)<Grid.Style>.*ChkNetworkSignIn.*Visibility.*x:Name="TxtRadiusServerNames"') $true 'Deploy Settings: RADIUS boxes only show while wired sign-in is ticked'
+Assert-Equal ($byName.ContainsKey('TxtRadiusServerNames') -or $byName.ContainsKey('TxtRadiusRootThumbprint')) $false 'Deploy Settings: no RADIUS boxes, Save reads them from this PC (Patrick, 2026-12-17)'
 foreach ($n in 'TxtMaxAtOnce', 'TxtCheckIgnore', 'TxtVersionsToKeep', 'CmbNotifyWhere', 'CmbNotifyOnly', 'TxtNotifyTo', 'TxtNotifySmtp', 'TxtNotifyFrom', 'LstSettingsNav', 'ExpSettingsMore', 'TxtNotifyTeams', 'BtnNotifyTest') {
     Assert-Equal $byName.ContainsKey($n) $false "Deploy Settings: no $n"
 }

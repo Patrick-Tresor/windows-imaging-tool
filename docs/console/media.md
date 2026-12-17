@@ -34,11 +34,6 @@ When the selected stick was built with an older version of the tool or before th
 reads (share, account, password, wired sign-in), the title band says why. **Update the stick** on Home updates it
 with the templates and driver packs already on it.
 
-**Secure Boot: Boot files signed with Microsoft's 2023 certificate** (off by default) puts the stick's boot
-files signed with the 2023 certificate in place of the 2011 ones. Tick it only for PCs that refuse the stick
-with a Secure Boot error: their firmware no longer trusts the 2011 certificate. A PC whose firmware does not
-have the 2023 certificate yet will refuse a stick built with it. Command line: `-BootCertificate 2023`.
-
 ## Building from the command line
 
 Use the console's Media tab on a PC with the ADK and WinPE add-on, or build from the command line:

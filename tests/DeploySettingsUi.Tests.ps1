@@ -51,19 +51,18 @@ try {
     Assert-Equal "$($ui.TxtShareTest.Text)|$($ui.TxtShareWarning.Text)" '|' 'editing clears both results'
 
     $ui.ChkNetworkSignIn.IsChecked = $true
-    Assert-Equal ($ui.TxtWiredWarning.Text -like '*verification is off*') $true 'blank wired trust shows the risk'
+    Assert-Equal ($ui.TxtWiredTrust.Text -like "*from this PC's wired network profile*") $true 'ticked: says where the RADIUS check comes from'
+    function Get-LocalWiredSignInTrust { [pscustomobject]@{ Trust = $null; Problem = 'No wired profile here.' } }
     Invoke-Button $ui.BtnSettingsSave
-    Assert-Equal $question 'ASKED: unverified wired sign-in' 'unchecked server requires explicit consent'
-    $ui.TxtRadiusServerNames.Text = 'radius.example.org'
-    Invoke-Button $ui.BtnSettingsSave
-    Assert-Equal ($ui.TxtSettingsProblem.Text -like '*trusted root*') $true 'incomplete server checks cannot be saved'
-    $ui.TxtRadiusRootThumbprint.Text = 'A' * 40
-    Assert-Equal "$($ui.TxtWiredWarning.Text)|$($ui.TxtSettingsProblem.Text)" '|' 'fixing the trust pair clears errors'
+    Assert-Equal $question 'ASKED: unverified wired sign-in' 'no profile on this PC: asks before saving without the server check'
     $ui.TxtShareUser.Text = ''
     $ui.PwdShare.Password = ''
     Invoke-Button $ui.BtnSettingsSave
     Assert-Equal ($ui.TxtSettingsProblem.Text -like '*needs a content share and account*') $true 'wired sign-in requires an account'
+    $script:savedWiredTrust = Get-WiredSignInTrust -ServerNames 'radius1.example.org' -TrustedRootThumbprint ('AB' * 20)
+    Update-WiredTrustText
+    Assert-Equal ($ui.TxtWiredTrust.Text -like '*radius1.example.org*ABABABAB...*') $true 'saved check is shown in one line'
     $ui.ChkNetworkSignIn.IsChecked = $false
-    Assert-Equal $ui.TxtWiredWarning.Text '' 'no trust warning when wired sign-in is off'
+    Assert-Equal $ui.TxtWiredTrust.Text '' 'no line when wired sign-in is off'
 } finally { $window.Close() }
 Complete-Tests
