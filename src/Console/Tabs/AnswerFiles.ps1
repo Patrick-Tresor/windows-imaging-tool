@@ -1,19 +1,19 @@
 # Answer files tab of the admin console. Dot-sourced by ImagingConsole.ps1 at script scope, after the shared
 # helpers and loaders, so it uses $ui, $window, $script:root and every function defined there.
 
-function Update-Answers {
-    # @() outside the if: an if statement unrolls its output, so one answer file would come back as a lone object.
-    $rows = @(if (Test-ContentRoot $script:root) { Get-AnswerFileRows -ContentRoot $script:root })
+function Update-Answers { Start-InventoryRefresh -Pages Answers }
+
+function Show-AnswerRows([object[]]$Rows, [object[]]$Choices) {
     $script:rowsAnswers = $rows
     $ui.GridAnswers.ItemsSource = $script:rowsAnswers
     $ui.TxtAnswerIssues.Text = ''; $ui.TxtAnswerIssues.Visibility = 'Collapsed'
-    Update-MediaAnswers
+    Update-MediaAnswers -Choices $Choices
 }
 
 function Edit-AnswerFile([string]$Path, [string]$NewName) {
     $saved = if ($Path) { Show-AnswerEditor -Owner $window -ContentRoot $script:root -Path $Path }
              else { Show-AnswerEditor -Owner $window -ContentRoot $script:root -NewName $NewName }
-    if ($saved) { Update-Answers; Update-Images; Update-Library }
+    if ($saved) { Start-InventoryRefresh -Pages Answers,Images,Library }
 }
 
 
@@ -40,7 +40,7 @@ function Remove-SelectedAnswerFile {
     $check = Get-AnswerFileDeleteCheck -ContentRoot $script:root -Name $row.Name
     if (-not (Confirm-Action $check.Text)) { return }
     [void](Remove-AnswerFile -ContentRoot $script:root -Name $row.Name)
-    Update-Answers; Update-Images; Update-Library
+    Start-InventoryRefresh -Pages Answers,Images,Library
 }
 # Right-click an answer file: Edit, Delete (also the Delete key). Double-click edits.
 [void](Add-RowMenu -DataGrid $ui.GridAnswers -Items @(

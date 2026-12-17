@@ -364,12 +364,13 @@ function Get-AnswerFilePath {
 function Get-AnswerFileIssues {
     # Validation plus what Deploy-Image.ps1 would trip over on this content root: missing image,
     # applications or password files. Paths outside the content root are not checked.
-    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)]$Answer)
+    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)]$Answer, [hashtable]$Checks = @{})
     $a = $Answer
     @(Test-AnswerFile $a)
     # Passwords saved with another console's answer file key (answer files copied from another content root): the
     # stick cannot decrypt them, so WinPE asks for them and the deploy stops waiting for someone at the PC.
-    $key = Get-AnswerKey -ContentRoot $ContentRoot
+    if (-not $Checks.ContainsKey('Key')) { $Checks.Key = Get-AnswerKey -ContentRoot $ContentRoot }
+    $key = $Checks.Key
     foreach ($m in @(Get-AnswerKeyMismatch -Answer $a -Key $key)) {
         "$($m.Label) was saved with another console's key ($($m.KeyId)), so the stick cannot read it: type it again in the editor and Save."
     }
@@ -379,28 +380,40 @@ function Get-AnswerFileIssues {
         catch { "Version $($a.ImageVersion) of $($a.ImageFile) is no longer in Images\Previous." }
     }
     elseif ((& $local $a.ImageFile) -and -not (Test-Path -LiteralPath (Join-ContentPath $ContentRoot $a.ImageFile))) { "Image $($a.ImageFile) is not in the content root." }
-    if (& $local $a.AppLocation) {
+    if ($a.Applications -and (& $local $a.AppLocation)) {
+        $appRoot = Join-ContentPath $ContentRoot $a.AppLocation
         foreach ($app in $a.Applications) {
-            $appRoot = Join-ContentPath $ContentRoot $a.AppLocation
-            if (-not (Test-Path -LiteralPath (Join-ContentPath $ContentRoot "$($a.AppLocation)\$app\app.json"))) { "Application $app has no $($a.AppLocation)\$app\app.json."; continue }
-            try {
-                $def = Read-AppPack -AppRoot $appRoot -Name $app
-                foreach ($p in Test-AppPack -Definition $def -Folder (Join-Path $appRoot $app) | Where-Object { $_ -notlike 'Warning:*' }) { "Application ${app}: $p" }
-            } catch { "Application ${app}: $($_.Exception.Message)" }
+            $path = Join-ContentPath $appRoot "$app\app.json"
+            if (-not $Checks.ContainsKey($path)) {
+                $Checks[$path] = @(
+                    if (-not (Test-Path -LiteralPath $path)) { "Application $app has no $($a.AppLocation)\$app\app.json." } else {
+                        try {
+                            $def = Read-AppPack -AppRoot $appRoot -Name $app
+                            foreach ($p in Test-AppPack -Definition $def -Folder (Join-Path $appRoot $app) | Where-Object { $_ -notlike 'Warning:*' }) { "Application ${app}: $p" }
+                        } catch { "Application ${app}: $($_.Exception.Message)" }
+                    }
+                )
+            }
+            $Checks[$path]
         }
     }
     $taskLocation = if ($a.PSObject.Properties['TaskLocation'] -and $a.TaskLocation) { $a.TaskLocation } else { 'Tasks' }
     if (& $local $taskLocation) {
         $taskRoot = Join-ContentPath $ContentRoot $taskLocation
         foreach ($name in @($a.Tasks | Where-Object { $_.PSObject.Properties['Script'] -and $_.Script } | ForEach-Object Script | Select-Object -Unique)) {
-            try {
-                $def = Read-TaskPack -TaskRoot $taskRoot -Name $name
-                foreach ($p in Test-TaskPack -Definition $def -Folder (Join-Path $taskRoot $name)) { "Task ${name}: $p" }
-            } catch { "Task ${name}: $($_.Exception.Message)" }
+            $path = Join-ContentPath $taskRoot "$name\task.json"
+            if (-not $Checks.ContainsKey($path)) {
+                $Checks[$path] = @(
+                    try {
+                        $def = Read-TaskPack -TaskRoot $taskRoot -Name $name
+                        foreach ($p in Test-TaskPack -Definition $def -Folder (Join-Path $taskRoot $name)) { "Task ${name}: $p" }
+                    } catch { "Task ${name}: $($_.Exception.Message)" }
+                )
+            }
+            $Checks[$path]
         }
     }
     # Each password the deploy needs, encrypted in the answer file with this content root's key.
-    $key = Get-AnswerKey -ContentRoot $ContentRoot
     foreach ($s in @(Get-AnswerSecrets -Answer $a)) {
         if ($s.Encrypted) {
             if (-not $key) { "$($s.Label) is encrypted, but config\secrets\answer-key.txt is missing: type it again in the editor."; continue }
@@ -411,12 +424,14 @@ function Get-AnswerFileIssues {
 }
 
 function Get-AnswerFileRows {
-    param([Parameter(Mandatory)][string]$ContentRoot)
+    param([Parameter(Mandatory)][string]$ContentRoot, [hashtable]$ReadCache)
+    # Every refresh rechecks the files and key once, even when many templates share a pack.
+    $checks = @{}
     Get-ChildItem -LiteralPath (Get-TemplateFolder -Root $ContentRoot) -Filter *.xml -File -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object {
         $row = [ordered]@{ Name = $_.BaseName; Mode = ''; Image = ''; Apps = ''; Joins = ''; Status = ''; Issues = @(); FullName = $_.FullName }
         try {
-            $a = Read-AnswerFile -Path $_.FullName -SkipValidation
-            $issues = @(Get-AnswerFileIssues -ContentRoot $ContentRoot -Answer $a)
+            $a = Read-AnswerFile -Path $_.FullName -SkipValidation -ReadCache $ReadCache
+            $issues = @(Get-AnswerFileIssues -ContentRoot $ContentRoot -Answer $a -Checks $checks)
             $row.Mode   = $a.Mode
             $row.Image  = if ($a.ImageVersion) { "$($a.ImageFile) (version $($a.ImageVersion))" } else { $a.ImageFile }
             $row.Apps   = $a.Applications.Count
@@ -556,15 +571,15 @@ function Remove-LibraryItem {
 
 function Get-ApplicationUsage {
     # Application name -> names of the answer files that install it.
-    param([Parameter(Mandatory)][string]$ContentRoot)
-    Get-AnswerFileUsage -ContentRoot $ContentRoot -Keys { param($a) $a.Applications }
+    param([Parameter(Mandatory)][string]$ContentRoot, [hashtable]$ReadCache)
+    Get-AnswerFileUsage -ContentRoot $ContentRoot -ReadCache $ReadCache -Keys { param($a) $a.Applications }
 }
 
 function Get-ApplicationList {
     # Applications\<name>\app.json folders, for the Apps and Tasks tab and the answer file editor's picker.
-    param([Parameter(Mandatory)][string]$ContentRoot)
+    param([Parameter(Mandatory)][string]$ContentRoot, [hashtable]$ReadCache)
     $root = Join-Path $ContentRoot 'Applications'
-    $usage = Get-ApplicationUsage -ContentRoot $ContentRoot
+    $usage = Get-ApplicationUsage -ContentRoot $ContentRoot -ReadCache $ReadCache
     Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object {
         $row = [ordered]@{ Name = $_.Name; DisplayName = ''; Version = ''; Type = ''; Command = $null; Detection = ''; For = 'All PCs'; Download = ''
                            UsedBy = if ($usage.ContainsKey($_.Name)) { $usage[$_.Name] -join ', ' } else { '' }
@@ -614,15 +629,15 @@ function Save-Application {
 
 function Get-TaskUsage {
     # Task library name -> names of the answer files that run it.
-    param([Parameter(Mandatory)][string]$ContentRoot)
-    Get-AnswerFileUsage -ContentRoot $ContentRoot -Keys { param($a) @($a.Tasks | Where-Object Script | ForEach-Object Script | Select-Object -Unique) }
+    param([Parameter(Mandatory)][string]$ContentRoot, [hashtable]$ReadCache)
+    Get-AnswerFileUsage -ContentRoot $ContentRoot -ReadCache $ReadCache -Keys { param($a) @($a.Tasks | Where-Object Script | ForEach-Object Script | Select-Object -Unique) }
 }
 
 function Get-TaskList {
     # Tasks\<name>\task.json folders, for the Apps and Tasks tab and the answer file editor's picker.
-    param([Parameter(Mandatory)][string]$ContentRoot)
+    param([Parameter(Mandatory)][string]$ContentRoot, [hashtable]$ReadCache)
     $root = Join-Path $ContentRoot 'Tasks'
-    $usage = Get-TaskUsage -ContentRoot $ContentRoot
+    $usage = Get-TaskUsage -ContentRoot $ContentRoot -ReadCache $ReadCache
     Get-TaskPackNames -TaskRoot $root | ForEach-Object { [pscustomobject]@{ Name = $_; FullName = Join-Path $root $_ } } | ForEach-Object {
         $row = [ordered]@{ Name = $_.Name; Description = ''; Script = ''; Type = ''; Phase = ''; For = 'All PCs'; CommandLine = ''
                            UsedBy = if ($usage.ContainsKey($_.Name)) { $usage[$_.Name] -join ', ' } else { '' }
@@ -644,13 +659,14 @@ function Get-TaskList {
 function Get-LibraryRows {
     # The Applications and tasks tab: one list, applications first. Each row keeps its own list's fields and adds
     # Kind (Application or Task), Runs (when it runs) and Detail (installer type and version, or the script).
-    param([Parameter(Mandatory)][string]$ContentRoot)
-    foreach ($r in @(Get-ApplicationList -ContentRoot $ContentRoot)) {
+    param([Parameter(Mandatory)][string]$ContentRoot, [hashtable]$ReadCache)
+    if ($null -eq $ReadCache) { $ReadCache = @{} }
+    foreach ($r in @(Get-ApplicationList -ContentRoot $ContentRoot -ReadCache $ReadCache)) {
         $r | Add-Member -NotePropertyName Kind -NotePropertyValue 'Application' -PassThru |
             Add-Member -NotePropertyName Runs -NotePropertyValue (Get-TaskPhaseText 'FIRSTBOOT') -PassThru |
             Add-Member -NotePropertyName Detail -NotePropertyValue ((@($r.Type, $r.Version) | Where-Object { $_ }) -join ' ') -PassThru
     }
-    foreach ($r in @(Get-TaskList -ContentRoot $ContentRoot)) {
+    foreach ($r in @(Get-TaskList -ContentRoot $ContentRoot -ReadCache $ReadCache)) {
         $r | Add-Member -NotePropertyName Kind -NotePropertyValue 'Task' -PassThru |
             Add-Member -NotePropertyName Runs -NotePropertyValue (Get-TaskPhaseText $r.Phase) -PassThru |
             Add-Member -NotePropertyName Detail -NotePropertyValue (@($r.Script, $r.Description) | Where-Object { $_ } | Select-Object -First 1) -PassThru
@@ -674,8 +690,8 @@ function Save-Task {
 
 function Get-ImageUsage {
     # Image file name -> names of the answer files that deploy it, for the Images tab.
-    param([Parameter(Mandatory)][string]$ContentRoot)
-    Get-AnswerFileUsage -ContentRoot $ContentRoot -Keys { param($a) Split-Path ($a.ImageFile -replace '\\', '/') -Leaf } -Label {
+    param([Parameter(Mandatory)][string]$ContentRoot, [hashtable]$ReadCache)
+    Get-AnswerFileUsage -ContentRoot $ContentRoot -ReadCache $ReadCache -Keys { param($a) Split-Path ($a.ImageFile -replace '\\', '/') -Leaf } -Label {
         param($a, $f) if ($a.ImageVersion) { "$($f.BaseName) (version $($a.ImageVersion))" } else { $f.BaseName }
     }
 }

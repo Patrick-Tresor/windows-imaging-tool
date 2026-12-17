@@ -170,6 +170,7 @@ $script:dashboardLive = @(); $script:dashboardHistory = @()
 # Shared helpers, the agents and the content root bar (src\Console\Common), then one file per tab.
 . (Join-Path $PSScriptRoot 'Common\Helpers.ps1')
 . (Join-Path $PSScriptRoot 'Common\AgentUpdates.ps1')
+. (Join-Path $PSScriptRoot 'Common\Inventory.ps1')
 . (Join-Path $PSScriptRoot 'Common\ContentRoot.ps1')
 
 # One file per tab (src\Console\Tabs), in the order of the top menu.
@@ -189,7 +190,6 @@ Update-TemplateFolder   # AnswerFiles -> Templates, once
 Update-All
 
 Invoke-Safely { Initialize-WinPEPassword }
-Invoke-Safely { Update-AdkStatus | Out-Null }
 if ($script:selfTest) {
     # Off screen, every tab once (each tab's refresh and first-visit work runs), then closed after the timers ticked.
     $window.WindowStartupLocation = 'Manual'; $window.Left = -20000; $window.Top = -20000; $window.ShowActivated = $false

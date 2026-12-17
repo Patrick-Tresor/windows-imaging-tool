@@ -58,13 +58,17 @@ function Get-AgentComputerRows($CheckIns) {
         # Reached by its name (DNS, Kerberos), never by the IP its check-in reports: any domain PC can write a
         # check-in, and Reinstall agent signs in with the share account wherever Address points.
         $row.Address = $name
-        $row.OUPath = ConvertTo-OUFriendlyPath $ou
+        if (-not $ou) { $row.OUPath = '' }
+        elseif ($row.JoinOU -cne $ou -or -not $row.OUPath) { $row.OUPath = ConvertTo-OUFriendlyPath $ou }
         # A reimage joins the PC back into the OU it is in now (its agent reads it on the PC); the default Computers
         # container is not an OU, so there the answer file's OU is used.
         $row.JoinOU = $(if ($ou -match '(?i)^OU=') { $ou } else { '' })
-        $row.OperatingSystem = ConvertTo-ShortOsName "$($a.os)"
-        $row.OperatingSystemDetail = "$($a.os)"
-        $row.Model = (@((ConvertTo-MakerName "$($a.maker)"), "$($a.model)") | Where-Object { $_ }) -join ' '
+        if ($row.OperatingSystemDetail -cne "$($a.os)") {
+            $row.OperatingSystem = ConvertTo-ShortOsName "$($a.os)"
+            $row.OperatingSystemDetail = "$($a.os)"
+        }
+        $maker = ConvertTo-MakerName "$($a.maker)"
+        $row.Model = "$maker $($a.model)".Trim()
         $row.LastSeenText = "$($a.LastSeenText)"
         $row
     })
@@ -85,8 +89,14 @@ function Update-ComputerRowsLive {
     # Refresh the same rows so the sort, selection and scroll position stay; a PC whose agent checked in for the
     # first time (or whose check-in is gone) redraws the list.
     $checkIns = @($script:agentCache.Rows | Where-Object { $_ })
-    $names = @($checkIns | Where-Object { $_ -and $_.computerName } | ForEach-Object { "$($_.computerName)".ToUpperInvariant() } | Sort-Object)
-    if (-not $ui.GridComputers.ItemsSource -or ($names -join '|') -ne (@($script:computerRows | ForEach-Object Name | Sort-Object) -join '|')) { Show-ComputerRows; return }
+    # Check membership once. Sorting both sides before rebuilding the same
+    # sorted rows made every agent poll pay for three sorts.
+    $names = @{}
+    foreach ($agent in $checkIns) { if ($agent.computerName) { $names["$($agent.computerName)"] = $true } }
+    if (-not $ui.GridComputers.ItemsSource -or $names.Count -ne $script:computerRows.Count) { Show-ComputerRows; return }
+    foreach ($row in $script:computerRows) {
+        if (-not $names.ContainsKey($row.Name)) { Show-ComputerRows; return }
+    }
     $script:computerRows = @(Get-AgentComputerRows $checkIns)
     $null = Set-ComputerRowValues -CheckIns $checkIns
     Update-ComputerRowJobs

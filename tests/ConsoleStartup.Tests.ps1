@@ -29,6 +29,9 @@ function Invoke-ConsoleStartup([string]$Name, [string]$ContentRoot) {
         if (-not $p.WaitForExit(180000)) { try { $p.Kill() } catch { }; Assert-Equal 'still running after 3 minutes' 'closed' "$Name : the console closes by itself" ; return }
         $lines = @(if (Test-Path -LiteralPath $result) { Get-Content -LiteralPath $result })
         foreach ($l in $lines) { Write-Host "  $l" }
+        if ($Name -eq 'populated content root') {
+            Assert-Equal ([bool]($lines -match '^INVENTORY images=0 templates=25 library=16 ')) $true 'the populated library reached the UI'
+        }
         $bad = @($lines | Where-Object { $_ -match '^(STOPPED|ERROR|ASKED):' })
         Assert-Equal ($bad -join ' | ') '' "$Name : no error, stop or question at start"
         Assert-Equal @($lines | Where-Object { $_ -like 'TAB: *' }).Count 9 "$Name : every tab opened"

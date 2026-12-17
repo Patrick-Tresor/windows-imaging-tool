@@ -788,11 +788,14 @@ function Get-AgentCheckIns {
         $interval = 0
         if (-not [int]::TryParse("$($r.checkInSeconds)", [ref]$interval)) { continue }
         $every = [Math]::Max(10, $interval)
-        $r | Add-Member -NotePropertyName LastSeen -NotePropertyValue $seen -Force
-        $r | Add-Member -NotePropertyName ReceivedAt -NotePropertyValue $entry.File.LastWriteTimeUtc -Force
-        $r | Add-Member -NotePropertyName CheckInSeconds -NotePropertyValue $every -Force
-        $r | Add-Member -NotePropertyName Online -NotePropertyValue (($Now - $seen).TotalSeconds -le (3 * $every + 30)) -Force
-        $r | Add-Member -NotePropertyName LastSeenText -NotePropertyValue (Format-AgentLastSeen -LastSeen $seen -Now $Now) -Force
+        # Update only the copied record. Avoid a separate cmdlet pipeline for
+        # every display field on every computer at each three-second poll.
+        $props = $r.PSObject.Properties
+        $props.Add([Management.Automation.PSNoteProperty]::new('LastSeen', $seen))
+        $props.Add([Management.Automation.PSNoteProperty]::new('ReceivedAt', $entry.File.LastWriteTimeUtc))
+        $props.Add([Management.Automation.PSNoteProperty]::new('CheckInSeconds', $every))
+        $props.Add([Management.Automation.PSNoteProperty]::new('Online', (($Now - $seen).TotalSeconds -le (3 * $every + 30))))
+        $props.Add([Management.Automation.PSNoteProperty]::new('LastSeenText', (Format-AgentLastSeen -LastSeen $seen -Now $Now)))
         $r
     })
     $names = @{}
@@ -804,7 +807,7 @@ function Get-AgentCheckIns {
             }
             continue
         }
-        $r | Add-Member -NotePropertyName AmbiguousName -NotePropertyValue $false -Force
+        $r.PSObject.Properties.Add([Management.Automation.PSNoteProperty]::new('AmbiguousName', $false))
         $names[$n] = $r
     }
     $names.Values | Sort-Object LastSeen -Descending

@@ -77,7 +77,7 @@ function Get-MediaSecretExcludes {
 function Read-MediaAnswer {
     # What one answer file puts on the stick (its image, language packs, driver, application and task folders) and
     # its problems and notes. Get-MediaContent adds these up; Get-MediaAnswerChoices reads one per row.
-    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Name, [bool]$PickPacks, [string[]]$Packs)
+    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Name, [bool]$PickPacks, [string[]]$Packs, [hashtable]$ReadCache)
     $packs = @($Packs | Where-Object { $_ })
     $folders = @(); $files = @(); $problems = @(); $notes = @(); $driverRoots = @(); $packsCopied = @(); $row = $null
     $out = { [pscustomobject]@{ Row = $row; Folders = $folders; Files = $files; Problems = $problems; Notes = $notes; DriverRoots = $driverRoots; PacksCopied = $packsCopied } }
@@ -88,7 +88,7 @@ function Read-MediaAnswer {
     if (-not (Test-Path -LiteralPath $path)) { $problems += "Template $name is not in $ContentRoot\$folder."; return (& $out) }
     $files += "$folder\$name.xml"
     $a = $null
-    try { $a = Read-AnswerFile -Path $path -SkipValidation } catch { $problems += "Template $name can't be read: $($_.Exception.Message)" }
+    try { $a = Read-AnswerFile -Path $path -SkipValidation -ReadCache $ReadCache } catch { $problems += "Template $name can't be read: $($_.Exception.Message)" }
     if (-not $a) { return (& $out) }
 
     $image = "$($a.ImageFile)"
@@ -213,10 +213,10 @@ function Get-MediaContent {
 
 function Get-MediaAnswerChoices {
     # One row per answer file for the Media tab's list: name, the image it deploys, and that image's size.
-    param([Parameter(Mandatory)][string]$ContentRoot)
+    param([Parameter(Mandatory)][string]$ContentRoot, [hashtable]$ReadCache)
     # Each answer file is read once (Read-MediaAnswer), without looking for the answer files and shared folders again.
     foreach ($name in Get-AnswerFileNames -ContentRoot $ContentRoot) {
-        $c = Read-MediaAnswer -ContentRoot $ContentRoot -Name $name
+        $c = Read-MediaAnswer -ContentRoot $ContentRoot -Name $name -ReadCache $ReadCache
         $r = $c.Row
         $image = if (-not $r) { '(unreadable)' } elseif (-not $r.Image) { '(no image)' } elseif ($r.Version) { "$($r.Image) version $($r.Version)" } else { $r.Image }
         $size = if ($r -and $r.Size) { " ($(Format-ByteSize $r.Size))" } else { '' }

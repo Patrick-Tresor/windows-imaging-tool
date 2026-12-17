@@ -143,6 +143,19 @@ function Get-HomeDeployRows([object[]]$Live) {
 }
 
 function Update-Home {
+    if ($script:inventoryLoading) {
+        $ui.TxtHomeSummary.Text = 'Reading images, templates and apps...'
+        $ui.TxtHomeNextTitle.Text = 'Checking the content folder'
+        $ui.TxtHomeNextDetail.Text = $script:root
+        $ui.BtnHomeNext.IsEnabled = $false
+        $ui.BtnHomeNext2.Visibility = 'Collapsed'
+        $ui.LstHomeChecks.ItemsSource = $null
+        $ui.LstHomeCounts.ItemsSource = $null
+        $ui.LstHomeDeployCounts.ItemsSource = $null
+        $ui.LstHomeDeploys.ItemsSource = $null
+        return
+    }
+    $ui.BtnHomeNext.IsEnabled = $true
     $s = Get-HomeState
     $ui.TxtHomeSummary.Text = $s.Summary
     $ui.LstHomeChecks.ItemsSource = $s.Checks

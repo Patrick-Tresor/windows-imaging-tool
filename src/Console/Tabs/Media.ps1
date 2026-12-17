@@ -8,13 +8,13 @@ function Update-MediaPacks {
     Stop-ConsoleCall $script:mediaPackCall
     $script:mediaPackCall = $null
     if (-not (Test-ContentRoot $script:root)) { Show-MediaPacks @() @(); return }
-    $status = try { Get-DashboardFolder } catch { $null }
     if (-not @($ui.LstMediaPacks.Items).Count) { $ui.TxtMediaPacks.Text = 'Reading the driver packs...' }
-    $script:mediaPackCall = Start-ConsoleCall -Context $script:root -TimeoutSeconds 300 -Arguments @($srcDir, $script:consoleDir, $script:root, $status) -Work {
-        param($srcDir, $consoleDir, $root, $status)
-        Import-Module ([IO.Path]::Combine($srcDir, 'MediaContent.psm1')) -DisableNameChecking -ErrorAction Stop
-        Import-Module ([IO.Path]::Combine($consoleDir, 'DriverReport.psm1')) -DisableNameChecking -ErrorAction Stop
+    $script:mediaPackCall = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'mediaPacks') -Context $script:root -TimeoutSeconds 300 -Arguments @($srcDir, $script:consoleDir, $script:root) -Work {
+        param($srcDir, $consoleDir, $root)
+        if (-not (Get-Module MediaContent)) { Import-Module ([IO.Path]::Combine($srcDir, 'MediaContent.psm1')) -DisableNameChecking -ErrorAction Stop }
+        if (-not (Get-Module DriverReport)) { Import-Module ([IO.Path]::Combine($consoleDir, 'DriverReport.psm1')) -DisableNameChecking -ErrorAction Stop }
         $packs = @(Get-MediaDriverPacks -ContentRoot $root)
+        $status = if ($packs) { try { Get-DriverReportDir -ContentRoot $root } catch { $null } }
         $fleet = @(if ($packs) { try { Get-FleetDriverPackPaths -ContentRoot $root -StatusFolder $status } catch { } })
         [pscustomobject]@{ Packs = $packs; Fleet = $fleet }
     } -Done {
@@ -32,14 +32,20 @@ function Show-MediaPacks([object[]]$Packs, [object[]]$Fleet) {
     # uses it (the Dashboard's deployments and the agents' check-ins, Get-FleetDriverPackPaths), or always when no PC
     # is known yet.
     $old = @{}
-    foreach ($i in @($ui.LstMediaPacks.Items)) { $old[$i.Path] = $ui.LstMediaPacks.SelectedItems.Contains($i) }
+    foreach ($i in $ui.LstMediaPacks.Items) { $old[$i.Path] = $false }
+    foreach ($i in $ui.LstMediaPacks.SelectedItems) { $old[$i.Path] = $true }
     $packs = @($Packs | Where-Object { $_ })
-    $fleet = @($Fleet | Where-Object { $_ })
-    $ui.LstMediaPacks.ItemsSource = $packs
-    foreach ($p in $packs) {
-        $want = if ($old.ContainsKey($p.Path)) { $old[$p.Path] } else { -not $fleet -or $p.Path -in $fleet }
-        if ($want) { [void]$ui.LstMediaPacks.SelectedItems.Add($p) }
-    }
+    $wanted = @{}
+    foreach ($item in $Fleet) { if ($item) { $wanted[$item] = $true } }
+    # SelectionChanged fires for each addition. Sum selected sizes just once.
+    $script:loadingPacks = $true
+    try {
+        $ui.LstMediaPacks.ItemsSource = $packs
+        foreach ($p in $packs) {
+            $want = if ($old.ContainsKey($p.Path)) { $old[$p.Path] } else { -not $wanted.Count -or $wanted.ContainsKey($p.Path) }
+            if ($want) { [void]$ui.LstMediaPacks.SelectedItems.Add($p) }
+        }
+    } finally { $script:loadingPacks = $false }
     Update-MediaPackTotal
 }
 
@@ -51,11 +57,11 @@ function Update-MediaPackTotal {
                              else { "$($picked.Count) of $($all.Count) packs, $(Format-ByteSize $size)" }
 }
 
-function Update-MediaAnswers {
+function Update-MediaAnswers([object[]]$Choices) {
     # The Media tab's answer file list: keeps what was unchecked, checks answer files that are new since last time.
     $old = @{}
-    foreach ($i in @($ui.LstMediaAnswers.Items)) { $old[$i.Name] = $ui.LstMediaAnswers.SelectedItems.Contains($i) }
-    $choices = @(if (Test-ContentRoot $script:root) { Get-MediaAnswerChoices -ContentRoot $script:root })
+    foreach ($i in $ui.LstMediaAnswers.Items) { $old[$i.Name] = $false }
+    foreach ($i in $ui.LstMediaAnswers.SelectedItems) { $old[$i.Name] = $true }
     $ui.LstMediaAnswers.ItemsSource = $choices
     foreach ($c in $choices) {
         if (-not $old.ContainsKey($c.Name) -or $old[$c.Name]) { [void]$ui.LstMediaAnswers.SelectedItems.Add($c) }
@@ -158,7 +164,7 @@ function Update-UsbMode {
     # Says what Build media will do with the selected stick, in a few words: update one this tool built, or erase
     # any other. The tooltip names the stick.
     $d = $ui.CmbUsb.SelectedItem
-    $ui.BtnBuild.IsEnabled = [bool]$d -and $script:usbBuildReady -ne $false
+    $ui.BtnBuild.IsEnabled = [bool]$d -and $script:usbBuildReady -eq $true -and -not $script:inventoryLoading
     $ui.BtnBuild.Content = if (-not $d) { 'Build USB' } elseif ($d.Ours) { 'Update USB' } else { 'Erase and build...' }
     $ui.TxtUsbMode.Text = if (-not $d -and $script:usbSelectionLost) { 'The selected USB stick was disconnected. Select the intended stick again.' }
         elseif (-not $d -and $ui.CmbUsb.Items.Count) { 'Select the intended USB stick.' }
@@ -192,7 +198,34 @@ function Update-StaleStickNote {
 
 function Update-AdkStatus {
     # Shown on the Media tab; media builds and captures need the ADK and the WinPE add-on.
+    # A build always rechecks synchronously and supersedes any earlier probe.
+    Stop-ConsoleCall $script:adkProbe
+    $script:adkProbe = $null
     $s = Get-AdkStatus
+    Show-AdkStatus $s
+    $s
+}
+
+function Start-AdkProbe {
+    if ($script:adkProbe -or $script:usbBuildReady -eq $true) { return }
+    $script:adkProbe = Start-ConsoleCall -TimeoutSeconds 45 -Arguments @($srcDir) -Work {
+        param($source)
+        Import-Module (Join-Path $source 'AdkCheck.psm1') -ErrorAction Stop
+        Get-AdkStatus
+    } -Done {
+        param($result)
+        $script:adkProbe = $null
+        $status = $result.Output | Select-Object -Last 1
+        if ($status) { Show-AdkStatus $status }
+        else {
+            $script:usbBuildReady = $false
+            Update-UsbMode
+            $ui.TxtUsbMode.Text = "ADK check failed. $($result.Error)"
+        }
+    }
+}
+
+function Show-AdkStatus($s) {
     $text = $s.Summary
     if ($s.Warnings) { $text += ' ' + ($s.Warnings -join ' ') }
     $ui.TxtAdk.Text = $text
@@ -205,10 +238,10 @@ function Update-AdkStatus {
     $ui.BrdAdk.Visibility = if ($ok) { 'Collapsed' } else { 'Visible' }
     $script:usbBuildReady = [bool]$s.Ready
     Update-UsbMode
-    $s
+    Update-StaleStickNote
 }
 
-$ui.LstMediaPacks.Add_SelectionChanged({ Update-MediaPackTotal })
+$ui.LstMediaPacks.Add_SelectionChanged({ if (-not $script:loadingPacks) { Update-MediaPackTotal } })
 # The stick type picked last time on this PC (console.json).
 if ($config.PSObject.Properties['mediaFromShare'] -and $config.mediaFromShare) { $ui.RdoMediaShare.IsChecked = $true }
 # The boot certificate picked last time on this PC (console.json).

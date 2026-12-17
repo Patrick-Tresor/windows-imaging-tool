@@ -71,9 +71,11 @@ function Read-AnswerFile {
     .SYNOPSIS
         Parses an answer file into a flat object and validates it. Throws one error listing every problem.
     #>
-    param([Parameter(Mandatory)][string]$Path, [switch]$SkipValidation)
+    param([Parameter(Mandatory)][string]$Path, [switch]$SkipValidation, [hashtable]$ReadCache)
 
-    [xml]$xml = Get-Content -Raw -Path $Path
+    # Share parsed templates only within one console refresh. Validated reads always open the file.
+    if ($SkipValidation -and $null -ne $ReadCache -and $ReadCache.ContainsKey($Path)) { return $ReadCache[$Path] }
+    [xml]$xml = Get-Content -Raw -LiteralPath $Path
     $d = $xml.SelectSingleNode('/deployment')
     if (-not $d) { throw "$Path is not a template (no <deployment> root)." }
 
@@ -134,7 +136,10 @@ function Read-AnswerFile {
     # Extra network shares (<shares>) were removed: everything comes from the content share. An older answer file's
     # <shares> section is ignored, and dropped the next time it is saved.
 
-    if ($SkipValidation) { return $a }
+    if ($SkipValidation) {
+        if ($null -ne $ReadCache) { $ReadCache[$Path] = $a }
+        return $a
+    }
     $problems = @(Test-AnswerFile $a)
     if ($problems) { throw "Template $($a.Name) has problems:`n - " + ($problems -join "`n - ") }
     $a
@@ -870,12 +875,14 @@ function Get-AnswerFileUsage {
         [Parameter(Mandatory)][string]$ContentRoot,
         [Parameter(Mandatory)][scriptblock]$Keys,
         [scriptblock]$Label = { param($Answer, $File) $File.BaseName },
-        [switch]$RequireComplete
+        [switch]$RequireComplete,
+        [hashtable]$ReadCache
     )
+    if ($RequireComplete) { $ReadCache = $null }
     $usage = @{}
     $onError = if ($RequireComplete) { 'Stop' } else { 'SilentlyContinue' }
     foreach ($f in Get-ChildItem -LiteralPath (Get-TemplateFolder -Root $ContentRoot) -Filter *.xml -File -Force -ErrorAction $onError) {
-        try { $a = Read-AnswerFile -Path $f.FullName -SkipValidation -ErrorAction Stop }
+        try { $a = Read-AnswerFile -Path $f.FullName -SkipValidation -ReadCache $ReadCache -ErrorAction Stop }
         catch {
             if ($RequireComplete) { throw "Could not check template $($f.Name). No versions deleted. $($_.Exception.Message)" }
             continue
