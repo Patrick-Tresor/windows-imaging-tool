@@ -25,6 +25,13 @@ $win.Width = $Width; $win.Height = $Height
 
 $c['TxtToolVersion'].Text = 'v1.71 (2026-12-04)'
 $c['TxtRoot'].Text = '\\SERVER01\Deploy'
+$c['TxtSharePath'].Text = '\\SERVER01\Deploy'
+$c['TxtShareUser'].Text = 'CORP\svc-deploy'
+$c['TxtSharePwState'].Text = 'Password saved.'
+$c['TxtShareTest'].Text = 'Connected as CORP\svc-deploy. Status is writable.'
+$c['TxtShareWarning'].Text = 'Check Domain Computers permissions on the server. Share Change could not be verified.'
+$c['ChkNetworkSignIn'].IsChecked = $true
+$c['TxtWiredWarning'].Text = 'Server verification is off. A fake server could collect sign-in responses. Enter the RADIUS names and trusted root CA thumbprint.'
 $c['GridImages'].ItemsSource = @(
     [pscustomobject]@{ Name = 'Win11-24H2-Base.wim'; UsedBy = 'Windows 11 Finance, Windows 11 Lab'; SizeGB = 21.5; Versions = 2; Updated = 'November 2026 update (KB5140001)'; UpdatedDateText = 'November 2026 update'; InstalledKBs = 'KB5140001'; UpdatedWarn = $false; Indexes = '1: Windows 11 Enterprise'; Status = '' }
     [pscustomobject]@{ Name = 'Win10-22H2.wim'; UsedBy = 'Windows 10 Shop floor'; SizeGB = 17.2; Versions = 0; Updated = '2 months old'; UpdatedDateText = '2 months old'; InstalledKBs = ''; UpdatedWarn = $true; Indexes = '1: Windows 10 Pro'; Status = '' })
@@ -175,7 +182,7 @@ try {
     # Deploy Settings scrolled to the end: the wired sign-in.
     $c['Tabs'].SelectedItem = $c['TabSettings']
     $win.UpdateLayout(); $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
-    $c['TxtRadiusRootThumbprint'].BringIntoView()
+    $c['TxtWiredWarning'].BringIntoView()
     Start-Sleep -Milliseconds 400
     $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle); $win.UpdateLayout()
     $w = [int]($win.Content.ActualWidth); $h = [int]($win.Content.ActualHeight)

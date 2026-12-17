@@ -2,7 +2,7 @@
 # password file, the checks before saving, and the share connection test. Run: pwsh -File tests/DeploySettings.Tests.ps1
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-Import-Module (Join-Path $repo 'src/Console/ConsoleData.psm1') -Force
+$data = Import-Module (Join-Path $repo 'src/Console/ConsoleData.psm1') -Force -PassThru
 Import-Module (Join-Path $repo 'src/AnswerFile.psm1') -Force
 Import-Module (Join-Path $repo 'src/SecretVault.psm1') -Force
 $common = Import-Module (Join-Path $repo 'src/DeployCommon.psm1') -Force -PassThru
@@ -12,6 +12,9 @@ $onWindows = $env:OS -eq 'Windows_NT'
 
 Assert-Equal (Get-UncRoot '\\srv01\Deploy\Status') '\\srv01\Deploy' 'UNC root of a sub folder'
 Assert-Equal (Get-UncRoot 'D:\Deploy') '' 'a local path has no UNC root'
+Assert-Equal (Get-UncRoot '\\?\C:\Deploy') '' 'a local device path cannot stand in for a share'
+Assert-Equal (Get-UncRoot '\\srv01\Deploy\..\other') '' 'no parent segments after the tested share'
+Assert-Equal (Get-UncRoot '\\srv01\Deploy share\Site 1') '\\srv01\Deploy share' 'spaces are valid in share and folder names'
 Assert-Equal (Test-ExampleShare '\\deploy-server\Deploy') $true 'the repo example share is spotted'
 Assert-Equal (Test-ExampleShare '\\SRV01\Deploy') $false 'a real server is not an example'
 Assert-Equal (Get-ShareErrorText 1326) 'wrong user name or password' 'net use 1326 in words'
@@ -56,6 +59,9 @@ try {
     Assert-Equal ($s.share.encryptedPassword -like 'aes256:*') $true 'the password is in the settings, encrypted'
     Assert-Equal ((Get-Content -Raw $settingsFile) -like '*Old-Pass1*') $false 'never as plain text'
     Assert-Equal (Get-SharePassword -ContentRoot $root) 'Old-Pass1' 'and decrypts to the same password'
+    Assert-Equal (Get-SharePassword $root '\\SRV01\Deploy\' 'CORP\svc-deploy') 'Old-Pass1' 'same target and account can reuse the secret'
+    Assert-Equal (Get-SharePassword $root '\\SRV02\Deploy' 'CORP\svc-deploy') '' 'never send saved credentials to a different share'
+    Assert-Equal (Get-SharePassword $root '\\SRV01\Deploy' 'CORP\other') '' 'never try an old password with a different user'
     Assert-Equal (Get-DeploySettingsView -ContentRoot $root).PasswordSaved $true 'the page shows it as saved'
     Assert-Equal $r.MediaOutOfDate $true 'a new share means the stick needs updating'
 
@@ -125,16 +131,57 @@ try {
         $t = Test-ShareConnection -SharePath (Join-Path $root 'missing')
         Assert-Equal $t.Ok $false 'a missing folder fails'
 
-        # A refused sign-in, from a stand-in for net.exe.
-        $fake = Join-Path $root 'net.cmd'
-        Set-Content -LiteralPath $fake -Encoding ascii -Value "@echo off`r`nif `"%2`"==`"`" exit /b 0`r`necho System error 1326 has occurred.`r`nexit /b 2"
-        $t = Test-ShareConnection -SharePath '\\SRV01\Deploy' -User 'CORP\svc-deploy' -Password 'bad' -NetExe $fake
-        Assert-Equal $t.Message 'Could not connect to \\SRV01\Deploy: wrong user name or password.' 'a refused sign-in is one line'
-        $t = Test-ShareConnection -SharePath '\\SRV01\Deploy' -User 'CORP\svc-deploy' -NetExe $fake
-        Assert-Equal ($t.Message -like 'No password for*') $true 'no password: not even tried'
-        $t = Test-ShareConnection -SharePath '\\SRV01\Deploy' -User 'CORP\svc-deploy' -Password '/x' -NetExe $fake
-        Assert-Equal ($t.Message -like '*starts with /*') $true 'a password net use would read as an option: says so'
+        Assert-Equal $t.AccountTested $null 'a missing folder cannot report a verified account'
+        $t = Test-ShareConnection -SharePath $content
+        Assert-Equal $t.AccountTested $false 'a writable local path is not an account test'
+
+        # Native ACL reads require Windows. These are synthetic ACLs, never applied to a folder.
+        $dc = 'S-1-5-21-123-456-789-515'
+        function Get-TestDescriptor([string]$Rules) {
+            $sd = [Security.AccessControl.RawSecurityDescriptor]::new("D:$Rules")
+            $bytes = [byte[]]::new($sd.BinaryLength)
+            $sd.GetBinaryForm($bytes, 0)
+            return ,$bytes
+        }
+        $rules = @{ ShareSecurity = Get-TestDescriptor '(A;;0x1301bf;;;AU)'
+                    FolderSecurity = Get-TestDescriptor "(A;OICI;0x1301bf;;;$dc)" }
+        $review = { param($probe, $sid) Get-ComputerAccessNote $probe $sid }
+        Assert-Equal (& $data $review $rules $dc) '' 'share Change and inheritable Modify for Domain Computers'
+        Assert-Equal ((& $data $review $rules '') -like '*unverified*') $true 'unknown machine domain is not a pass'
+        $rules.FolderSecurity = Get-TestDescriptor "(A;;FA;;;$dc)"
+        Assert-Equal ((& $data $review $rules $dc) -like '*Status folder*') $true 'folder-only access misses inheritance'
+        $rules.FolderSecurity = Get-TestDescriptor '(A;OICI;FA;;;WD)'
+        $rules.ShareSecurity = Get-TestDescriptor "(D;;FW;;;$dc)(A;;FA;;;WD)"
+        Assert-Equal ((& $data $review $rules $dc) -like '*share Change*') $true 'deny entries require a review even with a broad allow'
+        $rules.ShareSecurity = Get-TestDescriptor '(A;;FR;;;AU)'
+        Assert-Equal ((& $data $review $rules $dc) -like '*share Change*') $true 'share read alone is insufficient'
     }
+
+    # Inject only inside the private module scope. No test sends credentials to a server.
+    $t = & $data {
+        function Invoke-ShareProbe { throw [ComponentModel.Win32Exception]::new(1326) }
+        Test-ShareConnection -SharePath '\\SRV01\Deploy' -User 'CORP\svc-deploy' -Password 'bad'
+    }
+    Assert-Equal $t.Ok $false 'a refused network sign-in fails'
+    Assert-Equal $t.Message 'Connection to \\SRV01\Deploy failed (wrong user name or password).' 'a refused sign-in is one line'
+    $t = & $data {
+        function Invoke-ShareProbe { throw [ComponentModel.Win32Exception]::new(1219) }
+        Test-ShareConnection -SharePath '\\SRV01\Deploy' -User 'CORP\svc-deploy' -Password 'different'
+    }
+    Assert-Equal "$($t.Ok)|$($t.Message -like '*session conflict*')" 'False|True' 'no fallback to an existing session after a conflict'
+    $t = & $data {
+        function Invoke-ShareProbe { [pscustomobject]@{ HasImages=$false; FolderSecurity=$null; ShareSecurity=$null } }
+        function Get-ConsoleComputersSid { return }
+        Test-ShareConnection -SharePath '\\SRV01\Deploy' -User 'svc@example.org' -Password 'test'
+    }
+    Assert-Equal $t.AccountTested $true 'explicit UPN sign-in is distinguished from current access'
+    Assert-Equal ($t.Warning -like '*Images*share Change*unverified*Status folder*unverified*') $true 'an account write cannot hide missing images or unverified computer access'
+    $t = Test-ShareConnection -SharePath '\\SRV01\Deploy' -User 'CORP\svc-deploy'
+    Assert-Equal ($t.Message -like 'No password for*') $true 'no password: not even tried'
+    $t = Test-ShareConnection -SharePath '\\SRV01\Deploy' -User 'CORP\svc-deploy' -Password '/x'
+    Assert-Equal ($t.Message -like '*starts with /*') $true 'a password net use would read as an option: says so'
+    $t = Test-ShareConnection -SharePath $root -User 'CORP\svc-deploy' -Password 'example'
+    Assert-Equal $t.Ok $false 'a local folder cannot verify a network account'
 } finally { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
 
 # Every control the console script uses is in MainWindow.xaml (a renamed box would be $null at startup).
