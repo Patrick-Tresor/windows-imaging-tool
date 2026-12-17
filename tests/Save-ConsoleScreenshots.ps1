@@ -258,5 +258,33 @@ try {
     $timer.Dispose()
 } catch { $global:shotErrors.Add("98-WinPE-wizard.png: $($_.Exception.Message)") }
 
+# The WinPE progress window while the image is applied, at the wizard's picture size (1024 x 768).
+try {
+    Import-Module (Join-Path (Split-Path $console -Parent) 'DeployProgress.psm1') -Force
+    $ui = New-DeployProgressForm
+    $ui.Form.FormBorderStyle = 'None'; $ui.Form.StartPosition = 'Manual'; $ui.Form.Bounds = New-Object Drawing.Rectangle(0, 0, 1024, 768)
+    Update-DeployProgressLayout -Ui $ui
+    $record = [pscustomobject]@{
+        state = 'Running'; step = 'Applying the image: 20 %'; percent = 22; maker = 'Lenovo'; model = 'ThinkPad X1 Yoga 1st'; serial = 'R90N2PJE'
+        computerName = 'R90N2PJE'; answerFile = 'Default'; image = 'Images\Test.wim'; driverPack = 'Lenovo\ThinkPad X1 Yoga Type 20FQ'
+        started = (Get-Date).AddMinutes(-12).AddSeconds(-11).ToString('o'); warnings = @()
+    }
+    $lines = '02:42:21 Warning: Join account Boreal\image not checked', '02:42:21 Driver catalog match: Lenovo\ThinkPad X1 Yoga Type 20FQ',
+        '02:42:29 Template: Default, name R90N2PJE', '02:42:29 Applications: Mozilla-Firefox, VideoLAN-VLC, Zoom', '02:42:29 BitLocker: TPM, XtsAes256, at first boot',
+        '02:42:29 ERASE disk: 0: TOSHIBA KSG60ZMV256G M.2 2280 256GB', '02:42:31 Partitioning disk 0', '02:42:40 Applying the image'
+    $ui.Form.Show()
+    Update-DeployProgressForm -Ui $ui -View (Get-ProgressView -Record $record) -LogLines $lines
+    [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 500; $ui.Form.Activate(); $ui.Form.Refresh(); [Windows.Forms.Application]::DoEvents()
+    $bmp = New-Object Drawing.Bitmap($ui.Form.Width, $ui.Form.Height)
+    try {
+        $g = [Drawing.Graphics]::FromImage($bmp)
+        try { $g.CopyFromScreen($ui.Form.Location, [Drawing.Point]::Empty, $ui.Form.Size) } finally { $g.Dispose() }
+    } catch { $ui.Form.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $ui.Form.Width, $ui.Form.Height))) }
+    $file = [IO.Path]::Combine($OutDir, '99-WinPE-progress.png')
+    $bmp.Save($file, [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+    Write-Host "Saved $file"
+    $ui.Form.Close(); $ui.Form.Dispose()
+} catch { $global:shotErrors.Add("99-WinPE-progress.png: $($_.Exception.Message)") }
+
 foreach ($m in $global:shotErrors) { Write-Host "ERROR $m" }
 if ($global:shotErrors.Count) { Write-Host "$($global:shotErrors.Count) page error(s) while taking the pictures"; exit 1 }
