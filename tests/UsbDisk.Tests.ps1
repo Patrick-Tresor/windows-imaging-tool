@@ -11,7 +11,8 @@ Import-Module (Join-Path $repo 'src/UsbDisk.psm1') -Force
 # as it does on most sticks; Initialize-Disk fails on a disk that is not RAW, as the real one does.
 $global:FakeDisk = $null
 $global:FakeCalls = @()
-function global:Get-Disk { param([int]$Number) [pscustomobject]($global:FakeDisk.Clone()) }
+function global:Get-Disk { param([int]$Number) $d = $global:FakeDisk.Clone()
+    if (-not $d.ContainsKey('NumberOfPartitions')) { $d.NumberOfPartitions = [int]$d.Partitions }; [pscustomobject]$d }
 function global:Clear-Disk { param($InputObject, [switch]$RemoveData, [switch]$RemoveOEM, [switch]$Confirm)
     if ($InputObject.UniqueId -ne $global:FakeDisk.UniqueId) { throw 'The input device was disconnected.' }
     $global:FakeCalls += 'Clear'; $global:FakeDisk.Partitions = 0 }
@@ -41,6 +42,11 @@ function global:Get-Partition { param([int]$DiskNumber, $Disk, [string]$DriveLet
     if ($DriveLetter) { $DiskNumber = $global:FakeDisk.Number }
     $f = Get-FakeFor $DiskNumber
     if ($f.PartitionError) { throw 'Access denied.' }
+    # The real Get-Partition -DiskNumber fails on a disk with no partitions (a new stick, or after Clear-Disk).
+    if (-not $Disk -and -not $DriveLetter -and [int]$f.Partitions -eq 0) {
+        throw [Management.Automation.ErrorRecord]::new([Exception]::new("No MSFT_Partition objects found with property 'DiskNumber' equal to '$DiskNumber'."),
+            'CmdletizationQuery_NotFound_DiskNumber,Get-Partition', 'ObjectNotFound', $DiskNumber)
+    }
     $labels = @($f.Labels)
     for ($i = 0; $i -lt [int]$f.Partitions; $i++) {
         $letter = [string][char](70 + $i)
@@ -75,6 +81,15 @@ Assert-Equal ($global:FakeCalls -join ', ') 'Clear, SetStyle MBR' 'a GPT stick i
 Reset-Fake @{ PartitionStyle = 'RAW'; Partitions = 0 }
 Reset-UsbDisk -DiskNumber 2
 Assert-Equal ($global:FakeCalls -join ', ') 'Initialize MBR' 'a new RAW stick is only initialized'
+
+# After Clear-Disk the stick has no partitions; the second check must read that as empty, not unreadable
+# (Patrick's Kingston, 2026-12-17: "partitions could not be read. Not erased.").
+Reset-Fake @{}
+Assert-Equal (Get-Error { Reset-UsbDisk -DiskNumber 2 }) '' 'a stick with partitions is cleared and passes the check again with none'
+Assert-Equal (Get-UsbDiskFacts -Disk (Get-Disk -Number 2)).Partitions 0 'no partitions (ObjectNotFound) counts as an empty disk'
+Reset-Fake @{ Partitions = 0 }
+$noCount = Get-Disk -Number 2; $noCount.NumberOfPartitions = 3
+Assert-Equal (Get-UsbDiskFacts -Disk $noCount).Partitions -1 'not found while Get-Disk counts partitions stays unreadable'
 
 Reset-Fake @{ IsOffline = $true; IsReadOnly = $true }
 Reset-UsbDisk -DiskNumber 2
