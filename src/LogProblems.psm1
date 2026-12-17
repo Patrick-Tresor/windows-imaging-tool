@@ -126,6 +126,9 @@ $script:KnownProblems = @(
        Fix   = 'The log lines below show which program. Run it by hand on the PC to see its own message.' }
 )
 
+# A line of a PowerShell transcript's header block (Start-Transcript writes these before the script's output).
+$script:TranscriptHeaderLine = '^(Start time|End time|Username|RunAs User|Configuration Name|Machine|Host Application|Process ID|PSVersion|PSEdition|GitCommitId|OS|Platform|PSCompatibleVersions|PSRemotingProtocolVersion|SerializationVersion|WSManStackVersion|BuildVersion|CLRVersion):\s'
+
 function Get-LogLineTime {
     # The time at the start of a "2026-12-13 10:00:00 ..." line, or $null.
     param([string]$Line)
@@ -150,6 +153,8 @@ function Get-LogLineKind {
     $text = $Line.Trim()
     $text = $text -replace '^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?\s*', ''
     if ($text -match '^>\s' -or $text -match '^\*{5,}' -or $text -match '^(Windows )?PowerShell transcript') { return $null }
+    # PowerShell's own notice when a module has a function name with an unusual verb: noise, never the problem.
+    if ($text -match 'unapproved verbs|names of some imported commands') { return $null }
     $sev = $null; $leveled = $false
     if ($text -match '^\[ERROR\]\s*(.*)$') { $sev = 'Error'; $text = $Matches[1]; $leveled = $true }
     elseif ($text -match '^\[WARN(ING)?\]\s*(.*)$') { $sev = 'Warning'; $text = $Matches[2]; $leveled = $true }
@@ -234,7 +239,9 @@ function Get-LogProblems {
             continue
         }
         $from = [math]::Max(0, $i - $ContextLines)
-        $around = @($all[$from..$i] | Where-Object { $_.Trim() })
+        # Not the transcript header ("PSRemotingProtocolVersion: 2.3", "WSManStackVersion: 3.0"...): it names
+        # WinRM in every transcript and made the console say remoting was off when it had nothing to do with it.
+        $around = @($all[$from..$i] | Where-Object { $_.Trim() -and $_ -notmatch $script:TranscriptHeaderLine })
         $rule = Find-KnownProblem -Text $k.Text -Context $around
         $it = [pscustomobject]@{
             Severity = $k.Severity

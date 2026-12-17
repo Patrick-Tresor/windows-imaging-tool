@@ -24,6 +24,28 @@ Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 Zoom FAILED (Failed): exit 16
 Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 Installed 3 apps, none failed').Severity $null 'lower-case "failed" in a normal sentence is not a problem'
 Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 AD backup attempt 1 failed: no DC').Severity 'Warning' 'a retried attempt is a warning'
 Assert-Equal (Get-LogLineKind '**********************') $null 'transcript header'
+Assert-Equal (Get-LogLineKind "WARNING: The names of some imported commands from the module 'ConsoleData' include unapproved verbs that might make them less discoverable.") $null 'PowerShell''s unapproved-verbs notice is noise'
+
+# A transcript header names WinRM (WSManStackVersion, PSRemotingProtocolVersion): it must not explain a problem
+# below it as 'remoting is off' (a network boot build log said so on 2026-12-17).
+$transcript = @(
+    '**********************'
+    'Windows PowerShell transcript start'
+    'BuildVersion: 10.0.26100.10248'
+    'CLRVersion: 4.0.30319.42000'
+    'WSManStackVersion: 3.0'
+    'PSRemotingProtocolVersion: 2.3'
+    'SerializationVersion: 1.1.0.1'
+    '**********************'
+    "WARNING: The names of some imported commands from the module 'ConsoleData' include unapproved verbs that might make them less discoverable."
+    'WARNING: No WinPE driver could be added'
+)
+$r = Get-LogProblems -Lines $transcript
+Assert-Equal $r.Problems.Count 1 'only the real warning is listed'
+Assert-Equal $r.Problems[0].Message 'No WinPE driver could be added' 'the real warning'
+Assert-Equal ($r.Problems[0].Title -eq "The console can't talk to that PC") $false 'the transcript header does not make it a remoting problem'
+Assert-Equal (@($r.Problems[0].Lines | Where-Object { $_ -match 'WSMan|PSRemoting' }).Count) 0 'header lines are not shown as the lines around it'
+
 
 # A failed deploy: the error is explained by a known rule, and the lines before it are kept.
 $deploy = @(

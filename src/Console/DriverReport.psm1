@@ -2,8 +2,8 @@
 # records (Status\<id>.json, which Deploy-Image.ps1 writes with the driver match), and the vendor pack that would
 # fix each model. No UI code here, so it can be tested without Windows.
 
-Import-Module (Join-Path $PSScriptRoot 'ConsoleData.psm1')
-Import-Module (Join-Path $PSScriptRoot 'DriverPacks.psm1')
+Import-Module (Join-Path $PSScriptRoot 'ConsoleData.psm1') -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'DriverPacks.psm1') -DisableNameChecking
 # Same matching as the deploy, so a model drops off the report as soon as the catalog covers it.
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployCommon.psm1') -Function Find-DriverCatalogMatch, ConvertTo-MakerName
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployStatus.psm1') -Function Get-StatusFolder

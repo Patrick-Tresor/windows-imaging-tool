@@ -97,15 +97,15 @@ trap {
 }
 $srcDir = Split-Path $PSScriptRoot -Parent
 $script:consoleDir = $PSScriptRoot
-Import-Module (Join-Path $PSScriptRoot 'ConsoleData.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'ConsoleData.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'WheelScroll.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'XamlWindow.psm1') -Force
 Import-Module (Join-Path $srcDir 'AnswerFile.psm1') -Force
 Import-Module (Join-Path $srcDir 'JsonFile.psm1') -Force
 Import-Module (Join-Path $srcDir 'ImageVersions.psm1') -Force
 Import-Module (Join-Path $srcDir 'AdkCheck.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot 'DriverPacks.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot 'DriverReport.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'DriverPacks.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'DriverReport.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $srcDir 'DeployCommon.psm1') -Function ConvertTo-MakerName   # Computers tab: Dell, not Dell Inc.
 Import-Module (Join-Path $srcDir 'DeployStatus.psm1') -Force
 Import-Module (Join-Path $srcDir 'AppPack.psm1') -Force
