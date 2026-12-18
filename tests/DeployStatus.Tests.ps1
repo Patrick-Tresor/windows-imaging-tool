@@ -60,6 +60,11 @@ try {
     Import-Module (Join-Path $repo 'src/DeployStatus.psm1') -Force    # fresh module state, like a new process
     Assert-Equal (Resume-DeployStatus -Folder $folder -Id '5CG1' -LogPath @($winpeLog, $fbLog)) $true 'first boot resumes the WinPE record'
     Assert-Equal (Resume-DeployStatus -Folder (Join-Path $root 'nowhere') -Id '5CG1' 3>$null) $false 'an unreachable folder returns false'
+    # A first boot from an older deploy (its plan has no start time) never takes over a deployment still running.
+    $genPath = Join-Path $folder 'GEN1.json'
+    @{ id = 'GEN1'; state = 'Running'; started = (Get-Date).AddDays(-2).ToString('o') } | ConvertTo-Json | Set-Content $genPath
+    Assert-Equal (Resume-DeployStatus -Folder $folder -Id 'GEN1' -Deploy ([pscustomobject]@{ finished = (Get-Date).AddDays(-1).ToString('o') })) $false 'a first boot without a start time does not take over a running deployment'
+    Remove-Item -LiteralPath $genPath
     $null = Resume-DeployStatus -Folder $folder -Id '5CG1' -LogPath @($winpeLog, $fbLog)
     Set-DeployStatus -Step 'Installed Zoom' -Percent 95 -Warning 'Zoom failed (exit 1603)'
     Set-DeployStatus -Step 'Deployment complete' -Percent 100 -State Succeeded
