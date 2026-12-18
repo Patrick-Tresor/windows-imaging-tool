@@ -161,18 +161,30 @@ if (-not (Test-UsableSerial $identity.serial)) { Write-RunLog "The BIOS serial '
 
 $script:lastCheckIn = [datetime]::MinValue
 $script:lastError = ''
+$script:osInfo = $null
+$script:osInfoRead = [datetime]::MinValue
+function Get-OsInfo {
+    # The Windows name and version and the start time change only with an update or a restart (which restarts the
+    # agent too): read once an hour, not at every 30-second check-in.
+    if (-not $script:osInfo -or ((Get-Date) - $script:osInfoRead).TotalMinutes -ge 60) {
+        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+        if ($os) { $script:osInfo = [pscustomobject]@{ Name = "$($os.Caption) $($os.Version)".Trim(); BootTime = $os.LastBootUpTime }; $script:osInfoRead = Get-Date }
+    }
+    $script:osInfo
+}
 function Send-CheckIn {
     Get-ComputerAccount
     $net = Get-Network
-    $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+    $os = Get-OsInfo
     $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
-    $free = try { [int64](Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'" -ErrorAction Stop).FreeSpace } catch { $null }
+    # Free space on C: from .NET: no WMI query at each check-in.
+    $free = try { [int64]([IO.DriveInfo]::new("$env:SystemDrive".TrimEnd(':'))).TotalFreeSpace } catch { $null }
     $deploy = if ($config.PSObject.Properties['deploy']) { $config.deploy } else { $null }
     $script:lastCheckIn = Get-Date
     # A problem building the record is logged (once) and tried again at the next check-in: the agent keeps running.
     $record = try { New-AgentCheckIn -Identity $identity -Network $net -Deploy $deploy -AgentId $state.agentId -AgentVersion $script:agentVersion -AgentCode $script:agentCode -KeyIds $script:keyIds -InstallId $installId -CheckInSeconds $every `
-        -Account $script:account -AccountSid $script:accountSid -OU (Get-AgentComputerOU) -Os $(if ($os) { "$($os.Caption) $($os.Version)".Trim() }) -UserSignedIn "$($cs.UserName)" `
-        -BootTime $(if ($os) { $os.LastBootUpTime }) -FreeC $free -Result (Get-DeployResultLine) -Job $state.lastJob -ErrorAction Stop
+        -Account $script:account -AccountSid $script:accountSid -OU (Get-AgentComputerOU) -Os $(if ($os) { $os.Name }) -UserSignedIn "$($cs.UserName)" `
+        -BootTime $(if ($os) { $os.BootTime }) -FreeC $free -Result (Get-DeployResultLine) -Job $state.lastJob -ErrorAction Stop
     } catch {
         $m = "Could not make the check-in: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
         if ($script:lastError -ne $m) { Write-RunLog $m }
