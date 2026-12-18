@@ -1137,7 +1137,8 @@ function Update-KeyValueRows {
     $padY = if ($rows.Count) { [Math]::Max(1, [Math]::Min(7, [int][Math]::Floor(($Panel.ClientSize.Height - $need) / (2 * $rows.Count)))) } else { 7 }
     $lines = New-Object Collections.Generic.List[int]
     foreach ($r in $rows) {
-        if ($lines.Count -or $t.Heading) { $lines.Add($y) }
+        # A line above every row but the first one (the first one too under a heading).
+        if (-not [object]::ReferenceEquals($r, $rows[0]) -or $t.Heading) { $lines.Add($y) }
         $top = $y + $padY
         $r.Key.SetBounds(0, $top, $keyW, 10); Set-FittedHeight -Control $r.Key -MaxLines 1
         $r.Value.SetBounds($keyW + 16, $top, [Math]::Max(40, $width - $keyW - 16), 10)
