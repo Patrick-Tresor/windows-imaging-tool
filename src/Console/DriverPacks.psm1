@@ -154,7 +154,7 @@ function Install-WinPEPackToCache {
     if (Test-Path -LiteralPath $Destination) { Remove-Item -LiteralPath $Destination -Recurse -Force }
     Move-Item -LiteralPath $staging $Destination
     Remove-Item -LiteralPath $file -Force
-    Save-JsonFile -Path (Join-Path $Destination 'pack.json') -InputObject ([ordered]@{ maker = $Maker; version = $Pack.Version; url = $Pack.Url
+    Save-JsonFile -Path (Join-Path $Destination 'pack.json') -Depth 6 -InputObject ([ordered]@{ maker = $Maker; version = $Pack.Version; url = $Pack.Url
         downloaded = (Get-Date).ToString('yyyy-MM-dd HH:mm') })
 }
 
@@ -866,7 +866,7 @@ function Install-VendorDriverPack {
     if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
     Move-Item -LiteralPath $staging $dest
 
-    Save-JsonFile -Path (Join-Path $dest 'pack.json') -InputObject ([ordered]@{
+    Save-JsonFile -Path (Join-Path $dest 'pack.json') -Depth 6 -InputObject ([ordered]@{
         maker = $Pack.Maker; model = $Pack.Model; os = $Pack.Os; release = $Pack.Release; version = $Pack.Version
         released = $Pack.Released; url = $Pack.Url
         downloaded = (Get-Date).ToString('yyyy-MM-dd HH:mm')

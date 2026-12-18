@@ -64,7 +64,9 @@ function Start-InventoryRefresh {
                 if ($data.Page -eq 'Answers') { $script:inventoryFailed = [bool]$data.Error }
                 if ($data.Error) {
                     Clear-InventoryPage $data.Page
-                    Show-Error "Could not refresh $($data.Page). $($data.Error)"; continue }
+                    Show-Error "Could not refresh $($data.Page). $($data.Error)"
+                    continue
+                }
                 switch ($data.Page) {
                     'Images'  { Show-ImageRows $data.Rows }
                     'Answers' { Show-AnswerRows $data.Rows $data.Choices }

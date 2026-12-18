@@ -552,6 +552,9 @@ switch ($Target) {
         foreach ($file in Get-ChildItem -LiteralPath "$WorkDir\media" -Force -Recurse -File -ErrorAction Stop) { $bootBytes += $file.Length }
         if ($ContentFromShare) { $vendorPacks = @() }
         $packPlans = @(foreach ($pack in $vendorPacks) { Get-WinPEPackCopyPlan -PackPath $pack.Path })
+        if (@($packPlans | ForEach-Object { $_.ScanErrors } | Where-Object { $_ }).Count) {
+            throw 'A WinPE driver pack could not be read. The stick was not changed.'
+        }
         $inputs = @($ContentSource, $WorkDir, $PSScriptRoot, $SettingsPath, $secretRoot, $stickShare) + @($vendorPacks | ForEach-Object { $_.Path })
         $stageUpdate = $false
         if ($UpdateOnly) {
@@ -619,6 +622,9 @@ switch ($Target) {
             $oldVersion = Join-Path $destination 'tool-version.json'
             if (Test-Path -LiteralPath $oldVersion) { Remove-Item -LiteralPath $oldVersion -Force -ErrorAction Stop }
         }
+        # WinPE must never deploy a mixture of old and new content after a failed copy.
+        $incomplete = Join-Path $destination 'media-build.incomplete'
+        Set-Content -LiteralPath $incomplete -Value 'Run the USB build again.' -Encoding ASCII -ErrorAction Stop
         if (-not $UpdateOnly -or $update) { Disable-ShortNames $dataLetter }
         # An Images folder identifies offline media to Find-ContentRoot.
         if (-not $ContentFromShare -and (-not $UpdateOnly -or $payload)) {
@@ -666,10 +672,12 @@ switch ($Target) {
         Assert-UsbStickVolumes @binding
         # Write the mode and version at the end, so the console sees a finished build.
         $marker = Join-Path $destination 'network-stick.json'
-        if ($ContentFromShare) { Save-JsonFile -Path $marker -InputObject ([ordered]@{ share = $stickShare; built = (Get-Date).ToString('yyyy-MM-dd HH:mm') }) }
+        if ($ContentFromShare) { Save-JsonFile -Path $marker -Depth 6 -InputObject ([ordered]@{ share = $stickShare; built = (Get-Date).ToString('yyyy-MM-dd HH:mm') }) }
         elseif (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
         Assert-UsbStickVolumes @binding
         Save-JsonFile -Path (Join-Path $destination 'tool-version.json') -InputObject $versionRecord
+        Assert-UsbStickVolumes @binding
+        Remove-Item -LiteralPath $incomplete -Force -ErrorAction Stop
         Write-Host ''
         Write-Host '==============================================' -ForegroundColor Green
         Write-Host ' USB media ready' -ForegroundColor Green

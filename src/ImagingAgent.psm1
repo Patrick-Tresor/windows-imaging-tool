@@ -80,7 +80,7 @@ function Install-AgentFiles {
             if ([IO.File]::Exists("$target.old")) { [IO.File]::Delete("$target.old") }
             if (-not [IO.File]::Exists($target)) { $added += $n }
         }
-        Save-JsonFile -Path $journal -InputObject @{ files = $Names; added = $added } -ErrorAction Stop
+        Save-JsonFile -Path $journal -Depth 6 -InputObject @{ files = $Names; added = $added } -ErrorAction Stop
         foreach ($n in $Names) {
             $target = [IO.Path]::Combine($Destination, $n)
             if ($n -in $added) { [IO.File]::Move("$target.new", $target) }

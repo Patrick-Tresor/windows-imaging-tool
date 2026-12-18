@@ -186,7 +186,8 @@ function Get-ImageSidecarFiles {
     param([Parameter(Mandatory)][string]$ImagePath)
     $dir = Split-Path $ImagePath -Parent
     $base = [IO.Path]::GetFileNameWithoutExtension($ImagePath)
-    @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq "$base.updates.json" })
+    $checkName = [IO.Path]::GetFileName((Get-ImageCheckPath $ImagePath))
+    @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -in "$base.updates.json", $checkName })
 }
 
 function Get-ImageVersionFolder {
@@ -318,7 +319,7 @@ function Save-ImageVersion {
 
     try {
         # Finish the archive metadata before moving any image data out of the current slot.
-        Save-JsonFile -Path (Join-Path $folder 'version.json') -InputObject ([pscustomobject]@{ image = (Split-Path $ImagePath -Leaf)
+        Save-JsonFile -Path (Join-Path $folder 'version.json') -Depth 6 -InputObject ([pscustomobject]@{ image = (Split-Path $ImagePath -Leaf)
             archived = $Date.ToString('yyyy-MM-dd HH:mm'); reason = $Reason; note = "$Note" })
         foreach ($f in Get-ImageSidecarFiles -ImagePath $ImagePath) {
             Copy-Item -LiteralPath $f.FullName -Destination $folder -ErrorAction Stop
@@ -364,6 +365,7 @@ function Restore-ImageVersion {
     $dir = Split-Path $ImagePath -Parent
     $sourceFile = Get-ImageFileItem -ImagePath $source
     if (-not $sourceFile) { throw "Version $Version of $(Split-Path $ImagePath -Leaf) is not a file." }
+    Assert-ImageCheckPassed -ImagePath $source
     $sourceSidecars = @(Get-ImageSidecarFiles -ImagePath $source)
     $currentSidecars = @(Get-ImageSidecarFiles -ImagePath $ImagePath)
 
@@ -651,6 +653,9 @@ function Get-ImageCheckRecord([string]$ImagePath) {
         if (-not [IO.File]::Exists($path)) { return }
     }
     $record = Read-JsonFile -Path $path
+    if (-not $record -or $record.ok -isnot [bool] -or -not $record.image -or -not $record.key) {
+        throw "Invalid image check record at $path. Run Check image again."
+    }
     if ($record.image -eq [IO.Path]::GetFileName($ImagePath)) { $record }
 }
 
@@ -685,7 +690,7 @@ function Save-ImageCheckRecord {
     # Writes Images\<filename>.check.json for the image as it is now (Get-ImageFileKey), so the Images card can say when
     # it was last checked. A file changed since (update, rollback, copy) no longer matches the record.
     param([Parameter(Mandatory)][string]$ImagePath, [Parameter(Mandatory)][bool]$Ok, [string]$Detail, [datetime]$Now = (Get-Date))
-    Save-JsonFile -Path (Get-ImageCheckPath $ImagePath) -InputObject ([pscustomobject]@{
+    Save-JsonFile -Path (Get-ImageCheckPath $ImagePath) -Depth 6 -InputObject ([pscustomobject]@{
         image = (Split-Path $ImagePath -Leaf); checked = $Now.ToString('o'); ok = $Ok; detail = "$Detail"
         key = (Get-ImageFileKey -ImagePath $ImagePath) })
 }

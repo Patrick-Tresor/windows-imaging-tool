@@ -102,11 +102,15 @@ function Assert-UsbInputPaths {
     param([int]$DiskNumber, [string[]]$Paths)
     foreach ($path in $Paths) {
         if (-not $path) { continue }
-        $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
-        $unc = $item.FullName
-        if ("$($item.PSDrive.DisplayRoot)".StartsWith('\\')) {
-            $unc = $item.PSDrive.DisplayRoot.TrimEnd('\') + '\' + $item.FullName.Substring($item.PSDrive.Root.Length)
+        $unc = $path
+        if (-not $path.StartsWith('\\')) {
+            $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+            $unc = $item.FullName
+            if ("$($item.PSDrive.DisplayRoot)".StartsWith('\\')) {
+                $unc = $item.PSDrive.DisplayRoot.TrimEnd('\') + '\' + $item.FullName.Substring($item.PSDrive.Root.Length)
+            }
         }
+        if ($unc.StartsWith('\\') -and $unc -notmatch '^\\\\[^\\]+\\[^\\]+') { throw "Invalid share path $path." }
         if ($unc -match '^\\\\([^\\]+)\\([^\\]+)(\\.*)?$') {
             $server = $Matches[1]; $share = $Matches[2]; $suffix = $Matches[3]
             $local = @('localhost','127.0.0.1','::1',$env:COMPUTERNAME) + @([Net.Dns]::GetHostAddresses([Net.Dns]::GetHostName()) | ForEach-Object IPAddressToString)
@@ -121,7 +125,7 @@ function Assert-UsbInputPaths {
         $volumes = @(Get-Volume -FilePath $item.FullName -ErrorAction Stop)
         if ($volumes.Count -ne 1) { throw "Cannot verify the source volume for $path." }
         $parts = @(Get-Partition -Volume $volumes[0] -ErrorAction Stop)
-        if (-not $parts -or $parts.DiskNumber -contains $DiskNumber) {
+        if (-not $parts -or $parts.DiskNumber -contains $DiskNumber -or @($parts | Where-Object { $null -eq $_.DiskNumber }).Count) {
             throw "Disk $DiskNumber may contain build inputs ($path). Nothing was erased."
         }
     }
