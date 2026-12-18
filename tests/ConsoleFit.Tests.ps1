@@ -91,6 +91,15 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
         $ui.Controls.Tabs.SelectedItem = $ui.Controls.TabImages
         $win.Dispatcher.Invoke([Action]{ }, [Windows.Threading.DispatcherPriority]::ContextIdle)
         Assert-Equal $navigation.SelectedItem $ui.Controls.TabImages 'page selection updates the top menu'
+        # Change the menu orientation without swapping controls or losing the current page.
+        foreach ($shape in @(@(1240,760,'Left'), @(1240,580,'Top'), @(1240,760,'Left'), @(1100,720,'Top'))) {
+            $win.Width = $shape[0]; $win.Height = $shape[1]
+            $win.UpdateLayout()
+            $win.Dispatcher.Invoke([Action]{ }, [Windows.Threading.DispatcherPriority]::ContextIdle)
+            Assert-Equal ([Windows.Controls.DockPanel]::GetDock($ui.Controls.MenuHost).ToString()) $shape[2] 'menu adapts to width and height'
+            Assert-Equal $navigation.SelectedItem $ui.Controls.TabImages 'resizing keeps the selected page'
+            Assert-Equal $navigation.Items.Count 9 'all console pages stay available'
+        }
         # The compact list and cards show the same selected image.
         $ui.Controls.GridImages.ItemsSource = @([pscustomobject]@{ Name = 'Staff.wim' })
         $ui.Controls.GridImages.SelectedIndex = 0
