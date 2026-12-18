@@ -92,7 +92,10 @@ $noCount = Get-Disk -Number 2; $noCount.NumberOfPartitions = 3
 Assert-Equal (Get-UsbDiskFacts -Disk $noCount).Partitions -1 'not found while Get-Disk counts partitions stays unreadable'
 
 $noCount.NumberOfPartitions = $null
-Assert-Equal (Get-UsbDiskFacts -Disk $noCount).Partitions -1 'unknown partition count is never proof of an empty drive'
+Assert-Equal (Get-UsbDiskFacts -Disk $noCount).Partitions 0 'a removable stick that reports no partition count and lists none is empty (it is erased when picked anyway)'
+Reset-Fake @{ Partitions = 0; Removable = $false }
+$noCount = Get-Disk -Number 2; $noCount.NumberOfPartitions = $null
+Assert-Equal (Get-UsbDiskFacts -Disk $noCount).Partitions -1 'an external drive with an unknown partition count is never taken for an empty one'
 Reset-Fake @{ IsOffline = $true; IsReadOnly = $true }
 Reset-UsbDisk -DiskNumber 2
 Assert-Equal ($global:FakeCalls -join ', ') 'Online, Writable, Clear' 'an offline read-only stick is brought online and made writable first'

@@ -22,17 +22,19 @@ function Get-UsbDiskFacts {
     # count as one, so an unreadable drive is never taken for an empty one. On a disk with no partitions at all
     # (a new stick, or right after Clear-Disk) Get-Partition -DiskNumber fails with ObjectNotFound: that disk is empty
     # when Get-Disk also counts none.
+    # Some USB sticks report no partition count at all: a removable stick with none listed is empty too (a stick is
+    # erased anyway when picked). An external drive still needs Get-Disk to say 0.
     $parts = @()
+    $noneCounted = "$($Disk.NumberOfPartitions)" -eq '0' -or ($null -eq $Disk.NumberOfPartitions -and $mediaType -match 'Removable')
     try {
         $all = @(try { Get-Partition -DiskNumber $number -ErrorAction Stop } catch {
             $none = "$($_.CategoryInfo.Category)" -eq 'ObjectNotFound' -and
-                $_.FullyQualifiedErrorId -like 'CmdletizationQuery_NotFound_DiskNumber*' -and
-                $Disk.PSObject.Properties['NumberOfPartitions'] -and "$($Disk.NumberOfPartitions)" -eq '0'
+                $_.FullyQualifiedErrorId -like 'CmdletizationQuery_NotFound_DiskNumber*' -and $noneCounted
             if (-not $none) { throw }
         })
         $parts = @($all | Where-Object { $_.Type -ne 'Reserved' })
         $count = $parts.Count
-        if (-not $all.Count -and "$($Disk.NumberOfPartitions)" -ne '0') { $count = -1 }
+        if (-not $all.Count -and -not $noneCounted) { $count = -1 }
         elseif ($null -ne $Disk.NumberOfPartitions -and $Disk.NumberOfPartitions -ne $all.Count) { $count = -1 }
     } catch { $count = -1 }
     $formatted = $true
