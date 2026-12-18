@@ -122,6 +122,10 @@ function Read-MediaAnswer {
         if ($file) {
             try { Assert-ImageCheckPassed -ImagePath $file.FullName }
             catch { $problems += "Template $name : $($_.Exception.Message)" }
+            # The deploy applies the image right after erasing the disk, with no full check of its own: say when it never
+            # passed one (an older capture, an imported or hand-copied file). A warning only, the build goes on.
+            $check = try { Get-ImageCheckText -ImagePath $file.FullName } catch { '' }
+            if ($check -and $check -notlike 'Checked *') { $notes += "Template $name uses image $image ($($check.ToLowerInvariant())): run Images > Check image before deploying it." }
         }
     }
     $row = [pscustomobject]@{ Name = $name; Image = $image; Version = $a.ImageVersion; Size = $size }
