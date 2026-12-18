@@ -28,7 +28,7 @@ function Import-WinPEDrivers {
     }
     Write-DeployLog "Loaded $($infs.Count - $failed) of $($infs.Count) WinPE driver(s) from $Folder" -Level $(if ($failed -eq $infs.Count) { 'WARN' } else { 'INFO' })
     if ($failed -eq $infs.Count) { return $false }
-    try { Update-HostStorageCache -ErrorAction Stop } catch { }
+    try { Update-HostStorageCache -ErrorAction Stop } catch { Write-Verbose "Storage cache refresh unavailable. $($_.Exception.Message)" }
     Start-Sleep -Seconds 3   # a newly loaded storage controller takes a moment to list its disks
     $true
 }

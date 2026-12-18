@@ -47,9 +47,6 @@ try {
         JoinPasswordFile = 'config\secrets\join.txt'; EnableAdministrator = $true; AdminPasswordFile = 'config\secrets\admin.txt'
         Passwords = @{ 'config\secrets\admin.txt' = 'FromAnswer' } }
     Assert-Equal (Get-DeploySecret -RelativePath 'config\secrets\Admin.txt' -Answer $answer -Label 'admin') 'FromAnswer' 'secret: the answer file''s decrypted password is used (key case does not matter)'
-    $script:Vault = @{ 'config\secrets\join.txt' = 'FromVault' }
-    Assert-Equal (Get-DeploySecret -RelativePath 'config\secrets\join.txt' -Answer $answer -Label 'join') 'FromVault' 'secret: then the WinPE password vault'
-    $script:Vault = @{}
     Assert-Throws { Get-DeploySecret -RelativePath 'config\secrets\join.txt' -Answer $answer -Label 'join password' } '*is not on this media*' 'secret: a password nobody gave stops the deploy before the erase'
     Assert-Throws { Get-DeploySecret -RelativePath '' -Answer $answer -Label 'join password' } '*No password file is set*' 'secret: an answer file with no password file named says so'
 

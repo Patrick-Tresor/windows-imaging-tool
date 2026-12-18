@@ -84,7 +84,7 @@ foreach ($name in 'Show-DashboardRows','Open-DashboardFromNotice') {
     . ([scriptblock]::Create($fn.Extent.Text))
 }
 function Set-ListFilter($Grid, $Rows, $Box) {
-    $Grid.ItemsSource = @(Filter-ConsoleRows -Rows $Rows -Text $Box.Text)
+    $Grid.ItemsSource = @(Select-ConsoleRows -Rows $Rows -Text $Box.Text)
     $Grid.Items = $Grid.ItemsSource
     $Grid.SelectedItem = $null
 }

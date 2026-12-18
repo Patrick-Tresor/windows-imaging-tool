@@ -15,15 +15,10 @@
     .\New-DeploymentMedia.ps1 -Target Usb -UsbDiskNumber 2 -ContentSource D:\DeployShare -DriverPacks 'Dell\Latitude 5440|Dell\_Generic WinPE-Storage-Net'
     Puts only those two driver packs on the stick instead of the whole Drivers folder.
 .EXAMPLE
-    .\New-DeploymentMedia.ps1 -Target Usb -UsbDiskNumber 2 -ContentSource D:\DeployShare -WinPEPasswordFile C:\Temp\pe.txt
-    WinPE asks for the password in that file before it does anything. The answer file key goes into boot.wim
-    encrypted with it. Without a WinPE password the answer files still carry their passwords encrypted, and the key
-    that decrypts them is in boot.wim, so the deploy needs no typing either way.
-.EXAMPLE
     .\New-DeploymentMedia.ps1 -Target Usb -UsbDiskNumber 2 -ContentSource D:\DeployShare -UpdateOnly
     Updates a stick built earlier without erasing it: new WinPE, and only the content files that changed.
 .EXAMPLE
-    .\New-DeploymentMedia.ps1 -Target Usb -UsbDiskNumber 2 -ContentFromShare -SettingsPath \\server\Deploy\config\deploy-settings.json -WinPEPasswordFile C:\Temp\pe.txt
+    .\New-DeploymentMedia.ps1 -Target Usb -UsbDiskNumber 2 -ContentFromShare -SettingsPath \\server\Deploy\config\deploy-settings.json
     A WinPE-only stick: no images, drivers or apps on it. At deploy WinPE maps the share in the settings and shows
     every answer file there, like the network boot image. Needs a network cable at deploy; quick to build anywhere.
 .EXAMPLE
@@ -42,7 +37,6 @@ param(
     [string]$OutputPath = (Get-Location).Path,
     [switch]$NoWinPECache,           # add the WinPE components and drivers again instead of reusing the last build's boot.wim
     [string]$SettingsPath,           # deploy-settings.json to bake in; defaults to the repo copy
-    [string]$WinPEPasswordFile,      # file holding the WinPE password (read, then deleted when it is in %TEMP%): WinPE asks for it at start
     [switch]$UpdateOnly,             # with -Target Usb: update a stick this tool built (WINPE + DEPLOY) without erasing it
     [switch]$ContentFromShare,       # with -Target Usb: WinPE only on the stick; at deploy it loads everything from the share in the settings
     [string]$ProgressFile,           # JSON file the console's Build progress window reads: each step, its percent and time
@@ -134,7 +128,7 @@ Import-Module (Join-Path $PSScriptRoot 'SecretVault.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AppPack.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ToolVersion.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImagingAgent.psm1') -Force
-# ConvertFrom-SecretBytes (the WinPE password file). Other modules import it too, but only for themselves.
+# Get-TemplateFolder and the template readers. Other modules import it too, but only for themselves.
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')
 
 # The version of the tool this build puts on the media: shown in the WinPE wizard, written in every Deploy.log, and
@@ -156,15 +150,6 @@ if (-not $SettingsPath) { $SettingsPath = "$repo\config\deploy-settings.json" }
 $AnswerFiles = @($AnswerFiles | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 # Pack folders can contain commas, so the console joins them with | (not allowed in Windows file names).
 $DriverPacks = @($DriverPacks | ForEach-Object { $_ -split '\|' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-# The WinPE password: read now, and the console's temporary file removed, so it is not left on disk.
-$winPEPassword = $null
-if ($WinPEPasswordFile) {
-    if (-not (Test-Path -LiteralPath $WinPEPasswordFile)) { throw "WinPE password file not found: $WinPEPasswordFile" }
-    $winPEPassword = (ConvertFrom-SecretBytes ([IO.File]::ReadAllBytes($WinPEPasswordFile))).Trim()
-    $tempFull = [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\') + '\'
-    if ([IO.Path]::GetFullPath($WinPEPasswordFile).StartsWith($tempFull, [StringComparison]::OrdinalIgnoreCase)) { Remove-Item -LiteralPath $WinPEPasswordFile -Force }
-    if ($winPEPassword.Length -lt 8) { throw 'The WinPE password needs at least 8 characters.' }
-}
 $stickShare = $null
 if ($buildMode -eq 'ShareUsb') {
     # WinPE only: the deploy maps the share, so the settings must name one, and nothing else goes on the stick.
@@ -193,8 +178,10 @@ if ($content) {
     Write-Host ('Content to copy: {0} files, {1}' -f $copyPlan.FileCount, (Format-ByteSize $copyPlan.TotalBytes))
     $scanErrors = @($copyPlan.ScanErrors | Where-Object { $_ })
     if ($scanErrors.Count) {
+        # Those files are not copied, and an update deletes nothing from the stick this time (Get-MediaUpdatePlan).
+        # A warning, not a stop: one locked file must not block the stick. The templates' images were checked above.
+        Write-Warning ('{0} folder(s) or file(s) in the content root could not be read and are not on the stick. An update deletes nothing this time.' -f $scanErrors.Count)
         foreach ($e in @($scanErrors | Select-Object -First 10)) { Write-Warning "  $e" }
-        throw "Cannot read $($scanErrors.Count) source items. The stick was not changed."
     }
 }
 if ($Target -eq 'Usb') {
@@ -465,7 +452,11 @@ try {
     $templateNames = if ($useShare) { @() } else { @($AnswerFiles) }
     $keyShare = if ($useShare) { $templateRoot } else { '' }
     $issues = @(Get-TemplatePasswordProblems -ContentRoot $secretRoot -Folder (Get-TemplateFolder -Root $templateRoot) -Names $templateNames -SharePath $keyShare)
-    if ($issues) { throw ($issues -join [Environment]::NewLine) }
+    # Templates copied onto the stick must open by themselves. Every template on the share is checked for a WinPE-only
+    # stick or the network boot image: one old template there only warns (WinPE asks for its passwords), it never
+    # blocks the build.
+    if ($issues -and $useShare) { foreach ($i in $issues) { Write-Warning "$i Then deploy again; no rebuild needed." } }
+    elseif ($issues) { throw ($issues -join [Environment]::NewLine) }
     # The console's public key: the agent on each PC this WinPE deploys takes only the jobs signed with the console's
     # private key (config\secrets\agent-key.xml, made here the first time; it never goes on a stick).
     try {
@@ -473,32 +464,18 @@ try {
         [IO.File]::WriteAllText("$deployDir\config\agent-public-key.xml", $agentKey, [Text.Encoding]::ASCII)
         Write-Host "Agent key $(Get-AgentKeyId $agentKey) is in boot.wim: the PCs it deploys take reimage jobs from this console." -ForegroundColor Green
     } catch { Write-Warning "No agent key in boot.wim, so the PCs it deploys take no jobs from the console: $($_.Exception.Message)" }
-    $locked = [bool]$winPEPassword
-    if ($locked) {
-        # The answer file key, encrypted with the WinPE password, inside boot.wim. WinPE asks for it at start; the key
-        # then decrypts the passwords in the answer files and the share password in the settings.
-        $secrets = @{}
-        if ($answerKey) { $secrets['config\secrets\answer-key.txt'] = $answerKey }
-        if ($shareKey) { $secrets['config\secrets\answer-key-share.txt'] = $shareKey }
-        New-SecretVault -Password $winPEPassword -Secrets $secrets | ConvertTo-Json | Set-Content -LiteralPath "$deployDir\config\vault.json" -Encoding ascii
-        Write-Host "WinPE password set: WinPE asks for it at start. $(if ($answerKey) { 'The template key is' } else { 'Nothing is' }) inside boot.wim, encrypted with it." -ForegroundColor Green
-        $winPEPassword = $null
-        # cmd /c instead of WinPE's default cmd /k: Ctrl+C at the password prompt ends the shell, and WinPE restarts
-        # instead of leaving a command prompt behind the lock.
-        "[LaunchApps]`r`n%SYSTEMROOT%\System32\cmd.exe, /c %SYSTEMROOT%\System32\startnet.cmd`r`n" |
-            Set-Content -LiteralPath "$mount\Windows\System32\winpeshl.ini" -Encoding ascii
-    } elseif ($answerKey) {
-        # No WinPE password: the key goes into boot.wim as it is, so the passwords in the answer files decrypt
+    if ($answerKey) {
+        # The key goes into boot.wim as it is, so the passwords in the answer files decrypt
         # without anyone typing. The answer files on the DEPLOY partition alone give nothing away, but someone with
         # the whole stick can take the key out of boot.wim.
         [IO.File]::WriteAllText("$deployDir\config\answer-key.txt", $answerKey, [Text.Encoding]::ASCII)
         Write-Host "Template key $(Get-AnswerKeyId $answerKey) is in boot.wim: the passwords encrypted in the templates are used without typing." -ForegroundColor Green
     }
-    if ($shareKey -and -not $locked) {
+    if ($shareKey) {
         [IO.File]::WriteAllText("$deployDir\config\answer-key-share.txt", $shareKey, [Text.Encoding]::ASCII)
         Write-Host "The share's template key $(Get-AnswerKeyId $shareKey) is in boot.wim too: the share's templates saved with it open without typing." -ForegroundColor Green
     }
-    if (-not $answerKey -and -not $locked -and $Target -eq 'Usb' -and $ContentSource) {
+    if (-not $answerKey -and $Target -eq 'Usb' -and $ContentSource) {
         Write-Warning 'No template key in config\secrets: no template has an encrypted password, so the deploy wizard asks for the passwords on its Passwords page.'
     }
     $answerKey = $null; $shareKey = $null

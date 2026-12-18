@@ -637,7 +637,7 @@ function Get-LocalBootCommands {
 
 function Get-LocalBootFolderAclArgs {
     # icacls arguments that leave C:\_ImagingBoot readable by Administrators and SYSTEM only: boot.wim holds the
-    # answer file key (the network boot image has no WinPE password), so a user of the PC must not copy it.
+    # answer file key, so a user of the PC must not copy it.
     @('C:\_ImagingBoot', '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F')
 }
 

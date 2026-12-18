@@ -44,7 +44,7 @@ function Get-ContentDiskNumber([string]$Root, [switch]$Verify) {
     try {
         $partitions = @(Get-Partition -DriveLetter $letter -ErrorAction Stop)
         if ($partitions.Count -eq 1 -and $null -ne $partitions[0].DiskNumber) { return $partitions[0].DiskNumber }
-    } catch { }
+    } catch { Write-Verbose "No partition behind ${letter}: $($_.Exception.Message)" }
     if ($Verify) {
         # A failed storage query cannot establish that a local source is safe to erase.
         $type = try { [IO.DriveInfo]::new($letter + ':\').DriveType } catch { 'Unknown' }

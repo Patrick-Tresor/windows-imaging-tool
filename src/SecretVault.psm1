@@ -1,29 +1,18 @@
 # Keeps passwords off the USB stick in plain text: encrypted in the answer files (below), with the key that decrypts
-# them in boot.wim. With a WinPE password that key goes into a vault baked into boot.wim
-# (X:\Deploy\config\vault.json) for password-protected command-line builds. Treat unattended
-# media and boot images as credentials because they include the decryption key.
+# them in boot.wim. Treat unattended media and boot images as credentials because they include the decryption key.
 # Plain password files are not used: the editor and Deploy Settings type each password once and save it encrypted.
 #
-# PBKDF2-SHA256 turns the password into two keys: AES-256-CBC encrypts the secrets, HMAC-SHA256 over the IV and the
-# encrypted bytes tells a wrong password (or a changed file) apart from a right one. PowerShell 5.1 compatible.
+# AES-256-CBC encrypts each password; HMAC-SHA256 over the IV and the encrypted bytes tells a wrong key (or a
+# changed value) apart from a right one. PowerShell 5.1 compatible.
 
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')
 
-$script:VaultIterations = 200000
 
 function ConvertTo-SecretKey {
     # Normalizes a password file path so the build and WinPE agree: config\secrets\Staff-join.txt -> config\secrets\staff-join.txt
     param([string]$RelativePath)
     if (-not $RelativePath) { return '' }
     ($RelativePath -replace '/', '\').Trim().TrimStart('.', '\').ToLowerInvariant()
-}
-
-function Get-VaultKeys([string]$Password, [byte[]]$Salt, [int]$Iterations) {
-    $kdf = New-Object Security.Cryptography.Rfc2898DeriveBytes($Password, $Salt, $Iterations, [Security.Cryptography.HashAlgorithmName]::SHA256)
-    try {
-        $bytes = $kdf.GetBytes(64)
-        [pscustomobject]@{ Enc = [byte[]]($bytes[0..31]); Mac = [byte[]]($bytes[32..63]) }
-    } finally { $kdf.Dispose() }
 }
 
 function Get-VaultMac([byte[]]$Key, [byte[]]$Iv, [byte[]]$Data) {
@@ -37,69 +26,6 @@ function Test-BytesEqual([byte[]]$A, [byte[]]$B) {
     $diff = 0
     for ($i = 0; $i -lt $A.Length; $i++) { $diff = $diff -bor ($A[$i] -bxor $B[$i]) }
     $diff -eq 0
-}
-
-function New-SecretVault {
-    <#
-    .SYNOPSIS
-        Encrypts Secrets (relative password file path -> password) with Password. Returns the object to save as JSON.
-    #>
-    param(
-        [Parameter(Mandatory)][string]$Password,
-        [hashtable]$Secrets = @{},
-        [int]$Iterations = $script:VaultIterations
-    )
-    if ($Password.Length -lt 8) { throw 'The WinPE password needs at least 8 characters.' }
-    $map = [ordered]@{}
-    foreach ($k in @($Secrets.Keys | Sort-Object)) { $map[(ConvertTo-SecretKey $k)] = "$($Secrets[$k])" }
-    $plain = [Text.Encoding]::UTF8.GetBytes(($map | ConvertTo-Json -Compress -Depth 2))
-    if (-not $map.Count) { $plain = [Text.Encoding]::UTF8.GetBytes('{}') }
-
-    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
-    $salt = New-Object byte[] 16; $rng.GetBytes($salt)
-    $keys = Get-VaultKeys $Password $salt $Iterations
-    $aes = [Security.Cryptography.Aes]::Create()
-    try {
-        $aes.Key = $keys.Enc; $aes.GenerateIV()
-        $aes.Mode = 'CBC'; $aes.Padding = 'PKCS7'
-        $enc = $aes.CreateEncryptor()
-        $data = $enc.TransformFinalBlock($plain, 0, $plain.Length)
-        $iv = $aes.IV
-    } finally { $aes.Dispose(); $rng.Dispose() }
-    [ordered]@{
-        version    = 1
-        kdf        = 'PBKDF2-SHA256'
-        iterations = $Iterations
-        salt       = [Convert]::ToBase64String($salt)
-        iv         = [Convert]::ToBase64String($iv)
-        data       = [Convert]::ToBase64String($data)
-        mac        = [Convert]::ToBase64String((Get-VaultMac $keys.Mac $iv $data))
-        count      = $map.Count
-    }
-}
-
-function Unlock-SecretVault {
-    <#
-    .SYNOPSIS
-        The vault's secrets as a hashtable (normalized path -> password), or $null when the password is wrong
-        or the file was changed.
-    #>
-    param([Parameter(Mandatory)]$Vault, [Parameter(Mandatory)][AllowEmptyString()][string]$Password)
-    if (-not $Password) { return $null }
-    $salt = [Convert]::FromBase64String($Vault.salt)
-    $iv = [Convert]::FromBase64String($Vault.iv)
-    $data = [Convert]::FromBase64String($Vault.data)
-    $keys = Get-VaultKeys $Password $salt ([int]$Vault.iterations)
-    if (-not (Test-BytesEqual (Get-VaultMac $keys.Mac $iv $data) ([Convert]::FromBase64String($Vault.mac)))) { return $null }
-    $aes = [Security.Cryptography.Aes]::Create()
-    try {
-        $aes.Key = $keys.Enc; $aes.IV = $iv; $aes.Mode = 'CBC'; $aes.Padding = 'PKCS7'
-        $plain = $aes.CreateDecryptor().TransformFinalBlock($data, 0, $data.Length)
-    } finally { $aes.Dispose() }
-    $out = @{}
-    $obj = [Text.Encoding]::UTF8.GetString($plain) | ConvertFrom-Json
-    foreach ($p in @($obj.PSObject.Properties)) { $out[$p.Name] = "$($p.Value)" }
-    $out
 }
 
 function Get-AnswerSecrets {
@@ -134,10 +60,9 @@ function Get-AnswerSecrets {
 #   aes256:<key id>:<base64 of IV + AES-256-CBC bytes + HMAC-SHA256>
 # next to its passwordFile, so a stick deploys hands-free with no password files on it. The key is random (64 bytes:
 # 32 to encrypt, 32 for the HMAC), made once in <content root>\config\secrets\answer-key.txt, which never goes on the
-# stick. Each build puts it in boot.wim: inside the WinPE password vault when there is one, else as
-# X:\Deploy\config\answer-key.txt. So the XML alone (copied off the stick, mailed, shown on screen) gives nothing,
-# but whoever has the whole stick and no WinPE password can take the key out of boot.wim: set a WinPE password
-# for that. Unlike unattend.xml's PlainText=false, which is only base64, this is real encryption.
+# stick. Each build puts it in boot.wim as X:\Deploy\config\answer-key.txt. So the XML alone (copied off the
+# stick, mailed, shown on screen) gives nothing, but whoever has the whole stick can take the key out of boot.wim:
+# keep sticks locked away like passwords. Unlike unattend.xml's PlainText=false, which is only base64, this is real encryption.
 
 $script:AnswerKeyFile = 'config\secrets\answer-key.txt'
 
@@ -253,18 +178,13 @@ function Get-ShareAnswerKey {
 function Find-AnswerKey {
     <#
     .SYNOPSIS
-        The answer file key WinPE has: from the vault the WinPE password unlocked, from boot.wim (ScriptRoot\config),
-        or from the content root (network share). .NET calls only: in WinPE, volumes found through DriveInfo have no
+        The answer file key WinPE has: from boot.wim (ScriptRoot\config) or from the content root (network share). .NET calls only: in WinPE, volumes found through DriveInfo have no
         PowerShell drive, so Join-Path and Test-Path fail on them.
     #>
     # -All: every key found, first one first, each once (boot.wim also carries the share's own key, answer-key-share.txt,
     # for a WinPE-only stick whose share templates were saved with it). Pick one per password with Select-AnswerKey.
-    param([hashtable]$Vault = @{}, [string]$ScriptRoot, [string]$ContentRoot, [switch]$All)
+    param([string]$ScriptRoot, [string]$ContentRoot, [switch]$All)
     $found = New-Object Collections.Generic.List[string]
-    $vk = ConvertTo-SecretKey $script:AnswerKeyFile
-    if ($Vault -and $Vault.ContainsKey($vk) -and $Vault[$vk]) { $found.Add("$($Vault[$vk])".Trim()) }
-    $sk = ConvertTo-SecretKey 'config\secrets\answer-key-share.txt'
-    if ($All -and $Vault -and $Vault.ContainsKey($sk) -and $Vault[$sk]) { $found.Add("$($Vault[$sk])".Trim()) }
     $paths = @()
     if ($ScriptRoot) { $paths += [IO.Path]::Combine($ScriptRoot, 'config', 'answer-key.txt'), [IO.Path]::Combine($ScriptRoot, 'config', 'answer-key-share.txt') }
     if ($ContentRoot) { $paths += [IO.Path]::Combine($ContentRoot, 'config', 'secrets', 'answer-key.txt') }
@@ -287,6 +207,6 @@ function Select-AnswerKey {
     $keys[0]
 }
 
-Export-ModuleMember -Function ConvertTo-SecretKey, New-SecretVault, Unlock-SecretVault, Get-AnswerSecrets,
+Export-ModuleMember -Function ConvertTo-SecretKey, Get-AnswerSecrets,
     New-AnswerKey, Get-AnswerKeyId, Test-AnswerPasswordText, Protect-AnswerPassword,
     Unprotect-AnswerPassword, Get-AnswerKey, Find-AnswerKey, Select-AnswerKey, Get-ShareAnswerKey, Get-AnswerKeyMismatch

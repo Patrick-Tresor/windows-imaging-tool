@@ -14,7 +14,11 @@ function Find-ContentRoot {
     param([string]$SettingsPath, [scriptblock]$Decrypt)
     $networkStick = $null; $script:NetworkStickRoot = $null
     $volumes = @(Get-Volume | Where-Object { $_.DriveLetter -and $_.FileSystemLabel -eq 'DEPLOY' })
-    if ($volumes.Count -gt 1) { throw 'Multiple DEPLOY volumes found. Disconnect the extra media and restart WinPE.' }
+    if ($volumes.Count -gt 1) {
+        # Two deployment sticks plugged in: which one holds the right templates can't be told, so none is guessed.
+        $letters = @($volumes | ForEach-Object { "$($_.DriveLetter):" } | Sort-Object) -join ', '
+        throw "Two or more deployment USB sticks are plugged in ($letters). Unplug all but one, then restart this PC."
+    }
     foreach ($vol in $volumes) {
         $root = "$($vol.DriveLetter):\"
         if ([IO.File]::Exists([IO.Path]::Combine($root, 'media-build.incomplete'))) {
@@ -56,7 +60,8 @@ function Find-ContentRoot {
     }
     # The server's full name and IP addresses, written when the boot image was built: WinPE may not resolve the short name.
     $hostsPath = [IO.Path]::Combine((Split-Path $SettingsPath -Parent), 'share-hosts.json')
-    $hosts = @(try { if ([IO.File]::Exists($hostsPath)) { $h = [IO.File]::ReadAllText($hostsPath) | ConvertFrom-Json; @($h.fqdn) + @($h.ips) } } catch { })
+    $hosts = @(try { if ([IO.File]::Exists($hostsPath)) { $h = [IO.File]::ReadAllText($hostsPath) | ConvertFrom-Json; @($h.fqdn) + @($h.ips) } }
+        catch { Write-DeployLog "Could not read the server's other names in ${hostsPath}: $($_.Exception.Message)" -Level WARN })
     # The short name with the share account's domain (borealc.on.ca\image: imager.borealc.on.ca), for a boot image built
     # where the server's full name was not known.
     if ($settings.share.path) { $hosts += @(Get-ShareDomainHost -SharePath $settings.share.path -User $cred.User) }
@@ -316,7 +321,7 @@ function Test-JoinAccount {
 
 function Get-ShareCredential {
     # The share account from deploy-settings.json. The console keeps its password encrypted in share.encryptedPassword
-    # (AES-256 with the answer file key, which is in the boot image or the vault); Decrypt turns it into text.
+    # (AES-256 with the answer file key, which is in the boot image); Decrypt turns it into text.
     param([Parameter(Mandatory)][string]$SettingsPath, [scriptblock]$Decrypt)
     $settings = Get-Content -Raw $SettingsPath | ConvertFrom-Json
     $password = $null

@@ -115,8 +115,8 @@ function Set-WindowsBootNext { param([string]$SystemDrive) Add-E2ECall "bootnext
 '@ | Set-Content -Path $hooks -Encoding ascii
     $deployScript = 'X:\Deploy\Deploy-Image.ps1'
     $text = [IO.File]::ReadAllText($deployScript)
-    $marker = [regex]::Match($text, '(?m)^Unlock-DeployMedia\s*$')
-    Assert-Equal $marker.Success $true 'Deploy-Image.ps1 still calls Unlock-DeployMedia after its functions (where the stand-ins go in)'
+    $marker = [regex]::Match($text, '(?m)^# Deploy steps start here')
+    Assert-Equal $marker.Success $true 'Deploy-Image.ps1 still marks where the deploy steps start (where the stand-ins go in)'
     [IO.File]::WriteAllText($deployScript, $text.Insert($marker.Index, ". '$hooks'`r`n"))
 
     $env:E2E_ROOT = $root; $env:E2E_SERIAL = $serial; $env:E2E_CALLS = $calls

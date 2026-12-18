@@ -1,5 +1,5 @@
-# Plain-PowerShell tests for keeping passwords off the USB stick: the WinPE password vault (SecretVault.psm1),
-# leaving config\secrets out of the stick's copy, and the WinPE password prompt wiring in the build and deploy.
+# Plain-PowerShell tests for keeping passwords off the USB stick: the template key and encrypted passwords
+# (SecretVault.psm1), leaving config\secrets out of the stick's copy, and the wiring in the build and deploy.
 # Run: pwsh -File tests/SecretVault.Tests.ps1. Works on Windows and Linux; exits non-zero when a check fails.
 
 $ErrorActionPreference = 'Stop'
@@ -15,29 +15,6 @@ Import-Module (Join-Path $repo 'src/AnswerFile.psm1') -Force
 # Paths agree between the build (Windows paths) and WinPE whatever the case or slashes.
 Assert-Equal (ConvertTo-SecretKey 'config/secrets/Staff-Join.txt') 'config\secrets\staff-join.txt' 'key: slashes and case'
 Assert-Equal (ConvertTo-SecretKey '.\config\secrets\a.txt') 'config\secrets\a.txt' 'key: leading .\ dropped'
-
-# Round trip through JSON, as the build writes it and WinPE reads it. Few iterations: the test, not the PC, is slow.
-$accent = 'p@ss ' + [char]0xE9
-$v = New-SecretVault -Password 'correct horse' -Secrets @{ 'config\secrets\Staff-join.txt' = $accent; 'config/secrets/share-z.txt' = 'z' } -Iterations 1000
-$json = $v | ConvertTo-Json
-Assert-Equal ($json -match [regex]::Escape($accent)) $false 'the vault file does not hold a password in plain text'
-Assert-Equal ($json -match 'Staff-join') $false 'nor the file names'
-$read = $json | ConvertFrom-Json
-$open = Unlock-SecretVault -Vault $read -Password 'correct horse'
-Assert-Equal $open['config\secrets\staff-join.txt'] $accent 'right password: the join password, accent kept'
-Assert-Equal $open['config\secrets\share-z.txt'] 'z' 'right password: the share password'
-Assert-Equal $open.Count 2 'right password: every password file'
-Assert-Equal ($null -eq (Unlock-SecretVault -Vault $read -Password 'Correct horse')) $true 'wrong password: nothing'
-Assert-Equal ($null -eq (Unlock-SecretVault -Vault $read -Password '')) $true 'empty password: nothing'
-$tampered = $json | ConvertFrom-Json
-$bytes = [Convert]::FromBase64String($tampered.data); $bytes[0] = $bytes[0] -bxor 1
-$tampered.data = [Convert]::ToBase64String($bytes)
-Assert-Equal ($null -eq (Unlock-SecretVault -Vault $tampered -Password 'correct horse')) $true 'changed file: nothing'
-$empty = New-SecretVault -Password 'correct horse' -Iterations 1000 | ConvertTo-Json | ConvertFrom-Json
-Assert-Equal (Unlock-SecretVault -Vault $empty -Password 'correct horse').Count 0 'no password files: unlocks, empty'
-$short = try { New-SecretVault -Password 'short' -Iterations 1000; 'made' } catch { 'refused' }
-Assert-Equal $short 'refused' 'a WinPE password under 8 characters is refused'
-Assert-Equal ((New-SecretVault -Password 'correct horse' -Iterations 1000).salt -ne (New-SecretVault -Password 'correct horse' -Iterations 1000).salt) $true 'a new salt every build'
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ("imaging-secrets-" + [guid]::NewGuid())
 try {
@@ -81,19 +58,14 @@ try {
 }
 finally { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
 
-# Wiring: the deploy asks for the WinPE password before anything else and takes every password through
-# Get-DeploySecret; startnet.cmd gives no command prompt after a refused WinPE password.
+# Wiring: the deploy takes every password through Get-DeploySecret, and there is no WinPE password any more.
 $deploy = Get-DeployImageCode
-$unlockAt = [regex]::Match($deploy, '(?m)^Unlock-DeployMedia\s*$').Index
-Assert-Equal ($unlockAt -gt 0 -and $unlockAt -lt $deploy.IndexOf('Find-ContentRoot -SettingsPath')) $true 'WinPE password asked before the content is looked for'
+Assert-Equal ($deploy -match 'Unlock-DeployMedia|vault\.json|\$script:Vault') $false 'no WinPE password vault in the deploy'
 Assert-Equal ($deploy -match 'Read-SecretFile') $false 'no password read straight from the media in the deploy'
 $common = (Get-ChildItem -LiteralPath (Join-Path $repo 'src') -Filter 'DeployCommon*.ps*1' | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join [Environment]::NewLine
 Assert-Equal ($common -match "share\.PSObject\.Properties\['passwordFile'\]") $false 'WinPE never reads a share password file'
-Assert-Equal ($deploy -match 'exit 3') $true 'refused WinPE password exits 3'
-$startnet = Get-Content -Raw (Join-Path $repo 'winpe/startnet.cmd')
-Assert-Equal ($startnet.IndexOf('if errorlevel 3') -lt $startnet.IndexOf('Deployment failed')) $true 'startnet: exit 3 checked before the command prompt'
 $build = Get-Content -Raw (Join-Path $repo 'src/New-DeploymentMedia.ps1')
-Assert-Equal ($build -match 'winpeshl\.ini') $true 'locked media start the shell with cmd /c'
+Assert-Equal ($build -match 'WinPEPassword|New-SecretVault|winpeshl\.ini') $false 'build: no WinPE password option left'
 
 # Get-AnswerSecrets: every password an answer file needs, once each, so the wizard asks for all of them on one
 # page before Confirm and nothing pops up while Windows installs.
@@ -122,6 +94,7 @@ foreach ($m in [regex]::Matches($deploy, 'Get-DeploySecret -RelativePath \$(\w+(
 }
 
 # Passwords kept in the answer file, encrypted with the content root's answer file key.
+$accent = 'p@ss ' + [char]0xE9
 $key = New-AnswerKey
 $other = New-AnswerKey
 $enc = Protect-AnswerPassword -Password $accent -Key $key
@@ -161,19 +134,17 @@ try {
     Assert-Equal (Get-AnswerKey -ContentRoot $root -Create) $k1 'answer key: made once, then reused'
     Assert-Equal (Test-Path (Join-Path $root 'config/secrets/answer-key.txt')) $true 'answer key: kept in config\secrets (left off the stick)'
 
-    # Find-AnswerKey, as WinPE runs it: vault first, then boot.wim (X:\Deploy\config), then the content root.
+    # Find-AnswerKey, as WinPE runs it: boot.wim (X:\Deploy\config) first, then the content root.
     $pe = Join-Path $root 'pe'; New-Item -ItemType Directory -Path (Join-Path $pe 'config') -Force | Out-Null
     Assert-Equal (Find-AnswerKey -ScriptRoot $pe -ContentRoot $root) $k1 'find key: from the content root (network share)'
     [IO.File]::WriteAllText((Join-Path $pe 'config/answer-key.txt'), $key)
     Assert-Equal (Find-AnswerKey -ScriptRoot $pe -ContentRoot $root) $key 'find key: boot.wim copy first'
-    Assert-Equal (Find-AnswerKey -Vault @{ 'config\secrets\answer-key.txt' = $other } -ScriptRoot $pe -ContentRoot $root) $other 'find key: the WinPE password vault first'
     Assert-Equal ($null -eq (Find-AnswerKey -ScriptRoot (Join-Path $root 'nowhere') -ContentRoot 'Q:\')) $true 'find key: nothing, no error, for a missing drive'
     # A WinPE-only stick also carries the share's own key (templates another console saved on the share).
     [IO.File]::WriteAllText((Join-Path $pe 'config/answer-key-share.txt'), $other)
     $all = @(Find-AnswerKey -All -ScriptRoot $pe -ContentRoot $root)
     Assert-Equal ($all -join '|') "$key|$other|$k1" 'find key -All: boot.wim key, share key, content root key, each once'
     Assert-Equal (Find-AnswerKey -ScriptRoot $pe -ContentRoot $root) $key 'find key without -All: still the first one'
-    Assert-Equal ((@(Find-AnswerKey -All -Vault @{ 'config\secrets\answer-key.txt' = $k1; 'config\secrets\answer-key-share.txt' = $other } -ScriptRoot (Join-Path $root 'nowhere'))) -join '|') "$k1|$other" 'find key -All: both keys from the vault'
     $enc = Protect-AnswerPassword -Password 'Sh4re' -Key $other
     Assert-Equal (Select-AnswerKey -Value $enc -Keys @($key, $other)) $other 'select key: the one the password was saved with'
     Assert-Equal (Unprotect-AnswerPassword -Value $enc -Key (Select-AnswerKey -Value $enc -Keys @($key, $other))) 'Sh4re' 'select key: decrypts with the share key'
@@ -213,16 +184,17 @@ try {
 }
 finally { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
 
-# Wiring: the build puts the key into boot.wim (or into the vault); the deploy decrypts the passwords when it reads
+# Wiring: the build puts the key into boot.wim; the deploy decrypts the passwords when it reads
 # the answer file. Nothing reads plain password files.
 Assert-Equal ($build -match 'Sync-AnswerFilePasswords|Get-ContentSecrets') $false 'build: no plain password files read'
-Assert-Equal ($build -match 'deployDir\\config\\answer-key\.txt') $true 'build: answer file key into boot.wim without a WinPE password'
-Assert-Equal ($build.IndexOf('$answerKey = Get-AnswerKey') -lt $build.IndexOf('New-SecretVault -Password $winPEPassword')) $true 'build: key known before the vault (which then holds it)'
+Assert-Equal ($build -match 'deployDir\\config\\answer-key\.txt') $true 'build: answer file key into boot.wim'
 $readAt = $deploy.IndexOf('function Read-DeployAnswer(')
 Assert-Equal ($deploy.IndexOf('Add-AnswerPasswords -Root $Root -Answer $a', $readAt) -gt $readAt) $true 'deploy: answer file passwords decrypted when it is read'
 Assert-Equal ($build.IndexOf('Get-TemplatePasswordProblems') -gt $build.IndexOf('$answerKey = Get-AnswerKey')) $true 'build: warns about template passwords the stick cannot decrypt'
 $mediaTab = [IO.File]::ReadAllText((Join-Path $repo 'src/Console/Tabs/Media.ps1'))
-Assert-Equal ([regex]::Matches($mediaTab, 'Show-TemplatePasswordProblems -Folder').Count) 2 'Media tab: both stick kinds check the template passwords before erasing'
+Assert-Equal ([regex]::Matches($mediaTab, 'Show-TemplatePasswordProblems -Folder').Count) 1 'Media tab: a full stick refuses templates whose passwords it cannot decrypt'
+Assert-Equal ($mediaTab -match '\$passwordNotes = @\(if \(-not \$unreachable\) \{ Get-TemplatePasswordProblems') $true 'Media tab: a WinPE-only stick lists share template password problems in the confirmation, it does not refuse'
+Assert-Equal ($build -match 'if \(\$issues -and \$useShare\) \{ foreach') $true 'build: share template password problems only warn'
 $consoleData = [IO.File]::ReadAllText((Join-Path $repo 'src/Console/ConsoleData.psm1'))
 Assert-Equal ($consoleData.Contains('Get-AnswerKeyMismatch -Answer $a -Key')) $true 'console: Answer Files tab lists passwords saved with another key'
 Assert-Equal ([regex]::Matches($deploy, 'Get-DeploySecret -RelativePath \S+ -Label').Count) 0 'deploy: every Get-DeploySecret is given the answer'

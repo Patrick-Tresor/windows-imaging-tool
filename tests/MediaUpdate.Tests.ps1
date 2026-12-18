@@ -214,4 +214,11 @@ try {
     } else { Write-Host 'Skipped the unreadable-folder check: running as root, which reads every folder.' }
 } finally { Remove-Item -LiteralPath $sb -Recurse -Force -ErrorAction SilentlyContinue }
 
+# An unreadable file in the content root warns (it is not copied, nothing is deleted): it never stops the stick build.
+$buildCode = [IO.File]::ReadAllText((Join-Path $repo 'src/New-DeploymentMedia.ps1'))
+$scanAt = $buildCode.IndexOf('if ($scanErrors.Count) {')
+$scanBlock = $buildCode.Substring($scanAt, $buildCode.IndexOf("`n    }", $scanAt) - $scanAt)
+Assert-Equal ($scanBlock -match 'throw') $false 'build: unreadable content files warn, the build goes on'
+Assert-Equal ($scanBlock -match 'Write-Warning') $true 'build: unreadable content files are named in the log'
+
 Complete-Tests 'All media update checks passed'

@@ -54,12 +54,5 @@ function global:Invoke-FakeNet { throw 'System error 53 has occurred.' }
 $r = Test-JoinAccount -Domain 'other.example.com' -Account 'OTHER\svc' -Password 'x' -NetExe 'Invoke-FakeNet'
 Assert-Equal "$($r.Result)|$($r.Code)" 'NotChecked|53' 'an error thrown by net use is classified, not passed on'
 
-# Password files, whatever saved them. An e with an acute accent is the usual victim.
-$e = [char]0xE9
-$want = "Caf$($e)-2026"
-Assert-Equal (ConvertFrom-SecretBytes ([byte[]](@(0xEF, 0xBB, 0xBF) + @([Text.Encoding]::UTF8.GetBytes($want))))) $want 'password file: UTF-8 with a BOM (the console)'
-Assert-Equal (ConvertFrom-SecretBytes ([Text.Encoding]::UTF8.GetBytes($want))) $want 'password file: UTF-8 without a BOM (Notepad on Windows 11)'
-Assert-Equal (ConvertFrom-SecretBytes ([byte[]](@(0xFF, 0xFE) + @([Text.Encoding]::Unicode.GetBytes($want))))) $want 'password file: UTF-16 (Unicode in older Notepad)'
-Assert-Equal (ConvertFrom-SecretBytes ([byte[]](0x43, 0x61, 0x66, 0xE9, 0x2D, 0x32, 0x30, 0x32, 0x36))) $want 'password file: ANSI (older Notepad)'
 
 Complete-Tests 'All join check tests passed.'

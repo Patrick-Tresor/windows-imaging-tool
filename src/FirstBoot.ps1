@@ -144,9 +144,15 @@ if (-not $giveUp -and (Get-FirstBootStepState -Progress $progress -Step 'options
         } catch {
             $adminFailure = [pscustomobject]@{ name = 'Enable local Administrator'; result = 'Failed'; detail = $_.Exception.Message }
             Write-Log "Administrator activation failed: $($adminFailure.detail)"
+            # Kept, so a run after a restart still reports it, and not tried again at every restart (the restart
+            # limit would then be given as the reason).
+            Complete-FirstBootStep -Progress $progress -Step 'options-failed'
         }
     }
-    if (-not $adminFailure) { Complete-FirstBootStep -Progress $progress -Step 'options'; Save-Progress }
+    Complete-FirstBootStep -Progress $progress -Step 'options'; Save-Progress
+}
+if (-not $adminFailure -and (Get-FirstBootStepState -Progress $progress -Step 'options-failed') -eq 'Done') {
+    $adminFailure = [pscustomobject]@{ name = 'Enable local Administrator'; result = 'Failed'; detail = 'Could not enable the built-in Administrator (see FirstBoot.log).' }
 }
 
 $reporting = $false
@@ -390,7 +396,8 @@ if (Test-Path -LiteralPath $clearScript) {
 $unattend = "$env:WINDIR\Panther\unattend.xml"
 if (Test-Path -LiteralPath $unattend) {
     try {
-        (Get-Content -Raw $unattend) -replace '(?s)(<(Value|Password)>).*?(</\2>)', '$1*removed*$3' |
+        # The same remover Clear-UnattendPasswords.ps1 uses (ScriptLog.psm1), so the copy never keeps a password it would clear.
+        (Remove-UnattendPasswordText (Get-Content -Raw $unattend)).Text |
             Set-Content -LiteralPath "$env:WINDIR\Temp\unattend-deployed.xml" -Encoding utf8
         Write-Log 'Copy of unattend.xml without passwords kept in C:\Windows\Temp\unattend-deployed.xml'
     } catch { Write-Log "Could not keep a copy of unattend.xml: $($_.Exception.Message)" }

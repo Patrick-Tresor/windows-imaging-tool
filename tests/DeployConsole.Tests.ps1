@@ -27,8 +27,8 @@ Assert-Equal (Set-DeployConsoleWindow) $false 'outside WinPE the console window 
 
 # In WinPE the console is hidden behind the full-screen windows, and comes back when the script stops early or ends.
 $deploySrc = Get-DeployImageCode
-$hide = $deploySrc.IndexOf('[void](Set-DeployConsoleWindow)'); $unlock = $deploySrc.IndexOf("`nUnlock-DeployMedia")
-Assert-Equal ($hide -gt 0 -and $hide -lt $unlock) $true 'deploy hides the console before the WinPE password prompt'
+$hide = $deploySrc.IndexOf('[void](Set-DeployConsoleWindow)'); $unlock = $deploySrc.IndexOf('Find-ContentRoot -SettingsPath')
+Assert-Equal ($hide -gt 0 -and $hide -lt $unlock) $true 'deploy hides the console before it looks for the content'
 Assert-Equal ($deploySrc -match 'trap \{ \[void\]\(Set-DeployConsoleWindow -Show\)') $true 'an error that stops the script shows the console again'
 $tail = $deploySrc.Substring($deploySrc.LastIndexOf('WaitForExit'))
 Assert-Equal ($tail -match 'Set-DeployConsoleWindow -Show' -and $tail.IndexOf('Set-DeployConsoleWindow -Show') -lt $tail.IndexOf('exit 1')) $true 'the console comes back before startnet.cmd opens its command prompt'

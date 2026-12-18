@@ -707,7 +707,7 @@ function Show-DeployWizard {
     $pages[0].Controls.AddRange(@($w.ListEdge, $w.About))
 
     # Page 1: the passwords that are not on the media, one box each (filled in by Set-SecretRows). Skipped when
-    # none is missing, such as with a WinPE password or from the network share.
+    # none is missing, such as from the network share.
     $w.SecretIntro = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 44))
         Text = 'These passwords are not on this USB stick. Type them once here: they are kept in memory for this deployment only, and nothing else is asked once Windows starts installing.' }
     $pages[1].AutoScroll = $true
@@ -1161,42 +1161,6 @@ function Update-SummaryLayout {
     if ($Wiz.Summary -is [Windows.Forms.Panel]) { Update-KeyValueRows -Panel $Wiz.Summary }
 }
 
-function Show-PasswordPrompt {
-    <#
-    .SYNOPSIS
-        Asks the operator for a password in a small window (WinForms).
-        Returns the text typed, or $null when they cancel. Message says what the password is for; Problem (red)
-        why the last one was refused.
-    #>
-    param([string]$Title = 'Deploy Windows', [Parameter(Mandatory)][string]$Message, [string]$Problem, [string]$CancelText = 'Cancel')
-    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-    $font = New-Object Drawing.Font('Segoe UI', 10)
-    $form = New-Object Windows.Forms.Form -Property @{
-        Text = $Title; ClientSize = New-Object Drawing.Size(520, 220); Font = $font; StartPosition = 'CenterScreen'
-        FormBorderStyle = 'FixedDialog'; MaximizeBox = $false; MinimizeBox = $false; TopMost = $true; BackColor = [Drawing.Color]::White
-    }
-    $width = 520 - 40
-    $msg = New-Object Windows.Forms.Label -Property @{ Text = $Message; Left = 20; Width = $width; Font = $font }
-    $err = New-Object Windows.Forms.Label -Property @{ Text = $Problem; Left = 20; Width = $width; Font = $font; ForeColor = (Get-ThemeColor 'Bad'); Visible = [bool]$Problem }
-    $box = New-Object Windows.Forms.TextBox -Property @{ Left = 20; Width = $width; UseSystemPasswordChar = $true; Font = $font }
-    $ok = New-Object Windows.Forms.Button -Property @{ Text = 'OK'; DialogResult = 'OK' }
-    $cancel = New-Object Windows.Forms.Button -Property @{ Text = $CancelText; DialogResult = 'Cancel' }
-    $form.Controls.AddRange(@($msg, $err, $box, $ok, $cancel))
-    $form.AcceptButton = $ok; $form.CancelButton = $cancel
-    Set-ModernLook -Root $form -Primary $ok
-    # Heights from the text, never fixed: WinPE's fallback font is taller than Segoe UI.
-    Set-FittedHeight -Control $msg -MaxLines 4
-    $shown = @($msg) + @(if ($Problem) { Set-FittedHeight -Control $err -MaxLines 2; $err }) + @($box)
-    $bottom = Set-StackLayout -Controls $shown -Top 16 -Gap 10
-    [void](Set-ButtonRow -Buttons @($ok, $cancel) -Right ($width + 20) -Bottom ($bottom + 60))
-    $form.ClientSize = New-Object Drawing.Size(520, ($bottom + 76))
-    $form.Add_Shown({ $form.Activate(); $box.Focus() })
-    $result = $form.ShowDialog()
-    $text = $box.Text
-    $form.Dispose()
-    if ($result -eq 'OK' -and $text) { $text } else { $null }
-}
-
 # What Copy logs saves: WinPE's own logs and, once Windows is on the disk (W:), its setup and join logs.
 $script:DeployLogSources = @(
     'X:\Windows\Temp\*.log', 'X:\Windows\Temp\*.json', 'X:\Windows\Logs\DISM\dism.log',
@@ -1248,4 +1212,4 @@ function Copy-DeployLogs {
 }
 
 Export-ModuleMember -Function Get-DeploySteps, Show-SidebarStepMarker, Set-KeyValueRows, Update-KeyValueRows, Get-DeployWizardStepIndexes, New-DeploySidebar, Set-SummaryRows, Update-SummaryLayout, Set-FullScreen, Set-FittingFont, Get-TextHeight, Set-FittedHeight, Set-FittedButton, Set-StackLayout, Set-ButtonRow, Update-DeployWizardLayout, Get-WizardErrorText, Set-DeploySidebarStep, Format-DiskChoice, Select-TargetDisks, Get-TargetDisks, Get-ExternalDiskNumbers, Get-DiskModelKey, Test-DiskHasId, Get-DiskLookalikes, Get-DiskChangeReason, Format-SameLookingDisks, Get-SameLookingDisksWaitStep, Resolve-TargetDisk, Get-AppChoices, Get-DeploySummary,
-    Show-DeployWizard, Show-PasswordPrompt, Get-ThemeColor, Get-LogoImage, New-WinPEWallpaper, Set-ThemeButton, Set-ModernLook, Set-SecretRows, Get-LogCopyTarget, Copy-DeployLogs
+    Show-DeployWizard, Get-ThemeColor, Get-LogoImage, New-WinPEWallpaper, Set-ThemeButton, Set-ModernLook, Set-SecretRows, Get-LogCopyTarget, Copy-DeployLogs

@@ -15,7 +15,7 @@ Set-DeployLogPath -Path (Join-Path ([IO.Path]::GetTempPath()) "DeployNetwork-$([
         [pscustomobject]@{ DriveLetter = 'E'; FileSystemLabel = 'DEPLOY' }
     }
     try { Find-ContentRoot; throw 'Ambiguous deployment volumes must stop WinPE.' }
-    catch { if ($_.Exception.Message -notlike '*Multiple DEPLOY volumes*') { throw } }
+    catch { if ($_.Exception.Message -notlike '*deployment USB sticks are plugged in (D:, E:)*') { throw } }
 }
 
 # Waiting for an address.
