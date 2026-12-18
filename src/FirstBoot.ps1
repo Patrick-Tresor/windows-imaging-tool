@@ -143,9 +143,15 @@ if (-not $giveUp -and (Get-FirstBootStepState -Progress $progress -Step 'options
         } catch {
             $adminFailure = [pscustomobject]@{ name = 'Enable local Administrator'; result = 'Failed'; detail = $_.Exception.Message }
             Write-Log "Administrator activation failed: $($adminFailure.detail)"
+            # Kept, so a run after a restart still reports it, and not tried again at every restart (the restart
+            # limit would then be given as the reason).
+            Complete-FirstBootStep -Progress $progress -Step 'options-failed'
         }
     }
-    if (-not $adminFailure) { Complete-FirstBootStep -Progress $progress -Step 'options'; Save-Progress }
+    Complete-FirstBootStep -Progress $progress -Step 'options'; Save-Progress
+}
+if (-not $adminFailure -and (Get-FirstBootStepState -Progress $progress -Step 'options-failed') -eq 'Done') {
+    $adminFailure = [pscustomobject]@{ name = 'Enable local Administrator'; result = 'Failed'; detail = 'Could not enable the built-in Administrator (see FirstBoot.log).' }
 }
 
 $reporting = $false
