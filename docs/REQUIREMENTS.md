@@ -64,7 +64,8 @@ missing ...", and the log says what each is for. Rebuild the stick or boot image
 
 ## Deployed Windows and the reference PC
 
-All part of Windows: schtasks.exe (first boot, the agent and sysprep at deploy run as SYSTEM tasks), shutdown.exe,
+All part of Windows: schtasks.exe (first boot, the agent and sysprep at deploy run as SYSTEM tasks), gpupdate.exe
+(fetches the domain's BitLocker policy before first boot saves the recovery key to AD), shutdown.exe,
 bcdedit.exe (reimage from Windows), icacls.exe, cmd.exe, powershell.exe, taskkill.exe, dism.exe sysprep.exe
 (`C:\Windows\System32\Sysprep`) and reagentc.exe (keeps Windows Recovery in the capture; the deploy runs the image's
 own copy to set it up on the Recovery partition).
