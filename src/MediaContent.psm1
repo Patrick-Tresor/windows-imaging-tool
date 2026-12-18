@@ -394,6 +394,20 @@ function Get-NetworkStickProblems {
     }
 }
 
+function Assert-TemplatePasswords {
+    <#
+    .SYNOPSIS
+        What the stick build does with Get-TemplatePasswordProblems' list. Templates copied onto the stick must open by
+        themselves: a problem there stops the build. For a WinPE-only stick or the network boot image every template on
+        the share is checked: one old template there only warns (WinPE asks for its passwords), it never blocks the build.
+    #>
+    param([AllowEmptyCollection()][string[]]$Problems, [switch]$FromShare)
+    $Problems = @($Problems | Where-Object { $_ })
+    if (-not $Problems) { return }
+    if ($FromShare) { foreach ($p in $Problems) { Write-Warning "$p Then deploy again; no rebuild needed." }; return }
+    throw ($Problems -join [Environment]::NewLine)
+}
+
 function Get-TemplatePasswordProblems {
     <#
     .SYNOPSIS
@@ -466,5 +480,5 @@ function Test-MediaBootFiles {
     }
 }
 
-Export-ModuleMember -Function Get-ReimageSourceStamp, Test-MediaBootFiles, Get-MediaBuildMode, Get-MediaSecretExcludes, Get-MediaContent, Get-MediaAnswerChoices, Get-MediaDriverPacks, Get-StickContentChoice, Test-NetworkStick, Get-NetworkStickProblems,
+Export-ModuleMember -Function Get-ReimageSourceStamp, Test-MediaBootFiles, Get-MediaBuildMode, Get-MediaSecretExcludes, Get-MediaContent, Get-MediaAnswerChoices, Get-MediaDriverPacks, Assert-TemplatePasswords, Get-StickContentChoice, Test-NetworkStick, Get-NetworkStickProblems,
     Get-TemplatePasswordProblems

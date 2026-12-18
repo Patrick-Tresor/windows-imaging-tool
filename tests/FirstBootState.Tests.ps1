@@ -107,7 +107,8 @@ Assert-Equal ($fb.Contains('firstboot.started')) $false 'no one-shot claim file 
 $adminOn = $fb.IndexOf("Start-FirstBootStep -Progress `$progress -Step 'options'")
 # Win32_UserAccount lists every domain account on a domain-joined PC and never finished on a large domain.
 Assert-Equal ($fb.Contains('Win32_UserAccount')) $false 'first boot reads local accounts with Get-LocalUser, not Win32_UserAccount'
-Assert-Equal ($adminOn -gt 0 -and $adminOn -lt $fb.IndexOf('Invoke-AppInstall') -and $adminOn -lt $fb.IndexOf('Resume-DeployStatus')) $true 'the built-in Administrator is enabled before the status share wait and the applications'
+# Before the applications: DeployEndToEnd.Tests.ps1 checks the order first boot really ran its steps in.
+Assert-Equal ($adminOn -gt 0 -and $adminOn -lt $fb.IndexOf('Resume-DeployStatus')) $true 'the built-in Administrator is enabled before the status share wait'
 # One unattend.xml password remover (ScriptLog.psm1) for Clear-UnattendPasswords.ps1 and FirstBoot's kept copy.
 Import-Module (Join-Path $repo 'src/ScriptLog.psm1') -Force
 $xml = '<Password><Value>Adm1n</Value><PlainText>true</PlainText></Password><Credentials><Password>J0in</Password></Credentials><Value wcm:action="add">X</Value>'
