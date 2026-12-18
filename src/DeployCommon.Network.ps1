@@ -14,7 +14,11 @@ function Find-ContentRoot {
     param([string]$SettingsPath, [scriptblock]$Decrypt)
     $networkStick = $null; $script:NetworkStickRoot = $null
     $volumes = @(Get-Volume | Where-Object { $_.DriveLetter -and $_.FileSystemLabel -eq 'DEPLOY' })
-    if ($volumes.Count -gt 1) { throw 'Multiple DEPLOY volumes found. Disconnect the extra media and restart WinPE.' }
+    if ($volumes.Count -gt 1) {
+        # Two deployment sticks plugged in: which one holds the right templates can't be told, so none is guessed.
+        $letters = @($volumes | ForEach-Object { "$($_.DriveLetter):" } | Sort-Object) -join ', '
+        throw "Two or more deployment USB sticks are plugged in ($letters). Unplug all but one, then restart this PC."
+    }
     foreach ($vol in $volumes) {
         $root = "$($vol.DriveLetter):\"
         if ([IO.File]::Exists([IO.Path]::Combine($root, 'media-build.incomplete'))) {
