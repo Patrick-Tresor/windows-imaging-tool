@@ -618,6 +618,15 @@ function Sync-AgentFirstBootReport {
     'Sent'
 }
 
+function Get-AgentRecheckHours {
+    # Hours until the agent runs the post-deploy checks again: 1 while BitLocker has not passed (a FIRSTLOGON task
+    # or Windows turns it on, and encryption ends, within hours, not a day later), else 24.
+    param([string]$ToolDir = "$env:ProgramData\ImagingTool")
+    $data = Read-LocalDeployResult -Path ([IO.Path]::Combine($ToolDir, 'deploy-result.json'))
+    $checks = @(if ($data -and $data.PSObject.Properties['checks']) { @($data.checks) | Where-Object { $_ } })
+    if (@($checks | Where-Object { "$($_.name)" -eq 'BitLocker' -and "$($_.result)" -ne 'Passed' }).Count) { 1 } else { 24 }
+}
+
 function Sync-AgentDeployChecks {
     <#
     .SYNOPSIS
@@ -1193,6 +1202,6 @@ function Publish-AgentInstaller {
 
 Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Install-AgentFiles, Restore-AgentFiles, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
-    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Sync-AgentFirstBootReport, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Resolve-AgentJobAccount, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature,
+    Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Sync-AgentFirstBootReport, Sync-AgentDeployChecks, Get-AgentRecheckHours, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Resolve-AgentJobAccount, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature,
     New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Test-AgentCopyTimeout, Get-AgentCheckInIndex, Find-AgentCheckIn, ConvertTo-ComputerOU, Get-AgentComputerOU, Test-AgentInstallCheckIn, Get-LocalAgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, ConvertTo-ShortOsName, Get-AgentRowView,
     New-AgentConfig, Get-AgentTaskXml, Install-AgentOnRemotePC, Publish-AgentInstaller, Get-DomainComputersSid, Resolve-LocalSharePath, Grant-StatusFolderAccess, Get-AgentLogProblem

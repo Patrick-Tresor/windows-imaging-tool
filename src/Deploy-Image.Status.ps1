@@ -106,8 +106,9 @@ function Complete-DeployRun([string]$Status, [string]$Failure, [string]$Root, $H
     switch ($status) {
         'OK' {
             if ($plan -and $plan.PSObject.Properties['status']) {
-                # FirstBoot.ps1 takes over from 90 % and marks the deployment finished.
-                Set-DeployStatus -Step 'Waiting for first boot in Windows' -Percent 90 -Phase 'FirstBoot' -Fields $final
+                # Windows setup runs next on the PC (after sysprep, for an image captured without it), with nothing
+                # that can report. FirstBoot.ps1 takes over from 90 % once setup is done and marks the deployment finished.
+                Set-DeployStatus -Step 'Windows setup on the PC; applications install next' -Percent 90 -Phase 'FirstBoot' -Fields $final
             } else {
                 Set-DeployStatus -Step 'Image applied; applications install at first boot' -Percent 100 -State Succeeded -Fields $final
             }

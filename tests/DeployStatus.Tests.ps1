@@ -92,6 +92,17 @@ try {
     Assert-Equal ([Math]::Round(((Get-Date) - $clockRow.Started).TotalMinutes)) 6 'its start time is moved by the same gap'
     (Get-Item (Join-Path $clockFolder.FullName 'CLOCK1.json')).LastWriteTime = (Get-Date).AddHours(-1)
     Assert-Equal (@(Get-DeploymentStatus -Folder $clockFolder.FullName -StaleMinutes 45)[0]).State 'Stalled' 'it is Stalled once it stops writing'
+    # Windows setup on the PC (90 %, first boot not reporting yet) sends nothing for a long time: 2 hours, not 45 minutes.
+    $setupFolder = New-Item -ItemType Directory -Path (Join-Path $root 'WindowsSetup')
+    foreach ($m in 60, 130) {
+        $t = (Get-Date).AddMinutes(-$m)
+        @{ id = "SETUP$m"; serial = "SETUP$m"; state = 'Running'; phase = 'FirstBoot'; percent = 90; started = $t.AddMinutes(-30).ToString('o'); updated = $t.ToString('o') } |
+            ConvertTo-Json | Set-Content (Join-Path $setupFolder.FullName "SETUP$m.json")
+        (Get-Item (Join-Path $setupFolder.FullName "SETUP$m.json")).LastWriteTime = $t
+    }
+    $setupRows = @(Get-DeploymentStatus -Folder $setupFolder.FullName -StaleMinutes 45)
+    Assert-Equal (($setupRows | Where-Object Id -eq 'SETUP60').State) 'Running' 'Windows setup on the PC is not Stalled after an hour'
+    Assert-Equal (($setupRows | Where-Object Id -eq 'SETUP130').State) 'Stalled' 'it is Stalled after 2 hours'
     Assert-Equal $rows.Count 3 'unreadable status files are skipped'
     $sum = Get-DeploymentSummary -Rows $rows
     Assert-Equal "$($sum.Total)|$($sum.Running)|$($sum.Warning)|$($sum.Failed)" '3|0|1|2' 'summary counts failed and stalled together'

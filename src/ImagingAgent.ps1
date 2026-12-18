@@ -275,7 +275,8 @@ $script:lastSlowRound = [datetime]::MinValue
 # boot runs them itself), then every 24 hours.
 $script:nextRecheck = (Get-Date).AddHours(1)
 function Invoke-SlowRound {
-    # Every 5 minutes, not at each check-in (every 30 s): the failed apps, and the checks once a day.
+    # Every 5 minutes, not at each check-in (every 30 s): the failed apps, and the checks once a day (every hour
+    # while BitLocker has not passed).
     if (((Get-Date) - $script:lastSlowRound).TotalMinutes -lt 5) { return }
     $script:lastSlowRound = Get-Date
     Invoke-FailedAppsRetry
@@ -283,6 +284,7 @@ function Invoke-SlowRound {
         $script:nextRecheck = (Get-Date).AddHours(24)
         try {
             $fixed = @(Sync-AgentDeployChecks -StatusFolder $statusFolder -Serial $identity.serial)
+            $script:nextRecheck = (Get-Date).AddHours((Get-AgentRecheckHours))
             if ($fixed) { Write-RunLog "Checks run again: $(@($fixed | ForEach-Object { "$($_.name) $($_.result)" }) -join ', '): deploy result and Dashboard updated"; Send-CheckIn }
         } catch { Write-RunLog "Could not run the checks again: $($_.Exception.Message)" }
     }

@@ -103,6 +103,8 @@ $req = $plan.PSObject.Copy(); $req.bitLocker = 'Required'
 $r = Invoke-PostDeployCheck -Plan $req -Facts $enc -AppResults $appRuns
 Assert-Equal (Get-Result $r 'BitLocker') 'Failed' 'protection off while encrypting does not satisfy required BitLocker'
 Assert-Equal (Get-BitLockerCheck $enc.BitLocker).result 'Warning' 'pending encryption remains eligible for another check'
+$on = [pscustomobject]@{ VolumeStatus = 'EncryptionInProgress'; ProtectionStatus = 'On'; EncryptionPercentage = 90; Protectors = @('Tpm', 'RecoveryPassword') }
+Assert-Equal (Get-BitLockerCheck $on).result 'Passed' 'encrypting with protection on (TPM + recovery key) passes: the rest finishes in the background'
 $enc.BitLocker = $null
 Assert-Equal (Get-Result (Invoke-PostDeployCheck -Plan $req -Facts $enc -AppResults $appRuns) 'BitLocker') 'Failed' 'required BitLocker with no status fails'
 $wg = [pscustomobject]@{ membership = 'Workgroup'; workgroup = 'LAB'; deviceErrors = 'Off'; applications = @() }

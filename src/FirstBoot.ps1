@@ -180,7 +180,7 @@ function Set-Progress([string]$Step, [int]$Percent, [string]$Warning) {
     }
     if ($script:reporting) { Set-DeployStatus -Step $Step -Percent $progress.percent -Phase 'FirstBoot' -Warning $Warning -Fields @{ computerName = $env:COMPUTERNAME } }
 }
-Set-Progress 'First boot: starting' 91
+Set-Progress 'Windows setup done; installing applications' 91
 # Each app is skipped when its detection rules find it already installed, and checked again after it runs.
 # No sleep until first boot ends: a laptop left at the logon screen went to sleep in the middle of the Office install.
 Import-Module (Join-Path $deployDir 'LibraryPack.psm1') -Force

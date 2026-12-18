@@ -262,6 +262,10 @@ function Get-BitLockerCheck {
     $b = $BitLocker
     $r = if (-not $b) { $Outcome, 'BitLocker status unavailable (not supported on this edition, or no access)' }
          elseif ($b.VolumeStatus -eq 'FullyEncrypted' -and $b.ProtectionStatus -eq 'On') { 'Passed', "On ($(@($b.Protectors) -join ', '))" }
+         elseif ($b.VolumeStatus -eq 'EncryptionInProgress' -and $b.ProtectionStatus -eq 'On') {
+             # Protectors in place and protection on: the rest of the disk is encrypted in the background, nothing to do.
+             'Passed', "On, encrypting ($($b.EncryptionPercentage) % done; $(@($b.Protectors) -join ', '))"
+         }
          elseif ($b.VolumeStatus -eq 'EncryptionInProgress') {
              $Outcome, "Encrypting, $($b.EncryptionPercentage) % done, protection $($b.ProtectionStatus)"
          }

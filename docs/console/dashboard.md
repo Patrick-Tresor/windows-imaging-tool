@@ -45,7 +45,7 @@ DISM progress is reported every 15 seconds.
 | Not ready | Deployment finished but a required check failed. Select the PC to review the results. |
 | Failed | Deployment stopped with an error. |
 | Cancelled | The operator cancelled at the prompt. |
-| Stalled | The PC stopped reporting for 45 minutes. Check power, networking and access to the share. |
+| Stalled | The PC stopped reporting for 45 minutes (2 hours on "Windows setup on the PC", which sends nothing until it ends). Check power, networking and access to the share. |
 
 At the end of first boot each PC gets one **Result**: Ready, Ready with warnings,
 Not ready or Failed, with one line each for the image, drivers (pack, drivers
@@ -57,8 +57,11 @@ PC's agent an hour later, then hourly (up to 3 tries); a PC without the agent (d
 share) is not retried. When a retry works, and when a first-logon task turns
 BitLocker on, the result, the Dashboard and the Computers tab are updated together.
 
-After WinPE the PC restarts into Windows, and `FirstBoot.ps1` carries on from
-90 % while the applications install, then marks it Succeeded. That part needs
+After WinPE the PC restarts into Windows. The row says **Windows setup on the PC; applications
+install next** at 90 % while Windows sets itself up (and runs sysprep first when the image was
+captured without it); nothing on the PC can report during that part. Before the logon screen,
+`FirstBoot.ps1` takes over: **Windows setup done; installing applications**, then each application
+and task by name, then it marks it Succeeded. That part needs
 a UNC path, so it works when the PC deployed from the share (or a status share
 is set), and it writes **as the computer account**: give `Domain Computers`
 modify rights on the `Status` folder. Without that, the PC shows as Stalled
@@ -80,7 +83,7 @@ with every check listed under the PC's details):
 | Domain join | The PC is in the template's domain and a domain controller answers (secure channel). Workgroup templates check the PC stayed in a workgroup. |
 | Device drivers | No device in Device Manager has an error (no driver, cannot start). Disabled devices are ignored. |
 | App: *name* | The app pack installed (or was already there): a success exit code and, when the pack has detection rules, the app is really there. |
-| BitLocker | The Windows drive is encrypted with protection on (or encrypting with a protector in place). |
+| BitLocker | The Windows drive is encrypted with protection on, or still encrypting with protection already on (TPM and recovery key in place). |
 
 Any failed check turns the deployment into Warning, with the failed checks
 named. BitLocker and device driver problems are warnings only. The checks always
@@ -93,9 +96,10 @@ installers that exit 0 without installing anything: first boot checks them after
 each install, and the check reports what it found.
 
 The checks stay on the PC in `C:\ProgramData\ImagingTool`. While one did not pass, the
-PC's agent runs them all again once a day (the first time an hour after it starts),
-so after fixing something (adding a missing driver, re-joining the domain, BitLocker
-turned on by a first-logon task) the Dashboard row updates by itself within a day, and
+PC's agent runs them all again once a day (the first time an hour after it starts), and
+every hour while BitLocker has not passed, so BitLocker turned on by a first-logon task
+shows within the hour. After fixing something else (adding a missing driver, re-joining
+the domain) the Dashboard row updates by itself within a day, and
 the warning clears when everything passes. A PC that ended
 **Not ready** keeps that verdict; its checks still update.
 

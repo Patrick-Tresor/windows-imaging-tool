@@ -317,7 +317,10 @@ function Get-DeploymentStatus {
             }
             if ($updated -gt $Now.AddMinutes(1)) { $state = 'Stalled' }
         }
-        if ($state -eq 'Running' -and $updated -and ($Now - $updated).TotalMinutes -ge $StaleMinutes) { $state = 'Stalled' }
+        # Windows setup on the PC (90 %, before first boot reports) sends nothing for its whole length, and with sysprep
+        # at deploy and the Store app cleanup it can take over an hour: it gets 2 hours before it counts as Stalled.
+        $staleAfter = if ("$($s.phase)" -eq 'FirstBoot' -and $percent -eq 90) { [Math]::Max($StaleMinutes, 120) } else { $StaleMinutes }
+        if ($state -eq 'Running' -and $updated -and ($Now - $updated).TotalMinutes -ge $staleAfter) { $state = 'Stalled' }
         $end = if ($finished) { $finished } elseif ($state -eq 'Running') { $Now } else { $updated }
         $log = [IO.Path]::ChangeExtension($file.FullName, '.log')
         $result = $null
