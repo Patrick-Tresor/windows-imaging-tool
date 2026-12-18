@@ -528,4 +528,22 @@ try {
 
 # Deploy Settings: message when a deploy ends.
 
+# An error the console carries on after is written to console-error.log once, with where it happened.
+$oldLocal = $env:LOCALAPPDATA
+$env:LOCALAPPDATA = Join-Path ([IO.Path]::GetTempPath()) ("imaging-note-" + [guid]::NewGuid())
+try {
+    foreach ($i in 1..3) { try { throw 'the list could not be read' } catch { Write-ConsoleNote $_ } }
+    try { throw 'another problem' } catch { Write-ConsoleNote $_ }
+    Write-ConsoleNote $null
+    $lines = @([IO.File]::ReadAllLines((Join-Path $env:LOCALAPPDATA 'ImagingConsole/console-error.log')))
+    Assert-Equal $lines.Count 2 'console note: each error written once'
+    Assert-Equal ($lines[0] -match '^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ConsoleData\.Tests\.ps1:\d+: the list could not be read$') $true "console note: when, where, what ($($lines[0]))"
+} finally {
+    Remove-Item -LiteralPath $env:LOCALAPPDATA -Recurse -Force -ErrorAction SilentlyContinue
+    $env:LOCALAPPDATA = $oldLocal
+}
+$env:LOCALAPPDATA = ''
+try { throw 'no local app data' } catch { Write-ConsoleNote $_ }   # never throws
+$env:LOCALAPPDATA = $oldLocal
+
 Complete-Tests 'All tests passed'

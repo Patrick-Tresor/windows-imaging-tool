@@ -10,6 +10,7 @@ Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'SecretVault.psm1') 
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'JsonFile.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'UpdateCatalog.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'FolderScan.psm1') -Force
+$script:consoleNotes = [Collections.Generic.HashSet[string]]::new()   # Write-ConsoleNote: written once per console start
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployCommon.psm1') -Function ConvertTo-NetUsePassword   # Deploy Settings: Test the share
 
 function Get-ConsoleConfigPath {
@@ -34,7 +35,7 @@ function Initialize-ContentRoot {
     # Creates the folder layout and seeds config files from the repo defaults without overwriting existing ones.
     # A folder with the templates' old folder (AnswerFiles) gets it renamed, not a second, empty one.
     param([Parameter(Mandatory)][string]$Path)
-    try { [void](Move-LegacyTemplateFolder -Root $Path) } catch { }
+    try { [void](Move-LegacyTemplateFolder -Root $Path) } catch { Write-ConsoleNote $_ }
     foreach ($dir in 'Images', 'Drivers', 'config', 'config\secrets', 'Logs', 'Tools', (Get-TemplateFolderName -Root $Path), 'Applications', 'Tasks', 'Updates', 'LanguagePacks') {
         New-Item -ItemType Directory -Path (Join-ContentPath $Path $dir) -Force | Out-Null
     }
@@ -282,6 +283,30 @@ function Test-VirtualMachineModel {
     # KVM, QEMU): it needs no driver pack.
     param([string]$Maker, [string]$Model)
     "$Maker $Model" -match '(?i)Virtual Machine|VMware|VirtualBox|\bKVM\b|QEMU'
+}
+
+function Write-ConsoleNote {
+    <#
+    .SYNOPSIS
+        Writes an error the console carries on after (a list that did not refresh, a check that could not run) as one
+        line in %LOCALAPPDATA%\ImagingConsole\console-error.log: when, where and what. Before, those errors were
+        dropped without a trace, so a click that "did nothing" left nothing to look at. Each place and message is
+        written once per console start. Never throws.
+    #>
+    param($ErrorRecord)
+    try {
+        if (-not $env:LOCALAPPDATA -or -not $ErrorRecord) { return }
+        $where = if ($ErrorRecord.InvocationInfo -and $ErrorRecord.InvocationInfo.ScriptName) {
+            "$([IO.Path]::GetFileName($ErrorRecord.InvocationInfo.ScriptName)):$($ErrorRecord.InvocationInfo.ScriptLineNumber)"
+        } else { 'console' }
+        $what = "$($ErrorRecord.Exception.Message)" -replace '\s+', ' '
+        $seen = "$where|$what"
+        if ($script:consoleNotes.Contains($seen)) { return }
+        [void]$script:consoleNotes.Add($seen)
+        $log = [IO.Path]::Combine($env:LOCALAPPDATA, 'ImagingConsole', 'console-error.log')
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($log))
+        [IO.File]::AppendAllText($log, ('{0:yyyy-MM-dd HH:mm:ss} {1}: {2}{3}' -f (Get-Date), $where, $what, [Environment]::NewLine))
+    } catch { }   # the log itself can't be written: nothing more to do
 }
 
 function Get-FolderFileCount {
@@ -961,7 +986,7 @@ function Get-ListFilterSource {
 foreach ($part in 'ImageUpkeep.ps1', 'DeploySettingsPage.ps1', 'ShareProbe.ps1') { . ([IO.Path]::Combine($PSScriptRoot, 'ConsoleData', $part)) }
 
 Export-ModuleMember -Function Format-ImageRelease, Test-VirtualMachineModel, Get-ImageFreshness, Select-ConsoleRows, Get-ListFilterSource, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot,
-    Get-ImageList, Get-DriverCatalog, Repair-DriverCatalogModels, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
+    Write-ConsoleNote, Get-ImageList, Get-DriverCatalog, Repair-DriverCatalogModels, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
     Get-DeploySettings, Save-DeploySettings,
     Get-UncRoot, Test-ExampleShare, Get-DeploySettingsView, Get-SharePasswordState, Get-SharePassword, Get-DeploySettingsProblems, Save-DeploySettingsPage, Get-ShareErrorText, Test-ShareConnection,
     Get-DeploymentLogs, Get-DeploymentHistoryRows, Set-DashboardRowDisplay, Get-ImageLogPath,

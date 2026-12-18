@@ -65,14 +65,14 @@ function Start-PendingReimage {
     $job = Start-ConsoleJob -Name 'reimage' -ArgumentList $runArgs
     # Each PC's Reimage column shows its part (RowProgress.ps1), not the Progress window.
     $null = Start-RowJob -Job $job -Title "Reimaging $($rows.Count) PC(s) with $($p.Answer)$(if ($p.StartAt) { " at $(Format-ReimageStartTime $p.StartAt)" })" -Grid 'computers' -Column 'Reimage' -Keys @($rows | ForEach-Object Name) `
-        -Noun 'reimage' -Owner $window -OnFinished { try { Show-ComputerRows } catch { } }
+        -Noun 'reimage' -Owner $window -OnFinished { try { Show-ComputerRows } catch { Write-ConsoleNote $_ } }
     if ($left) { Show-Error "No agent checked in for these PCs. Reimage skipped them. $($left -join ', ')" }
 }
 
 function Start-AgentInstall {
     # Reinstall agent on -Rows (Install-RemoteAgent.ps1, hidden, shown in each PC's Agent column). It waits for each
     # PC's first check-in. -OnFinished runs when it is done. $false when it can't start (the reason was shown).
-    param([object[]]$Rows, [scriptblock]$OnFinished = { try { Show-ComputerRows } catch { } })
+    param([object[]]$Rows, [scriptblock]$OnFinished = { try { Show-ComputerRows } catch { Write-ConsoleNote $_ } })
     $statusFolder = Get-DashboardFolder
     if (-not (Get-ConfiguredShare) -or -not $statusFolder -or $statusFolder -notlike '\\*') {
         Show-Error 'Set Network share on the Deploy Settings tab first: the agents check in to its Status folder.'; return $false
@@ -184,7 +184,7 @@ function Start-ComputerReimage {
     if ($rebuild -and -not (Start-NetworkBootBuild)) { $script:pendingReimage = $null; return }
     if ($noAgent) {
         $started = Start-AgentInstall -Rows $noAgent -OnFinished {
-            try { Show-ComputerRows } catch { }
+            try { Show-ComputerRows } catch { Write-ConsoleNote $_ }
             if ($script:pendingReimage) { $script:pendingReimage.WaitingAgent = $false }
             Invoke-Safely { Start-PendingReimage }
         }
