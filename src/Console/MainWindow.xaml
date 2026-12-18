@@ -6,6 +6,62 @@
     <Style TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
       <Setter Property="SelectionMode" Value="Single"/>
     </Style>
+    <DataTemplate x:Key="MenuLabel">
+      <TextBlock Text="{Binding Header}"/>
+    </DataTemplate>
+    <DataTemplate x:Key="SidebarLabel">
+      <StackPanel Orientation="Horizontal">
+        <TextBlock Text="{Binding Tag}" FontFamily="Segoe MDL2 Assets" Width="28" FontSize="16" VerticalAlignment="Center"/>
+        <TextBlock Text="{Binding Header}" VerticalAlignment="Center"/>
+      </StackPanel>
+    </DataTemplate>
+    <Style x:Key="PageSidebar" TargetType="ListBox" BasedOn="{StaticResource NavList}">
+      <Setter Property="Padding" Value="12,0"/>
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+      <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+      <Setter Property="ItemContainerStyle">
+        <Setter.Value>
+          <Style TargetType="ListBoxItem" BasedOn="{StaticResource NavItem}">
+            <Setter Property="AutomationProperties.Name" Value="{Binding Header}"/>
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                  <StackPanel>
+                    <TextBlock x:Name="GroupLabel" Text="{Binding (AutomationProperties.HelpText)}" Margin="14,16,0,6"
+                               Foreground="{DynamicResource SidebarMutedBrush}" FontSize="12" FontWeight="SemiBold"/>
+                    <Border x:Name="Entry" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                            CornerRadius="6" Padding="13,0" Height="38">
+                      <Grid>
+                        <Border x:Name="Indicator" HorizontalAlignment="Left" Width="3" Height="18" Margin="-13,0,0,0"
+                                Background="{DynamicResource SidebarAccentBrush}" CornerRadius="2" Visibility="Hidden"/>
+                        <ContentPresenter VerticalAlignment="Center"/>
+                      </Grid>
+                    </Border>
+                  </StackPanel>
+                  <ControlTemplate.Triggers>
+                    <DataTrigger Binding="{Binding (AutomationProperties.HelpText)}" Value="">
+                      <Setter TargetName="GroupLabel" Property="Visibility" Value="Collapsed"/>
+                    </DataTrigger>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter TargetName="Entry" Property="Background" Value="{DynamicResource SidebarHoverBrush}"/>
+                    </Trigger>
+                    <Trigger Property="IsSelected" Value="True">
+                      <Setter TargetName="Entry" Property="Background" Value="{DynamicResource SidebarSelectedBrush}"/>
+                      <Setter TargetName="Indicator" Property="Visibility" Value="Visible"/>
+                      <Setter Property="Foreground" Value="White"/>
+                      <Setter Property="FontWeight" Value="SemiBold"/>
+                    </Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True">
+                      <Setter TargetName="Entry" Property="BorderBrush" Value="{DynamicResource SidebarAccentBrush}"/>
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="SectionTitle" TargetType="TextBlock">
       <Setter Property="FontSize" Value="24"/>
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
@@ -18,7 +74,7 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ListBoxItem">
-            <Border x:Name="Tile" Padding="12,11" BorderThickness="0,0,0,2" Background="Transparent" BorderBrush="Transparent">
+            <Border x:Name="Tile" Margin="2,6" Padding="10,6" CornerRadius="6" BorderThickness="1" Background="Transparent" BorderBrush="Transparent">
               <StackPanel Orientation="Horizontal">
                 <TextBlock x:Name="Label" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource BodyBrush}"
                            Text="{TemplateBinding Content}" VerticalAlignment="Center"/>
@@ -53,11 +109,11 @@
                 <Setter TargetName="Tile" Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
               </Trigger>
               <Trigger Property="IsSelected" Value="True">
-                <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                <Setter TargetName="Tile" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                 <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource AccentBrush}"/>
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="Tile" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -67,11 +123,10 @@
   </Window.Resources>
 
   <DockPanel>
-    <!-- Top menu: the tool, its pages in the order of the
-         work with a short rule between the groups (Prepare, Deploy, Settings: the TabItem's help text), and Show progress. -->
-    <Border DockPanel.Dock="Top" Background="{DynamicResource SidebarBrush}" Padding="16,0,16,0">
+    <!-- A single menu keeps keyboard focus and selection when the window changes shape. -->
+    <Border x:Name="MenuHost" DockPanel.Dock="Top" Background="{DynamicResource SidebarBrush}" Padding="16,0">
       <DockPanel MinHeight="52">
-        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+        <StackPanel x:Name="MenuBrand" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
           <Image x:Name="ImgLogo" Width="30" Height="30" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" ToolTip="{Binding Text, ElementName=TxtToolVersion}"/>
           <StackPanel x:Name="PnlBrandText" Margin="10,0,0,0" VerticalAlignment="Center">
             <TextBlock Text="Imaging Console" Foreground="White" FontSize="14" FontWeight="SemiBold"/>
@@ -83,20 +138,15 @@
         <Button x:Name="BtnShowProgress" DockPanel.Dock="Right" Content="Show progress" Style="{StaticResource Primary}" Margin="12,0,0,0" MinHeight="30" Padding="12,3"
                 VerticalAlignment="Center" Visibility="Collapsed" ToolTip="Opens the progress windows again, also the ones you closed while the work goes on."/>
         <!-- The tabs supply the order, labels, and identity for the menu. -->
-        <ListBox Style="{StaticResource TopNav}" ItemsSource="{Binding Items, ElementName=Tabs}"
-                 SelectedItem="{Binding SelectedItem, ElementName=Tabs, Mode=TwoWay}">
-          <ListBox.ItemTemplate>
-            <DataTemplate>
-              <TextBlock Text="{Binding Header}" ToolTip="{Binding Header}"/>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
+        <ListBox x:Name="PageMenu" Style="{StaticResource TopNav}" AutomationProperties.Name="Console pages"
+                 ItemsSource="{Binding Items, ElementName=Tabs}" ItemTemplate="{StaticResource MenuLabel}"
+                 SelectedItem="{Binding SelectedItem, ElementName=Tabs, Mode=TwoWay}"/>
       </DockPanel>
     </Border>
 
     <TabControl x:Name="Tabs" Margin="0" Padding="0" Style="{StaticResource PageTabs}">
       <TabControl.Resources>
-        <!-- The top menu picks the page, so the tab headers stay hidden (Ctrl+Tab still switches pages). -->
+        <!-- The menu picks the page, so the tab headers stay hidden (Ctrl+Tab still switches pages). -->
         <Style TargetType="TabItem">
           <Setter Property="Visibility" Value="Collapsed"/>
         </Style>
@@ -115,7 +165,7 @@
           </WrapPanel>
         </Border>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Margin="32,18,32,8">
+          <StackPanel Margin="24,20,24,16">
 
             <!-- Ready to deploy? One tile per part: its state, a line, and the page that fixes it. -->
             <ItemsControl x:Name="LstHomeChecks" Margin="-6,0,-6,10" AutomationProperties.Name="Ready to deploy?">
@@ -257,7 +307,7 @@
               </DockPanel>
             </StackPanel>
           </Border>
-          <Grid Margin="32,18,32,8">
+          <Grid Margin="24,20,24,16">
             <!-- Cards and compact list share rows, selection and the action menu. -->
             <Grid>
               <Grid.Style>
@@ -451,7 +501,7 @@
                 </Border>
               </StackPanel>
             </Border>
-            <DockPanel Margin="32,18,32,8">
+            <DockPanel Margin="24,20,24,16">
 
               <!-- The selected row: its details and actions (Common\Layout.ps1). -->
               <Border x:Name="PnlDriverDetails" Style="{StaticResource DetailsPanel}"/>
@@ -491,7 +541,7 @@
               </DockPanel>
             </StackPanel>
           </Border>
-          <DockPanel Margin="32,18,32,8">
+          <DockPanel Margin="24,20,24,16">
             <!-- The selected row's details; shown only while a row is selected, in red when it has a problem. -->
             <TextBox x:Name="TxtLibIssues" DockPanel.Dock="Bottom" MaxHeight="90" Margin="0,10,0,0" IsReadOnly="True" Visibility="Collapsed"
                      TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"/>
@@ -527,7 +577,7 @@
               </DockPanel>
             </StackPanel>
           </Border>
-          <DockPanel Margin="32,18,32,8">
+          <DockPanel Margin="24,20,24,16">
             <!-- Shown only while the selected template has a problem. -->
             <TextBox x:Name="TxtAnswerIssues" DockPanel.Dock="Bottom" MaxHeight="90" Margin="0,10,0,0" IsReadOnly="True" Visibility="Collapsed"
                      TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" Foreground="{DynamicResource ErrorBrush}"/>
@@ -564,7 +614,7 @@
             </StackPanel>
           </DockPanel>
         </Border>
-        <ScrollViewer Margin="32,18,20,8" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer Margin="24,20,12,16" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="0,0,12,0">
 
           <Border x:Name="BrdAdk" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,14" Visibility="Collapsed">
@@ -650,7 +700,7 @@
                 </DockPanel>
               </StackPanel>
             </Border>
-            <DockPanel Margin="32,18,32,8">
+            <DockPanel Margin="24,20,24,16">
               <!-- The selected row: its details and actions (Common\Layout.ps1). -->
               <Border x:Name="PnlComputerDetails" Style="{StaticResource DetailsPanel}"/>
               <DataGrid x:Name="GridComputers" IsReadOnly="True" VerticalAlignment="Top" SelectionMode="Extended" MinHeight="100">
@@ -707,7 +757,7 @@
                 </TextBlock>
               </DockPanel>
             </Border>
-            <DockPanel Margin="32,16,32,12">
+            <DockPanel Margin="24,20,24,16">
               <TextBlock x:Name="TxtDashAgents" DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource WarningBrush}"
                          ToolTip="Agents that checked in before but not in the last day (up to two weeks). The PC is off, off the network, or its agent stopped: a reimage or an app install would not reach it."/>
               <Border DockPanel.Dock="Top" Style="{StaticResource Card}" CornerRadius="8,8,0,0" BorderThickness="1,1,1,0" Padding="4,0">
@@ -859,7 +909,7 @@
             </StackPanel>
           </DockPanel>
         </Border>
-        <ScrollViewer Margin="32,18,20,8" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer Margin="24,20,12,16" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <!-- One card, one line per setting: a short name on the left, the boxes on the right, the explanations in the
                (i) tooltips (Patrick, 2026-12-17: "much smaller, hide a lot, combine"). The RADIUS boxes only show
                while wired sign-in is ticked. -->

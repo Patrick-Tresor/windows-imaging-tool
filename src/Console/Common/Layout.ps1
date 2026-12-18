@@ -1,5 +1,5 @@
 # Admin console layout (dot-sourced into ImagingConsole.ps1 after the tabs, so it shares their scope): the details
-# panel right of a list that shows the selected row. The pages are in a top menu (no side bar).
+# panel right of a list that shows the selected row.
 
 #region Motion: a page or a details panel glides into place
 
@@ -21,12 +21,6 @@ function Start-SlideIn($Element, [double]$FromX = 0, [double]$FromY = 0, [double
         }
     }
 }
-
-#endregion
-
-#region Top menu: on a narrow window only the logo stays left of the pages, so every page name still fits
-
-$window.Add_SizeChanged({ $ui.PnlBrandText.Visibility = if ($window.ActualWidth -lt 1120) { 'Collapsed' } else { 'Visible' } })
 
 #endregion
 

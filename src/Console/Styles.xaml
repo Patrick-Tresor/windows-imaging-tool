@@ -6,30 +6,30 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <!-- Colours -->
-  <SolidColorBrush x:Key="AccentBrush" Color="#0E6B5C"/>
-  <SolidColorBrush x:Key="AccentHoverBrush" Color="#0B5A4D"/>
-  <SolidColorBrush x:Key="AccentPressedBrush" Color="#084638"/>
-  <SolidColorBrush x:Key="AccentSoftBrush" Color="#E1EFEA"/>
-  <SolidColorBrush x:Key="SelectedCellBrush" Color="#E0EFED"/>
-  <SolidColorBrush x:Key="WindowBrush" Color="#F3F6F7"/>
+  <SolidColorBrush x:Key="AccentBrush" Color="#006D67"/>
+  <SolidColorBrush x:Key="AccentHoverBrush" Color="#005C58"/>
+  <SolidColorBrush x:Key="AccentPressedBrush" Color="#004844"/>
+  <SolidColorBrush x:Key="AccentSoftBrush" Color="#DEF4F1"/>
+  <SolidColorBrush x:Key="SelectedCellBrush" Color="#D9F0EF"/>
+  <SolidColorBrush x:Key="WindowBrush" Color="#F2F5F9"/>
   <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF"/>
-  <SolidColorBrush x:Key="SubtleBrush" Color="#F7F9FA"/>
-  <SolidColorBrush x:Key="TextBrush" Color="#19252D"/>
-  <SolidColorBrush x:Key="BodyBrush" Color="#374652"/>
-  <SolidColorBrush x:Key="MutedBrush" Color="#586773"/>
-  <SolidColorBrush x:Key="FaintBrush" Color="#75828C"/>
-  <SolidColorBrush x:Key="LineBrush" Color="#DAE2E6"/>
-  <SolidColorBrush x:Key="ControlBorderBrush" Color="#BECBD1"/>
-  <SolidColorBrush x:Key="ControlBorderHoverBrush" Color="#83959F"/>
-  <SolidColorBrush x:Key="ControlHoverBrush" Color="#ECF1F3"/>
-  <SolidColorBrush x:Key="ControlPressedBrush" Color="#E1E9ED"/>
-  <SolidColorBrush x:Key="TrackBrush" Color="#DAE2E6"/>
-  <SolidColorBrush x:Key="SidebarBrush" Color="#191B1D"/>
-  <SolidColorBrush x:Key="SidebarTextBrush" Color="#C9CACC"/>
-  <SolidColorBrush x:Key="SidebarMutedBrush" Color="#8A8D92"/>
-  <SolidColorBrush x:Key="SidebarHoverBrush" Color="#23262A"/>
-  <SolidColorBrush x:Key="SidebarSelectedBrush" Color="#2D3136"/>
-  <SolidColorBrush x:Key="SidebarLineBrush" Color="#3A3E44"/>
+  <SolidColorBrush x:Key="SubtleBrush" Color="#F7F9FC"/>
+  <SolidColorBrush x:Key="TextBrush" Color="#15253A"/>
+  <SolidColorBrush x:Key="BodyBrush" Color="#33475F"/>
+  <SolidColorBrush x:Key="MutedBrush" Color="#50647B"/>
+  <SolidColorBrush x:Key="FaintBrush" Color="#62758A"/>
+  <SolidColorBrush x:Key="LineBrush" Color="#D9E1EB"/>
+  <SolidColorBrush x:Key="ControlBorderBrush" Color="#B9C7D7"/>
+  <SolidColorBrush x:Key="ControlBorderHoverBrush" Color="#748CA5"/>
+  <SolidColorBrush x:Key="ControlHoverBrush" Color="#EAF0F7"/>
+  <SolidColorBrush x:Key="ControlPressedBrush" Color="#DFE8F2"/>
+  <SolidColorBrush x:Key="TrackBrush" Color="#D9E1EB"/>
+  <SolidColorBrush x:Key="SidebarBrush" Color="#112239"/>
+  <SolidColorBrush x:Key="SidebarTextBrush" Color="#D6E0ED"/>
+  <SolidColorBrush x:Key="SidebarMutedBrush" Color="#A5B8CF"/>
+  <SolidColorBrush x:Key="SidebarHoverBrush" Color="#1C334F"/>
+  <SolidColorBrush x:Key="SidebarSelectedBrush" Color="#20465A"/>
+  <SolidColorBrush x:Key="SidebarLineBrush" Color="#354E68"/>
   <SolidColorBrush x:Key="SuccessBrush" Color="#196C38"/>
   <SolidColorBrush x:Key="WarningBrush" Color="#914D09"/>
   <SolidColorBrush x:Key="ErrorBrush" Color="#B42318"/>
@@ -40,7 +40,7 @@
   <SolidColorBrush x:Key="WarningLineBrush" Color="#EFCB8A"/>
   <SolidColorBrush x:Key="ErrorLineBrush" Color="#F3C2BD"/>
   <SolidColorBrush x:Key="InfoLineBrush" Color="#9FCFC2"/>
-  <SolidColorBrush x:Key="SidebarAccentBrush" Color="#4CC2A8"/>
+  <SolidColorBrush x:Key="SidebarAccentBrush" Color="#57DFCB"/>
   <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF"/>
 
   <!-- Buttons: rounded, flat, a light hover. Primary is the filled accent button of a window. -->
@@ -582,6 +582,10 @@
               <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
               <Setter Property="Foreground" Value="White"/>
             </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
+              <Setter TargetName="Bar" Property="Background" Value="White"/>
+            </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
@@ -623,7 +627,7 @@
     <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled"/>
     <Setter Property="ItemsPanel">
       <Setter.Value>
-        <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+        <ItemsPanelTemplate><WrapPanel Orientation="Horizontal"/></ItemsPanelTemplate>
       </Setter.Value>
     </Setter>
     <Setter Property="ItemContainerStyle">
@@ -640,7 +644,7 @@
                 <StackPanel Orientation="Horizontal">
                   <Border x:Name="Rule" Width="1" Height="20" Margin="7,0" Background="{StaticResource SidebarLineBrush}" VerticalAlignment="Center"/>
                   <Grid>
-                    <Border x:Name="Bd" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}" Margin="1,10" MinHeight="32" SnapsToDevicePixels="True">
+                    <Border x:Name="Bd" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}" Margin="1,6" MinHeight="36" SnapsToDevicePixels="True">
                       <ContentPresenter VerticalAlignment="Center"/>
                     </Border>
                     <Border x:Name="Bar" Height="3" Margin="8,0" VerticalAlignment="Bottom" CornerRadius="2"
@@ -780,13 +784,13 @@
     </Setter>
   </Style>
   <Style TargetType="DataGridColumnHeader">
-    <Setter Property="Background" Value="{StaticResource SubtleBrush}"/>
+    <Setter Property="Background" Value="{StaticResource WindowBrush}"/>
     <Setter Property="Foreground" Value="{StaticResource BodyBrush}"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="BorderBrush" Value="{StaticResource ControlBorderBrush}"/>
     <Setter Property="BorderThickness" Value="0,0,0,1"/>
     <Setter Property="FontSize" Value="12"/>
-    <Setter Property="Padding" Value="10,8"/>
+    <Setter Property="Padding" Value="10,9"/>
     <Setter Property="HorizontalContentAlignment" Value="Left"/>
     <Setter Property="SnapsToDevicePixels" Value="True"/>
     <!-- Headers stay on one line (GridFit keeps every column at least as wide as its header). -->
@@ -1213,12 +1217,12 @@
     <Setter Property="Margin" Value="16,0,0,0"/>
     <Setter Property="Visibility" Value="Collapsed"/>
   </Style>
-  <!-- A page's title band: white, under the top menu, with the page's title,
+  <!-- A page's title band: white, aligned with the page content, with the page's title,
      its one-line help and its main button; the page itself sits under it on the window colour. -->
   <Style x:Key="PageHeader" TargetType="Border">
     <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
     <Setter Property="BorderBrush" Value="{StaticResource LineBrush}"/>
     <Setter Property="BorderThickness" Value="0,0,0,1"/>
-    <Setter Property="Padding" Value="32,14,32,14"/>
+    <Setter Property="Padding" Value="24,16"/>
   </Style>
 </ResourceDictionary>
