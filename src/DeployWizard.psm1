@@ -210,11 +210,14 @@ function New-DeploySidebar {
         }))
     }
     $stepsTop = $headTop + 64
+    # Each step: a round marker (its number, a tick once done) drawn by Show-SidebarStepMarker, then its name.
     $labels = for ($i = 0; $i -lt $script:DeploySteps.Count; $i++) {
         $l = New-Object Windows.Forms.Label -Property @{
-            Location = (New-Object Drawing.Point(12, ($stepsTop + 36 * $i))); Size = (New-Object Drawing.Size(176, 32))
-            Text = '{0}   {1}' -f ($i + 1), $script:DeploySteps[$i]; Padding = (New-Object Windows.Forms.Padding(10, 0, 0, 0)); TextAlign = 'MiddleLeft'
+            Location = (New-Object Drawing.Point(12, ($stepsTop + 40 * $i))); Size = (New-Object Drawing.Size(176, 34))
+            Text = $script:DeploySteps[$i]; Padding = (New-Object Windows.Forms.Padding(40, 0, 0, 0)); TextAlign = 'MiddleLeft'
+            Tag = @{ Number = $i + 1; State = 'Todo' }
         }
+        $l.add_Paint({ param($s, $e) Show-SidebarStepMarker -Label $s -Graphics $e.Graphics })
         $panel.Controls.Add($l); $l
     }
     # The accent bar left of the current step (Set-DeploySidebarStep moves it), as in the console's side bar.
@@ -222,6 +225,44 @@ function New-DeploySidebar {
     $panel.Controls.Add($bar); $bar.BringToFront()
     $Form.Controls.Add($panel)
     $labels
+}
+
+function Show-SidebarStepMarker {
+    # The round marker left of a side bar step: an outlined number to do, a filled accent number for the current
+    # step, a filled tick once done. Drawn, not typed: WinPE's fonts have no tick character.
+    param([Parameter(Mandatory)]$Label, [Parameter(Mandatory)]$Graphics)
+    $info = $Label.Tag
+    if (-not ($info -is [hashtable])) { return }
+    $g = $Graphics
+    $g.SmoothingMode = 'AntiAlias'
+    $d = [Math]::Min(24, $Label.Height - 8)
+    $x = 10; $y = [int](($Label.Height - $d) / 2)
+    $state = "$($info.State)"
+    if ($state -eq 'Todo') {
+        $pen = New-Object Drawing.Pen((Get-ThemeColor 'SidebarTodo'), [single]1.5)
+        try { $g.DrawEllipse($pen, $x, $y, $d, $d) } finally { $pen.Dispose() }
+    } else {
+        $fill = New-Object Drawing.SolidBrush (Get-ThemeColor $(if ($state -eq 'Current') { 'SidebarAccent' } else { 'SidebarSelected' }))
+        try { $g.FillEllipse($fill, $x, $y, $d, $d) } finally { $fill.Dispose() }
+    }
+    if ($state -eq 'Done') {
+        $pen = New-Object Drawing.Pen((Get-ThemeColor 'SidebarAccent'), [single]2)
+        try {
+            $pen.StartCap = 'Round'; $pen.EndCap = 'Round'; $pen.LineJoin = 'Round'
+            $pts = [Drawing.PointF[]]@(
+                (New-Object Drawing.PointF(($x + $d * 0.28), ($y + $d * 0.52))),
+                (New-Object Drawing.PointF(($x + $d * 0.44), ($y + $d * 0.68))),
+                (New-Object Drawing.PointF(($x + $d * 0.73), ($y + $d * 0.36))))
+            $g.DrawLines($pen, $pts)
+        } finally { $pen.Dispose() }
+        return
+    }
+    $font = New-Object Drawing.Font('Segoe UI Semibold', [single]($d * 0.42), [Drawing.FontStyle]::Regular, [Drawing.GraphicsUnit]::Pixel)
+    try {
+        $fore = Get-ThemeColor $(if ($state -eq 'Current') { 'Sidebar' } else { 'SidebarTodo' })
+        $flags = [Windows.Forms.TextFormatFlags]'HorizontalCenter, VerticalCenter, SingleLine, NoPadding'
+        [Windows.Forms.TextRenderer]::DrawText($g, "$($info.Number)", $font, (New-Object Drawing.Rectangle($x, $y, $d, $d)), $fore, $flags)
+    } finally { $font.Dispose() }
 }
 
 function Set-FullScreen {
@@ -326,12 +367,14 @@ function Set-DeploySidebarStep {
         if ($filtered) {
             $Labels[$i].Visible = $i -in $VisibleIndexes
             if ($i -notin $VisibleIndexes) { continue }
-            $Labels[$i].Top = $top + 36 * $number
+            $Labels[$i].Top = $top + 40 * $number
             $number++
-            $Labels[$i].Text = '{0}   {1}' -f $number, $script:DeploySteps[$i]
-        }
+        } else { $number = $i + 1 }
+        $state = if ($i -eq $Current) { 'Current' } elseif ($i -lt $Current) { 'Done' } else { 'Todo' }
+        $Labels[$i].Tag = @{ Number = $number; State = $state }
+        $Labels[$i].Invalidate()
         $Labels[$i].Font = New-Object Drawing.Font('Segoe UI', 10, $(if ($i -eq $Current) { [Drawing.FontStyle]::Bold } else { [Drawing.FontStyle]::Regular }))
-        $Labels[$i].ForeColor = Get-ThemeColor $(if ($i -eq $Current) { 'SidebarText' } elseif ($i -lt $Current) { 'SidebarAccent' } else { 'SidebarTodo' })
+        $Labels[$i].ForeColor = Get-ThemeColor $(if ($i -eq $Current) { 'SidebarText' } elseif ($i -lt $Current) { 'SidebarDone' } else { 'SidebarTodo' })
         $Labels[$i].BackColor = Get-ThemeColor $(if ($i -eq $Current) { 'SidebarSelected' } else { 'Sidebar' })
         Set-FittingFont -Label $Labels[$i]
     }
@@ -1154,5 +1197,5 @@ function Copy-DeployLogs {
     [pscustomobject]@{ Path = $folder; Count = $count }
 }
 
-Export-ModuleMember -Function Get-DeploySteps, Get-DeployWizardStepIndexes, New-DeploySidebar, Set-SummaryRows, Update-SummaryLayout, Set-FullScreen, Set-FittingFont, Get-TextHeight, Set-FittedHeight, Set-FittedButton, Set-StackLayout, Set-ButtonRow, Update-DeployWizardLayout, Get-WizardErrorText, Set-DeploySidebarStep, Format-DiskChoice, Select-TargetDisks, Get-TargetDisks, Get-ExternalDiskNumbers, Get-DiskModelKey, Test-DiskHasId, Get-DiskLookalikes, Get-DiskChangeReason, Format-SameLookingDisks, Get-SameLookingDisksWaitStep, Resolve-TargetDisk, Get-AppChoices, Get-DeploySummary,
+Export-ModuleMember -Function Get-DeploySteps, Show-SidebarStepMarker, Get-DeployWizardStepIndexes, New-DeploySidebar, Set-SummaryRows, Update-SummaryLayout, Set-FullScreen, Set-FittingFont, Get-TextHeight, Set-FittedHeight, Set-FittedButton, Set-StackLayout, Set-ButtonRow, Update-DeployWizardLayout, Get-WizardErrorText, Set-DeploySidebarStep, Format-DiskChoice, Select-TargetDisks, Get-TargetDisks, Get-ExternalDiskNumbers, Get-DiskModelKey, Test-DiskHasId, Get-DiskLookalikes, Get-DiskChangeReason, Format-SameLookingDisks, Get-SameLookingDisksWaitStep, Resolve-TargetDisk, Get-AppChoices, Get-DeploySummary,
     Show-DeployWizard, Show-PasswordPrompt, Get-ThemeColor, Get-LogoImage, New-WinPEWallpaper, Set-ThemeButton, Set-ModernLook, Set-SecretRows, Get-LogCopyTarget, Copy-DeployLogs

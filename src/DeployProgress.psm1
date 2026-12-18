@@ -155,30 +155,40 @@ function Test-ProgressRaise {
 
 function New-DeployProgressForm {
     # Builds the window. Returns its controls by name; Update-DeployProgressForm fills them from a view.
+    # The same frame as the wizard: side bar, title and hardware on the window, then two white cards (what is
+    # deployed and how far it got; the activity log), the buttons on a footer band.
     # FontScale makes every font bigger, so tests can check the layout with a font as tall as WinPE's.
     param([single]$FontScale = 1)
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $font = New-Object Drawing.Font('Segoe UI', (10 * $FontScale))
+    $white = [Drawing.Color]::White
     $ui = @{}
     $ui.Form = New-Object Windows.Forms.Form -Property @{
         Text = 'Deploy Windows'; ClientSize = New-Object Drawing.Size(920, 540); Font = $font
         StartPosition = 'CenterScreen'; FormBorderStyle = 'FixedDialog'; MaximizeBox = $false; MinimizeBox = $true
-        BackColor = [Drawing.Color]::White
+        BackColor = (Get-ThemeColor 'Window')
     }
     $ui.Title = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(224, 16)); Size = (New-Object Drawing.Size(672, 34)); Font = New-Object Drawing.Font('Segoe UI Semibold', (16 * $FontScale)) }
     $ui.Hardware = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(224, 52)); Size = (New-Object Drawing.Size(672, 22)); ForeColor = (Get-ThemeColor 'Muted') }
-    $ui.Facts = New-Object Windows.Forms.Label -Property @{
-        Location = (New-Object Drawing.Point(224, 84)); Size = (New-Object Drawing.Size(672, 84))
-        Font = New-Object Drawing.Font([Drawing.FontFamily]::GenericMonospace, (10 * $FontScale))
-    }
-    $ui.Detail = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(224, 174)); Size = (New-Object Drawing.Size(672, 44)); Font = New-Object Drawing.Font('Segoe UI', (11 * $FontScale)) }
-    $ui.Bar = New-Object Windows.Forms.ProgressBar -Property @{ Location = (New-Object Drawing.Point(224, 222)); Size = (New-Object Drawing.Size(672, 26)); Minimum = 0; Maximum = 100; Style = 'Continuous' }
-    $ui.Percent = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(224, 252)); Size = (New-Object Drawing.Size(672, 22)); ForeColor = (Get-ThemeColor 'Muted') }
-    $ui.Message = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(224, 276)); Size = (New-Object Drawing.Size(672, 44)) }
+    # What is deployed: up to four tiles (Computer name, Template, Image, Drivers), a small grey name over the value.
+    $ui.Facts = New-Object Windows.Forms.Panel -Property @{ Location = (New-Object Drawing.Point(224, 84)); Size = (New-Object Drawing.Size(672, 48)); BackColor = $white }
+    $ui.FactTiles = @(for ($i = 0; $i -lt 4; $i++) {
+        $key = New-Object Windows.Forms.Label -Property @{ ForeColor = (Get-ThemeColor 'Muted'); Font = New-Object Drawing.Font('Segoe UI', (9 * $FontScale)); AutoEllipsis = $true; BackColor = $white }
+        $value = New-Object Windows.Forms.Label -Property @{ Font = New-Object Drawing.Font('Segoe UI Semibold', (11 * $FontScale)); AutoEllipsis = $true; BackColor = $white }
+        $ui.Facts.Controls.AddRange(@($key, $value))
+        [pscustomobject]@{ Key = $key; Value = $value }
+    })
+    $ui.Detail = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(224, 174)); Size = (New-Object Drawing.Size(672, 44)); Font = New-Object Drawing.Font('Segoe UI Semibold', (12 * $FontScale)); BackColor = $white }
+    # The bar is drawn here (Show-ProgressBar), in the theme colours: WinPE's own progress bar is always green.
+    $ui.Bar = New-Object Windows.Forms.Panel -Property @{ Location = (New-Object Drawing.Point(224, 222)); Size = (New-Object Drawing.Size(672, 10)); BackColor = $white; Tag = @{ Value = 0; Color = 'Accent' } }
+    $ui.Bar.add_Paint({ param($s, $e) Show-ProgressBar -Bar $s -Graphics $e.Graphics })
+    $ui.Percent = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(224, 252)); Size = (New-Object Drawing.Size(672, 22)); ForeColor = (Get-ThemeColor 'Muted'); BackColor = $white }
+    $ui.Message = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(224, 276)); Size = (New-Object Drawing.Size(672, 44)); BackColor = $white }
+    $ui.LogTitle = New-Object Windows.Forms.Label -Property @{ Text = 'Activity'; Font = New-Object Drawing.Font('Segoe UI Semibold', (10 * $FontScale)); BackColor = $white }
     $ui.Log = New-Object Windows.Forms.TextBox -Property @{
         Location = (New-Object Drawing.Point(224, 324)); Size = (New-Object Drawing.Size(672, 160)); Multiline = $true; ReadOnly = $true
-        ScrollBars = 'Vertical'; WordWrap = $true; BackColor = (Get-ThemeColor 'Subtle')
-        Font = New-Object Drawing.Font([Drawing.FontFamily]::GenericMonospace, (9 * $FontScale))
+        ScrollBars = 'Vertical'; WordWrap = $true; BackColor = $white; ForeColor = (Get-ThemeColor 'Muted')
+        Font = New-Object Drawing.Font('Segoe UI', (9.5 * $FontScale))
     }
     $ui.ViewLog  = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(224, 496)); Size = (New-Object Drawing.Size(100, 32)); Text = 'What happened' }
     $ui.Cmd      = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(330, 496)); Size = (New-Object Drawing.Size(150, 32)); Text = 'Command prompt' }
@@ -186,39 +196,107 @@ function New-DeployProgressForm {
     $ui.Change   = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(646, 496)); Size = (New-Object Drawing.Size(250, 32)); Text = 'Change settings' }
     $ui.Shutdown = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(690, 496)); Size = (New-Object Drawing.Size(100, 32)); Text = 'Shut down' }
     $ui.Restart  = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(796, 496)); Size = (New-Object Drawing.Size(100, 32)); Text = 'Restart' }
-    $ui.Form.Controls.AddRange(@($ui.Title, $ui.Hardware, $ui.Facts, $ui.Detail, $ui.Bar, $ui.Percent, $ui.Message, $ui.Log,
-        $ui.ViewLog, $ui.Cmd, $ui.CopyLogs, $ui.Change, $ui.Shutdown, $ui.Restart))
+    # Cards and footer: plain panels behind the controls (a 1-pixel edge panel under a white one), as in the wizard.
+    foreach ($n in 'StatusEdge', 'LogEdge', 'FooterLine') { $ui[$n] = New-Object Windows.Forms.Panel -Property @{ BackColor = (Get-ThemeColor 'Line') } }
+    foreach ($n in 'StatusCard', 'LogCard') { $ui[$n] = New-Object Windows.Forms.Panel -Property @{ BackColor = $white } }
+    $ui.Footer = New-Object Windows.Forms.Panel -Property @{ BackColor = (Get-ThemeColor 'Subtle') }
+    $ui.Form.Controls.AddRange(@($ui.Title, $ui.Hardware, $ui.Facts, $ui.Detail, $ui.Bar, $ui.Percent, $ui.Message, $ui.LogTitle, $ui.Log,
+        $ui.ViewLog, $ui.Cmd, $ui.CopyLogs, $ui.Change, $ui.Shutdown, $ui.Restart,
+        $ui.FooterLine, $ui.Footer, $ui.StatusCard, $ui.StatusEdge, $ui.LogCard, $ui.LogEdge))
+    foreach ($c in $ui.FooterLine, $ui.Footer, $ui.StatusCard, $ui.StatusEdge, $ui.LogCard, $ui.LogEdge) { $c.SendToBack() }
     $ui.Sidebar = New-DeploySidebar -Form $ui.Form
     Set-ModernLook -Root $ui.Form -Primary $ui.Restart
+    # The log sits straight on its card, with no box of its own.
+    $ui.Log.BorderStyle = 'None'
     Update-DeployProgressLayout -Ui $ui
     $ui
 }
 
+function Show-ProgressBar {
+    # Paints the progress bar: a light track and the done part in the state's colour (Tag.Value, Tag.Color).
+    param([Parameter(Mandatory)]$Bar, [Parameter(Mandatory)]$Graphics)
+    $info = $Bar.Tag
+    $value = if ($info -is [hashtable]) { [Math]::Max(0, [Math]::Min(100, [int]$info.Value)) } else { 0 }
+    $color = if ($info -is [hashtable] -and $info.Color) { "$($info.Color)" } else { 'Accent' }
+    $g = $Graphics
+    $g.SmoothingMode = 'AntiAlias'
+    $h = $Bar.ClientSize.Height; $w = $Bar.ClientSize.Width
+    foreach ($part in @(@{ Width = $w; Color = 'Track' }, @{ Width = [int]($w * $value / 100); Color = $color })) {
+        if ($part.Width -lt 1) { continue }
+        $brush = New-Object Drawing.SolidBrush (Get-ThemeColor $part.Color)
+        $path = New-Object Drawing.Drawing2D.GraphicsPath
+        try {
+            # Rounded ends: a half circle at each end of the bar (a plain rectangle when narrower than its height).
+            if ($part.Width -ge $h) {
+                $path.AddArc(0, 0, $h, $h, 90, 180)
+                $path.AddArc(($part.Width - $h - 1), 0, $h, $h, 270, 180)
+                $path.CloseFigure()
+                $g.FillPath($brush, $path)
+            } else { $g.FillRectangle($brush, 0, 0, $part.Width, $h) }
+        } finally { $path.Dispose(); $brush.Dispose() }
+    }
+}
+
 function Update-DeployProgressLayout {
-    # Sizes each text to the font WinPE really has and stacks them, so no line is clipped; the log box takes
-    # what is left above the buttons. Run again when a text changes.
+    # Sizes each text to the font WinPE really has and stacks them, so no line is clipped; the activity card takes
+    # what is left above the footer. Run again when a text changes.
     param([Parameter(Mandatory)][hashtable]$Ui)
     $client = $Ui.Form.ClientSize
     $left = 224; $width = $client.Width - $left - 24
-    foreach ($c in $Ui.Title, $Ui.Hardware, $Ui.Facts, $Ui.Detail, $Ui.Bar, $Ui.Percent, $Ui.Message, $Ui.Log) { $c.Left = $left; $c.Width = $width }
+    foreach ($c in $Ui.Title, $Ui.Hardware) { $c.Left = $left; $c.Width = $width }
     Set-FittedHeight -Control $Ui.Title -MaxLines 1
     Set-FittedHeight -Control $Ui.Hardware -MaxLines 1
-    Set-FittedHeight -Control $Ui.Facts -MinLines 4 -MaxLines 4
-    Set-FittedHeight -Control $Ui.Detail -MaxLines 2
-    $Ui.Bar.Height = [Math]::Max(22, [int]($Ui.Percent.Font.Height * 1.2))
-    Set-FittedHeight -Control $Ui.Percent -MaxLines 1
-    Set-FittedHeight -Control $Ui.Message -MinLines $(if ($Ui.Message.Text) { 1 } else { 0 }) -MaxLines 2
-    if (-not $Ui.Message.Text) { $Ui.Message.Height = 0 }
-    $gaps = @{ $Ui.Hardware = 10; $Ui.Facts = 10; $Ui.Percent = 8 }
-    $top = Set-StackLayout -Controls @($Ui.Title, $Ui.Hardware, $Ui.Facts, $Ui.Detail, $Ui.Bar, $Ui.Percent, $Ui.Message) -Top 12 -Gap 2 -GapAfter $gaps
+    $headerBottom = Set-StackLayout -Controls @($Ui.Title, $Ui.Hardware) -Top 12 -Gap 2
 
+    # Footer band and its buttons.
     $bottom = $client.Height - 12
     $buttonsTop = Set-ButtonRow -Buttons @($Ui.ViewLog, $Ui.Cmd, $Ui.CopyLogs) -Right $left -Bottom $bottom -FromLeft
     [void](Set-ButtonRow -Buttons @($Ui.Shutdown, $Ui.Restart) -Right ($client.Width - 24) -Bottom $bottom)
     [void](Set-ButtonRow -Buttons @($Ui.Change) -Right ($client.Width - 24) -Bottom $bottom)
-    $logTop = $top + 10
-    $Ui.Log.Top = $logTop
-    $Ui.Log.Height = [Math]::Max(40, $buttonsTop - 10 - $logTop)
+    $sideWidth = [Math]::Max(0, $left - 24)
+    $footTop = $buttonsTop - 12
+    $Ui.Footer.SetBounds($sideWidth, $footTop, $client.Width - $sideWidth, $client.Height - $footTop)
+    $Ui.FooterLine.SetBounds($sideWidth, $footTop - 1, $client.Width - $sideWidth, 1)
+
+    # Status card: the fact tiles, then the step, the bar, the overall percent and any warning.
+    $pad = 22
+    $in = $left + $pad; $inWidth = $width - 2 * $pad
+    foreach ($c in $Ui.Facts, $Ui.Detail, $Ui.Bar, $Ui.Percent, $Ui.Message) { $c.Left = $in; $c.Width = $inWidth }
+    $tiles = @($Ui.FactTiles | Where-Object { $_.Key.Text })
+    $tileGap = 16
+    $tileWidth = if ($tiles.Count) { [int](($inWidth - $tileGap * ($tiles.Count - 1)) / $tiles.Count) } else { $inWidth }
+    $factsHeight = 0
+    for ($i = 0; $i -lt $Ui.FactTiles.Count; $i++) {
+        $t = $Ui.FactTiles[$i]
+        $shown = $i -lt $tiles.Count
+        $t.Key.Visible = $shown; $t.Value.Visible = $shown
+        if (-not $shown) { continue }
+        $t = $tiles[$i]
+        $x = $i * ($tileWidth + $tileGap)
+        $t.Key.SetBounds($x, 0, $tileWidth, 10); Set-FittedHeight -Control $t.Key -MaxLines 1
+        $t.Value.SetBounds($x, $t.Key.Bottom, $tileWidth, 10); Set-FittedHeight -Control $t.Value -MaxLines 1
+        $factsHeight = [Math]::Max($factsHeight, $t.Value.Bottom)
+    }
+    $Ui.Facts.Height = $factsHeight
+    Set-FittedHeight -Control $Ui.Detail -MaxLines 2
+    $Ui.Bar.Height = [Math]::Max(8, [int]($Ui.Percent.Font.Height * 0.5))
+    Set-FittedHeight -Control $Ui.Percent -MaxLines 1
+    Set-FittedHeight -Control $Ui.Message -MinLines $(if ($Ui.Message.Text) { 1 } else { 0 }) -MaxLines 2
+    if (-not $Ui.Message.Text) { $Ui.Message.Height = 0 }
+    $cardTop = $headerBottom + 12
+    $gaps = @{ $Ui.Facts = $(if ($factsHeight) { 18 } else { 0 }); $Ui.Detail = 8; $Ui.Bar = 6; $Ui.Percent = 6 }
+    $statusBottom = Set-StackLayout -Controls @($Ui.Facts, $Ui.Detail, $Ui.Bar, $Ui.Percent, $Ui.Message) -Top ($cardTop + 18) -Gap 2 -GapAfter $gaps
+    if (-not $Ui.Message.Text) { $statusBottom = $Ui.Percent.Bottom }
+    $Ui.StatusEdge.SetBounds($left, $cardTop, $width, $statusBottom + 18 - $cardTop)
+    $Ui.StatusCard.SetBounds($left + 1, $cardTop + 1, $width - 2, $Ui.StatusEdge.Height - 2)
+
+    # Activity card: a heading and the end of the log, down to the footer.
+    $logCardTop = $Ui.StatusEdge.Bottom + 12
+    $logCardHeight = [Math]::Max(90, $footTop - 12 - $logCardTop)
+    $Ui.LogEdge.SetBounds($left, $logCardTop, $width, $logCardHeight)
+    $Ui.LogCard.SetBounds($left + 1, $logCardTop + 1, $width - 2, $logCardHeight - 2)
+    $Ui.LogTitle.SetBounds($in, $logCardTop + 14, $inWidth, 10); Set-FittedHeight -Control $Ui.LogTitle -MaxLines 1
+    $Ui.Log.SetBounds($in, $Ui.LogTitle.Bottom + 6, $inWidth, [Math]::Max(40, $Ui.LogEdge.Bottom - 14 - $Ui.LogTitle.Bottom - 6))
 }
 
 function Update-DeployProgressForm {
@@ -234,14 +312,25 @@ function Update-DeployProgressForm {
     & $set $Ui.Title $View.Title
     $Ui.Title.ForeColor = $colors[$View.Color]
     & $set $Ui.Hardware $View.Hardware
-    & $set $Ui.Facts ($View.Facts -join "`r`n")
+    # Each fact "Name:   value" goes in its tile: the name small and grey, the value under it.
+    $facts = @($View.Facts | Where-Object { $_ })
+    for ($i = 0; $i -lt $Ui.FactTiles.Count; $i++) {
+        $line = if ($i -lt $facts.Count) { "$($facts[$i])" } else { '' }
+        $cut = $line.IndexOf(':')
+        & $set $Ui.FactTiles[$i].Key $(if ($cut -gt 0) { $line.Substring(0, $cut).Trim() } else { '' })
+        & $set $Ui.FactTiles[$i].Value $(if ($cut -gt 0) { $line.Substring($cut + 1).Trim() } else { $line.Trim() })
+    }
     & $set $Ui.Detail $View.Detail
     & $set $Ui.Percent $View.PercentText
     & $set $Ui.Message $View.Message
-    $layoutKey = "$($View.Title)|$($View.Detail)|$($View.Message)"
+    $layoutKey = "$($View.Title)|$($View.Detail)|$($View.Message)|$($facts.Count)"
     if ($Ui.LayoutKey -cne $layoutKey) { $Ui.LayoutKey = $layoutKey; Update-DeployProgressLayout -Ui $Ui }
     $Ui.Message.ForeColor = if ($View.Color -eq 'Bad') { $colors.Bad } else { $colors.Warning }
-    $Ui.Bar.Value = $View.Percent
+    $barColor = @{ Normal = 'Accent'; Good = 'Good'; Warning = 'Warning'; Bad = 'Bad' }[$View.Color]
+    if ($Ui.Bar.Tag.Value -ne $View.Percent -or $Ui.Bar.Tag.Color -ne $barColor) {
+        $Ui.Bar.Tag = @{ Value = $View.Percent; Color = $barColor }
+        $Ui.Bar.Invalidate()
+    }
     $log = $LogLines -join "`r`n"
     if ($Ui.Log.Text -cne $log) {
         $Ui.Log.Text = $log
@@ -395,5 +484,5 @@ function Show-DeployProgressWindow {
     $script:progress = $null
 }
 
-Export-ModuleMember -Function Read-ProgressFile, Format-LogTailLine, Get-LogTail, Update-DeployProgressLayout, Get-ProgressView, Test-ProgressRaise, New-DeployProgressForm, Update-DeployProgressForm,
+Export-ModuleMember -Function Read-ProgressFile, Format-LogTailLine, Get-LogTail, Update-DeployProgressLayout, Get-ProgressView, Test-ProgressRaise, New-DeployProgressForm, Show-ProgressBar, Update-DeployProgressForm,
     Show-DeployProgressWindow, Get-DeployProblemReport, Show-DeployProblemsForm, New-DeployProblemsForm

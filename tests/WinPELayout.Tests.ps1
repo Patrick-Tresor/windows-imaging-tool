@@ -62,7 +62,8 @@ try {
         Test-Fits $c 'progress:'
         Assert-Equal ($c.Left -ge 200 -and $c.Right -le $ui.Form.ClientSize.Width -and $c.Bottom -le $ui.Form.ClientSize.Height) $true "progress: '$($c.Text)' is inside the window"
     }
-    Test-NoOverlap @($ui.Title, $ui.Hardware, $ui.Facts, $ui.Detail, $ui.Bar, $ui.Percent, $ui.Message, $ui.Log, $ui.ViewLog) 'progress:'
+    Test-NoOverlap @($ui.Title, $ui.Hardware, $ui.Facts, $ui.Detail, $ui.Bar, $ui.Percent, $ui.Message, $ui.LogTitle, $ui.Log, $ui.ViewLog) 'progress:'
+    foreach ($t in $ui.FactTiles | Where-Object { $_.Key.Visible }) { Test-Fits $t.Key 'progress tile:'; Test-Fits $t.Value 'progress tile:'; Assert-Equal ($t.Value.Bottom -le $ui.Facts.Height) $true "progress: tile '$($t.Key.Text)' is inside its row" }
     Assert-Equal ($ui.Cmd.Left -gt $ui.ViewLog.Right) $true 'progress: Command prompt is right of What happened'
     Assert-Equal $ui.Log.WordWrap $true 'progress: log lines wrap instead of scrolling sideways'
     Assert-Equal $ui.Percent.Text.StartsWith('Overall 14 %') $true 'progress: overall percent is labelled'
@@ -185,7 +186,8 @@ try {
     $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
     Assert-Equal "$($ui.Form.FormBorderStyle)|$($ui.Form.Bounds)" "None|$screen" 'full screen: no title bar, the whole screen'
     Assert-Equal ($ui.Restart.Right -eq $ui.Form.ClientSize.Width - 24 -and $ui.Restart.Bottom -eq $ui.Form.ClientSize.Height - 12) $true 'full screen: Restart in the bottom right corner'
-    Assert-Equal ($ui.Log.Right -eq $ui.Restart.Right) $true 'full screen: the log box is as wide as the window'
+    Assert-Equal ($ui.LogEdge.Right -eq $ui.Restart.Right -and $ui.StatusEdge.Right -eq $ui.Restart.Right) $true 'full screen: the cards are as wide as the window'
+    Assert-Equal ($ui.LogEdge.Bottom -lt $ui.Footer.Top -and $ui.Log.Bottom -le $ui.LogEdge.Bottom -and $ui.Log.Top -gt $ui.StatusEdge.Bottom) $true 'full screen: the log sits in its card above the footer'
 }
 finally { $ui.Form.Dispose() }
 $wizSrc = Get-Content -Raw (Join-Path $repo 'src/DeployWizard.psm1')
