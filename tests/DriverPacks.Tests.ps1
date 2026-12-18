@@ -476,4 +476,21 @@ try {
     Assert-Equal (@(Select-AutoDownloadPacks -Packs @($a) -StatePath $autoState -Now $t0).Model -join ',') 'A' 'auto download: an unreadable record starts over'
 } finally { Remove-Item ([IO.Path]::GetDirectoryName($autoState)) -Recurse -Force -ErrorAction SilentlyContinue }
 
+# A vendor's WinPE link that moved, or no internet: the pack already in the cache is used; with none, the message
+# names the pack and why (2026-12-15 list, item 10).
+$peCache = Join-Path ([IO.Path]::GetTempPath()) "PeCache-$([guid]::NewGuid().ToString('N'))"
+try {
+    & (Get-Module DriverPacks) { function script:Install-WinPEPackToCache { throw 'HTTP 404' } }
+    $pePack = [pscustomobject]@{ Version = 'A12'; Url = 'https://example.invalid/x.cab' }
+    $peArgs = @{ Pack = $pePack; Maker = 'Dell'; Destination = (Join-Path $peCache 'WinPE/Dell-WinPE11-A12'); Source = 'Dell WinPE 11 driver pack A12'; CacheDir = $peCache; Prefix = 'Dell-WinPE'; Why = 'the Dell catalog could not be read' }
+    Assert-Throws { Install-WinPEPackOrCached @peArgs } '*A12 could not be downloaded (HTTP 404); the Dell catalog could not be read. No earlier Dell WinPE pack*' 'WinPE pack: no download and nothing cached says why'
+    $old = New-Item -ItemType Directory -Path (Join-Path $peCache 'WinPE/Dell-WinPE11-A11') -Force
+    Set-Content -LiteralPath (Join-Path $old.FullName 'pack.json') -Value '{}'
+    $got = Install-WinPEPackOrCached @peArgs 3>$null
+    Assert-Equal "$($got.Path)|$($got.Version)" "$($old.FullName)|11-A11" 'WinPE pack: a failed download uses the pack already in the cache'
+} finally {
+    Import-Module (Join-Path $repo 'src/Console/DriverPacks.psm1') -Force
+    Remove-Item -LiteralPath $peCache -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 Complete-Tests 'All tests passed'

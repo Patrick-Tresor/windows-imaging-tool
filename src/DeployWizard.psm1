@@ -10,8 +10,10 @@ function Get-DeploySteps { $script:DeploySteps }
 
 function Get-DeployWizardStepIndexes {
     # The fixed indexes also name the panels; optional steps are removed from the display and navigation.
-    param([switch]$NeedsPasswords, [switch]$CustomizeApps)
+    # TemplateOnly: the template is the only question, the rest comes from it.
+    param([switch]$NeedsPasswords, [switch]$CustomizeApps, [switch]$TemplateOnly)
     0
+    if ($TemplateOnly) { 5; 6; return }
     if ($NeedsPasswords) { 1 }
     2
     if ($CustomizeApps) { 3 }
@@ -114,12 +116,12 @@ function Set-ThemeListBox {
     # left (like the console's lists), long names cut with "...".
     param([Parameter(Mandatory)][Windows.Forms.ListBox]$List)
     $List.DrawMode = 'OwnerDrawFixed'
-    $List.ItemHeight = [Math]::Max(24, $List.Font.Height + 10)
+    $List.ItemHeight = [Math]::Max(30, $List.Font.Height + 16)
     $List.add_DrawItem({
-        param($sender, $e)
-        if ($e.Index -lt 0 -or $e.Index -ge $sender.Items.Count) { return }
+        param($eventSource, $e)
+        if ($e.Index -lt 0 -or $e.Index -ge $eventSource.Items.Count) { return }
         $selected = ($e.State -band [Windows.Forms.DrawItemState]::Selected) -ne 0
-        $back = New-Object Drawing.SolidBrush $(if ($selected) { Get-ThemeColor 'AccentSoft' } else { $sender.BackColor })
+        $back = New-Object Drawing.SolidBrush $(if ($selected) { Get-ThemeColor 'AccentSoft' } else { $eventSource.BackColor })
         try { $e.Graphics.FillRectangle($back, $e.Bounds) } finally { $back.Dispose() }
         if ($selected) {
             $bar = New-Object Drawing.SolidBrush (Get-ThemeColor 'Accent')
@@ -128,7 +130,7 @@ function Set-ThemeListBox {
         $fore = if ($selected) { Get-ThemeColor 'AccentPressed' } else { Get-ThemeColor 'Text' }
         $rect = New-Object Drawing.Rectangle(($e.Bounds.X + 10), $e.Bounds.Y, [Math]::Max(0, $e.Bounds.Width - 12), $e.Bounds.Height)
         $flags = [Windows.Forms.TextFormatFlags]'VerticalCenter, Left, EndEllipsis, NoPrefix, SingleLine'
-        [Windows.Forms.TextRenderer]::DrawText($e.Graphics, $sender.GetItemText($sender.Items[$e.Index]), $sender.Font, $rect, $fore, $flags)
+        [Windows.Forms.TextRenderer]::DrawText($e.Graphics, $eventSource.GetItemText($eventSource.Items[$e.Index]), $eventSource.Font, $rect, $fore, $flags)
     })
     # Owner-drawn rows are not redrawn by themselves when the choice moves.
     $List.add_SelectedIndexChanged({ $this.Invalidate() })
@@ -208,11 +210,14 @@ function New-DeploySidebar {
         }))
     }
     $stepsTop = $headTop + 64
+    # Each step: a round marker (its number, a tick once done) drawn by Show-SidebarStepMarker, then its name.
     $labels = for ($i = 0; $i -lt $script:DeploySteps.Count; $i++) {
         $l = New-Object Windows.Forms.Label -Property @{
-            Location = (New-Object Drawing.Point(12, ($stepsTop + 36 * $i))); Size = (New-Object Drawing.Size(176, 32))
-            Text = '{0}   {1}' -f ($i + 1), $script:DeploySteps[$i]; Padding = (New-Object Windows.Forms.Padding(10, 0, 0, 0)); TextAlign = 'MiddleLeft'
+            Location = (New-Object Drawing.Point(12, ($stepsTop + 40 * $i))); Size = (New-Object Drawing.Size(176, 34))
+            Text = $script:DeploySteps[$i]; Padding = (New-Object Windows.Forms.Padding(40, 0, 0, 0)); TextAlign = 'MiddleLeft'
+            Tag = @{ Number = $i + 1; State = 'Todo' }
         }
+        $l.add_Paint({ param($s, $e) Show-SidebarStepMarker -Label $s -Graphics $e.Graphics })
         $panel.Controls.Add($l); $l
     }
     # The accent bar left of the current step (Set-DeploySidebarStep moves it), as in the console's side bar.
@@ -220,6 +225,44 @@ function New-DeploySidebar {
     $panel.Controls.Add($bar); $bar.BringToFront()
     $Form.Controls.Add($panel)
     $labels
+}
+
+function Show-SidebarStepMarker {
+    # The round marker left of a side bar step: an outlined number to do, a filled accent number for the current
+    # step, a filled tick once done. Drawn, not typed: WinPE's fonts have no tick character.
+    param([Parameter(Mandatory)]$Label, [Parameter(Mandatory)]$Graphics)
+    $info = $Label.Tag
+    if (-not ($info -is [hashtable])) { return }
+    $g = $Graphics
+    $g.SmoothingMode = 'AntiAlias'
+    $d = [Math]::Min(24, $Label.Height - 8)
+    $x = 10; $y = [int](($Label.Height - $d) / 2)
+    $state = "$($info.State)"
+    if ($state -eq 'Todo') {
+        $pen = New-Object Drawing.Pen((Get-ThemeColor 'SidebarTodo'), [single]1.5)
+        try { $g.DrawEllipse($pen, $x, $y, $d, $d) } finally { $pen.Dispose() }
+    } else {
+        $fill = New-Object Drawing.SolidBrush (Get-ThemeColor $(if ($state -eq 'Current') { 'SidebarAccent' } else { 'SidebarSelected' }))
+        try { $g.FillEllipse($fill, $x, $y, $d, $d) } finally { $fill.Dispose() }
+    }
+    if ($state -eq 'Done') {
+        $pen = New-Object Drawing.Pen((Get-ThemeColor 'SidebarAccent'), [single]2)
+        try {
+            $pen.StartCap = 'Round'; $pen.EndCap = 'Round'; $pen.LineJoin = 'Round'
+            $pts = [Drawing.PointF[]]@(
+                (New-Object Drawing.PointF(($x + $d * 0.28), ($y + $d * 0.52))),
+                (New-Object Drawing.PointF(($x + $d * 0.44), ($y + $d * 0.68))),
+                (New-Object Drawing.PointF(($x + $d * 0.73), ($y + $d * 0.36))))
+            $g.DrawLines($pen, $pts)
+        } finally { $pen.Dispose() }
+        return
+    }
+    $font = New-Object Drawing.Font('Segoe UI Semibold', [single]($d * 0.42), [Drawing.FontStyle]::Regular, [Drawing.GraphicsUnit]::Pixel)
+    try {
+        $fore = Get-ThemeColor $(if ($state -eq 'Current') { 'Sidebar' } else { 'SidebarTodo' })
+        $flags = [Windows.Forms.TextFormatFlags]'HorizontalCenter, VerticalCenter, SingleLine, NoPadding'
+        [Windows.Forms.TextRenderer]::DrawText($g, "$($info.Number)", $font, (New-Object Drawing.Rectangle($x, $y, $d, $d)), $fore, $flags)
+    } finally { $font.Dispose() }
 }
 
 function Set-FullScreen {
@@ -324,12 +367,14 @@ function Set-DeploySidebarStep {
         if ($filtered) {
             $Labels[$i].Visible = $i -in $VisibleIndexes
             if ($i -notin $VisibleIndexes) { continue }
-            $Labels[$i].Top = $top + 36 * $number
+            $Labels[$i].Top = $top + 40 * $number
             $number++
-            $Labels[$i].Text = '{0}   {1}' -f $number, $script:DeploySteps[$i]
-        }
+        } else { $number = $i + 1 }
+        $state = if ($i -eq $Current) { 'Current' } elseif ($i -lt $Current) { 'Done' } else { 'Todo' }
+        $Labels[$i].Tag = @{ Number = $number; State = $state }
+        $Labels[$i].Invalidate()
         $Labels[$i].Font = New-Object Drawing.Font('Segoe UI', 10, $(if ($i -eq $Current) { [Drawing.FontStyle]::Bold } else { [Drawing.FontStyle]::Regular }))
-        $Labels[$i].ForeColor = Get-ThemeColor $(if ($i -eq $Current) { 'SidebarText' } elseif ($i -lt $Current) { 'SidebarAccent' } else { 'SidebarTodo' })
+        $Labels[$i].ForeColor = Get-ThemeColor $(if ($i -eq $Current) { 'SidebarText' } elseif ($i -lt $Current) { 'SidebarDone' } else { 'SidebarTodo' })
         $Labels[$i].BackColor = Get-ThemeColor $(if ($i -eq $Current) { 'SidebarSelected' } else { 'Sidebar' })
         Set-FittingFont -Label $Labels[$i]
     }
@@ -346,18 +391,25 @@ function Format-DiskChoice {
     '{0}: {1} ({2:N0} GB, {3})' -f $Disk.Number, "$($Disk.FriendlyName)".Trim(), ($Disk.Size / 1GB), $Disk.BusType
 }
 
-# Buses Windows is never installed on: the USB stick WinPE booted from, card readers, mounted VHDs.
-$script:RemovableBus = 'USB', 'SD', 'MMC', 'File Backed Virtual'
+# Only local storage buses. Never assume that an unknown device or a SAN volume is local.
+$script:TargetBus = 'NVMe', 'SATA', 'ATA', 'RAID', 'SAS', 'SCSI', 'Virtual', 'SCM'
 
 function Select-TargetDisks {
     # Disks Windows can go on, from Get-Disk output: internal, not empty, and not the disk holding the content (Exclude).
     param([object[]]$Disks = @(), [int[]]$Exclude = @())
-    @($Disks | Where-Object { $_ -and "$($_.BusType)" -notin $script:RemovableBus -and $_.Size -gt 0 -and $_.Number -notin $Exclude } | Sort-Object Number)
+    @($Disks | Where-Object { $_ -and "$($_.BusType)" -in $script:TargetBus -and $_.Size -gt 0 -and $_.Number -notin $Exclude } | Sort-Object Number)
 }
 
 function Get-TargetDisks {
     param([int[]]$Exclude = @())
     Select-TargetDisks -Disks @(Get-Disk) -Exclude $Exclude
+}
+
+function Get-ExternalDiskNumbers {
+    # Disk numbers Windows reports as external or removable media (Win32_DiskDrive MediaType): a Thunderbolt or USB4
+    # drive has bus type NVMe like the SSD inside the PC. Nothing when WMI can't say (Resolve-TargetDisk -External).
+    param([scriptblock]$Drives = { Get-CimInstance -ClassName Win32_DiskDrive -ErrorAction Stop })
+    @(try { & $Drives | Where-Object { "$($_.MediaType)" -match 'External|Removable' } | ForEach-Object { [int]$_.Index } } catch { })
 }
 
 function Get-DiskModelKey {
@@ -366,44 +418,45 @@ function Get-DiskModelKey {
     "$($Disk.FriendlyName)|$($Disk.Model)".Trim('|', ' ')
 }
 
+function Get-DiskIdentifier([string]$Value) {
+    $id = $Value.Trim()
+    if ($id -match '^(?:[0\s{}:-]+|[f\s{}:-]{8,}|unknown|none|n/a|not specified|default string|to be filled by o\.e\.m\.)$') { return '' }
+    $id
+}
+
 function Test-DiskHasId {
-    # Whether the disk reports a UniqueId or a serial number (some RAID/VMD volumes report neither).
     param([Parameter(Mandatory)]$Disk)
-    [bool]("$($Disk.UniqueId)".Trim() -or "$($Disk.SerialNumber)".Trim())
+    [bool]((Get-DiskIdentifier $Disk.UniqueId) -or (Get-DiskIdentifier $Disk.SerialNumber))
 }
 
 function Get-DiskLookalikes {
-    <#
-    .SYNOPSIS
-        The other internal disks that can't be told from -Disk when it reports no ID and no serial number: same
-        model name, bus and size. Empty when -Disk has an ID or a serial number. Two such
-        disks can swap numbers between a restart and the next, so the tool never guesses: the operator picks.
-    #>
+    # A shared identifier is not evidence of uniqueness. Compare all available identifiers.
     param([Parameter(Mandatory)]$Disk, [object[]]$Disks = @())
-    if (Test-DiskHasId $Disk) { return @() }
     $model = Get-DiskModelKey $Disk
-    @($Disks | Where-Object {
-        $_ -and $_.Number -ne $Disk.Number -and "$($_.BusType)" -notin $script:RemovableBus -and
-        (Get-DiskModelKey $_) -eq $model -and "$($_.BusType)" -eq "$($Disk.BusType)" -and $_.Size -eq $Disk.Size
-    } | Sort-Object Number)
+    $id = Get-DiskIdentifier $Disk.UniqueId
+    $serial = Get-DiskIdentifier $Disk.SerialNumber
+    @(foreach ($other in Select-TargetDisks -Disks $Disks) {
+        if ($other.Number -eq $Disk.Number) { continue }
+        if ($id -or $serial) {
+            if ($id -and $id -ne (Get-DiskIdentifier $other.UniqueId)) { continue }
+            if ($serial -and $serial -ne (Get-DiskIdentifier $other.SerialNumber)) { continue }
+        } elseif ((Get-DiskModelKey $other) -ne $model -or $other.BusType -ne $Disk.BusType -or $other.Size -ne $Disk.Size) {
+            continue
+        }
+        $other
+    })
 }
 
-function Test-SameDisk {
-    <#
-    .SYNOPSIS
-        $null when -Current is still the disk -Expected describes (the one the operator confirmed), else a short reason.
-        By UniqueId and serial number; a disk that reports neither is checked by its model name. The bus and size must
-        match in every case. Used before diskpart for a deploy and before Erase this PC.
-    #>
+function Get-DiskChangeReason {
+    # Return a reason for refusing a disk, or null when every available detail still matches.
     param($Expected, $Current)
     if (-not $Expected -or -not $Current) { return 'missing' }
-    $id = "$($Expected.UniqueId)".Trim()
-    $serial = "$($Expected.SerialNumber)".Trim()
-    if (-not $id -and -not $serial) {
-        $model = Get-DiskModelKey $Expected
-        if (-not $model -or $model -ne (Get-DiskModelKey $Current)) { return 'identity' }
+    $model = Get-DiskModelKey $Expected
+    if (-not $model -and -not (Test-DiskHasId $Expected)) { return 'identity' }
+    if ($model -ne (Get-DiskModelKey $Current)) { return 'identity' }
+    foreach ($field in 'UniqueId', 'SerialNumber') {
+        if ((Get-DiskIdentifier $Expected.$field) -ne (Get-DiskIdentifier $Current.$field)) { return 'identity' }
     }
-    if (($id -and $id -ne "$($Current.UniqueId)".Trim()) -or ($serial -and $serial -ne "$($Current.SerialNumber)".Trim())) { return 'identity' }
     if ("$($Current.BusType)" -ne "$($Expected.BusType)" -or $Current.Size -ne $Expected.Size) { return 'identity' }
     $null
 }
@@ -413,7 +466,7 @@ function Format-SameLookingDisks {
     param([Parameter(Mandatory)][object[]]$Disks)
     $numbers = @($Disks | Sort-Object Number | ForEach-Object Number)
     $first = $Disks[0]
-    'Disks {0} look the same ({1}, {2:N0} GB, {3}) and report no serial number: pick the disk to erase.' -f (($numbers -join ' and ')), (Get-DiskModelKey $first), ($first.Size / 1GB), $first.BusType
+    'Disks {0} look the same ({1}, {2:N0} GB, {3}) and lack a unique identifier: pick the disk to erase.' -f (($numbers -join ' and ')), (Get-DiskModelKey $first), ($first.Size / 1GB), $first.BusType
 }
 
 function Get-SameLookingDisksWaitStep {
@@ -429,24 +482,35 @@ function Resolve-TargetDisk {
     .SYNOPSIS
         The disk Windows goes on: the first internal disk (NVMe, then SATA, then the rest), never a USB stick (they
         often take disk 0 in WinPE). -Requested (a disk the operator picked in the wizard) is kept when it is an
-        internal disk. Disk is $null when there is no internal disk; Reason says why in plain words.
+        internal disk; when it is gone or no longer a target, no other disk takes its place (Disk is $null and Short
+        says why), so a disk nobody picked is never erased. -External: disk numbers Windows reports as external or
+        removable media (a Thunderbolt or USB4 NVMe drive says NVMe like the SSD inside): picked first only when
+        there is no other internal disk. Disk is $null when there is no internal disk; Reason says why in plain words.
     #>
-    param([object[]]$Disks = @(), [int]$Requested = -1, [int[]]$Exclude = @())
+    param([object[]]$Disks = @(), [int]$Requested = -1, [int[]]$Exclude = @(), [int[]]$External = @())
     $targets = @(Select-TargetDisks -Disks $Disks -Exclude $Exclude)
     $rank = @{ NVMe = 0; SATA = 1; ATA = 1; RAID = 2; SAS = 3; SCSI = 4 }
-    $first = $targets | Sort-Object @{ Expression = { $b = "$($_.BusType)"; if ($rank.ContainsKey($b)) { $rank[$b] } else { 9 } } }, Number |
+    $first = $targets | Sort-Object @{ Expression = { if ($_.Number -in $External) { 1 } else { 0 } } },
+        @{ Expression = { $b = "$($_.BusType)"; if ($rank.ContainsKey($b)) { $rank[$b] } else { 9 } } }, Number |
         Select-Object -First 1
-    if ($Requested -lt 0 -and $first) { return [pscustomobject]@{ Disk = $first; Choices = $targets; Reason = 'the first internal disk' } }
+    if ($Requested -lt 0 -and $first) {
+        $why = if ($first.Number -in $External) { 'external or removable media, explicit selection required' } else { 'the first internal disk' }
+        return [pscustomobject]@{ Disk = $first; Choices = $targets; Reason = $why; RequiresChoice = $first.Number -in $External }
+    }
     $hit = $targets | Where-Object Number -eq $Requested | Select-Object -First 1
     if ($hit) { return [pscustomobject]@{ Disk = $hit; Choices = $targets; Reason = "disk $Requested, as picked" } }
 
     $asked = $Disks | Where-Object { $_ -and $_.Number -eq $Requested } | Select-Object -First 1
     $why = if (-not $asked) { "there is no disk $Requested" }
            elseif ($asked.Number -in $Exclude) { "disk $Requested holds the deployment content ($(Format-DiskChoice $asked))" }
-           elseif ("$($asked.BusType)" -in $script:RemovableBus) { "disk $Requested is a $($asked.BusType) disk ($(Format-DiskChoice $asked))" }
+           elseif ("$($asked.BusType)" -notin $script:TargetBus) { "disk $Requested is a $($asked.BusType) disk ($(Format-DiskChoice $asked))" }
            else { "disk $Requested is empty or unreadable" }
 
-    if ($first) { return [pscustomobject]@{ Disk = $first; Choices = $targets; Reason = "disk $Requested was picked, but $why; using the internal disk $($first.Number) instead" } }
+    if ($Requested -ge 0) {
+        # Never another disk in its place: nobody confirmed erasing that one.
+        $msg = "Disk $Requested was picked, but $why. Nothing was erased: pick the disk again."
+        return [pscustomobject]@{ Disk = $null; Choices = $targets; Short = $msg; Reason = $msg }
+    }
 
     $seen = @($Disks | Where-Object { $_ } | Sort-Object Number | ForEach-Object { Format-DiskChoice $_ })
     [pscustomobject]@{
@@ -465,10 +529,13 @@ function Set-WizardDiskChoices {
     # The initial inventory can be empty until the answer file loads a storage driver.
     # Keep the labels, dropdown and maintenance list in sync with the actual disk objects.
     # -NoDefault: no disk is preselected, so the operator must pick one (disks that look the same, Get-DiskLookalikes).
-    param($Wiz, [object[]]$Disks, [int]$Requested = -1, [switch]$NoDefault)
+    param($Wiz, [object[]]$Disks, [int]$Requested = -1, [switch]$NoDefault, [int[]]$External = @())
     $Wiz.Disks = $Disks
     $Wiz.DiskBox.Items.Clear()
-    $names = @(foreach ($disk in $Disks) { Format-DiskChoice $disk })
+    $names = @(foreach ($disk in $Disks) {
+        $label = Format-DiskChoice $disk
+        if ($disk.Number -in $External) { "External or removable - $label" } else { $label }
+    })
     foreach ($name in $names) { [void]$Wiz.DiskBox.Items.Add($name) }
     if ($names.Count -and $NoDefault) {
         $Wiz.DiskBox.SelectedIndex = -1
@@ -478,14 +545,20 @@ function Set-WizardDiskChoices {
             if ($Disks[$i].Number -eq $Requested) { $Wiz.DiskBox.SelectedIndex = $i; break }
         }
     }
-    $Wiz.OneDisk = $names.Count -eq 1
+    $Wiz.OneDisk = $names.Count -eq 1 -and -not $NoDefault
     $Wiz.DiskText.Text = if ($Wiz.OneDisk) { $names[0] } else { '' }
     $Wiz.DiskLabel.Text = if ($Wiz.OneDisk) { 'Windows is installed on this disk, which is erased' }
+                          elseif ($NoDefault -and $External.Count) { 'Check external media carefully. Pick the disk to erase.' }
                           elseif ($NoDefault) { 'These disks look the same: pick the one to erase and install Windows on' }
                           else { 'Disk to erase and install Windows on' }
     $Wiz.DiskBox.Visible = -not $Wiz.OneDisk
     $Wiz.DiskText.Visible = $Wiz.OneDisk
-    $Wiz.EraseDisks.Text = $names -join [Environment]::NewLine
+    $Wiz.EraseTargets = @($Disks | Where-Object { $_.Number -notin $External -and -not $_.IsOffline -and -not $_.IsReadOnly })
+    $Wiz.EraseDisks.Text = @($Wiz.EraseTargets | ForEach-Object { Format-DiskChoice $_ }) -join [Environment]::NewLine
+    if ($Wiz.EraseConfirm) {
+        $Wiz.EraseConfirm.Checked = $false
+        $Wiz.EraseConfirm.Enabled = $Wiz.EraseTargets.Count -gt 0
+    }
 }
 
 function Get-AppChoices {
@@ -539,6 +612,7 @@ function Show-DeployWizard {
     .OUTPUTS
         Answer (with DiskNumber, OrganizationalUnit and Applications set to the choices), Plan, ComputerName.
         Or, from Troubleshooting > Maintenance: Erase = $true and Disks (every internal disk, to wipe instead of deploying).
+        With -TemplateOnly: TemplateName, as soon as a template is picked (the deploy takes everything else from it).
     #>
     param(
         [Parameter(Mandatory)]$Hardware,
@@ -550,14 +624,15 @@ function Show-DeployWizard {
         [scriptblock]$MissingSecrets = { @() },             # { param($Answer) } -> Key, Label of each password to type now
         [scriptblock]$SaveSecrets = { },                    # { param($Values, $Secrets) } keeps the typed passwords (Key -> text)
         [object[]]$Disks = (Get-TargetDisks),
-        [string]$Notice                                     # one line shown on the first page, such as why there was no countdown
+        [string]$Notice,                                    # one line shown on the first page, such as why there was no countdown
+        [switch]$TemplateOnly                               # only the template page, its Next button starts the deploy
     )
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     [Windows.Forms.Application]::EnableVisualStyles()
 
     # Event handlers run outside this function's scope, so everything they share lives here.
     $script:wiz = @{
-        Page = 0; Answer = $null; Plan = $null; Disks = $Disks; Result = $null
+        Page = 0; Answer = $null; Plan = $null; Disks = $Disks; Result = $null; TemplateOnly = [bool]$TemplateOnly
         ReadAnswer = $ReadAnswer; PreparePlan = $PreparePlan; ComputerName = $ComputerName
         MissingSecrets = $MissingSecrets; SaveSecrets = $SaveSecrets; Secrets = @(); SecretRows = @()
     }
@@ -621,13 +696,14 @@ function Show-DeployWizard {
     }
 
     # Page 0: the templates (the title says "Choose a template", so the list has no label of its own). The list sits
-    # in a 1-pixel panel in the theme's border colour: its own border was Windows blue.
+    # flush on the card with a 1-pixel divider on its right (no box inside the card; its own border was Windows blue).
     $w.ListEdge = New-Object Windows.Forms.Panel -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(300, 314))
-        Padding = (New-Object Windows.Forms.Padding(1)); BackColor = (Get-ThemeColor 'ControlBorder'); Tag = 'Edge' }
+        Padding = (New-Object Windows.Forms.Padding(0, 0, 1, 0)); BackColor = (Get-ThemeColor 'Line'); Tag = 'Edge' }
     $w.List = New-Object Windows.Forms.ListBox -Property @{ Dock = 'Fill'; BorderStyle = 'None'; IntegralHeight = $false }
     $w.List.Items.AddRange([object[]]$AnswerFiles)
     $w.ListEdge.Controls.Add($w.List)
-    $w.About = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(316, 0)); Size = (New-Object Drawing.Size(356, 314)) }
+    # What the picked template does: its name, then one name / value row per setting (Set-KeyValueRows).
+    $w.About = New-Object Windows.Forms.Panel -Property @{ Location = (New-Object Drawing.Point(316, 0)); Size = (New-Object Drawing.Size(356, 314)); BackColor = [Drawing.Color]::White }
     $pages[0].Controls.AddRange(@($w.ListEdge, $w.About))
 
     # Page 1: the passwords that are not on the media, one box each (filled in by Set-SecretRows). Skipped when
@@ -659,17 +735,17 @@ function Show-DeployWizard {
 
     # Page 4: summary and confirmation. The summary is one label pair per line (Set-SummaryRows), sized to fit: no
     # scroll bar.
-    $w.Summary = New-Object Windows.Forms.Panel -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 260)); BackColor = (Get-ThemeColor 'Subtle') }
+    $w.Summary = New-Object Windows.Forms.Panel -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 260)); BackColor = [Drawing.Color]::White }
     $w.Confirm = New-Object Windows.Forms.CheckBox -Property @{ Location = (New-Object Drawing.Point(0, 276)); Size = (New-Object Drawing.Size(672, 26)); ForeColor = (Get-ThemeColor 'Bad') }
     $pages[4].Controls.AddRange(@($w.Summary, $w.Confirm))
 
     # Page 5: Erase this PC, instead of deploying. Every internal disk (not the USB stick) is overwritten.
     $w.EraseIntro = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 66))
         Text = 'For a PC that leaves the company (given away, sold or recycled): every sector of these disks is overwritten with zeros, so nothing on them can be recovered. No Windows is installed. An erase report is saved in Logs\Erase on the USB stick or share. An SSD takes minutes, a hard disk can take hours.' }
-    $w.EraseDisks = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(0, 76)); Size = (New-Object Drawing.Size(672, 80)); Font = New-Object Drawing.Font('Segoe UI Semibold', 10) }
-    Set-WizardDiskChoices -Wiz $w -Disks $Disks
+    $w.EraseDisks = New-Object Windows.Forms.TextBox -Property @{ ReadOnly = $true; Multiline = $true; ScrollBars = "Vertical"; Location = (New-Object Drawing.Point(0, 76)); Size = (New-Object Drawing.Size(672, 80)); Font = New-Object Drawing.Font('Segoe UI Semibold', 10) }
     $w.EraseConfirm = New-Object Windows.Forms.CheckBox -Property @{ Location = (New-Object Drawing.Point(0, 170)); Size = (New-Object Drawing.Size(672, 26)); ForeColor = (Get-ThemeColor 'Bad')
         Text = 'Erase every disk listed above. Nothing on them can be recovered.' }
+    Set-WizardDiskChoices -Wiz $w -Disks $Disks -External @(Get-ExternalDiskNumbers)
     $pages[5].Controls.AddRange(@($w.EraseIntro, $w.EraseDisks, $w.EraseConfirm))
     $w.EraseConfirm.add_CheckedChanged({ if ($script:wiz.Page -eq 5) { $script:wiz.Next.Enabled = $script:wiz.EraseConfirm.Checked } })
 
@@ -680,7 +756,7 @@ function Show-DeployWizard {
     Set-ModernLook -Root $form -Primary $next
     $w.UpdateSteps = {
         $w = $script:wiz
-        $visible = @(if ($w.Page -ne 5) { Get-DeployWizardStepIndexes -NeedsPasswords:([bool]$w.SecretRows.Count) -CustomizeApps:$w.CustomizeApps.Checked })
+        $visible = @(if ($w.Page -ne 5) { Get-DeployWizardStepIndexes -NeedsPasswords:([bool]$w.SecretRows.Count) -CustomizeApps:$w.CustomizeApps.Checked -TemplateOnly:$w.TemplateOnly })
         Set-DeploySidebarStep -Labels $w.Sidebar -Current $w.Page -VisibleIndexes $visible
         # "Step 2 of 5" in the header: the same steps the side list shows (Install Windows and Finish included), so
         # the two never disagree.
@@ -694,7 +770,7 @@ function Show-DeployWizard {
         $w.Title.Text = @('Choose a template', 'Type the passwords', $(if ($w.OneDisk) { 'Name this computer' } else { 'Name this computer and pick the disk' }), 'Choose applications', 'Ready to deploy', 'Erase this PC')[$w.Page]
         & $w.UpdateSteps
         $w.Back.Enabled = $w.Page -gt 0
-        $w.Next.Text = if ($w.Page -eq 4) { 'Deploy' } elseif ($w.Page -eq 5) { 'Erase' } else { 'Next' }
+        $w.Next.Text = if ($w.Page -eq 4 -or ($w.Page -eq 0 -and $w.TemplateOnly)) { 'Deploy' } elseif ($w.Page -eq 5) { 'Erase' } else { 'Next' }
         $w.Next.Enabled = if ($w.Page -eq 4) { $w.Confirm.Checked } elseif ($w.Page -eq 5) { $w.EraseConfirm.Checked } else { $true }
         $w.Maintenance.Visible = $w.Page -eq 0
         $w.Error.Text = ''
@@ -723,7 +799,9 @@ function Show-DeployWizard {
         if ($w.Plan.PSObject.Properties['TargetDisks']) { $w.Disks = $w.Plan.TargetDisks }
         # Disks that can't be told apart: none preselected, the operator picks.
         $sameLooking = $w.Plan.PSObject.Properties['SameLookingDisks'] -and @($w.Plan.SameLookingDisks).Count
-        Set-WizardDiskChoices -Wiz $w -Disks $w.Disks -Requested $a.DiskNumber -NoDefault:$sameLooking
+        $external = @($w.Plan.ExternalDisks | Where-Object { $null -ne $_ })
+        $sameLooking = $sameLooking -or $a.DiskNumber -in $external
+        Set-WizardDiskChoices -Wiz $w -Disks $w.Disks -Requested $a.DiskNumber -NoDefault:$sameLooking -External $external
         if (-not $w.Disks) { throw 'This PC has no internal disk that Windows can be installed on.' }
         $w.Apps.Items.Clear()
         foreach ($c in Get-AppChoices -Selected $a.Applications -Available $w.Plan.AvailableApps) {
@@ -761,20 +839,19 @@ function Show-DeployWizard {
         try {
             $a = & $w.ReadAnswer $w.List.SelectedItem
             $w.Answer = $a
-            $w.About.ForeColor = Get-ThemeColor 'Text'
-            $w.About.Text = (@(
+            Set-KeyValueRows -Panel $w.About -Heading "$($w.List.SelectedItem)" -Lines @(
                 "Image: $($a.ImageFile) (index $($a.ImageIndex))",
                 "Naming: $($a.NamingMode)$(if ($a.Prefix) { ", prefix $($a.Prefix)" })",
-                $(if ($a.Membership -eq 'Domain') { "Joins domain $($a.Domain)" } else { "Workgroup $($a.Workgroup)" }),
+                $(if ($a.Membership -eq 'Domain') { "Joins: domain $($a.Domain)" } else { "Joins: workgroup $($a.Workgroup)" }),
                 "Applications: $(if ($a.Applications) { $a.Applications.Count } else { 'none' })",
                 "Tasks: $(if (@($a.Tasks).Count) { @($a.Tasks).Count } else { 'none' })",
                 "Regional: $($a.UILanguage), $($a.TimeZone)",
                 "When done: $(if ($a.Shutdown) { 'shut down' } elseif ($a.Reboot) { 'restart' } else { 'stay in WinPE' })"
-            ) -join "`n")
+            )
         }
         catch {
-            $w.About.ForeColor = Get-ThemeColor 'Bad'
-            $w.About.Text = $_.Exception.Message
+            # A template with a problem: its name, then the problem in red.
+            Set-KeyValueRows -Panel $w.About -Heading "$($w.List.SelectedItem)" -Lines @($_.Exception.Message) -Bad
         }
     })
 
@@ -799,6 +876,11 @@ function Show-DeployWizard {
             switch ($w.Page) {
                 0 {
                     if (-not $w.Answer) { throw 'Pick a template that has no problems.' }
+                    if ($w.TemplateOnly) {
+                        $w.Result = [pscustomobject]@{ TemplateName = "$($w.List.SelectedItem)" }
+                        $w.Form.DialogResult = 'OK'
+                        return
+                    }
                     # Passwords that are not on the media: asked for on the next page, all at once.
                     $w.Secrets = @(& $w.MissingSecrets $w.Answer)
                     Set-SecretRows -Wiz $w -Secrets $w.Secrets
@@ -833,7 +915,7 @@ function Show-DeployWizard {
                 }
                 5 {
                     if (-not $w.EraseConfirm.Checked) { return }
-                    $w.Result = [pscustomobject]@{ Erase = $true; Disks = @($w.Disks) }
+                    $w.Result = [pscustomobject]@{ Erase = $true; Disks = @($w.EraseTargets) }
                     $w.Form.DialogResult = 'OK'
                     return
                 }
@@ -933,7 +1015,8 @@ function Update-DeployWizardLayout {
 
     # Page 0: the list and what the template does side by side.
     $w.ListEdge.SetBounds(0, 0, [int]($width * 0.45), $pageHeight)
-    $w.About.SetBounds($w.ListEdge.Right + 16, 0, $width - $w.ListEdge.Right - 16, $pageHeight)
+    $w.About.SetBounds($w.ListEdge.Right + 24, 0, $width - $w.ListEdge.Right - 24, $pageHeight)
+    if ($w.About -is [Windows.Forms.Panel]) { Update-KeyValueRows -Panel $w.About }
 
     # Page 1 (Passwords): the note, then a label and a box per password.
     if ($w.SecretIntro) {
@@ -980,53 +1063,102 @@ function Update-DeployWizardLayout {
     if ($w.EraseIntro) {
         foreach ($c in $w.EraseIntro, $w.EraseDisks, $w.EraseConfirm) { $c.Width = $width }
         Set-FittedHeight -Control $w.EraseIntro -MaxLines 5
-        Set-FittedHeight -Control $w.EraseDisks -MinLines 1 -MaxLines 6
         Set-FittedHeight -Control $w.EraseConfirm -MaxLines 2
+        $w.EraseDisks.Height = [Math]::Max(40, $pageHeight - $w.EraseIntro.Height - $w.EraseConfirm.Height - 30)
         [void](Set-StackLayout -Controls @($w.EraseIntro, $w.EraseDisks, $w.EraseConfirm) -Top 0 -Gap 12)
     }
 }
 
-function Set-SummaryRows {
+function Set-KeyValueRows {
     <#
     .SYNOPSIS
-        Fills the Confirm page's summary (Wiz.Summary, a panel) from Get-DeploySummary's lines: the part before the
-        first colon in bold, the rest beside it, the ERASE line in red. Replaces the previous rows.
+        Fills a panel with one row per "Name: value" line: the name small and grey in a column, the value beside it,
+        a thin line between rows, an optional heading on top. ERASE rows (and every row with -Bad) are red. Replaces
+        the previous rows and returns them (Key, Value). The rows live in the panel's Tag for Update-KeyValueRows.
     #>
-    param([Parameter(Mandatory)][hashtable]$Wiz, [string[]]$Lines = @())
-    $w = $Wiz
-    $w.Summary.Controls.Clear()
-    $w.SummaryRows = @(foreach ($line in $Lines) {
+    param([Parameter(Mandatory)][Windows.Forms.Panel]$Panel, [string[]]$Lines = @(), [string]$Heading, [switch]$Bad)
+    foreach ($c in @($Panel.Controls)) { $c.Dispose() }
+    $Panel.Controls.Clear()
+    $font = $Panel.Font
+    $hooked = $Panel.Tag -is [hashtable] -and $Panel.Tag.Hooked
+    $head = $null
+    if ($Heading) {
+        $head = New-Object Windows.Forms.Label -Property @{ Text = $Heading; AutoEllipsis = $true; Font = New-Object Drawing.Font('Segoe UI Semibold', ($font.Size * 1.25)) }
+        $Panel.Controls.Add($head)
+    }
+    $rows = @(foreach ($line in @($Lines | Where-Object { $_ })) {
         $i = $line.IndexOf(':')
         $k = if ($i -gt 0) { $line.Substring(0, $i).Trim() } else { '' }
         $v = if ($i -gt 0) { $line.Substring($i + 1).Trim() } else { $line.Trim() }
-        $erase = $k -like 'ERASE*'
-        $key = New-Object Windows.Forms.Label -Property @{ Text = $k; Font = New-Object Drawing.Font('Segoe UI Semibold', 10); AutoEllipsis = $true }
-        $value = New-Object Windows.Forms.Label -Property @{ Text = $v; AutoEllipsis = $true }
-        if ($erase) { foreach ($c in $key, $value) { $c.ForeColor = Get-ThemeColor 'Bad' }; $value.Font = New-Object Drawing.Font('Segoe UI Semibold', 10) }
-        $w.Summary.Controls.AddRange(@($key, $value))
+        $red = $Bad -or $k -like 'ERASE*'
+        $key = New-Object Windows.Forms.Label -Property @{ Text = $k; AutoEllipsis = $true; ForeColor = (Get-ThemeColor 'Muted') }
+        $value = New-Object Windows.Forms.Label -Property @{ Text = $v; AutoEllipsis = $true; ForeColor = (Get-ThemeColor 'Text') }
+        if ($red) { foreach ($c in $key, $value) { $c.ForeColor = Get-ThemeColor 'Bad' }; $value.Font = New-Object Drawing.Font('Segoe UI Semibold', $font.Size) }
+        $Panel.Controls.AddRange(@($key, $value))
         [pscustomobject]@{ Key = $key; Value = $value }
     })
-    Update-SummaryLayout -Wiz $w
+    $Panel.Tag = @{ Heading = $head; Rows = $rows; Lines = @(); Hooked = $true }
+    if (-not $hooked) {
+        # The lines between rows, drawn on the panel (a 1-pixel panel per row would be one more control to place).
+        $Panel.add_Paint({
+            param($s, $e)
+            $t = $s.Tag
+            if (-not ($t -is [hashtable]) -or -not $t.Lines) { return }
+            $pen = New-Object Drawing.Pen (Get-ThemeColor 'Line')
+            try { foreach ($y in $t.Lines) { $e.Graphics.DrawLine($pen, 0, $y, $s.ClientSize.Width, $y) } } finally { $pen.Dispose() }
+        })
+    }
+    Update-KeyValueRows -Panel $Panel
+    $rows
+}
+
+function Update-KeyValueRows {
+    # Lays out Set-KeyValueRows' rows: names in one column as wide as the widest (a third of the panel at most), each
+    # value beside its name, two lines at most then "..." (the full plan is in Deploy.log). Never scrolls.
+    param([Parameter(Mandatory)][Windows.Forms.Panel]$Panel)
+    $t = $Panel.Tag
+    if (-not ($t -is [hashtable])) { return }
+    $width = $Panel.ClientSize.Width
+    $y = 0
+    if ($t.Heading) {
+        $t.Heading.SetBounds(0, 0, $width, 10); Set-FittedHeight -Control $t.Heading -MaxLines 1
+        $y = $t.Heading.Bottom + 6
+    }
+    $rows = @($t.Rows | Where-Object { $_ })
+    $keyW = 0
+    foreach ($r in $rows) { $keyW = [Math]::Max($keyW, [Windows.Forms.TextRenderer]::MeasureText($r.Key.Text, $r.Key.Font).Width + 6) }
+    $keyW = [Math]::Min($keyW, [int]($width * 0.35))
+    # Room above and below each row: 7 px when everything fits, less (down to 1) on a small screen or a big font.
+    $need = $y
+    foreach ($r in $rows) {
+        $r.Value.Width = [Math]::Max(40, $width - $keyW - 16); Set-FittedHeight -Control $r.Value -MaxLines 2
+        $need += $r.Value.Height
+    }
+    $padY = if ($rows.Count) { [Math]::Max(1, [Math]::Min(7, [int][Math]::Floor(($Panel.ClientSize.Height - $need) / (2 * $rows.Count)))) } else { 7 }
+    $lines = New-Object Collections.Generic.List[int]
+    foreach ($r in $rows) {
+        # A line above every row but the first one (the first one too under a heading).
+        if (-not [object]::ReferenceEquals($r, $rows[0]) -or $t.Heading) { $lines.Add($y) }
+        $top = $y + $padY
+        $r.Key.SetBounds(0, $top, $keyW, 10); Set-FittedHeight -Control $r.Key -MaxLines 1
+        $r.Value.SetBounds($keyW + 16, $top, [Math]::Max(40, $width - $keyW - 16), 10)
+        Set-FittedHeight -Control $r.Value -MaxLines 2
+        $y = [Math]::Max($r.Key.Bottom, $r.Value.Bottom) + $padY
+    }
+    $t.Lines = $lines.ToArray()
+    $Panel.Invalidate()
+}
+
+function Set-SummaryRows {
+    # Fills the Confirm page's summary (Wiz.Summary) from Get-DeploySummary's lines, the ERASE line in red.
+    param([Parameter(Mandatory)][hashtable]$Wiz, [string[]]$Lines = @())
+    $Wiz.SummaryRows = @(Set-KeyValueRows -Panel $Wiz.Summary -Lines $Lines)
 }
 
 function Update-SummaryLayout {
-    # Lays out the summary rows: keys in one column as wide as the widest, each value wrapped beside its key (two
-    # lines at most, then "..."; the full plan is in Deploy.log). Rows that do not fit are cut, never scrolled.
+    # Lays out the Confirm page's summary rows again (the page was resized).
     param([Parameter(Mandatory)][hashtable]$Wiz)
-    $w = $Wiz
-    $rows = @($w.SummaryRows | Where-Object { $_ })
-    if (-not $rows) { return }
-    $pad = 10
-    $keyW = 0
-    foreach ($r in $rows) { $keyW = [Math]::Max($keyW, [Windows.Forms.TextRenderer]::MeasureText($r.Key.Text, $r.Key.Font).Width + 6) }
-    $keyW = [Math]::Min($keyW, [int]($w.Summary.Width * 0.35))
-    $y = $pad
-    foreach ($r in $rows) {
-        $r.Key.SetBounds($pad, $y, $keyW, 10); Set-FittedHeight -Control $r.Key -MaxLines 1
-        $r.Value.SetBounds($pad + $keyW + 8, $y, [Math]::Max(40, $w.Summary.Width - $keyW - 8 - 2 * $pad), 10)
-        Set-FittedHeight -Control $r.Value -MaxLines 2
-        $y += [Math]::Max($r.Key.Height, $r.Value.Height) + 2
-    }
+    if ($Wiz.Summary -is [Windows.Forms.Panel]) { Update-KeyValueRows -Panel $Wiz.Summary }
 }
 
 function Show-PasswordPrompt {
@@ -1115,5 +1247,5 @@ function Copy-DeployLogs {
     [pscustomobject]@{ Path = $folder; Count = $count }
 }
 
-Export-ModuleMember -Function Get-DeploySteps, Get-DeployWizardStepIndexes, New-DeploySidebar, Set-SummaryRows, Update-SummaryLayout, Set-FullScreen, Set-FittingFont, Get-TextHeight, Set-FittedHeight, Set-FittedButton, Set-StackLayout, Set-ButtonRow, Update-DeployWizardLayout, Get-WizardErrorText, Set-DeploySidebarStep, Format-DiskChoice, Select-TargetDisks, Get-TargetDisks, Get-DiskModelKey, Test-DiskHasId, Get-DiskLookalikes, Test-SameDisk, Format-SameLookingDisks, Get-SameLookingDisksWaitStep, Resolve-TargetDisk, Get-AppChoices, Get-DeploySummary,
+Export-ModuleMember -Function Get-DeploySteps, Show-SidebarStepMarker, Set-KeyValueRows, Update-KeyValueRows, Get-DeployWizardStepIndexes, New-DeploySidebar, Set-SummaryRows, Update-SummaryLayout, Set-FullScreen, Set-FittingFont, Get-TextHeight, Set-FittedHeight, Set-FittedButton, Set-StackLayout, Set-ButtonRow, Update-DeployWizardLayout, Get-WizardErrorText, Set-DeploySidebarStep, Format-DiskChoice, Select-TargetDisks, Get-TargetDisks, Get-ExternalDiskNumbers, Get-DiskModelKey, Test-DiskHasId, Get-DiskLookalikes, Get-DiskChangeReason, Format-SameLookingDisks, Get-SameLookingDisksWaitStep, Resolve-TargetDisk, Get-AppChoices, Get-DeploySummary,
     Show-DeployWizard, Show-PasswordPrompt, Get-ThemeColor, Get-LogoImage, New-WinPEWallpaper, Set-ThemeButton, Set-ModernLook, Set-SecretRows, Get-LogCopyTarget, Copy-DeployLogs

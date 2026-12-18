@@ -10,15 +10,15 @@ function Get-DeployHardwareCheck {
         room or the PC has less than 4 GB of memory. A size that is 0 or unknown is not checked. No TPM or other
         Windows 11 check: Windows goes on any PC.
     #>
-    param([int64]$DiskBytes, [int64]$ImageBytes, [int64]$RamBytes)
+    param([int64]$DiskBytes, [int64]$ImageBytes, [int64]$RamBytes, [int64]$StagingBytes = 0)
     $gb = { param([int64]$b) '{0:N0} GB' -f [Math]::Ceiling($b / 1GB) }
     $partitions = [int64]1.5GB   # EFI 260 MB, MSR 16 MB, Recovery 1 GB, rounded up
     $stop = $null; $warnings = @(); $needed = 0
     if ($DiskBytes -gt 0 -and $ImageBytes -gt 0) {
-        $needed = $ImageBytes + $partitions + [int64]4GB
+        $needed = $ImageBytes + $partitions + [int64]4GB + $StagingBytes
         if ($DiskBytes -lt $needed) {
             $stop = "The disk is $(& $gb $DiskBytes) but this image needs at least $(& $gb $needed). Nothing was erased: use a bigger disk or a smaller image."
-        } elseif ($DiskBytes -lt $ImageBytes + $partitions + [int64]20GB) {
+        } elseif ($DiskBytes -lt $ImageBytes + $StagingBytes + $partitions + [int64]20GB) {
             $warnings += "The disk ($(& $gb $DiskBytes)) leaves less than 20 GB free after the image ($(& $gb $ImageBytes)): updates and apps may fill it."
         }
     }
@@ -51,15 +51,13 @@ function Get-ImageAppliedSize {
 function Test-ImageFile {
     <#
     .SYNOPSIS
-        Checks a .wim or .esd before a disk is erased for it, in a few seconds whatever its size:
-        the WIM header (MSWIM, one part, enough editions for -Index), every resource it names (lookup table, XML,
-        boot metadata, integrity table) inside the file, so a copy cut short is caught, and, when the image has an
-        integrity table (captures and exports here use /CheckIntegrity), the SHA-1 of its first, middle and last chunk
-        (-Samples). A full check would read the whole image, which takes minutes from a stick or share.
+        Validate the header and resource bounds and a sample of chunk checksums (the deploy: quick at any size).
+        -Full checks every chunk, or reads the whole file if there is no integrity table: run on the console PC after a
+        capture or an update and by Check image (Test-ImageIntegrity), never by the deploy (Patrick, 2026-12-17).
     .OUTPUTS
         Ok, Problem (one short line), Checked (what was checked, for the log).
     #>
-    param([Parameter(Mandatory)][string]$Path, [int]$Index = 1, [int]$Samples = 3)
+    param([Parameter(Mandatory)][string]$Path, [int]$Index = 1, [int]$Samples = 3, [switch]$Full, [scriptblock]$OnProgress)
     $fail = { param($Why) [pscustomobject]@{ Ok = $false; Problem = $Why; Checked = '' } }
     if (-not [IO.File]::Exists($Path)) { return & $fail 'the image file is missing' }
     $stream = $null
@@ -91,26 +89,53 @@ function Test-ImageFile {
         if ($named['lookup table'].Size -le 0 -or $named['XML data'].Size -le 0) { return & $fail 'the image file has no lookup table or XML data (incomplete capture?)' }
         $checked = "header, $count edition(s), $(Format-ByteSize $length)"
         $table = $named['integrity table']
-        if ($table.Size -lt 12) { return [pscustomobject]@{ Ok = $true; Problem = ''; Checked = "$checked; no integrity table, chunk hashes not checked" } }
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        if ($table.Size -eq 0) {
+            # With no checksums, verify readability without claiming integrity.
+            if ($Full) {
+                $buffer = New-Object byte[] (4MB)
+                while ($stream.Position -lt $length) {
+                    if (-not $stream.Read($buffer, 0, $buffer.Length)) { return & $fail 'the image file is incomplete' }
+                    if ($OnProgress -and $clock.ElapsedMilliseconds -ge 2000) {
+                        $null = & $OnProgress ([int](100 * $stream.Position / $length))
+                        $clock.Restart()
+                    }
+                }
+            }
+            return [pscustomobject]@{ Ok = $true; MissingIntegrity = $true; Problem = ''; Checked = "$checked; no integrity table, chunk hashes not checked" }
+        }
+        if ($table.Size -lt 12 -or $table.Size -gt 64MB) { return & $fail 'the image integrity table has an invalid size' }
         [void]$stream.Seek($table.Offset, [IO.SeekOrigin]::Begin)
-        $tableBytes = $reader.ReadBytes([int][Math]::Min($table.Size, 64MB))
+        $tableBytes = $reader.ReadBytes([int]$table.Size)
         $entries = [BitConverter]::ToUInt32($tableBytes, 4)
         $chunk = [BitConverter]::ToUInt32($tableBytes, 8)
         # The integrity table covers the file from the end of the header to the end of the lookup table.
         $covered = $named['lookup table'].Offset + $named['lookup table'].Size - 208
-        if ($chunk -le 0 -or $entries -le 0 -or 12 + 20 * [int64]$entries -gt $tableBytes.Length -or [Math]::Ceiling($covered / $chunk) -ne $entries) {
+        if ($chunk -le 0 -or $chunk -gt 64MB -or $entries -le 0 -or 12 + 20 * [int64]$entries -gt $tableBytes.Length -or [Math]::Ceiling($covered / $chunk) -ne $entries) {
             return & $fail 'the image integrity table does not match the file (damaged or incomplete image)'
         }
-        $picks = @(0, [int][Math]::Floor(($entries - 1) / 2), ($entries - 1)) | Select-Object -Unique | Select-Object -First ([Math]::Max(1, $Samples))
+        $countToRead = if ($Full) { [int]$entries } else { [Math]::Min([int]$entries, [Math]::Max(1, $Samples)) }
         $sha = [Security.Cryptography.SHA1]::Create()
         try {
-            foreach ($i in $picks) {
+            $data = New-Object byte[] $chunk
+            for ($n = 0; $n -lt $countToRead; $n++) {
+                $i = if ($countToRead -eq $entries) { $n } else {
+                    [int][Math]::Floor([double]$n * ($entries - 1) / [Math]::Max(1, $countToRead - 1))
+                }
                 $start = 208 + [int64]$i * $chunk
                 $size = [int][Math]::Min([int64]$chunk, $covered - [int64]$i * $chunk)
-                [void]$stream.Seek($start, [IO.SeekOrigin]::Begin)
-                $data = $reader.ReadBytes($size)
-                if ($data.Length -ne $size) { return & $fail 'the image file is incomplete (copy cut short?)' }
-                $actual = $sha.ComputeHash($data)
+                if ($stream.Position -ne $start) { [void]$stream.Seek($start, [IO.SeekOrigin]::Begin) }
+                $read = 0
+                while ($read -lt $size) {
+                    $part = $stream.Read($data, $read, $size - $read)
+                    if ($part -eq 0) { return & $fail 'the image file is incomplete (copy cut short?)' }
+                    $read += $part
+                }
+                $actual = $sha.ComputeHash($data, 0, $size)
+                if ($OnProgress -and $clock.ElapsedMilliseconds -ge 2000) {
+                    $null = & $OnProgress ([int](100 * ($n + 1) / $countToRead))
+                    $clock.Restart()
+                }
                 $expected = New-Object byte[] 20
                 [Array]::Copy($tableBytes, 12 + 20 * $i, $expected, 0, 20)
                 if ([BitConverter]::ToString($actual) -ne [BitConverter]::ToString($expected)) {
@@ -118,7 +143,7 @@ function Test-ImageFile {
                 }
             }
         } finally { $sha.Dispose() }
-        [pscustomobject]@{ Ok = $true; Problem = ''; Checked = "$checked; checksums of $($picks.Count) of $entries chunks match" }
+        [pscustomobject]@{ Ok = $true; Problem = ''; Checked = "$checked; checksums of $countToRead of $entries chunks match" }
     } catch {
         & $fail "the image file can't be read: $($_.Exception.Message)"
     } finally { if ($stream) { $stream.Dispose() } }
@@ -145,6 +170,30 @@ set id="de94bba4-06d1-4d40-a16a-bfd50179d6ac"
 gpt attributes=0x8000000000000001
 exit
 "@
+}
+
+function New-RecoveryLetterScript {
+    # diskpart lines that give the Recovery partition (partition 4 of New-DiskpartScript) a drive letter, or take it
+    # away again with -Remove, so winre.wim can be copied there.
+    param([Parameter(Mandatory)][int]$DiskNumber, [Parameter(Mandatory)][string]$Letter, [switch]$Remove)
+    $l = $Letter.TrimEnd(':', '\')
+    @"
+select disk $DiskNumber
+select partition 4
+$(if ($Remove) { "remove letter=$l" } else { "assign letter=$l" })
+exit
+"@
+}
+
+function Get-FreeDriveLetter {
+    # A drive letter that no volume uses, never one the deploy keeps for itself (S: system, W: Windows, X: WinPE,
+    # R: status share, Z: content share), or $null when none is free.
+    param([string[]]$Drives = [IO.Directory]::GetLogicalDrives())
+    $used = @($Drives | ForEach-Object { "$_".Substring(0, 1).ToUpperInvariant() })
+    foreach ($c in [char[]]'TUVQPONMLKJIHGFED') {
+        if ("$c" -notin $used) { return "$c" }
+    }
+    $null
 }
 
 function Get-DiskConversionCommand {
@@ -193,7 +242,7 @@ function Get-OfflineImageState {
 function Get-EraseScript {
     # diskpart: clean all writes zeros over every sector of the disk (partitions, data, old BitLocker volumes).
     param([Parameter(Mandatory)][int]$DiskNumber)
-    "select disk $DiskNumber`r`nonline disk noerr`r`nattributes disk clear readonly noerr`r`nclean all`r`n"
+    "select disk $DiskNumber`r`nclean all`r`n"
 }
 
 function Invoke-DiskErase {
@@ -201,16 +250,21 @@ function Invoke-DiskErase {
     .SYNOPSIS
         WinPE's Erase this PC (before a PC is given away or recycled): every internal disk in
         -Disks, one after the other, with diskpart clean all. -OnProgress { param($Index, $Disk, $Elapsed) } every
-        few seconds; -Runner { param($ScriptPath) } runs diskpart and returns its exit code (tests pass a stand-in).
+        few seconds. -BeforeErase { param($Disk) } must throw if the target is no longer safe.
+        -Runner { param($ScriptPath) } runs diskpart and returns its exit code (tests pass a stand-in).
         Returns one row per disk: Number, Model, Serial, SizeGB, Bus, Started, Finished, Result ('Erased' or the error).
     #>
     param(
         [Parameter(Mandatory)][object[]]$Disks,
         [scriptblock]$OnProgress,
+        [Parameter(Mandatory)][scriptblock]$BeforeErase,
         [scriptblock]$Runner = {
             param($ScriptPath)
             $out = [IO.Path]::Combine($env:TEMP, 'erase-diskpart.txt')
             $proc = Start-Process -FilePath 'diskpart.exe' -ArgumentList @('/s', "`"$ScriptPath`"") -RedirectStandardOutput $out -PassThru -WindowStyle Hidden
+            # Windows PowerShell 5.1 only keeps ExitCode when the handle was read before the process ends: without it
+            # a disk that was erased fine was reported as 'diskpart exited with code ' (NOT COMPLETE).
+            $null = $proc.Handle
             while (-not $proc.WaitForExit(5000)) { Send-EraseProgress }
             if ([IO.File]::Exists($out)) { foreach ($l in [IO.File]::ReadAllLines($out)) { if ($l.Trim()) { Write-DeployLog "  $($l.Trim())" } } }
             $proc.ExitCode
@@ -218,18 +272,29 @@ function Invoke-DiskErase {
     )
     $rows = @()
     $i = 0
+    $stopReason = ''
     foreach ($d in $Disks) {
         $started = Get-Date
         $script:EraseState = @{ OnProgress = $OnProgress; Index = $i; Disk = $d; Started = $started }
         Send-EraseProgress
         $dpFile = [IO.Path]::Combine($env:TEMP, "erase-disk$($d.Number).txt")
         [IO.File]::WriteAllText($dpFile, (Get-EraseScript -DiskNumber $d.Number))
-        Write-DeployLog ("Erasing disk {0}: {1}, serial {2}, {3:N0} GB ({4}) with diskpart clean all" -f $d.Number, "$($d.FriendlyName)".Trim(), "$($d.SerialNumber)".Trim(), ($d.Size / 1GB), $d.BusType)
-        $result = 'Erased'
-        try {
-            $code = & $Runner $dpFile
-            if ($code -ne 0) { $result = "diskpart exited with code $code" }
-        } catch { $result = $_.Exception.Message }
+        if (-not $stopReason) {
+            try { $null = & $BeforeErase $d }
+            catch {
+                $stopReason = $_.Exception.Message
+                if (-not $stopReason) { $stopReason = 'Target check failed.' }
+            }
+        }
+        if ($stopReason) {
+            $result = "Skipped: $stopReason"
+        } else {
+            try {
+                Write-DeployLog ("Erasing disk {0}: {1}, serial {2}, {3:N0} GB ({4}) with diskpart clean all" -f $d.Number, "$($d.FriendlyName)".Trim(), "$($d.SerialNumber)".Trim(), ($d.Size / 1GB), $d.BusType)
+                $code = & $Runner $dpFile
+                $result = if ($code -eq 0) { 'Erased' } else { "diskpart exited with code $code" }
+            } catch { $result = $_.Exception.Message }
+        }
         $finished = Get-Date
         Write-DeployLog "Disk $($d.Number): $result in $([int]($finished - $started).TotalMinutes) min" -Level $(if ($result -eq 'Erased') { 'INFO' } else { 'ERROR' })
         $rows += [pscustomobject]@{

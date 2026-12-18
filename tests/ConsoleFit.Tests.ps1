@@ -78,7 +78,7 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
     })
     $ui.Controls['GridDash'].ItemsSource = @([pscustomobject]@{
         ComputerLabel = 'GWHZLG3'; Tone = 'Accent'; Model = 'Latitude 5521'; Serial = 'GWHZLG3'; IpAddress = '10.10.64.51'; LastSeenText = '1 min ago'
-        AnswerFile = 'Windows 11 Finance'; State = 'Running'; Percent = 40; ProgressValue = [double]40; Step = 'Applying the image'; StatusText = 'Applying the image'; StatusTip = 'Running: Applying the image (40 %)'; Result = ''; ResultText = ''
+        AnswerFile = 'Windows 11 Finance'; State = 'Running'; ShowProgress = $true; Percent = 40; ProgressValue = [double]40; Step = 'Applying the image'; StatusText = 'Applying the image'; StatusTip = 'Running: Applying the image (40 %)'; Result = ''; ResultText = ''
         ResultState = ''; Started = [datetime]'2026-11-25 10:00'; Duration = '12 min'
     })
     $win.Show()
@@ -158,6 +158,24 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
         Assert-Equal ($last.IsVisible -and $right -le $tiles.ActualWidth + 1) $true 'the History tile fits at the minimum window width'
         $bar = Find-Visual $ui.Controls.GridDash ([Windows.Controls.ProgressBar])
         Assert-Equal $bar.Value 40 'the active deployment progress bar binds to its numeric value'
+
+        $controls = $ui.Controls
+        $controls.DashListRow.Height = [Windows.GridLength]::Auto
+        $controls.DashDetailsRow.Height = [Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)
+        $controls.PnlDashDetails.Visibility = 'Visible'
+        $controls.TxtDashVerdict.Text = 'GWHZLG3'
+        $controls.TxtDashInfo.Text = 'Agent job with a long diagnostic. ' * 90
+        $controls.LstDashChecks.ItemsSource = @([pscustomobject]@{ Item='Drivers'; Detail='Loaded'; Result='OK' })
+        $win.UpdateLayout()
+        $details = $controls.DashDetailsScroll
+        Assert-Equal ($details.ScrollableHeight -gt 0) $true 'long metadata scrolls with the checklist at minimum size'
+        $details.ScrollToEnd()
+        $win.UpdateLayout()
+        $bottom = $controls.LstDashChecks.TranslatePoint([Windows.Point]::new(0,$controls.LstDashChecks.ActualHeight), $details).Y
+        Assert-Equal ($bottom -gt 0 -and $bottom -le $details.ActualHeight + 1) $true 'the last check is reachable below a long diagnostic'
+        $controls.PnlDashDetails.Visibility = 'Collapsed'
+        $controls.DashListRow.Height = [Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)
+        $controls.DashDetailsRow.Height = [Windows.GridLength]::new(0)
 
         # Scale the content in WPF on the Windows runner to exercise the dashboard at
         # high display scaling without changing the desktop's DPI.

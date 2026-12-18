@@ -13,8 +13,9 @@
 # M, the whole job's percent, what DISM is on and the time left, in an ImagingTool.CardProgress on each row (Progress)
 # that changes in place, so the bar's motion never restarts.
 
+Import-Module (Join-Path $PSScriptRoot 'CompiledType.psm1')   # Add-CompiledType: compiled once, not at every start
 if (-not ('ImagingTool.CardProgress' -as [type])) {
-    Add-Type -TypeDefinition @'
+    Add-CompiledType -TypeDefinition @'
 using System.ComponentModel;
 namespace ImagingTool {
     public class CardProgress : INotifyPropertyChanged {
@@ -38,7 +39,7 @@ namespace ImagingTool {
 
 # How long each step of an image update takes, roughly, for the card's one percent for the whole job (adding the
 # updates is most of it). Steps not named count 1.
-$script:ImageUpdateStepWeights = @{ download = 4; copy = 8; update = 70; export = 15; save = 3 }
+$script:ImageUpdateStepWeights = @{ download = 4; copy = 8; update = 64; export = 15; verify = 6; save = 3 }
 
 function Start-RowJob {
     # Follows a Start-ConsoleJob job in rows of -Grid ('images' or 'computers'). -Keys: the image name (file name or base
@@ -338,8 +339,8 @@ function Add-RowMenu {
     $menu.Tag = @{ DataGrid = $DataGrid; Entries = (New-Object Collections.ArrayList) }
     foreach ($i in @($Items | Where-Object { $_ })) { Add-RowMenuItem -Menu $menu -Item $i }
     $menu.Add_Opened({
-        param($sender)
-        $t = $sender.Tag
+        param($eventSource)
+        $t = $eventSource.Tag
         $row = $t.DataGrid.SelectedItem
         foreach ($e in $t.Entries) {
             $m = $e.MenuItem
@@ -349,13 +350,13 @@ function Add-RowMenu {
         }
     })
     $DataGrid.Add_PreviewMouseRightButtonDown({
-        param($sender, $e)
+        param($eventSource, $e)
         try {
             $dep = $e.OriginalSource
             while ($dep -and -not ($dep -is [Windows.Controls.DataGridRow])) {
                 $dep = if ($dep -is [Windows.Media.Visual]) { [Windows.Media.VisualTreeHelper]::GetParent($dep) } else { $dep.Parent }
             }
-            if ($dep -and -not $sender.SelectedItems.Contains($dep.Item)) { $sender.SelectedItem = $dep.Item }
+            if ($dep -and -not $eventSource.SelectedItems.Contains($dep.Item)) { $eventSource.SelectedItem = $dep.Item }
         } catch { }
     })
     $DataGrid.ContextMenu = $menu
@@ -373,7 +374,7 @@ function Add-RowMenuItem {
     [void]$into.Add($m)
     [void]$Menu.Tag.Entries.Add(@{ MenuItem = $m; Header = $Item.Header; When = $Item.When; VisibleWhen = $Item.VisibleWhen; Text = $Item.Text; Data = $Item.Data })
     $m.Tag = @{ DataGrid = $Menu.Tag.DataGrid; Click = $Item.Click; Data = $Item.Data }
-    $m.Add_Click({ param($sender, $e) $e.Handled = $true; Invoke-Safely { & $sender.Tag.Click $sender.Tag.DataGrid $sender.Tag.Data } })
+    $m.Add_Click({ param($eventSource, $e) $e.Handled = $true; Invoke-Safely { & $eventSource.Tag.Click $eventSource.Tag.DataGrid $eventSource.Tag.Data } })
 }
 
 function Get-HiddenColumns {
@@ -407,14 +408,14 @@ function Add-ColumnChooser {
     $hidden = @(Get-HiddenColumns -Key $Key -Config (Get-ConsoleConfig) -Default $DefaultHidden)
     foreach ($c in @($DataGrid.Columns | Select-Object -Skip 1)) { if ("$($c.Header)" -in $hidden) { $c.Visibility = 'Collapsed' } }
     $DataGrid.Add_ContextMenuOpening({
-        param($sender, $e)
+        param($eventSource, $e)
         $dep = $e.OriginalSource
         while ($dep -and -not ($dep -is [Windows.Controls.Primitives.DataGridColumnHeader]) -and -not ($dep -is [Windows.Controls.DataGridRow])) {
             $dep = if ($dep -is [Windows.Media.Visual]) { [Windows.Media.VisualTreeHelper]::GetParent($dep) } else { $dep.Parent }
         }
         if (-not ($dep -is [Windows.Controls.Primitives.DataGridColumnHeader])) { return }
         $e.Handled = $true
-        $grid = $sender
+        $grid = $eventSource
         $menu = New-Object Windows.Controls.ContextMenu
         $head = New-Object Windows.Controls.MenuItem -Property @{ Header = 'Columns to show'; IsEnabled = $false }
         [void]$menu.Items.Add($head)
@@ -452,11 +453,11 @@ function Add-RowDeleteKey {
     $DataGrid.CanUserDeleteRows = $false
     $script:RowDeleteActions[$DataGrid.Name] = $Action
     $DataGrid.Add_PreviewKeyDown({
-        param($sender, $e)
+        param($eventSource, $e)
         if ($e.Key -ne [Windows.Input.Key]::Delete -or $e.OriginalSource -is [Windows.Controls.Primitives.TextBoxBase]) { return }
-        if (-not $sender.SelectedItem) { return }
+        if (-not $eventSource.SelectedItem) { return }
         $e.Handled = $true
-        $grid = $sender
+        $grid = $eventSource
         Invoke-Safely { & $script:RowDeleteActions[$grid.Name] $grid }
     })
 }

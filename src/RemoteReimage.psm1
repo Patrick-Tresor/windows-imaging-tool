@@ -28,7 +28,12 @@ function ConvertTo-SerialKey {
     # spaces and commas). Refuses serials many PCs share.
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Serial)
     if (-not (Test-UsableSerial $Serial)) { throw "BIOS serial '$Serial' is not unique to one PC, so it can't be reimaged remotely. Reimage it from the USB stick." }
-    ($Serial.Trim().ToUpperInvariant() -replace '[^A-Z0-9-]', '_')
+    $raw = $Serial.Trim().ToUpperInvariant()
+    if ($raw -match '^[A-Z0-9-]+$') { return $raw }
+    # Keep ordinary filenames stable. An underscore is reserved for encoded serials.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { 'ID_' + ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($raw))) -replace '-', '') }
+    finally { $sha.Dispose() }
 }
 
 #endregion
@@ -56,6 +61,7 @@ function New-ReimageJob {
     $dir = Get-JobFolder $ContentRoot
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $job = [pscustomobject][ordered]@{
+        id           = [guid]::NewGuid().ToString('N')
         serial       = $Serial.Trim()
         uuid         = "$Uuid".Trim()
         answerFile   = $AnswerFile
@@ -69,7 +75,17 @@ function New-ReimageJob {
         $job | Add-Member -NotePropertyName startAt -NotePropertyValue ([datetime]$StartAt).ToString('o')
         $job.expiresAt = ([datetime]$StartAt).AddHours($ExpiresHours).ToString('o')
     }
-    Save-JsonFile -Path (Join-ContentPath $dir "$key.json") -InputObject $job
+    $path = Join-ContentPath $dir "$key.json"
+    $guard = [IO.File]::Open("$path.guard", 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+        if ([IO.File]::Exists($path)) {
+            $prior = [IO.File]::ReadAllText($path) | ConvertFrom-Json -ErrorAction Stop
+            if ($prior.serial -ne $job.serial -or -not (Test-JobExpired -Job $prior -Now $Now)) {
+                throw "A reimage request is already queued for $Serial. Cancel it before replacing it."
+            }
+        }
+        Save-JsonFile -Path $path -InputObject $job
+    } finally { $guard.Dispose() }
     $job
 }
 
@@ -77,12 +93,21 @@ function Test-JobExpired {
     param([Parameter(Mandatory)]$Job, [datetime]$Now = (Get-Date))
     # A job without a readable expiry counts as expired: it is never used.
     $at = ConvertFrom-IsoTime $Job.expiresAt
-    -not $at -or $at -lt $Now
+    -not $at -or $at.ToUniversalTime() -le $Now.ToUniversalTime()
 }
 
 function Remove-ReimageJob {
-    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Serial)
-    Remove-Item -LiteralPath (Join-ContentPath (Get-JobFolder $ContentRoot) "$(ConvertTo-SerialKey $Serial).json") -ErrorAction SilentlyContinue
+    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Serial, [string]$RequestId, $RequestedAt)
+    $path = Join-ContentPath (Get-JobFolder $ContentRoot) "$(ConvertTo-SerialKey $Serial).json"
+    if (-not [IO.File]::Exists($path)) { return }
+    $guard = [IO.File]::Open("$path.guard", 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+        if (-not [IO.File]::Exists($path)) { return }
+        $record = [IO.File]::ReadAllText($path) | ConvertFrom-Json -ErrorAction Stop
+        if ($record.serial -ne $Serial.Trim() -or ($RequestId -and $record.id -ne $RequestId)) { return }
+        if ($RequestedAt -and (ConvertFrom-IsoTime $record.requestedAt) -ne (ConvertFrom-IsoTime $RequestedAt)) { return }
+        [IO.File]::Delete($path)
+    } finally { $guard.Dispose() }
 }
 
 function Receive-ReimageJob {
@@ -97,10 +122,7 @@ function Receive-ReimageJob {
         [Parameter(Mandatory)][AllowEmptyString()][string]$Serial,
         [string]$Uuid,
         [datetime]$Now = (Get-Date),
-        [scriptblock]$OnNote = { },
-        # WinPE's clock can be hours off (a stick built before WinPE got the console's time zone reads the PC's local
-        # clock as Pacific time), so expiry allows this much. The console removes a job that was not taken in time.
-        [int]$ClockSkewHours = 14
+        [scriptblock]$OnNote = { }
     )
     if (-not (Test-UsableSerial $Serial)) { return $null }
     $key = ConvertTo-SerialKey $Serial
@@ -108,26 +130,42 @@ function Receive-ReimageJob {
     $path = Join-ContentPath $dir "$key.json"
     # .NET, not Test-Path: WinPE maps the share as Z: through net use, which PowerShell may have no drive for.
     if (-not [IO.File]::Exists($path)) { return $null }
-    $job = [IO.File]::ReadAllText($path) | ConvertFrom-Json
-    if (Test-JobExpired -Job $job -Now $Now.AddHours(-$ClockSkewHours)) { & $OnNote "A reimage job for this PC expired at $($job.expiresAt); not used."; return $null }
-    if ($job.uuid -and $Uuid -and $job.uuid.Trim() -ne $Uuid.Trim()) {
-        & $OnNote "A reimage job for serial $Serial is for another PC (UUID $($job.uuid), this PC has $Uuid); not used."
-        return $null
-    }
-    if ($job.PSObject.Properties['startAt']) {
-        $startAt = ConvertFrom-IsoTime $job.startAt
-        if (-not $startAt) { & $OnNote 'The scheduled reimage has an invalid start time; not used.'; return $null }
-        if ($Now.ToUniversalTime() -lt $startAt.ToUniversalTime()) {
-            & $OnNote "The reimage is scheduled for $($job.startAt); it stays queued."
+    $guard = [IO.File]::Open("$path.guard", 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+        if (-not [IO.File]::Exists($path)) { return $null }
+        $job = [IO.File]::ReadAllText($path) | ConvertFrom-Json -ErrorAction Stop
+        if (Test-JobExpired -Job $job -Now $Now) { & $OnNote "The request expired at $($job.expiresAt)."; return $null }
+        if ("$($job.serial)".Trim() -ne $Serial.Trim()) {
+            & $OnNote 'The queued request belongs to a different serial. It stays queued.'
             return $null
         }
-    }
-    $job | Add-Member -NotePropertyName startedAt -NotePropertyValue $Now.ToString('o') -Force
-    $started = Join-ContentPath $dir 'Started'
-    [void][IO.Directory]::CreateDirectory($started)
-    Save-JsonFile -Path (Join-ContentPath $started ("{0}_{1:yyyyMMdd-HHmmss}.json" -f $key, $Now)) -InputObject $job
-    [IO.File]::Delete($path)
-    $job
+        if ($job.uuid -and (-not $Uuid.Trim() -or $job.uuid.Trim() -ne $Uuid.Trim())) {
+            & $OnNote "The request for $Serial is for another PC. Check its UUID."
+            return $null
+        }
+        if ($job.PSObject.Properties['startAt']) {
+            $startAt = ConvertFrom-IsoTime $job.startAt
+            if (-not $startAt) { & $OnNote 'The scheduled reimage has an invalid start time.'; return $null }
+            if ($Now.ToUniversalTime() -lt $startAt.ToUniversalTime()) {
+                & $OnNote "The reimage is scheduled for $($job.startAt). It stays queued."
+                return $null
+            }
+        }
+        $job | Add-Member -NotePropertyName startedAt -NotePropertyValue $Now.ToString('o') -Force
+        $started = Join-ContentPath $dir 'Started'
+        [void][IO.Directory]::CreateDirectory($started)
+        # Atomically take ownership before acknowledging. A fresh queue file is never deleted.
+        $claim = "$path.$([guid]::NewGuid().ToString('N')).claimed"
+        [IO.File]::Move($path, $claim)
+        $ack = Join-ContentPath $started ("{0}_{1:yyyyMMdd-HHmmss-fffffff}_{2}.json" -f $key, $Now, [guid]::NewGuid().ToString('N'))
+        try { Save-JsonFile -Path $ack -InputObject $job }
+        catch {
+            if (-not [IO.File]::Exists($path)) { [IO.File]::Move($claim, $path) }
+            throw
+        }
+        try { [IO.File]::Delete($claim) } catch { Write-Warning 'The completed claim could not be cleaned up.' }
+        $job
+    } finally { $guard.Dispose() }
 }
 
 function Get-StartedJob {
@@ -136,12 +174,13 @@ function Get-StartedJob {
         The job WinPE took for a PC, or $null. -RequestedAt (the requestedAt of the job the console queued) finds that
         very job whatever WinPE's clock says; -Since takes the most recent one WinPE started after a given time.
     #>
-    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Serial, [datetime]$Since = [datetime]::MinValue, [string]$RequestedAt, [hashtable]$Cache)
+    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Serial, [datetime]$Since = [datetime]::MinValue, [string]$RequestedAt, [hashtable]$Cache, [string]$RequestId)
     $key = ConvertTo-SerialKey $Serial
     $folder = Join-ContentPath (Get-JobFolder $ContentRoot) 'Started'
     $entries = @(Get-JsonFileSnapshot -Folder $folder -Filter "${key}_*.json" -Cache $Cache | Sort-Object { $_.File.Name } -Descending)
     foreach ($entry in $entries) {
         $job = $entry.Record
+        if ("$($job.serial)".Trim() -ne $Serial.Trim() -or ($RequestId -and $job.id -ne $RequestId)) { continue }
         try {
             if ($RequestedAt) {
                 # ConvertFrom-Json may already have turned the timestamps into dates.
@@ -804,8 +843,8 @@ function Invoke-LocalDiskBoot {
         & $OnStage 'bootentry'
         $out = @(Invoke-RemoteChannel -Channel $ch -ScriptBlock {
             $sdi = 'C:\Windows\Boot\DVD\EFI\boot.sdi'
-            if (-not (Test-Path $sdi)) { throw "$sdi is missing on this PC." }
-            Copy-Item $sdi 'C:\_ImagingBoot\boot.sdi' -Force
+            if (-not (Test-Path -LiteralPath $sdi)) { throw "$sdi is missing on this PC." }
+            Copy-Item -LiteralPath $sdi 'C:\_ImagingBoot\boot.sdi' -Force
             $ram = (& bcdedit.exe /create /d 'Imaging RAM disk' /device) -join ' '
             $ldr = (& bcdedit.exe /create /d 'Reinstall Windows (WinPE)' /application osloader) -join ' '
             @($ram, $ldr)
@@ -972,12 +1011,12 @@ function Read-ReimageTargets {
     #>
     param([Parameter(Mandatory)][string]$Path)
     $text = [IO.File]::ReadAllText($Path)
-    @($text | ConvertFrom-Json | ForEach-Object { $_ } | ForEach-Object {
+    @($text | ConvertFrom-Json -ErrorAction Stop | ForEach-Object { $_ } | ForEach-Object {
         $name = "$($_.name)".Trim()
-        if (-not $name) { return }
+        if (-not $name) { throw 'A remote target is missing its name.' }
         $address = if ($_.PSObject.Properties['address'] -and "$($_.address)".Trim()) { "$($_.address)".Trim() } else { $name }
         $ou = if ($_.PSObject.Properties['ou']) { "$($_.ou)".Trim() } else { '' }
-        [pscustomobject]@{ name = $name.ToUpperInvariant(); address = $address; ou = $ou }
+        [pscustomobject]@{ name = $name.ToUpperInvariant(); address = $address; ou = $ou; serial = "$($_.serial)"; uuid = "$($_.uuid)" }
     })
 }
 
@@ -987,12 +1026,29 @@ function Get-ReimageTargetList {
     param([string]$TargetsFile, [string[]]$Computers)
     $targets = @()
     if ($TargetsFile) {
-        try { $targets = @(Read-ReimageTargets -Path $TargetsFile) } finally { Remove-Item -LiteralPath $TargetsFile -Force -ErrorAction SilentlyContinue }
+        $targets = @(Read-ReimageTargets -Path $TargetsFile)
+        if (-not $targets) { throw 'The target list is empty.' }
     }
     foreach ($c in @($Computers | ForEach-Object { "$_" -split ',' } | ForEach-Object Trim | Where-Object { $_ })) {
-        $targets += [pscustomobject]@{ name = ($c -split '\.')[0].ToUpperInvariant(); address = $c; ou = '' }
+        $name = if ($c -match '[:]' -or $c -match '^\d+(\.\d+){3}$') { $c } else { ($c -split '\.')[0].ToUpperInvariant() }
+        $targets += [pscustomobject]@{ name = $name; address = $c; ou = '' }
     }
-    $targets
+    $unique = [ordered]@{}
+    foreach ($target in $targets) {
+        $key = $target.name
+        if ($unique.Contains($key)) {
+            $existing = $unique[$key]
+            if ("$($existing.serial)" -ne "$($target.serial)" -or "$($existing.uuid)" -ne "$($target.uuid)" -or
+                ($existing.address -match '\.' -and $target.address -match '\.' -and $existing.address -ne $target.address) -or
+                ($existing.ou -and $target.ou -and $existing.ou -ne $target.ou)) {
+                throw "Conflicting targets for $key. Verify the address and OU."
+            }
+            continue
+        }
+        $unique[$key] = $target
+    }
+    if ($TargetsFile) { Remove-Item -LiteralPath $TargetsFile -Force -ErrorAction SilentlyContinue }
+    $unique.Values
 }
 
 Export-ModuleMember -Function Get-ReimageTargetList, New-TaskXml, Get-ReimageNoticeScript, Get-ReimageNoticeTaskXml, Get-ReimageRestartTaskXml, Get-ReimageRestartCommand, Get-ReimageNoticeFolderAclArgs, Get-RemotingProblemText, Test-WinRMSignInError, Read-ReimageTargets, Test-UsableSerial, ConvertTo-SerialKey, New-ReimageJob, Test-JobExpired, Remove-ReimageJob, Get-ReimageStartTime, Format-ReimageStartTime,

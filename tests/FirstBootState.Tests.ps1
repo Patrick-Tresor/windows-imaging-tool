@@ -76,15 +76,18 @@ Assert-Equal ((Get-AdminOnlyAclArgs -Path 'W:\Temp\Apps' -Folder) -join ' ') 'W:
 Assert-Equal ((Get-AdminOnlyAclArgs -Path 'W:\Temp\firstboot.json') -join ' ') 'W:\Temp\firstboot.json /inheritance:r /grant:r *S-1-5-32-544:F *S-1-5-18:F' 'a staged file is for admins and SYSTEM only'
 
 $deploy = Get-DeployImageCode
+# First boot waits for OOBE, but not forever (2026-12-15 list, item 13): after 8 hours it stops and logs why.
+$fbText = [IO.File]::ReadAllText((Join-Path $repo 'src/FirstBoot.ps1'))
+Assert-Equal ($fbText -match '(?s)OOBEInProgress.*TotalHours -ge 8\).*still running after 8 hours.*exit 0') $true 'first boot: the wait for Windows setup ends after 8 hours with a log line'
 $lockApps = $deploy.IndexOf("Protect-StagedItem -Path `$f -Folder")
-Assert-Equal ($lockApps -gt 0 -and $lockApps -lt $deploy.IndexOf("Copy-Item -Path `$appSource -Destination 'W:\Temp\Apps\'")) $true 'Apps and Tasks are locked before anything is copied in'
+Assert-Equal ($lockApps -gt 0 -and $lockApps -lt $deploy.IndexOf("Copy-Item -LiteralPath `$appSource -Destination 'W:\Temp\Apps\'")) $true 'Apps and Tasks are locked before anything is copied in'
 $staged = @(Get-FirstBootFileNames)
 foreach ($f in 'FirstBoot.ps1', 'FirstBootState.psm1', 'AppPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1', 'JsonFile.psm1', 'firstboot.json', 'firstboot-progress.json', 'firstboot.lock') {
     Assert-Equal ($staged -contains $f) $true "the first boot file list has $f"
 }
 Assert-Equal (@(Get-FirstBootFileNames -Scripts | Where-Object { $_ -notmatch '\.ps1$|\.psm1$' }).Count) 0 '-Scripts lists only code'
 foreach ($f in Get-FirstBootFileNames -Scripts) { Assert-Equal (Test-Path (Join-Path $repo "src/$f")) $true "staged script $f is in src" }
-Assert-Equal ($deploy.Contains("Copy-Item (Get-FirstBootFileNames -Scripts | ForEach-Object")) $true 'deploy copies the listed scripts'
+Assert-Equal ($deploy.Contains("Copy-Item -LiteralPath (Get-FirstBootFileNames -Scripts | ForEach-Object")) $true 'deploy copies the listed scripts'
 Assert-Equal ($deploy.Contains('foreach ($f in Get-FirstBootFileNames')) $true 'deploy locks the listed files'
 
 # FirstBoot.ps1: the startup task stays until first boot has finished, and the PIN file goes at the end.
@@ -140,6 +143,9 @@ $fb = Get-Content -Raw (Join-Path $repo 'src/FirstBoot.ps1')
 Assert-Equal ($fb -match '/SC ONLOGON /RU SYSTEM') $true 'unattend: first boot creates the SYSTEM logon task'
 $dp = Get-DeployImageCode
 Assert-Equal ($dp -match "Protect-StagedItem -Path 'W:\\ProgramData\\ImagingTool\\Clear-UnattendPasswords\.ps1'") $true 'unattend: the script is staged for admins only'
+Assert-Equal ($dp -match "(?s)\`$folder = 'W:\\ProgramData\\ImagingTool\\Sysprep'\s+New-Item[^\r\n]*\s+(#[^\r\n]*\s+)?Protect-StagedItem -Path \`$folder -Folder\s+Copy-Item") $true 'sysprep at deploy: its folder (unattend.xml with passwords) is for admins only before anything goes in'
+Assert-Equal ($dp -match "(?s)if \(\`$t\.Phase -eq 'FIRSTLOGON'\) \{ Protect-StagedItem -Path \`$dest -Folder -UsersRead \}\s+Copy-Item -LiteralPath \`$t\.Folder") $true 'FIRSTLOGON tasks: Users may read them, not change them, before they are copied'
+Assert-Equal ($dp -match "S-1-5-32-545:\`$\(if \(\`$Folder\) \{ '\(OI\)\(CI\)RX' \}") $true 'FIRSTLOGON tasks: Users get read and run only'
 
 # The scripts that run on their own write their log through ScriptLog.psm1, staged next to each of them.
 foreach ($f in 'FirstBoot.ps1', 'Clear-UnattendPasswords.ps1', 'Invoke-SysprepAtDeploy.ps1') {
@@ -211,5 +217,43 @@ if ($env:CI -or $env:IMAGING_E2E) {
     Assert-Equal (Test-Path $kit) $false 'the retry folder is removed once every app is in'
   } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 } else { Write-Host 'SKIP running the retry: it writes to C:\Windows\Temp (set IMAGING_E2E=1).' -ForegroundColor Yellow }
+
+# Exercise first boot's checkpoint logic without invoking encryption cmdlets.
+& {
+    $block = [scriptblock]::Create($fb).Ast.Find({
+        param($node)
+        $node -is [Management.Automation.Language.IfStatementAst] -and
+            $node.Extent.Text.StartsWith('if ($plan.bitlocker -and -not $giveUp')
+    }, $true)
+    $step = [scriptblock]::Create($block.Extent.Text)
+    $progress = New-FirstBootProgress
+    $plan = @{ bitlocker = @{ enabled = $true } }
+    $giveUp = $false
+    $trial = @{ calls = 0; partial = $false }
+    function Write-Log { }
+    function Save-Progress { }
+    function Start-Sleep { }
+    function Enable-DeployBitLocker {
+        $trial.calls++
+        $script:protectorChangeStarted = $trial.partial
+        if ($trial.calls -eq 1) { throw 'simulated failure' }
+    }
+    & $step
+    Assert-Equal "$($trial.calls)|$(Get-FirstBootStepState $progress 'bitlocker')" '2|Done' 'BitLocker: retry one transient read failure and checkpoint only success'
+    $progress = New-FirstBootProgress
+    $trial.calls = 0; $trial.partial = $true
+    & $step
+    Assert-Equal $trial.calls 1 'BitLocker: never repeat an interrupted protector change immediately'
+    Assert-Equal ((Get-FirstBootStepState $progress 'bitlocker') -eq 'Done') $false 'BitLocker: a failed change is not marked complete'
+}
+
+# BitLocker recovery key file name (2026-12-15 list, item 9): an empty serial threw after the recovery protector was added.
+Assert-Equal (Get-RecoveryKeyFileName -ComputerName 'PC01' -Serial ' 5CD123 ') 'PC01_5CD123.txt' 'computer and serial'
+Assert-Equal (Get-RecoveryKeyFileName -ComputerName 'PC01' -Serial '') 'PC01.txt' 'no serial: the computer name alone'
+Assert-Equal (Get-RecoveryKeyFileName -ComputerName 'PC01' -Serial $null) 'PC01.txt' 'a null serial does not throw'
+Assert-Equal (Get-RecoveryKeyFileName -ComputerName 'PC01' -Serial 'AB/12:3') 'PC01_AB-12-3.txt' 'characters a file name cannot hold'
+$fb = [IO.File]::ReadAllText((Join-Path $repo 'src/FirstBoot.ps1'))
+Assert-Equal ($fb -match 'SerialNumber\.Trim\(\)') $false 'first boot never calls Trim on a serial that can be empty'
+Assert-Equal ($fb -match '\$takeOver' -and $fb -match 'Add-BitLockerKeyProtector -MountPoint \$mount -TpmProtector') $true 'Windows device encryption with no protector is taken over (TPM added), not left as is'
 
 Complete-Tests 'All first boot state tests passed.'

@@ -31,7 +31,8 @@ try {
         New-Item -ItemType Directory -Path (Join-Path $stage "Apps\$name") -Force | Out-Null
         @{ name = $name; command = ('echo ran>>"{0}\{1}.txt"' -f $fixture, $name) }
     }
-    @{ answerFile = 'Recovery'; applications = @($apps); tasks = @() } |
+    'function Start-PostDeployCheck { throw "Simulated verification failure" }' | Set-Content (Join-Path $stage 'PostDeployChecks.psm1') -Encoding ascii
+    @{ answerFile = 'Recovery'; applications = @($apps); tasks = @(); checks = @{ computerName = 'TEST' } } |
         ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $planPath -Encoding ascii
 
     $firstBootPath = Join-Path $stage 'FirstBoot.ps1'
@@ -118,6 +119,9 @@ exit $LASTEXITCODE
     Assert-Equal (Test-Path -LiteralPath $pending) $false 'recovery releases first-logon tasks after completion'
     Assert-Equal (Get-Content (Join-Path $fixture 'scheduler.txt')) '/Delete /TN ImagingTool\FirstBoot /F' 'recovery removes the startup task after completion'
     $result = Get-Content -Raw (Join-Path $windows 'Temp\DeployResult.txt')
+    Assert-Equal ($result -match 'Deployment verification') $true 'a thrown check is visible in the final result'
+    $saved = Get-Content -Raw (Join-Path $programData 'ImagingTool\deploy-result.json') | ConvertFrom-Json
+    Assert-Equal ($saved.checks | Where-Object name -eq 'Deployment verification').result 'Failed' 'verification failure retained for agent retry'
     Assert-Equal ($result -match 'Applications\s+2 of 3 installed') $true 'the final result includes every app outcome'
 } finally {
     if ([IO.Path]::GetFullPath($fixture).StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase)) {

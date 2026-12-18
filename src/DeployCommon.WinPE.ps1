@@ -6,7 +6,7 @@ function Get-WinPEDriverInfs {
     # The .inf files to load in WinPE from a folder: the x64 ones when the folder has per-architecture
     # subfolders (Dell's WinPE packs have x64 and x86), otherwise all of them. Never $script:WinPEExcludedInfs (AMD RAID).
     param([Parameter(Mandatory)][string]$Folder)
-    if (-not (Test-Path $Folder)) { return @() }
+    if (-not (Test-Path -LiteralPath $Folder)) { return @() }
     $base = (Resolve-Path $Folder).ProviderPath.TrimEnd('\', '/')
     $infs = @(Get-ChildItem -Path $base -Filter *.inf -Recurse -File | Where-Object { $script:WinPEExcludedInfs -notcontains $_.Name.ToLowerInvariant() } | Sort-Object FullName)
     # Folder names below the given folder only, so a folder that is itself called x86 still gives its drivers.
@@ -18,7 +18,7 @@ function Get-WinPEDriverInfs {
 function Import-WinPEDrivers {
     # Loads drivers into the running WinPE with drvload, then rescans storage. True when at least one loaded.
     param([Parameter(Mandatory)][string]$Folder)
-    if (-not (Test-Path $Folder)) { Write-DeployLog "No WinPE drivers to load: $Folder does not exist"; return $false }
+    if (-not (Test-Path -LiteralPath $Folder)) { Write-DeployLog "No WinPE drivers to load: $Folder does not exist"; return $false }
     $infs = @(Get-WinPEDriverInfs -Folder $Folder)
     if (-not $infs) { Write-DeployLog "No WinPE drivers to load in $Folder"; return $false }
     $failed = 0
@@ -44,7 +44,7 @@ function Format-WinPEDriverReport {
 
 function Write-WinPEDriverReport {
     param([Parameter(Mandatory)][string]$Path)
-    $r = if (Test-Path $Path) { try { Get-Content -Raw $Path | ConvertFrom-Json } catch { $null } } else { $null }
+    $r = if (Test-Path -LiteralPath $Path) { try { Get-Content -Raw $Path | ConvertFrom-Json } catch { $null } } else { $null }
     if ($r) { Write-DeployLog (Format-WinPEDriverReport $r) -Level $(if ($r.vmd) { 'INFO' } else { 'WARN' }) }
 }
 
@@ -183,6 +183,9 @@ function Get-WinPEBuildKey {
     foreach ($s in @($DriverPlan)) {
         $lines += "source=$($s.Name)|$($s.Path)"
         foreach ($i in @($s.Infs)) { $lines += "inf=$($i.Key)" }
+        foreach ($file in Get-ChildItem -LiteralPath $s.Path -Recurse -File -Force -ErrorAction Stop | Sort-Object FullName) {
+            $lines += "$($file.FullName)|$((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256 -ErrorAction Stop).Hash)"
+        }
     }
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $bytes = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($lines -join "`n"))) } finally { $sha.Dispose() }
@@ -202,6 +205,10 @@ function Find-WinPEBuildCache {
     $json = [IO.Path]::Combine($dir, 'build.json')
     if (-not ([IO.File]::Exists($wim) -and [IO.File]::Exists($json))) { return $null }
     try { $info = [IO.File]::ReadAllText($json) | ConvertFrom-Json } catch { return $null }
+    try {
+        if (-not $info.sha256 -or [IO.FileInfo]::new($wim).Length -eq 0 -or
+            (Get-FileHash -LiteralPath $wim -Algorithm SHA256 -ErrorAction Stop).Hash -ne $info.sha256) { return $null }
+    } catch { return $null }
     [pscustomobject]@{ Wim = $wim; Built = $info.built; Sources = @($info.sources | Where-Object { $_ }) }
 }
 
@@ -223,7 +230,8 @@ function Save-WinPEBuildCache {
     if ([IO.Directory]::Exists($staging)) { [IO.Directory]::Delete($staging, $true) }
     [void][IO.Directory]::CreateDirectory($staging)
     [IO.File]::Copy($WimPath, [IO.Path]::Combine($staging, 'boot.wim'))
-    $info = [ordered]@{ built = (Get-Date).ToString('yyyy-MM-dd HH:mm'); sources = @($Sources) }
+    $digest = (Get-FileHash -LiteralPath $WimPath -Algorithm SHA256 -ErrorAction Stop).Hash
+    $info = [ordered]@{ sha256 = $digest; built = (Get-Date).ToString('yyyy-MM-dd HH:mm'); sources = @($Sources) }
     Save-JsonFile -Path ([IO.Path]::Combine($staging, 'build.json')) -InputObject $info -Depth 4
     if ([IO.Directory]::Exists($dir)) { [IO.Directory]::Delete($dir, $true) }
     [IO.Directory]::Move($staging, $dir)

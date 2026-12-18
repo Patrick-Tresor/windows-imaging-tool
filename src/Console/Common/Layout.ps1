@@ -49,9 +49,9 @@ function Add-RowDetails {
     # -Title: a script block given the row that returns the panel's heading (default: the first column).
     $script:RowDetails[$DataGrid.Name] = @{ Panel = $Panel; Extra = $Extra; Buttons = $Buttons; Keep = $Keep; Hidden = $null; Title = $Title; Skip = $Skip }
     $DataGrid.Add_SelectionChanged({
-        param($sender, $e)
-        if ($e.OriginalSource -ne $sender) { return }   # a combo box in a cell
-        Invoke-Safely { Show-RowDetails $sender }
+        param($eventSource, $e)
+        if ($e.OriginalSource -ne $eventSource) { return }   # a combo box in a cell
+        Invoke-Safely { Show-RowDetails $eventSource }
     })
 }
 
@@ -140,7 +140,7 @@ function Show-RowDetails($Grid) {
         VerticalAlignment = 'Top'; ToolTip = 'Close the details' }
     [Windows.Controls.DockPanel]::SetDock($close, 'Right')
     $close.Tag = $Grid
-    $close.Add_Click({ param($sender) $sender.Tag.UnselectAll() })
+    $close.Add_Click({ param($eventSource) $eventSource.Tag.UnselectAll() })
     [void]$top.Children.Add($close)
     $name = if ($t.Title) { "$(try { & $t.Title $row } catch { '' })" } else { '' }
     if (-not $name) { $name = if ($cols) { Get-RowDetailValue $row $cols[0] } else { "$row" } }
@@ -155,7 +155,7 @@ function Show-RowDetails($Grid) {
             $btn = New-Object Windows.Controls.Button -Property @{ Content = $b.Text; MinWidth = 0; Padding = [Windows.Thickness]::new(10, 5, 10, 5); Margin = [Windows.Thickness]::new(0, 0, 8, 6) }
             if ($i -eq 0) { $btn.Style = $window.FindResource('Primary') }
             $btn.Tag = @{ Entry = $b.Tag; Grid = $Grid }
-            $btn.Add_Click({ param($sender) $x = $sender.Tag; Invoke-Safely { & $x.Entry.Click $x.Entry.DataGrid $x.Entry.Data }; Invoke-Safely { Show-RowDetails $x.Grid } })
+            $btn.Add_Click({ param($eventSource) $x = $eventSource.Tag; Invoke-Safely { & $x.Entry.Click $x.Entry.DataGrid $x.Entry.Data }; Invoke-Safely { Show-RowDetails $x.Grid } })
             [void]$wrap.Children.Add($btn)
             $i++
         }
@@ -167,9 +167,9 @@ function Show-RowDetails($Grid) {
             [Windows.Automation.AutomationProperties]::SetName($more, 'More actions')
             $more.Tag = $Grid
             $more.Add_Click({
-                param($sender)
-                $m = $sender.Tag.ContextMenu
-                $m.PlacementTarget = $sender; $m.Placement = 'Bottom'; $m.IsOpen = $true
+                param($eventSource)
+                $m = $eventSource.Tag.ContextMenu
+                $m.PlacementTarget = $eventSource; $m.Placement = 'Bottom'; $m.IsOpen = $true
             })
             [void]$wrap.Children.Add($more)
         }
@@ -247,11 +247,11 @@ Update-EmptyColumns $ui.GridComputers
 #region Pages: the page that opens fades in and rises a few pixels
 
 $ui.Tabs.Add_SelectionChanged({
-    param($sender, $e)
+    param($eventSource, $e)
     if ($e.OriginalSource -ne $ui.Tabs) { return }
     $page = $ui.Tabs.SelectedContent
     # Motion is a nicety: a failure never stops the page from opening.
-    if ($page -is [Windows.UIElement]) { try { Start-SlideIn $page 0 10 0.22 } catch { } }
+    if ($page -is [Windows.UIElement]) { try { Start-SlideIn $page 0 4 0.10 } catch { } }
 })
 
 #endregion

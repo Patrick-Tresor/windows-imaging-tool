@@ -45,9 +45,31 @@ function Add-FilterBoxEscape {
     # Esc in a search box empties it (its TextChanged shows every row again) and keeps the focus there.
     param([Parameter(Mandatory)][Windows.Controls.TextBox]$Box)
     $Box.Add_PreviewKeyDown({
-        param($sender, $e)
-        if ($e.Key -eq 'Escape' -and $sender.Text) { $sender.Clear(); $e.Handled = $true }
+        param($eventSource, $e)
+        if ($e.Key -eq 'Escape' -and $eventSource.Text) { $eventSource.Clear(); $e.Handled = $true }
     })
+}
+
+$script:filterTimers = @{}
+function Request-ListFilter($Box, [int]$Count, [scriptblock]$Apply) {
+    # Only large grids need to combine bursts of typing. Clear immediately,
+    # including when a Dashboard action clears the box to reveal a PC.
+    $timer = $script:filterTimers[$Box.Name]
+    if ($timer) { $timer.Stop() }
+    if ($Count -lt 100 -or -not $Box.Text.Trim()) { Invoke-Safely $Apply; return }
+    if (-not $timer) {
+        $timer = [Windows.Threading.DispatcherTimer]::new()
+        $timer.Interval = [timespan]::FromMilliseconds(100)
+        $timer.Add_Tick({
+            param($clock, $eventArgs)
+            $clock.Stop()
+            Invoke-Safely $clock.Tag
+        })
+        $script:filterTimers[$Box.Name] = $timer
+    }
+    # The callback reads the latest rows and query after any intervening refresh.
+    $timer.Tag = $Apply
+    $timer.Start()
 }
 
 function Set-ListFilter {
@@ -92,11 +114,15 @@ function Update-EmptyColumns($Grid) {
     $heads = @($script:EmptyColumnRules[$Grid.Name])
     if (-not $script:EmptyHidden.ContainsKey($Grid.Name)) { $script:EmptyHidden[$Grid.Name] = New-Object Collections.ArrayList }
     $hidden = $script:EmptyHidden[$Grid.Name]
-    $rows = @($Grid.ItemsSource | Where-Object { $_ })
     $changed = $false
     foreach ($c in @($Grid.Columns | Where-Object { "$($_.Header)" -in $heads })) {
         $path = Get-ColumnValuePath $c
-        $any = [bool]$path -and @($rows | Where-Object { "$($_.$path)".Trim() } | Select-Object -First 1).Count -gt 0
+        $any = $false
+        if ($path) {
+            foreach ($row in $Grid.ItemsSource) {
+                if ($row -and "$($row.$path)".Trim()) { $any = $true; break }
+            }
+        }
         if (-not $any -and "$($c.Visibility)" -eq 'Visible') { $c.Visibility = 'Collapsed'; [void]$hidden.Add($c); $changed = $true }
         elseif ($any -and $hidden.Contains($c)) { [void]$hidden.Remove($c); $c.Visibility = 'Visible'; $changed = $true }
     }
@@ -111,6 +137,7 @@ function Get-ConfiguredShare {
 
 function Update-All {
     $ui.TxtRoot.Text = $script:root
-    Update-Answers; Update-Images; Update-Library; Update-Drivers; Update-Settings; Update-Computers; Update-Dashboard
+    Reset-ConsoleInventory
+    Update-Drivers; Update-Settings; Update-Computers; Update-Dashboard
     Update-Home
 }

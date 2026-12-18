@@ -80,7 +80,9 @@ Run the command the capture wizard shows: the same one without `-CheckOnly`, wit
 frees space so the image is smaller: it empties the Windows Update download folder, the Delivery
 Optimization cache, the temp folders and the recycle bin, then runs DISM component cleanup with
 `/ResetBase` (10-30 minutes; updates already installed can no longer be uninstalled, which an image
-doesn't need). It prints how much it freed. Then sysprep
+doesn't need). It prints how much it freed. It runs `reagentc /disable` so the Windows Recovery image
+(`Winre.wim`) is inside Windows for the capture; each deploy puts it on the PC's Recovery partition and
+turns Windows Recovery on again. Then sysprep
 runs and the VM **shuts down by itself**. Don't start it again: it would run OOBE and the disk would
 no longer be generalized.
 
@@ -126,7 +128,8 @@ On the admin PC, in the console: **Images > Capture an image...**
    so the time left shows once the percent starts moving. A
    content root on a USB drive or a network share gets the image written on this PC's disk first and
    copied over at the end. The capture skips DISM's slower /Verify checks; the image
-   keeps its checksums. The log ends the capture with its time and speed in MB/s.
+   keeps its checksums, and the tool then reads the whole new file against them (**Checking the image**) before it
+   saves it. The log ends the capture with its time and speed in MB/s.
 
 ## 9. Put the VM back
 

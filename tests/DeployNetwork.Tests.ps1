@@ -9,6 +9,15 @@ $repo = Split-Path $PSScriptRoot -Parent
 Import-Module (Join-Path $repo 'src/DeployCommon.psm1') -Force
 Set-DeployLogPath -Path (Join-Path ([IO.Path]::GetTempPath()) "DeployNetwork-$([guid]::NewGuid().ToString('N')).log")
 
+& (Get-Module DeployCommon) {
+    function Get-Volume {
+        [pscustomobject]@{ DriveLetter = 'D'; FileSystemLabel = 'DEPLOY' }
+        [pscustomobject]@{ DriveLetter = 'E'; FileSystemLabel = 'DEPLOY' }
+    }
+    try { Find-ContentRoot; throw 'Ambiguous deployment volumes must stop WinPE.' }
+    catch { if ($_.Exception.Message -notlike '*Multiple DEPLOY volumes*') { throw } }
+}
+
 # Waiting for an address.
 $calls = 0
 $r = Wait-DeployNetwork -TimeoutSeconds 60 -Sleep { } -GetState {
@@ -57,6 +66,11 @@ Assert-Equal "$used|$n" '\\10.10.64.10\imager|2' 'an error 53 without NetUseCode
 $text = [IO.File]::ReadAllText((Join-Path $repo 'src/DeployCommon.Network.ps1'))
 $mount = $text.Substring($text.IndexOf('function Mount-NetworkShare'), 2500)
 Assert-Equal ($mount.IndexOf("`$ErrorActionPreference = 'Continue'") -gt 0 -and $mount.IndexOf("`$ErrorActionPreference = 'Continue'") -lt $mount.IndexOf('& net.exe')) $true 'net use runs with Continue, so its stderr is read, not thrown'
+# A share account whose password this media can't decrypt: net use would wait for it on the hidden WinPE console
+# (the PC looks stuck forever). It is refused at once, with a sign-in error so Connect-DeployShare does not retry.
+$e = try { Mount-NetworkShare -LocalName 'Y:' -RemoteName '\\IMAGER\imager' -User 'BOREALC\image'; $null } catch { $_.Exception }
+Assert-Equal ($null -ne $e -and $e.Message -match 'no usable password' -and [int]$e.Data['NetUseCode'] -eq 1326) $true 'a user with no password is refused, never prompted for'
+Assert-Equal ($mount -match "'\*'") $false 'net use is never given * (a password prompt)'
 if ($env:OS -eq 'Windows_NT') {
     $ErrorActionPreference = 'Stop'
     $e = try { Mount-NetworkShare -LocalName 'Y:' -RemoteName '\\no-such-server.invalid\share'; $null } catch { $_.Exception }

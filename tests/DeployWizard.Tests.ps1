@@ -21,18 +21,38 @@ $sata  = [pscustomobject]@{ Number = 2; FriendlyName = 'ST1000LM'; Size = 931GB;
 $card  = [pscustomobject]@{ Number = 3; FriendlyName = 'SD Card Reader'; Size = 0; BusType = 'SD' }
 Assert-Equal ((Select-TargetDisks -Disks $stick, $ssd, $sata, $card) | ForEach-Object Number) '1 2' 'USB sticks and empty card readers are never targets'
 Assert-Equal ((Select-TargetDisks -Disks $ssd, $sata -Exclude 2) | ForEach-Object Number) '1' 'the disk holding the content is never a target'
+foreach ($bus in 'iSCSI','Fibre Channel','Unknown','File Backed Virtual','') {
+    $network = $ssd.PSObject.Copy(); $network.BusType = $bus
+    Assert-Equal ($null -eq (Resolve-TargetDisk -Disks @($network)).Disk) $true "unverified storage excluded: $bus"
+}
+foreach ($bus in 'RAID','SCSI','Virtual','SAS') {
+    $local = $ssd.PSObject.Copy(); $local.BusType = $bus
+    Assert-Equal (Resolve-TargetDisk -Disks @($local)).Disk.Number 1 "supported target: $bus"
+}
 $t = Resolve-TargetDisk -Disks $stick, $ssd
 Assert-Equal "$($t.Disk.Number) $($t.Reason)" '1 the first internal disk' 'no disk asked: the first internal disk, never the USB stick at disk 0'
 Assert-Equal (Resolve-TargetDisk -Disks $stick, $sata, $ssd).Disk.Number 1 'NVMe is picked before SATA'
 Assert-Equal (Resolve-TargetDisk -Disks $stick, $ssd, $sata -Requested 2).Disk.Number 2 'an internal disk the operator picked is kept'
 $t = Resolve-TargetDisk -Disks $stick, $ssd -Requested 0
-Assert-Equal $t.Reason 'disk 0 was picked, but disk 0 is a USB disk (0: SanDisk Ultra (58 GB, USB)); using the internal disk 1 instead' 'a picked USB disk is refused, the reason names it'
-Assert-Equal (Resolve-TargetDisk -Disks $ssd -Requested 5).Reason 'disk 5 was picked, but there is no disk 5; using the internal disk 1 instead' 'missing disk number falls back'
+Assert-Equal "$($null -eq $t.Disk)|$($t.Short)" 'True|Disk 0 was picked, but disk 0 is a USB disk (0: SanDisk Ultra (58 GB, USB)). Nothing was erased: pick the disk again.' 'a picked USB disk is refused, the reason names it, no other disk takes its place'
+$t = Resolve-TargetDisk -Disks $ssd -Requested 5
+Assert-Equal "$($null -eq $t.Disk)|$($t.Short)" 'True|Disk 5 was picked, but there is no disk 5. Nothing was erased: pick the disk again.' 'a picked disk that is gone is never replaced by another one'
+# A Thunderbolt/USB4 NVMe drive says NVMe like the SSD inside: Windows reports it as external media.
+$tb = [pscustomobject]@{ Number = 0; FriendlyName = 'Samsung T9 NVMe'; Size = 1TB; BusType = 'NVMe' }
+$t = Resolve-TargetDisk -Disks $tb, $sata -External 0
+Assert-Equal "$($t.Disk.Number)|$($t.Reason)" '2|the first internal disk' 'an external NVMe drive is not picked over the internal SATA disk'
+$t = Resolve-TargetDisk -Disks $tb -External 0
+Assert-Equal $t.RequiresChoice $true 'external NVMe alone requires explicit selection'
+Assert-Equal ((Get-ExternalDiskNumbers -Drives { @([pscustomobject]@{ Index = 0; MediaType = 'External hard disk media' }, [pscustomobject]@{ Index = 1; MediaType = 'Fixed hard disk media' }, [pscustomobject]@{ Index = 3; MediaType = 'Removable Media' }) }) -join ',') '0,3' 'external and removable media types are found'
+Assert-Equal (@(Get-ExternalDiskNumbers -Drives { throw 'no WMI' }).Count) 0 'no WMI: nothing is treated as external'
 $none = Resolve-TargetDisk -Disks $stick
 Assert-Equal "$($null -eq $none.Disk)" 'True' 'no internal disk gives no target'
 Assert-Equal "$($none.Reason -like '*no internal disk*WinPE sees: 0: SanDisk Ultra (58 GB, USB).*Intel RST/VMD*')" 'True' 'no internal disk says what WinPE sees and points at RST/VMD'
 Assert-Equal ($none.Short.Length -le 110) $true 'no internal disk: the wizard line is short (details go to the log)'
 
+$filtered = @{ DiskBox = @{ Items = [Collections.ArrayList]::new() }; DiskText = @{}; DiskLabel = @{}; EraseDisks = @{} }
+& (Get-Module DeployWizard) { param($w,$a,$b) Set-WizardDiskChoices -Wiz $w -Disks @($a,$b) -External @(0) } $filtered $tb $sata
+Assert-Equal ($filtered.EraseTargets.Number -join ',') '2' 'bulk erase excludes an external NVMe even when the bus is allowed'
 # A storage driver loaded while planning can change an empty disk page into a label or a picker.
 $wiz = @{ DiskBox = @{ Items = [Collections.ArrayList]::new() }; DiskText = @{}; DiskLabel = @{}; EraseDisks = @{} }
 $refresh = { param($w, $target) Set-WizardDiskChoices -Wiz $w -Disks $target.Choices -Requested $target.Disk.Number }
@@ -55,15 +75,23 @@ $raidA = [pscustomobject]@{ Number = 1; FriendlyName = 'Intel Raid 0 Volume'; Mo
 $raidB = [pscustomobject]@{ Number = 2; FriendlyName = 'Intel Raid 0 Volume'; Model = ''; BusType = 'RAID'; Size = 512GB; UniqueId = ''; SerialNumber = '' }
 $raidC = [pscustomobject]@{ Number = 3; FriendlyName = 'Intel Raid 0 Volume'; Model = ''; BusType = 'RAID'; Size = 256GB; UniqueId = ''; SerialNumber = '' }
 Assert-Equal (@(Get-DiskLookalikes -Disk $raidA -Disks $raidA, $raidB, $raidC, $stick).Number -join ',') '2' 'look-alikes: same model, bus and size, no ID or serial'
+$dupA = $raidA.PSObject.Copy(); $dupB = $raidB.PSObject.Copy()
+$dupA.UniqueId = '0000'; $dupB.UniqueId = '0000'
+Assert-Equal (Test-DiskHasId $dupA) $false 'placeholder ID gives no assurance'
+$dupB.FriendlyName = 'different'
+Assert-Equal (Get-DiskChangeReason $dupA $dupB) 'identity' 'model change invalidates placeholder ID'
+$dupA.UniqueId = 'reused'; $dupB.UniqueId = 'reused'
+Assert-Equal @(Get-DiskLookalikes $dupA @($dupA,$dupB)).Count 1 'duplicate IDs require selection'
+Assert-Equal (Get-DiskChangeReason $dupA $dupB) 'identity' 'a stable ID alone does not excuse a model change'
 $raidSerial = $raidA.PSObject.Copy(); $raidSerial.SerialNumber = 'S123'
 Assert-Equal @(Get-DiskLookalikes -Disk $raidSerial -Disks $raidSerial, $raidB).Count 0 'look-alikes: none for a disk with a serial number'
-Assert-Equal (Test-SameDisk -Expected $raidA -Current $raidA.PSObject.Copy()) $null 'same disk: same model, bus and size with no ID'
+Assert-Equal (Get-DiskChangeReason -Expected $raidA -Current $raidA.PSObject.Copy()) $null 'same disk: same model, bus and size with no ID'
 $moved = $raidA.PSObject.Copy(); $moved.Size = 256GB
-Assert-Equal (Test-SameDisk -Expected $raidA -Current $moved) 'identity' 'same disk: another size is another disk'
+Assert-Equal (Get-DiskChangeReason -Expected $raidA -Current $moved) 'identity' 'same disk: another size is another disk'
 $ssdNew = $ssd.PSObject.Copy(); $ssdNew | Add-Member -NotePropertyName UniqueId -NotePropertyValue 'other' -Force
 $ssdOld = $ssd.PSObject.Copy(); $ssdOld | Add-Member -NotePropertyName UniqueId -NotePropertyValue 'first' -Force
-Assert-Equal (Test-SameDisk -Expected $ssdOld -Current $ssdNew) 'identity' 'same disk: another UniqueId is another disk'
-Assert-Equal (Test-SameDisk -Expected $ssdOld -Current $null) 'missing' 'same disk: a disk that is gone'
+Assert-Equal (Get-DiskChangeReason -Expected $ssdOld -Current $ssdNew) 'identity' 'same disk: another UniqueId is another disk'
+Assert-Equal (Get-DiskChangeReason -Expected $ssdOld -Current $null) 'missing' 'same disk: a disk that is gone'
 Assert-Equal (Get-SameLookingDisksWaitStep -Disks $raidB, $raidA) 'Waiting for the operator: disks 1 and 2 look the same, pick the disk at this PC' 'a reimage job waiting on look-alike disks says so in its status step'
 Assert-Equal ((Format-SameLookingDisks -Disks $raidB, $raidA) -like 'Disks 1 and 2 look the same (Intel Raid 0 Volume, 512 GB, RAID)*pick*') $true 'the notice names the disks, model, size and bus'
 $twins = [pscustomobject]@{ Disk = $raidA; Choices = @($raidA, $raidB) }
@@ -150,6 +178,16 @@ Assert-Equal (Format-WinPEDriverReport $report) 'No extra WinPE drivers in this 
 Assert-Equal ((Get-DeployWizardStepIndexes) -join ',') '0,2,4,5,6' 'WinPE: default route hides passwords and app customization'
 Assert-Equal ((Get-DeployWizardStepIndexes -NeedsPasswords) -join ',') '0,1,2,4,5,6' 'WinPE: passwords are shown when needed'
 Assert-Equal ((Get-DeployWizardStepIndexes -CustomizeApps) -join ',') '0,2,3,4,5,6' 'WinPE: app choices only appear after Customize'
+Assert-Equal ((Get-DeployWizardStepIndexes -TemplateOnly) -join ',') '0,5,6' 'WinPE: picking a template is the only question'
+# Several templates: the operator picks one and the deploy starts, no name, disk, applications or Confirm pages (Patrick, 2026-12-17).
+# A WinPE-only stick deploys like any stick; only a network boot with no request from the console waits in the wizard.
+$deployOnly = Get-DeployImageCode
+Assert-Equal ($deployOnly -match 'Show-DeployWizard [^\r\n]*-TemplateOnly') $true 'several templates: Deploy-Image asks only for the template'
+Assert-Equal ($deployOnly -match '\$confirmed = if \(\$pickedTemplate\) \{ \$true \}') $true 'a template picked by hand starts without a countdown'
+Assert-Equal ($deployOnly -match '-not \$NoPrompt -and -not \(Get-NetworkStickRoot\)') $true 'a WinPE-only stick does not force the wizard'
+Assert-Equal ($deployOnly -match '-not \$networkBoot -and -not \$needsPasswords') $false 'a network deploy no longer always opens the wizard'
+Assert-Equal ($deployOnly -match '\$answer\.Mode -eq') $false 'the template mode (Interactive/Unattended) no longer opens the wizard'
+Assert-Equal ((Get-Content -Raw (Join-Path $repo 'src/Console/AnswerEditor.xaml')) -match 'RbInteractive|RbUnattended') $false 'the template editor has no Mode choice'
 # Sidebar text fits its labels even when the font renders wider than Segoe UI (WinPE cut off "Deploy Win").
 if ($env:OS -eq 'Windows_NT') {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing

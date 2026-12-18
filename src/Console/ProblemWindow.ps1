@@ -89,16 +89,16 @@ function New-ProblemWindow {
     $c.BtnOpenLog.IsEnabled = [bool]($Report.Path -and (Test-Path -LiteralPath $Report.Path))
     $dlg.Tag = @{ Controls = $c; Text = (Format-LogProblemsText -Report $Report -Title $Title); Path = $Report.Path }
     $c.BtnCopy.Add_Click({
-        param($sender)
-        $t = [Windows.Window]::GetWindow($sender).Tag
+        param($eventSource)
+        $t = [Windows.Window]::GetWindow($eventSource).Tag
         try { [Windows.Clipboard]::SetText($t.Text); $t.Controls.TxtNote.Text = 'Copied to the clipboard.' }
         catch { $t.Controls.TxtNote.Text = 'Could not copy: the clipboard is busy. Try again.' }
     })
     $c.BtnOpenLog.Add_Click({
-        param($sender)
-        $path = [Windows.Window]::GetWindow($sender).Tag.Path
+        param($eventSource)
+        $path = [Windows.Window]::GetWindow($eventSource).Tag.Path
         if ($path -and (Test-Path -LiteralPath $path)) { Start-Process -FilePath notepad.exe -ArgumentList ('"{0}"' -f $path) }
     })
-    $c.BtnClose.Add_Click({ param($sender) [Windows.Window]::GetWindow($sender).Close() })
+    $c.BtnClose.Add_Click({ param($eventSource) [Windows.Window]::GetWindow($eventSource).Close() })
     $form
 }

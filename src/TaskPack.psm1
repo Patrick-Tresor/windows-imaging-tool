@@ -105,7 +105,7 @@ function Test-TaskPack {
     if ($d.timeoutMinutes -lt 1) { 'The timeout must be at least 1 minute.' }
     if ("$($d.arguments)" -match 'REPLACE_[A-Z_]+') { "Replace $($Matches[0]) in the arguments." }
     if (-not @($d.successCodes).Count) { 'Give at least one success exit code (usually 0).' }
-    if ($Folder -and $d.script -and -not (Test-Path (Join-Path $Folder $d.script) -PathType Leaf)) { "The script $($d.script) is not in $Folder." }
+    if ($Folder -and $d.script -and -not (Test-Path -LiteralPath (Join-Path $Folder $d.script) -PathType Leaf)) { "The script $($d.script) is not in $Folder." }
 }
 
 function Write-TaskScriptText {
@@ -143,7 +143,7 @@ function Get-TaskScriptText {
     param([Parameter(Mandatory)]$Definition, [Parameter(Mandatory)][string]$Folder)
     if ($Definition.type -eq 'exe' -or -not $Definition.script) { return $null }
     $path = Join-Path $Folder $Definition.script
-    if (-not (Test-Path $path -PathType Leaf)) { return $null }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
     Get-Content -Raw -Path $path
 }
 

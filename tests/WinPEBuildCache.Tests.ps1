@@ -44,6 +44,9 @@ try {
     Assert-Equal (Get-WinPEBuildKey -BaseWim $wim -Components $components -DriverPlan (Get-WinPEDriverPlan -Sources $sources)) $key 'key: same inputs, same key'
     Assert-Equal ((Get-WinPEBuildKey -BaseWim $wim -Components 'WinPE-WMI' -DriverPlan $plan) -ne $key) $true 'key: another component list changes it'
     Assert-Equal ((Get-WinPEBuildKey -BaseWim $wim -Components $components -DriverPlan @($plan[0])) -ne $key) $true 'key: a pack left out changes it'
+    New-TextFile (Join-Path $dell 'winpe/x64/storage/iaStorVD.sys') 'changed'
+    Assert-Equal ((Get-WinPEBuildKey -BaseWim $wim -Components $components -DriverPlan $plan) -ne $key) $true 'key changes on a binary-only driver refresh'
+    New-TextFile (Join-Path $dell 'winpe/x64/storage/iaStorVD.sys') 'rst-sys'
     New-TextFile (Join-Path $hp 'storage/hpsas.inf') 'sas v2'
     Assert-Equal ((Get-WinPEBuildKey -BaseWim $wim -Components $components -DriverPlan (Get-WinPEDriverPlan -Sources $sources)) -ne $key) $true 'key: a changed .inf changes it'
     New-TextFile (Join-Path $hp 'storage/hpsas.inf') 'sas'
@@ -62,6 +65,8 @@ try {
     Assert-Equal $hit.Sources.Count 2 'cache: the driver report comes back'
     Assert-Equal (@($hit.Sources | ForEach-Object { $_.vmd } | Where-Object { $_ }) -join ',') 'iaStorVD.inf' 'cache: the VMD driver is in the report'
     Assert-Equal ($hit.Built -match '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$') $true 'cache: build date kept'
+    [IO.File]::WriteAllBytes($hit.Wim, [byte[]]@())
+    Assert-Equal (Find-WinPEBuildCache -Key $key -CacheDir $cache) $null 'empty cached wim must rebuild'
     Assert-Equal (Find-WinPEBuildCache -Key 'other' -CacheDir $cache) $null 'cache: another key is a miss'
     New-Item -ItemType Directory -Path (Join-Path $cache 'halfdone') -Force | Out-Null
     Start-Sleep -Milliseconds 50

@@ -28,6 +28,7 @@ $ui.BtnBrowseRoot.Add_Click({ Invoke-Safely {
         $script:dashLocation = $null
         $script:agentCache = $null
         $script:computerSnapshot = $null
+        $script:dashFocusId = $null
         $script:dashboardLive = @()
         $script:dashboardHistory = @()
         $script:computerRows = @()

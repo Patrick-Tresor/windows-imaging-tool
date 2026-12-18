@@ -38,7 +38,7 @@ $script:Requirements = @(
     New-Requirement 'expand.exe'    Tool    Console 'Windows' 'open vendor driver catalogs (.cab)'
     New-Requirement 'takeown.exe'   Tool    Console 'Windows' 'put the logo wallpaper in WinPE'
     New-Requirement 'fsutil.exe'    Tool    Console 'Windows' 'make a VM disk copy mountable, turn off short names on the stick'
-    New-Requirement 'mountvol.exe'  Tool    Console 'Windows' 'take off a partition an earlier capture left mounted'
+    New-Requirement 'mountvol.exe'  Tool    Console 'Windows' 'take off a partition an earlier capture left mounted (the deploy also asks it which volume S: is, if it can)'
     New-Requirement 'compact.exe'   Tool    Console 'Windows' 'make a compressed VM disk copy mountable'
     New-Requirement 'taskkill.exe'  Tool    Console, Windows 'Windows' 'stop an installer that timed out, or a capture the operator cancelled'
     New-Requirement 'notepad.exe'   Tool    Console 'Windows' 'Open full log in the What happened windows'
@@ -52,6 +52,7 @@ $script:Requirements = @(
     New-Requirement 'sc.exe'        Tool    Console 'Windows' 'start a reimage through a PC''s admin share when WinRM is off'
     New-Requirement 'shutdown.exe'  Tool    Windows, Reference 'Windows' 'restart after first boot, sysprep and reimage jobs'
     New-Requirement 'sysprep.exe'   Tool    Windows, Reference 'Windows (System32\Sysprep)' 'generalize the reference PC, or the PC at its first start'
+    New-Requirement 'reagentc.exe'  Tool    WinPE, Reference 'Windows (the image''s own)' 'keep Windows Recovery in the capture and put it on the Recovery partition' $false
 )
 
 function Get-ToolRequirements {

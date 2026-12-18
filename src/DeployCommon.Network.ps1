@@ -2,21 +2,33 @@
 # account. Dot-sourced into the module, so it shares its scope; its functions are exported there. Runs in WinPE
 # (PowerShell 5.1).
 
+function Get-NetworkStickRoot {
+    # The WinPE-only stick Find-ContentRoot saw (its DEPLOY volume), or nothing when WinPE did not start from one (a
+    # network boot from the console's Computers tab). Someone is at a PC that started from a stick.
+    $script:NetworkStickRoot
+}
+
 function Find-ContentRoot {
     # USB first: any volume labelled DEPLOY that holds an Images folder. Otherwise map the share from settings.
     # Decrypt: turns the share password the console encrypted in the settings into text (Get-ShareCredential).
     param([string]$SettingsPath, [scriptblock]$Decrypt)
-    $networkStick = $null
-    foreach ($vol in Get-Volume | Where-Object { $_.DriveLetter -and $_.FileSystemLabel -eq 'DEPLOY' }) {
+    $networkStick = $null; $script:NetworkStickRoot = $null
+    $volumes = @(Get-Volume | Where-Object { $_.DriveLetter -and $_.FileSystemLabel -eq 'DEPLOY' })
+    if ($volumes.Count -gt 1) { throw 'Multiple DEPLOY volumes found. Disconnect the extra media and restart WinPE.' }
+    foreach ($vol in $volumes) {
         $root = "$($vol.DriveLetter):\"
+        if ([IO.File]::Exists([IO.Path]::Combine($root, 'media-build.incomplete'))) {
+            throw "The USB build at $root did not finish. Rebuild or update the stick before deploying."
+        }
         # .NET, not Test-Path/Join-Path: a volume PowerShell has no drive for makes those fail in WinPE.
         if ([IO.Directory]::Exists([IO.Path]::Combine($root, 'Images'))) { Write-DeployLog "Using USB content at $root"; return $root }
         # A WinPE-only stick (built with "Content from the share"): everything comes from the share below.
         if ([IO.File]::Exists([IO.Path]::Combine($root, 'network-stick.json'))) { $networkStick = $root }
     }
+    $script:NetworkStickRoot = $networkStick
     if ($networkStick) { Write-DeployLog "The USB stick at $networkStick is WinPE only: loading the templates, images, drivers and apps from the network" }
 
-    if (-not $SettingsPath -or -not (Test-Path $SettingsPath)) { throw 'No DEPLOY volume found and no settings file to locate a network share.' }
+    if (-not $SettingsPath -or -not (Test-Path -LiteralPath $SettingsPath)) { throw 'No DEPLOY volume found and no settings file to locate a network share.' }
     $settings = Get-Content -Raw $SettingsPath | ConvertFrom-Json
     if (-not $settings.share.path) { throw 'No DEPLOY volume found and no share configured.' }
 
@@ -171,16 +183,52 @@ function Connect-DeployShare {
     throw "Could not reach $SharePath from WinPE ($($last.Message)). Network: $(Format-DeployNetwork (Get-DeployNetworkState)). Check that this PC's network reaches the server."
 }
 
+function ConvertTo-NetUsePassword {
+    <#
+    .SYNOPSIS
+        The password as it must be written after & net.exe so net use receives it exactly. Windows PowerShell 5.1
+        (WinPE) passes arguments as they are: a " in the password ended the argument early and a password with a
+        space that ends in \ lost its closing quote. Here " becomes \" (backslashes before it doubled) and, when 5.1
+        will put quotes around it, trailing backslashes are doubled. PowerShell 7.3 and later quote by themselves,
+        so the password is left as it is there. A password starting with / is refused: net use reads it as an
+        option whatever the quoting. -Legacy is for tests.
+    #>
+    param([Parameter(Mandatory)][string]$Password, $Legacy)
+    if ($Password.StartsWith('/')) { throw 'The password starts with /, which net use reads as an option. Change the password so it does not start with /.' }
+    if ($null -eq $Legacy) {
+        $mode = Get-Variable -Name PSNativeCommandArgumentPassing -ValueOnly -ErrorAction SilentlyContinue
+        $Legacy = $PSVersionTable.PSVersion.Major -lt 7 -or -not $mode -or "$mode" -eq 'Legacy'
+    }
+    if (-not $Legacy) { return $Password }
+    $out = [Text.StringBuilder]::new()
+    $slashes = 0
+    foreach ($c in $Password.ToCharArray()) {
+        if ($c -eq '\') { $slashes++; continue }
+        if ($c -eq '"') { [void]$out.Append('\', $slashes * 2 + 1).Append('"') }
+        else { if ($slashes) { [void]$out.Append('\', $slashes) }; [void]$out.Append($c) }
+        $slashes = 0
+    }
+    # 5.1 puts quotes around an argument with a space or tab in it; backslashes before that closing quote must be doubled.
+    if ($slashes) { [void]$out.Append('\', $(if ($Password -match '\s') { $slashes * 2 } else { $slashes })) }
+    $out.ToString()
+}
+
 function Mount-NetworkShare {
-    # Maps a share with net use. With a user but no password, net use prompts for it on the console.
+    # Maps a share with net use. A user with no password is refused: net use would wait for it on the console, which
+    # is hidden behind the deploy windows in WinPE, so the PC would look stuck forever.
     param(
         [Parameter(Mandatory)][string]$LocalName,
         [Parameter(Mandatory)][string]$RemoteName,
         [string]$User,
         [string]$Password
     )
+    if ($User -and -not $Password) {
+        $e = New-Object Exception "Could not map $RemoteName as $($User): this media has no usable password for that account (the key that encrypted it in Deploy Settings is not in this boot image). Save the share password again in Deploy Settings and rebuild the stick or network boot image."
+        $e.Data['NetUseCode'] = 1326
+        throw $e
+    }
     $netArgs = @('use', $LocalName, $RemoteName)
-    if ($User) { $netArgs += @("/user:$User", $(if ($Password) { $Password } else { '*' })) }
+    if ($User) { $netArgs += @("/user:$User", (ConvertTo-NetUsePassword -Password $Password)) }
     # Log the command without the password.
     Write-DeployLog "Mapping $LocalName to $RemoteName$(if ($User) { " as $User" })"
     $out = @()
@@ -188,8 +236,7 @@ function Mount-NetworkShare {
     # 53 has occurred.") into an exception of its own, without NetUseCode, so Connect-DeployShare gave up at once
     # instead of retrying and trying the server's full name and IP (seen on an HP Pavilion).
     $ErrorActionPreference = 'Continue'
-    if ($User -and -not $Password) { & net.exe @netArgs }   # leave the console attached so the prompt shows
-    else { $out = @(& net.exe @netArgs 2>&1) }
+    $out = @(& net.exe @netArgs 2>&1)
     if ($LASTEXITCODE -ne 0) {
         # The Windows error (System error 53 ...) in the message and in Data, for Connect-DeployShare's retries.
         $code = Get-NetUseErrorCode -Output $out
@@ -259,7 +306,7 @@ function Test-JoinAccount {
     }
     $target = '\\' + $Domain + '\IPC$'
     $code = try {
-        $out = @(& $NetExe use $target $Password "/user:$Account" /persistent:no 2>&1)
+        $out = @(& $NetExe use $target (ConvertTo-NetUsePassword -Password $Password) "/user:$Account" /persistent:no 2>&1)
         if ($LASTEXITCODE -eq 0) { & $NetExe use $target /delete /y 2>&1 | Out-Null; 0 } else { Get-NetUseErrorCode -Output $out }
     } catch { Get-NetUseErrorCode -Output @($_.Exception.Message) }
     $r = Get-JoinCheckResult -Code $code

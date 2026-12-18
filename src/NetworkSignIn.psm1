@@ -92,6 +92,54 @@ function Resolve-WiredRootCertificate {
     throw "The RADIUS root CA $Thumbprint is not in this PC's Trusted Root certificates and there is no config\wired-root.cer. WinPE needs it to trust the network's sign-in server: export that CA certificate (.cer) and save it as config\wired-root.cer in the content root, then build again."
 }
 
+function Get-LocalWiredSignInTrust {
+    <#
+    .SYNOPSIS
+        The RADIUS server names and root CA that this PC's own wired 802.1X profile checks (the network's Group
+        Policy profile, read with netsh lan export profile), so nobody types them in Deploy Settings. Returns
+        Trust (Get-WiredSignInTrust's object, or $null) and Problem (why none was found, one line).
+    #>
+    param(
+        # The exported profiles' XML text. The default asks netsh for every wired profile on this PC.
+        [scriptblock]$Export = {
+            $dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'imaging-lan-' + [guid]::NewGuid().ToString('N'))
+            [void][IO.Directory]::CreateDirectory($dir)
+            try {
+                $null = & netsh.exe lan export profile "folder=$dir" 2>&1
+                foreach ($f in [IO.Directory]::GetFiles($dir, '*.xml')) { [IO.File]::ReadAllText($f) }
+            } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+        },
+        # True when this thumbprint is a CA in this PC's Trusted Root certificates.
+        [scriptblock]$IsTrustedRoot = {
+            param($t)
+            try { [bool](Resolve-WiredRootCertificate -Thumbprint $t) } catch { $false }
+        }
+    )
+    $profiles = @(try { & $Export } catch { })
+    $problem = 'This PC has no wired 802.1X profile that checks the RADIUS server (netsh lan export profile found none).'
+    $choices = @{}
+    foreach ($text in $profiles) {
+        try { $doc = [xml]"$text" } catch { continue }
+        foreach ($sv in @($doc.SelectNodes("//*[local-name()='ServerValidation']"))) {
+            $names = @("$(@($sv.SelectNodes("*[local-name()='ServerNames']"))[0].InnerText)" -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+            $roots = @($sv.SelectNodes("*[local-name()='TrustedRootCA']") | ForEach-Object { ($_.InnerText -replace '[\s:-]', '').ToUpperInvariant() } | Where-Object { $_ -match '^[A-F0-9]{40}$' })
+            if (-not $names -or -not $roots) { continue }
+            foreach ($root in $roots) {
+                if (-not (& $IsTrustedRoot $root)) { $problem = "This PC's wired profile trusts a root CA that is not in its Trusted Root certificates."; continue }
+                try {
+                    $trust = Get-WiredSignInTrust -ServerNames ($names | Sort-Object -Unique) -TrustedRootThumbprint $root
+                    $choices["$root|$($trust.ServerNames -join ';')"] = $trust
+                } catch { $problem = "This PC's wired profile lists RADIUS names WinPE cannot use ($($names -join '; ')): exact DNS names only." }
+            }
+        }
+    }
+    if ($choices.Count -eq 1) { return [pscustomobject]@{ Trust = @($choices.Values)[0]; Problem = '' } }
+    if ($choices.Count -gt 1) {
+        return [pscustomobject]@{ Trust = $null; Ambiguous = $true; Problem = 'Multiple wired profiles have different RADIUS settings. Resolve the conflicting profiles before saving.' }
+    }
+    [pscustomobject]@{ Trust = $null; Problem = $problem }
+}
+
 function Get-WiredSignInProfileXml {
     <#
     .SYNOPSIS
@@ -101,7 +149,7 @@ function Get-WiredSignInProfileXml {
     #>
     param([string[]]$ServerNames, [string]$TrustedRootThumbprint)
     $trust = Get-WiredSignInTrust -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
-    $profile = @'
+    $profileXml = @'
 <?xml version="1.0"?>
 <LANProfile xmlns="http://www.microsoft.com/networking/LAN/profile/v1">
   <MSM>
@@ -118,11 +166,11 @@ function Get-WiredSignInProfileXml {
 </LANProfile>
 '@
     if (-not $trust) {
-        return $profile.Replace('<TrustedRootCA>__RADIUS_ROOT_THUMBPRINT__</TrustedRootCA>', '').Replace('__RADIUS_SERVER_NAMES__', '').
+        return $profileXml.Replace('<TrustedRootCA>__RADIUS_ROOT_THUMBPRINT__</TrustedRootCA>', '').Replace('__RADIUS_SERVER_NAMES__', '').
             Replace('MsPeapConnectionPropertiesV2">true</PerformServerValidation>', 'MsPeapConnectionPropertiesV2">false</PerformServerValidation>').
             Replace('MsPeapConnectionPropertiesV2">true</AcceptServerName>', 'MsPeapConnectionPropertiesV2">false</AcceptServerName>')
     }
-    $profile.Replace('__RADIUS_SERVER_NAMES__', ($trust.ServerNames -join ';')).Replace('__RADIUS_ROOT_THUMBPRINT__', $trust.TrustedRootThumbprint)
+    $profileXml.Replace('__RADIUS_SERVER_NAMES__', ($trust.ServerNames -join ';')).Replace('__RADIUS_ROOT_THUMBPRINT__', $trust.TrustedRootThumbprint)
 }
 
 function Get-WiredSignInUserDataXml {
@@ -193,7 +241,7 @@ function Connect-WiredSignIn {
     $names = @(& $Interfaces)
     if (-not $names) { Write-DeployLog 'Network sign-in: no wired adapter' -Level WARN; return $false }
     try {
-        $profile = Get-WiredSignInProfileXml -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
+        $profileXml = Get-WiredSignInProfileXml -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
         $trust = Get-WiredSignInTrust -ServerNames $ServerNames -TrustedRootThumbprint $TrustedRootThumbprint
         if (-not $trust) { Write-DeployLog 'Network sign-in: no RADIUS server names in Deploy Settings, so the server is not checked' }
         if ($trust -and $RootCertificatePath -and [IO.File]::Exists($RootCertificatePath)) {
@@ -223,7 +271,7 @@ function Connect-WiredSignIn {
     $userPath = [IO.Path]::Combine($WorkDir, 'wired-user.xml')
     $configured = $false
     try {
-        [IO.File]::WriteAllText($profilePath, $profile)
+        [IO.File]::WriteAllText($profilePath, $profileXml)
         [IO.File]::WriteAllText($userPath, (Get-WiredSignInUserDataXml -Account $Account -Password $Password))
         foreach ($n in $names) {
             $add = & $Run 'netsh.exe' @('lan', 'add', 'profile', "filename=$profilePath", "interface=$n")
@@ -261,5 +309,5 @@ function Connect-WiredSignIn {
     $ok
 }
 
-Export-ModuleMember -Function Split-NetworkAccount, Get-WiredSignInTrust, Get-WiredRootCertificate, Test-WiredRootCertificate, Resolve-WiredRootCertificate, Get-WiredSignInProfileXml, Get-WiredSignInUserDataXml, Test-WiredSignInEnabled,
+Export-ModuleMember -Function Split-NetworkAccount, Get-WiredSignInTrust, Get-LocalWiredSignInTrust, Get-WiredRootCertificate, Test-WiredRootCertificate, Resolve-WiredRootCertificate, Get-WiredSignInProfileXml, Get-WiredSignInUserDataXml, Test-WiredSignInEnabled,
     Get-WiredInterfaceNames, Connect-WiredSignIn

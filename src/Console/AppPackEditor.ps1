@@ -38,15 +38,15 @@ function Show-AppPackEditor {
 
     $folderFiles = {
         # Installer candidates in the chosen folder (or the saved app folder), for the "Installer to run" list.
-        $dir = if ($e.TxtSource.Text -and (Test-Path $e.TxtSource.Text -PathType Container)) { $e.TxtSource.Text } else { $state.AppFolder }
-        if (-not $dir -or -not (Test-Path $dir)) { return @() }
-        @(Get-ChildItem $dir -File | Where-Object Extension -in '.msi', '.exe', '.msix', '.msixbundle', '.appx', '.appxbundle', '.ps1', '.cmd', '.bat' | ForEach-Object Name)
+        $dir = if ($e.TxtSource.Text -and (Test-Path -LiteralPath $e.TxtSource.Text -PathType Container)) { $e.TxtSource.Text } else { $state.AppFolder }
+        if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { return @() }
+        @(Get-ChildItem -LiteralPath $dir -File | Where-Object Extension -in '.msi', '.exe', '.msix', '.msixbundle', '.appx', '.appxbundle', '.ps1', '.cmd', '.bat' | ForEach-Object Name)
     }
     $installerPath = {
         # Full path of the installer to inspect: the picked file, or the chosen file inside the folder.
         $src = $e.TxtSource.Text.Trim()
-        if ($src -and (Test-Path $src -PathType Leaf)) { return $src }
-        $dir = if ($src -and (Test-Path $src -PathType Container)) { $src } else { $state.AppFolder }
+        if ($src -and (Test-Path -LiteralPath $src -PathType Leaf)) { return $src }
+        $dir = if ($src -and (Test-Path -LiteralPath $src -PathType Container)) { $src } else { $state.AppFolder }
         if ($dir -and $e.CmbInstaller.Text) { Join-Path $dir $e.CmbInstaller.Text }
     }
 
@@ -138,7 +138,7 @@ function Show-AppPackEditor {
 
     $inspect = {
         $path = & $installerPath
-        if (-not $path -or -not (Test-Path $path -PathType Leaf)) { throw 'Pick an installer file (or a folder, then the installer to run) first.' }
+        if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { throw 'Pick an installer file (or a folder, then the installer to run) first.' }
         $info = Get-InstallerInfo -Path $path
         & $applyInfo $info
         $e.TxtProblems.Text = ''
@@ -147,10 +147,10 @@ function Show-AppPackEditor {
     $afterSource = {
         $e.CmbInstaller.ItemsSource = @(& $folderFiles)
         $src = $e.TxtSource.Text
-        if (Test-Path $src -PathType Leaf) { $e.CmbInstaller.Text = Split-Path $src -Leaf }
+        if (Test-Path -LiteralPath $src -PathType Leaf) { $e.CmbInstaller.Text = Split-Path $src -Leaf }
         elseif (@($e.CmbInstaller.ItemsSource).Count) {
             # Prefer an MSI, then the largest .exe: setup.exe launchers are usually small helpers.
-            $files = @(Get-ChildItem $src -File | Where-Object Name -in @($e.CmbInstaller.ItemsSource))
+            $files = @(Get-ChildItem -LiteralPath $src -File | Where-Object Name -in @($e.CmbInstaller.ItemsSource))
             $pick = ($files | Where-Object Extension -eq '.msi' | Select-Object -First 1)
             if (-not $pick) { $pick = $files | Sort-Object Length -Descending | Select-Object -First 1 }
             $e.CmbInstaller.Text = $pick.Name

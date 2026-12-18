@@ -8,8 +8,10 @@
     domain join, tasks and BitLocker.
     A reimage started from the console's Computers tab left a job for this PC's BIOS serial in Reimage\ on the
     share (RemoteReimage.psm1): its answer file and OU (and its computer name when the job keeps it) are used without asking, after a countdown.
-    Unless -NoPrompt, an Unattended answer file or such a job starts it, a graphical wizard
-    (DeployWizard.psm1) lets the operator pick the answer file, name, OU, disk and applications.
+    With several templates the operator only picks one, and the deploy starts with everything from it. Unless
+    -NoPrompt, an Unattended answer file or such a job starts it, a graphical wizard (DeployWizard.psm1) lets the
+    operator pick the answer file, name, OU, disk and applications. A WinPE-only stick deploys like any stick; a
+    network boot with no request from the console waits in the wizard.
     Wipes the target disk and partitions it GPT for UEFI. WinPE must be booted in UEFI mode.
 .EXAMPLE
     X:\Deploy\Deploy-Image.ps1 -AnswerFile W11-Office-FR -NoPrompt
@@ -60,6 +62,8 @@ trap { [void](Set-DeployConsoleWindow -Show); break }
 
 Unlock-DeployMedia
 
+# Thrown when the wizard was cancelled or erased the PC: the deploy steps are skipped, the end of the script still runs.
+if (-not ('ImagingTool.DeployEnded' -as [type])) { Add-Type -TypeDefinition 'namespace ImagingTool { public class DeployEnded : System.Exception { } }' }
 $root = $null; $hw = $null; $answer = $null; $plan = $null; $statusTarget = $null; $settings = $null; $statusId = $null
 $progressWindow = $false; $onStick = $false; $job = $null
 $status = 'FAILED'; $failure = $null
@@ -88,13 +92,13 @@ try {
 
     # Settings on the content root (edited in the console) win over the copy baked into the media.
     $rootSettings = Join-Path $root 'config\deploy-settings.json'
-    $settings = Get-Content -Raw $(if (Test-Path $rootSettings) { $rootSettings } else { $SettingsPath }) | ConvertFrom-Json
+    $settings = Get-Content -Raw $(if (Test-Path -LiteralPath $rootSettings) { $rootSettings } else { $SettingsPath }) | ConvertFrom-Json
 
     # Report to the dashboard from here on, so even the checks below show up as failures in the console.
     $statusTarget = Connect-StatusFolder -Root $root -Settings $settings
     if ($statusTarget) {
         $net = Get-PrimaryNetworkAddress
-        $statusId = Start-DeployStatus -Folder $statusTarget.Local -Identity $hw -MacAddress $net.MacAddress -IpAddress $net.IpAddress
+        $statusId = Start-DeployStatus -Started $deployStarted -Folder $statusTarget.Local -Identity $hw -MacAddress $net.MacAddress -IpAddress $net.IpAddress
         Write-DeployLog "Reporting status to $($statusTarget.Local) as $statusId"
     }
     # Every Windows tool this deploy runs is in this WinPE (a boot image built wrong would otherwise stop halfway).
@@ -108,11 +112,22 @@ try {
 
     # A reimage from the console's Computers tab: a job for this PC's serial on the share. Taking it moves it to
     # Reimage\Started, so WinPE starting again on this PC does not reimage it a second time.
-    if ($null -eq (Get-ContentDiskNumber $root)) {
+    $networkBoot = $null -eq (Get-ContentDiskNumber $root)
+    $wizardNotice = $null
+    # Nobody may be at a PC the console network-booted, so with no request for it, it waits in the wizard. A WinPE-only
+    # stick was put in by someone at the PC: it deploys like any other stick (countdown, no questions).
+    $mustConfirm = $false
+    if ($networkBoot) {
         try {
             $uuid = "$((Get-CimInstance Win32_ComputerSystemProduct).UUID)".Trim()
-            $job = Receive-ReimageJob -ContentRoot $root -Serial "$($hw.Serial)" -Uuid $uuid -OnNote { param($m) Write-DeployLog $m -Level WARN }
-        } catch { Write-DeployLog "Could not check the share for a reimage job: $($_.Exception.Message)" -Level WARN }
+            $job = Receive-ReimageJob -ContentRoot $root -Serial "$($hw.Serial)" -Uuid $uuid -OnNote { param($m) throw $m }
+        } catch { throw "Cannot accept a remote reimage request. Nothing was erased. $($_.Exception.Message)" }
+        # A cancelled request and a regular network boot with no request look identical.
+        # Require the wizard unless an operator explicitly invoked the command with -NoPrompt.
+        if (-not $job -and -not $NoPrompt -and -not (Get-NetworkStickRoot)) {
+            $mustConfirm = $true
+            $wizardNotice = 'No matching remote request. Confirm this network deployment at the PC.'
+        }
     }
     if ($job) {
         Write-DeployLog ("Reimage requested by {0} at {1}: template {2}, name '{3}', OU '{4}'" -f $job.requestedBy, $job.requestedAt, $job.answerFile, $job.computerName, $job.ou)
@@ -126,31 +141,54 @@ try {
     $jobOU = if ($job) { "$($job.ou)" } else { '' }
 
     $names = @(Get-AnswerFileNames -ContentRoot $root -Required)
-    if (-not $AnswerFile) {
-        if ($names.Count -eq 1) { $AnswerFile = $names[0] }
-        elseif ($NoPrompt) { throw "There are $($names.Count) templates ($($names -join ', ')): pass -AnswerFile to choose one." }
-    }
     $readAnswer  = { param($Name) Read-DeployAnswer -Root $root -Name $Name -JobOU $jobOU }
     $missingSecrets = { param($Answer) Get-MissingDeploySecrets -Answer $Answer }
     $saveSecrets = { param($Values, $Secrets) Save-TypedSecrets -Values $Values -Secrets $Secrets }
     $preparePlan = { param($Answer, [switch]$ChoosingDisk) Get-DeployPlan -Root $root -Answer $Answer -Hardware $hw -ChoosingDisk:$ChoosingDisk }
+    $targetDisks = { @(Get-TargetDisks -Exclude @(Get-ContentDiskNumber $root)) }
+    # The template picked on the first page and nothing else asked: the name, disk and applications come from it.
+    $pickedTemplate = $false
+    if (-not $AnswerFile) {
+        if ($names.Count -eq 1) { $AnswerFile = $names[0] }
+        elseif ($NoPrompt) { throw "There are $($names.Count) templates ($($names -join ', ')): pass -AnswerFile to choose one." }
+        elseif (-not $mustConfirm) {
+            Set-DeployStatus -Step 'Waiting for the operator to pick a template' -Percent 5
+            $choice = Show-DeployWizard -Hardware $hw -AnswerFiles $names -ReadAnswer $readAnswer -PreparePlan $preparePlan -Disks @(& $targetDisks) -TemplateOnly
+            if (-not $choice) { Write-DeployLog 'Cancelled by operator' -Level WARN; $status = 'CANCELLED' }
+            elseif ($choice.PSObject.Properties['Erase'] -and $choice.Erase) {
+                Invoke-PcErase -Disks @($choice.Disks) -Hardware $hw -Root $root -ToolVersionText $toolVersion.Text
+                $status = 'ERASED'
+            } else {
+                $AnswerFile = $choice.TemplateName; $pickedTemplate = $true
+                Write-DeployLog "Template $AnswerFile picked by the operator"
+            }
+            if ($status -in 'CANCELLED', 'ERASED') { throw [ImagingTool.DeployEnded]::new() }
+        }
+    }
 
-    # -NoPrompt and Unattended answer files start without the wizard. A key pressed during
+    # Templates start without the wizard. A key pressed during
     # the countdown opens the wizard instead, so the operator can change anything.
-    $deployPlan = $null; $confirmed = $false; $wizardNotice = $null; $waitStep = 'Waiting for the operator'
+    $deployPlan = $null; $confirmed = $false; $waitStep = 'Waiting for the operator'
     if ($AnswerFile) {
         $answer = & $readAnswer $AnswerFile
-        # Passwords are typed only on the wizard's Passwords page: an Unattended answer file that needs one opens the
-        # wizard instead of counting down.
-        $needsPasswords = $answer.Mode -eq 'Unattended' -and -not $NoPrompt -and -not $job -and @(& $missingSecrets $answer).Count
+        # Passwords are typed only on the wizard's Passwords page: a template that needs one opens the wizard instead
+        # of counting down.
+        $needsPasswords = -not $NoPrompt -and -not $job -and @(& $missingSecrets $answer).Count
         if ($needsPasswords) {
             Write-DeployLog 'The template needs passwords that are not on this media: opening the wizard instead of the countdown' -Level WARN
             if (-not $wizardNotice) { $wizardNotice = 'Some passwords are not on this USB stick: type them on the Passwords page.' }
         }
         if ($NoPrompt) { $confirmed = $true }
-        elseif (($answer.Mode -eq 'Unattended' -and -not $needsPasswords) -or $job) {
+        # Everything is in the template, so it starts by itself (a 10 second countdown, none after the operator picked
+        # it). The template's old Interactive/Unattended mode no longer matters (Patrick, 2026-12-17).
+        # Only a template whose naming is "Ask the technician" opens the name page.
+        elseif ((-not $mustConfirm -and -not $needsPasswords -and $answer.NamingMode -ne 'Prompt') -or $job) {
             $deployPlan = & $preparePlan $answer
-            if (@($deployPlan.SameLookingDisks).Count) {
+            if ($deployPlan.ConfirmationReason) {
+                $wizardNotice = $deployPlan.ConfirmationReason
+                $waitStep = "Waiting for the operator. $wizardNotice"
+                $deployPlan = $null
+            } elseif (@($deployPlan.SameLookingDisks).Count) {
                 # Disks that can't be told apart: no countdown, the operator picks the disk in the wizard.
                 # A reimage job too: it waits in the wizard, and the Dashboard and Computers tab say
                 # someone has to pick the disk at this PC, instead of the job failing.
@@ -168,7 +206,8 @@ try {
             Set-DeployStatus -Step 'Counting down' -Percent 5
             # Nobody may be at a PC reimaged from the console: count down, so someone who is can still stop it.
             # Unattended: 10 seconds; a reimage from the console 15, for someone who happens to be at the PC.
-            $confirmed = Wait-Countdown $(if ($job) { 15 } else { 10 })
+            # No countdown after the operator picked the template: they are at the PC and just said which one.
+            $confirmed = if ($pickedTemplate) { $true } else { Wait-Countdown $(if ($job) { 15 } else { 10 }) }
             if ($confirmed) { $ComputerName = $name } else { Write-DeployLog 'Countdown cancelled by operator' -Level WARN }
         }
     }
@@ -176,16 +215,19 @@ try {
     if (-not $confirmed) {
         Set-DeployStatus -Step $waitStep -Percent 5
         $choice = Show-DeployWizard -Hardware $hw -AnswerFiles $names -Default $AnswerFile -ComputerName $ComputerName `
-            -ReadAnswer $readAnswer -PreparePlan $preparePlan -MissingSecrets $missingSecrets -SaveSecrets $saveSecrets -Disks @(Get-TargetDisks -Exclude @(Get-ContentDiskNumber $root)) -Notice $wizardNotice
-        if (-not $choice) { Write-DeployLog 'Cancelled by operator' -Level WARN; $status = 'CANCELLED'; return }
-        if ($choice.PSObject.Properties['Erase'] -and $choice.Erase) {
+            -ReadAnswer $readAnswer -PreparePlan $preparePlan -MissingSecrets $missingSecrets -SaveSecrets $saveSecrets -Disks @(& $targetDisks) -Notice $wizardNotice
+        # Not "return" here: that would also skip the end of this script (the window's result, the console coming back,
+        # the exit code startnet.cmd reads).
+        if (-not $choice) { Write-DeployLog 'Cancelled by operator' -Level WARN; $status = 'CANCELLED' }
+        elseif ($choice.PSObject.Properties['Erase'] -and $choice.Erase) {
             Invoke-PcErase -Disks @($choice.Disks) -Hardware $hw -Root $root -ToolVersionText $toolVersion.Text
             $status = 'ERASED'
-            return
+        } else {
+            $answer = $choice.Answer; $deployPlan = $choice.Plan; $ComputerName = $choice.ComputerName
+            $confirmed = $true
         }
-        $answer = $choice.Answer; $deployPlan = $choice.Plan; $ComputerName = $choice.ComputerName
-        $confirmed = $true
     }
+    if ($status -in 'CANCELLED', 'ERASED') { throw [ImagingTool.DeployEnded]::new() }
 
     if (-not $deployPlan) { $deployPlan = & $preparePlan $answer }
     if (-not $ComputerName) { $ComputerName = $deployPlan.DefaultName }
@@ -195,6 +237,7 @@ try {
     Set-DeployStatus -Step 'Checking the template' -Percent 6 -Fields @{ answerFile = $answer.Name; image = $answer.ImageFile; computerName = $ComputerName; toolVersion = $toolVersion.Text }
 
     $content = Get-DeployContent -Root $root -Answer $answer -DeployPlan $deployPlan -Hardware $hw -ComputerName $ComputerName
+    $deployPlan.StagingBytes = Get-DeployStagingBytes -Content $content -AppRoot $deployPlan.AppRoot
     $summary = @(Get-DeploySummary -Answer $answer -Plan $deployPlan -ComputerName $ComputerName -Disk $deployPlan.TargetDisk -Applications @($content.Apps | ForEach-Object name))
     foreach ($line in $summary) { Write-DeployLog $line -Level $(if ($line -like 'Warning:*') { 'WARN' } else { 'INFO' }) }
 
@@ -220,10 +263,14 @@ try {
     # 6. POSTIMAGE tasks, then boot files.
     Set-DeployStatus -Step 'Running post-image tasks' -Percent 86
     Invoke-Phase -Phase 'POSTIMAGE' -Tasks $content.Tasks -Root $root
+    Set-DeployRecovery -DiskNumber $answer.DiskNumber
     Write-DeployBootFiles
 
     Write-DeployLog 'Deployment finished'
     $status = 'OK'
+}
+catch [ImagingTool.DeployEnded] {
+    # Cancelled or erased in the wizard: $status says which; nothing more to do before the end below.
 }
 catch {
     $failure = $_.Exception.Message
@@ -246,4 +293,6 @@ elseif ($status -eq 'OK' -and $answer.Reboot) { & wpeutil.exe reboot }
 # would look like the PC hung.
 if ($progressWindow -is [Diagnostics.Process]) { try { $progressWindow.WaitForExit() } catch { } }
 [void](Set-DeployConsoleWindow -Show)
+# startnet.cmd: 2 = cancelled (a command prompt, no failure text), 1 = failed.
+if ($status -eq 'CANCELLED') { exit 2 }
 if ($status -notin 'OK', 'ERASED') { exit 1 }

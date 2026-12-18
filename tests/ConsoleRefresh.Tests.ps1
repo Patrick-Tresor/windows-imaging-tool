@@ -67,4 +67,54 @@ Assert-Equal $rows[2].ReportedIpAddress '10.0.0.5' 'an agent refresh can restore
 Assert-Equal $rows[3].ComputerLabel 'SERIAL-04' 'the computer column identifies a history row by serial'
 Assert-Equal $rows[3].ComputerName $null 'display fallback leaves the identity used by computer actions alone'
 Assert-Equal $rows[3].Tone 'Error' 'history rows share live status colors'
+Assert-Equal "$($rows[2].StatusLabel)|$($rows[2].StatusDetail)" 'Not ready|VPN failed' 'only the verdict is in the badge'
+Assert-Equal ($rows.ShowProgress -join '|') 'True|True|False|False' 'only active or stalled rows show progress'
+$finished = @(
+    [pscustomobject]@{ State='Warning'; Result='Ready, with warnings: Drivers: no pack' }
+    [pscustomobject]@{ State='Failed'; Result='Deployment failed: Cannot access C:\Windows' }
+    [pscustomobject]@{ State='Succeeded'; Result='Ready' }
+)
+Set-DashboardRowDisplay -Rows $finished
+Assert-Equal ($finished.StatusDetail -join '|') 'Drivers: no pack|Cannot access C:\Windows|' 'a colon in a diagnostic stays with the reason'
+
+# The notification click can arrive before the refresh brings the PC to the dashboard.
+$ast = [Management.Automation.Language.Parser]::ParseInput($dash, [ref]$null, [ref]$null)
+foreach ($name in 'Show-DashboardRows','Open-DashboardFromNotice') {
+    $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+    . ([scriptblock]::Create($fn.Extent.Text))
+}
+function Set-ListFilter($Grid, $Rows, $Box) {
+    $Grid.ItemsSource = @(Filter-ConsoleRows -Rows $Rows -Text $Box.Text)
+    $Grid.Items = $Grid.ItemsSource
+    $Grid.SelectedItem = $null
+}
+function Update-DashboardDetail { }
+function Show-DashboardData($data) { $script:dashboardLive = $data.Live; Show-DashboardRows }
+$window = [pscustomobject]@{}
+$window | Add-Member ScriptMethod Activate { }
+$ui.TabDashboard = 'Dashboard'
+$ui.GridDash = [pscustomobject]@{ ItemsSource=@(); Items=@(); SelectedItem=$null }
+$ui.GridDash | Add-Member ScriptMethod ScrollIntoView { param($row) $script:scrolledId = $row.Id }
+$ui.LstDashStatus = @{}
+$ui.TxtFilterDash = @{ Text='old' }
+$ui.TxtDashEmpty = @{}
+$ui.BrdDashEmpty = @{}
+$script:dashNoticeId = 'new'
+Open-DashboardFromNotice
+Assert-Equal $script:dashFocusId 'new' 'notice waits for the worker when the PC is missing'
+$newRows = @([pscustomobject]@{ Id='old'; State='Succeeded' }, [pscustomobject]@{ Id='new'; State='Stalled' })
+$call = $script:pendingDashRefresh
+& $call.Done @{ Output=@(@{ Live=$newRows; Cache=@{} }) } $call.Context
+Assert-Equal "$($ui.GridDash.SelectedItem.Id)|$script:scrolledId" 'new|new' 'notice selects and reveals the PC once the worker returns'
+$script:dashNoticeId = 'removed'
+Open-DashboardFromNotice
+$call = $script:pendingDashRefresh
+& $call.Done @{ Output=@(@{ Live=$newRows; Cache=@{} }) } $call.Context
+Assert-Equal $script:dashFocusId $null 'a removed PC cannot steal selection on future refreshes'
+$script:dashFilter = 'Attention'
+Show-DashboardRows
+Assert-Equal "$($ui.GridDash.Items.Count)|$($ui.GridDash.Items[0].Id)" '1|new' 'attention filters stalled deployments'
+$ui.TxtFilterDash.Text = 'absent'
+Show-DashboardRows
+Assert-Equal "$($ui.BrdDashEmpty.Visibility)|$($ui.TxtDashEmpty.Text -like 'No matches*')" 'Visible|True' 'a search with no results explains how to clear it'
 Complete-Tests

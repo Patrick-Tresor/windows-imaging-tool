@@ -2,10 +2,13 @@
 # so it shares its scope): unattend.xml, the applications and tasks, the first boot plan and scripts, the agent,
 # sysprep at first start, and the POSTIMAGE tasks run here in WinPE.
 
-function Protect-StagedItem([string]$Path, [switch]$Folder) {
+function Protect-StagedItem([string]$Path, [switch]$Folder, [switch]$UsersRead) {
     # Administrators and SYSTEM only (Get-AdminOnlyAclArgs): C:\Temp lets every signed-in user change what is in it,
-    # and first boot runs the installers there as SYSTEM. A failure only warns.
-    $out = & icacls.exe @(Get-AdminOnlyAclArgs -Path $Path -Folder:$Folder) 2>&1
+    # and first boot runs the installers there as SYSTEM. -UsersRead: Users may also read and run what is in it (the
+    # FIRSTLOGON tasks run as the user who logs on) but not change it. A failure only warns.
+    $aclArgs = @(Get-AdminOnlyAclArgs -Path $Path -Folder:$Folder)
+    if ($UsersRead) { $aclArgs += "*S-1-5-32-545:$(if ($Folder) { '(OI)(CI)RX' } else { 'RX' })" }
+    $out = & icacls.exe @aclArgs 2>&1
     if ($LASTEXITCODE -ne 0) { Write-DeployLog "Could not limit $Path to administrators (icacls exit $LASTEXITCODE): $(@($out) -join ' ')" -Level WARN }
 }
 
@@ -34,10 +37,12 @@ function Set-SysprepAtDeploy([string]$UnattendXml) {
     $ErrorActionPreference = 'Continue'   # reg.exe query writes to stderr for a missing value; failures still throw
     $folder = 'W:\ProgramData\ImagingTool\Sysprep'
     New-Item -ItemType Directory -Path $folder -Force -ErrorAction Stop | Out-Null
-    Copy-Item (Join-Path $PSScriptRoot 'Invoke-SysprepAtDeploy.ps1'), (Join-Path $PSScriptRoot 'SysprepAtDeploy.psm1'), (Join-Path $PSScriptRoot 'ScriptLog.psm1'),
+    # Its unattend.xml holds the passwords, and its scripts run as SYSTEM: ProgramData lets Users read and add files.
+    Protect-StagedItem -Path $folder -Folder
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Invoke-SysprepAtDeploy.ps1'), (Join-Path $PSScriptRoot 'SysprepAtDeploy.psm1'), (Join-Path $PSScriptRoot 'ScriptLog.psm1'),
         (Join-Path $PSScriptRoot 'Prepare-Reference.ps1') $folder -Force -ErrorAction Stop
     # sysprep /unattend caches its own copy in Windows\Panther; the script deletes this one as soon as sysprep returns.
-    $UnattendXml | Set-Content -Path (Join-Path $folder 'unattend.xml') -Encoding utf8 -ErrorAction Stop
+    $UnattendXml | Set-Content -LiteralPath (Join-Path $folder 'unattend.xml') -Encoding utf8 -ErrorAction Stop
     $hive = 'HKLM\ImagingToolTarget'
     # reg.exe output goes to the log only: the deploy screen shows nothing about sysprep.
     $quietReg = {
@@ -63,7 +68,7 @@ function Set-SysprepAtDeploy([string]$UnattendXml) {
         }
         if ($LASTEXITCODE -ne 0) { Write-DeployLog "Could not unload the new Windows' registry ($hive)." -Level WARN }
     }
-    Save-JsonFile -Path (Join-Path $folder 'sysprep.json') -InputObject ([pscustomobject]@{ preventDeviceEncryptionSet = (-not $hasPrevent); controlSet = $controlSet })
+    Save-JsonFile -Path (Join-Path $folder 'sysprep.json') -Depth 6 -InputObject ([pscustomobject]@{ preventDeviceEncryptionSet = (-not $hasPrevent); controlSet = $controlSet })
     Add-Content -Path 'X:\Windows\Temp\Deploy.log' -Value ('{0:yyyy-MM-dd HH:mm:ss} [INFO] Sysprep set up for the first start of this PC.' -f (Get-Date)) -ErrorAction SilentlyContinue
 }
 
@@ -110,26 +115,29 @@ function Copy-FirstBootContent([string]$Root, $Answer, [string]$ComputerName, $D
     foreach ($app in $apps) {
         Write-DeployLog "Staging application $($app.name)"
         $appSource = Join-Path $DeployPlan.AppRoot $app.name
-        Copy-Item -Path $appSource -Destination 'W:\Temp\Apps\' -Recurse -Force
+        Copy-Item -LiteralPath $appSource -Destination 'W:\Temp\Apps\' -Recurse -Force
     }
     # Library tasks: FIRSTBOOT ones next to the applications, FIRSTLOGON ones where the first user's logon finds them.
     foreach ($t in @($deployTasks | Where-Object Phase -in 'FIRSTBOOT', 'FIRSTLOGON')) {
         $dest = if ($t.Phase -eq 'FIRSTBOOT') { 'W:\Temp\Tasks' } else { 'W:\ProgramData\ImagingTool\Tasks' }
         Write-DeployLog "Staging task $($t.Name) ($($t.Phase))"
         New-Item -ItemType Directory -Path $dest -Force | Out-Null
-        Copy-Item -Path $t.Folder -Destination $dest -Recurse -Force
+        # FIRSTLOGON tasks run as the user who logs on, maybe an administrator: Users read them but can't change them
+        # or add files (ProgramData lets them). Set before the copy, so what goes in gets the same rights.
+        if ($t.Phase -eq 'FIRSTLOGON') { Protect-StagedItem -Path $dest -Folder -UsersRead }
+        Copy-Item -LiteralPath $t.Folder -Destination $dest -Recurse -Force
     }
     if ($logonPlan) {
         $logonDir = 'W:\ProgramData\ImagingTool\Tasks'
-        Copy-Item (Join-Path $PSScriptRoot 'Run-LogonTask.ps1'), (Join-Path $PSScriptRoot 'TaskPack.psm1'), (Join-Path $PSScriptRoot 'LibraryPack.psm1') $logonDir -Force
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Run-LogonTask.ps1'), (Join-Path $PSScriptRoot 'TaskPack.psm1'), (Join-Path $PSScriptRoot 'LibraryPack.psm1') $logonDir -Force
         Save-JsonFile -Path (Join-Path $logonDir 'logon-tasks.json') -InputObject $logonPlan -Depth 8
         New-Item -Path (Join-Path $logonDir 'firstboot.pending') -ItemType File -Force | Out-Null
     }
-    Copy-Item (Get-FirstBootFileNames -Scripts | ForEach-Object { Join-Path $PSScriptRoot $_ }) 'W:\Temp\'
+    Copy-Item -LiteralPath (Get-FirstBootFileNames -Scripts | ForEach-Object { Join-Path $PSScriptRoot $_ }) 'W:\Temp\'
     # Removes the passwords from unattend.xml once OOBE is over (FirstBoot.ps1 sets up the logon task that runs it).
     # It runs as SYSTEM, so only Administrators and SYSTEM may change it.
     New-Item -ItemType Directory -Path 'W:\ProgramData\ImagingTool' -Force | Out-Null
-    Copy-Item (Join-Path $PSScriptRoot 'Clear-UnattendPasswords.ps1'), (Join-Path $PSScriptRoot 'ScriptLog.psm1') 'W:\ProgramData\ImagingTool\' -Force
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Clear-UnattendPasswords.ps1'), (Join-Path $PSScriptRoot 'ScriptLog.psm1') 'W:\ProgramData\ImagingTool\' -Force
     Protect-StagedItem -Path 'W:\ProgramData\ImagingTool\Clear-UnattendPasswords.ps1'
     Protect-StagedItem -Path 'W:\ProgramData\ImagingTool\ScriptLog.psm1'
     $plan = New-FirstBootPlan -Answer $answer -AppDefinitions $apps -Tasks $deployTasks

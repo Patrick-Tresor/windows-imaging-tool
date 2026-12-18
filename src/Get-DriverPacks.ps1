@@ -19,8 +19,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $PSScriptRoot 'Console\ConsoleData.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot 'Console\DriverPacks.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Console\ConsoleData.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'Console\DriverPacks.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'BuildSteps.psm1') -Force
 $LogPath = Start-BuildLog -LogPath $LogPath
 if (-not (Test-ContentRoot $ContentRoot)) { throw "$ContentRoot is not a content root. Create it in the console first." }
@@ -72,7 +72,7 @@ try {
     Stop-BuildProgress -Message $_.Exception.Message
     throw
 } finally {
-    Remove-Item $JobFile -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $JobFile -Force -ErrorAction SilentlyContinue
     Stop-BuildLog -LogPath $LogPath
 }
 Write-Host "`nDone: $($packs.Count - $failed) installed, $failed failed. Click Refresh on the console's Driver Library tab."

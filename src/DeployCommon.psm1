@@ -17,6 +17,33 @@ function New-ImagingWorkDirectory {
         Select-Object -ExpandProperty FullName
 }
 
+function Clear-StaleImageMounts {
+    <#
+    .SYNOPSIS
+        Frees what an earlier build or update left mounted when it was stopped (PC turned off, window closed): DISM
+        then refuses to mount again or the old job folder can't be deleted. Discards mounts under -WorkRoot that DISM
+        reports broken (Invalid or NeedsRemount), then runs dism /Cleanup-Mountpoints. A healthy mount, which another
+        job may be using, is left alone. Never throws; returns what it did as lines for the log.
+    #>
+    param([Parameter(Mandatory)][string]$WorkRoot,
+        [scriptblock]$GetMounted = { Get-WindowsImage -Mounted -ErrorAction Stop },
+        [scriptblock]$Discard = { param($Path) Dismount-WindowsImage -Path $Path -Discard -ErrorAction Stop | Out-Null },
+        [scriptblock]$Cleanup = { & dism.exe /Cleanup-Mountpoints /English | Out-Null; $LASTEXITCODE })
+    $root = [IO.Path]::GetFullPath($WorkRoot).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    $lines = [Collections.Generic.List[string]]::new()
+    try { $mounted = @(& $GetMounted) } catch { $mounted = @(); $lines.Add("Mounted images not listed: $($_.Exception.Message)") }
+    foreach ($m in $mounted) {
+        $path = "$($m.Path)"
+        if ("$($m.MountStatus)" -notin 'Invalid', 'NeedsRemount') { continue }
+        if (-not ([IO.Path]::GetFullPath($path).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar).StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        try { & $Discard $path; $lines.Add("Discarded a mount left by an earlier job: $path") }
+        catch { $lines.Add("Could not discard the earlier mount $($path): $($_.Exception.Message)") }
+    }
+    try { $code = & $Cleanup; if ($code -and $code -ne 0) { $lines.Add("dism /Cleanup-Mountpoints exited with code $code") } }
+    catch { $lines.Add("dism /Cleanup-Mountpoints failed: $($_.Exception.Message)") }
+    $lines
+}
+
 function Format-ConsoleText {
     <#
     .SYNOPSIS
@@ -98,7 +125,7 @@ function Set-DeployLogPath {
     # Write-DeployLog writes to X:\Windows\Temp\Deploy.log (WinPE) unless a script points it somewhere else.
     # -New starts the file empty.
     param([Parameter(Mandatory)][string]$Path, [switch]$New)
-    if ($New) { Set-Content -Path $Path -Value $null }
+    if ($New) { Set-Content -LiteralPath $Path -Value $null }
     $script:LogPath = $Path
 }
 
@@ -224,7 +251,7 @@ function Invoke-NativeWithProgress {
 
 foreach ($part in 'Drivers', 'WinPE', 'Boot', 'Disk', 'Network') { . ([IO.Path]::Combine($PSScriptRoot, "DeployCommon.$part.ps1")) }
 
-Export-ModuleMember -Function New-ImagingWorkDirectory, Get-WinPEDriverPlan, New-WinPEDriverStaging, Get-WinPEDriverResults, Get-WinPEBuildKey, Get-WinPEBuildCacheDir, Find-WinPEBuildCache, Save-WinPEBuildCache, Get-WinPEPackCopyPlan, Format-ConsoleText, Set-DeployConsole, Test-WinPE, Set-DeployConsoleWindow, Get-NativeProgress, Get-NativeLogLines, Read-SharedText, Get-AddDriverArgs, Get-WinPEDriverInfs, Import-WinPEDrivers, Format-WinPEDriverReport, Write-WinPEDriverReport, Get-DevicesWithoutDriver, Set-DeployLogPath, Write-DeployLog, Invoke-Native, Invoke-NativeWithProgress, ConvertTo-MakerName, Get-HardwareIdentity, Test-UefiBoot, New-DiskpartScript, Find-DriverCatalogMatch, Find-WinPEFallbackPack, Resolve-DriverPack,
-    Find-ContentRoot, Mount-NetworkShare, Get-DeployNetworkState, Format-DeployNetwork, Wait-DeployNetwork, Get-NoNetworkMessage, Get-ShareCandidates, Connect-DeployShare, Get-ShareHosts, Get-ShareDomainHost, Get-NetUseErrorCode, Get-JoinCheckResult, Test-JoinAccount, Get-ShareCredential, Get-DiskConversionCommand, Get-OfflineImageState,
+Export-ModuleMember -Function New-ImagingWorkDirectory, Clear-StaleImageMounts, Get-WinPEDriverPlan, New-WinPEDriverStaging, Get-WinPEDriverResults, Get-WinPEBuildKey, Get-WinPEBuildCacheDir, Find-WinPEBuildCache, Save-WinPEBuildCache, Get-WinPEPackCopyPlan, Format-ConsoleText, Set-DeployConsole, Test-WinPE, Set-DeployConsoleWindow, Get-NativeProgress, Get-NativeLogLines, Read-SharedText, Get-AddDriverArgs, Get-WinPEDriverInfs, Import-WinPEDrivers, Format-WinPEDriverReport, Write-WinPEDriverReport, Get-DevicesWithoutDriver, Set-DeployLogPath, Write-DeployLog, Invoke-Native, Invoke-NativeWithProgress, ConvertTo-MakerName, Get-HardwareIdentity, Test-UefiBoot, New-DiskpartScript, Find-DriverCatalogMatch, Find-WinPEFallbackPack, Resolve-DriverPack,
+    Find-ContentRoot, Get-NetworkStickRoot, Mount-NetworkShare, Get-DeployNetworkState, Format-DeployNetwork, Wait-DeployNetwork, Get-NoNetworkMessage, Get-ShareCandidates, Connect-DeployShare, Get-ShareHosts, Get-ShareDomainHost, Get-NetUseErrorCode, ConvertTo-NetUsePassword, Get-JoinCheckResult, Test-JoinAccount, Get-ShareCredential, Get-DiskConversionCommand, Get-OfflineImageState, New-RecoveryLetterScript, Get-FreeDriveLetter,
     Select-WindowsBootEntry, Get-WindowsBootNextArgs, Set-WindowsBootNext,
     Get-EraseScript, Invoke-DiskErase, New-EraseReport, Get-DeployHardwareCheck, Get-ImageAppliedSize, Test-ImageFile

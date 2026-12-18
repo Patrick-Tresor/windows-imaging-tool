@@ -30,6 +30,26 @@ try {
     # A PC's check-in.
     $now = [datetime]::new(2026, 11, 23, 15, 0, 0, [DateTimeKind]::Local)
     $identity = [pscustomobject]@{ serial = 'abc123'; uuid = '4C4C4544-0001'; maker = 'Dell Inc.'; model = 'Latitude 5521'; firmware = 'UEFI' }
+    $timing = @{ QueuedAt = $now; IdleMinutes = 10; TimeoutMinutes = 20 }
+    Assert-Equal (Test-AgentCopyTimeout @timing -ReceivedAt $now -Now $now.AddMinutes(11)) $true 'repeated stale Running status expires'
+    Assert-Equal (Test-AgentCopyTimeout @timing -ReceivedAt $now.AddMinutes(9) -Now $now.AddMinutes(11)) $false 'a recent update keeps copying alive'
+    Assert-Equal (Test-AgentCopyTimeout @timing -ReceivedAt $now.AddMinutes(19) -Now $now.AddMinutes(21)) $true 'the copy deadline bounds even a live agent'
+    $clocks = Join-Path $status 'clock-test'
+    foreach ($id in 'OLD11', 'NEW11') {
+        $time = if ($id -eq 'OLD11') { $now.AddMinutes(7) } else { $now }
+        $pc = New-AgentCheckIn -Identity ([pscustomobject]@{serial=$id; uuid=$id}) -AgentId $id -ComputerName 'DUPLICATE' -Now $time
+        Save-AgentCheckIn -StatusFolder $clocks -Record $pc
+        $received = if ($id -eq 'OLD11') { $now.AddHours(-1) } else { $now }
+        [IO.File]::SetLastWriteTime((Join-Path $clocks "Agents/$id.json"), $received)
+    }
+    $current = @(Get-AgentCheckIns -StatusFolder $clocks -Now $now)[0]
+    Assert-Equal "$($current.serial)|$($current.AmbiguousName)" 'NEW11|False' 'a fast clock cannot hide a replacement PC'
+    [IO.File]::SetLastWriteTime((Join-Path $clocks 'Agents/OLD11.json'), $now.AddSeconds(-1))
+    Assert-Equal (@(Get-AgentCheckIns -StatusFolder $clocks -Now $now)[0].AmbiguousName) $true 'two live agents sharing a name block reimaging'
+    $slow = New-AgentCheckIn -Identity ([pscustomobject]@{serial='NEW11';uuid='NEW11'}) -AgentId NEW11 -ComputerName DUPLICATE -Now $now.AddHours(-2)
+    Save-AgentCheckIn -StatusFolder $clocks -Record $slow
+    [IO.File]::SetLastWriteTime((Join-Path $clocks 'Agents/NEW11.json'), $now)
+    Assert-Equal (@(Get-AgentCheckIns -StatusFolder $clocks -Now $now)[0].AmbiguousName) $true 'a slow clock cannot hide a second live PC'
     $record = New-AgentCheckIn -Identity $identity -Network ([pscustomobject]@{ ipAddresses = @('10.1.2.34', '192.168.56.1'); macAddress = 'AA-BB' }) `
         -Deploy ([pscustomobject]@{ answerFile = 'Staff-W11'; image = 'Win11.wim'; toolVersion = 'abc1234'; deployedAt = '2026-11-20T10:00:00' }) `
         -AgentId 'agent-1' -ComputerName 'pc01' -Account 'CORP\PC01$' -AccountSid 'S-1-5-21-1-2-3-1104' -FreeC 50GB -Result 'Result: Ready' -CheckInSeconds 120 -Now $now
@@ -168,6 +188,16 @@ try {
     Assert-Equal (Test-Path (Join-Path $jobDir 'boot.wim')) $true 'the boot image is next to it'
     Assert-Equal $access[0] '*S-1-5-21-1-2-3-1104' 'the folder is limited to the PC''s computer account (by SID)'
     Assert-Equal $job.bootWimSha256 (Get-FileHash -LiteralPath $wim -Algorithm SHA256).Hash 'the boot image checksum is in the signed job'
+    # The job folder's account: looked up by the console from the computer name, not taken from the check-in.
+    $lookup = { param($a) if ($a -like '*\PC01$') { 'S-1-5-21-1-2-3-1104' } elseif ($a -like '*\EVIL$') { 'S-1-5-21-1-2-3-2000' } else { throw 'not found' } }
+    $real = [pscustomobject]@{ computerName = 'PC01'; account = 'CORP\PC01$'; accountSid = 'S-1-5-21-1-2-3-1104' }
+    Assert-Equal (Resolve-AgentJobAccount -CheckIn $real -Translate $lookup) '*S-1-5-21-1-2-3-1104' 'job folder account: the domain''s SID for the PC''s name'
+    $forged = [pscustomobject]@{ computerName = 'PC01'; account = 'CORP\PC01$'; accountSid = 'S-1-5-21-1-2-3-2000' }
+    Assert-Throws { Resolve-AgentJobAccount -CheckIn $forged -Translate $lookup } '*another PC may have written*' 'job folder account: a check-in naming another PC''s SID is refused'
+    $otherName = [pscustomobject]@{ computerName = 'PC01'; account = 'CORP\EVIL$'; accountSid = '' }
+    Assert-Equal (Resolve-AgentJobAccount -CheckIn $otherName -Translate $lookup) '*S-1-5-21-1-2-3-1104' 'job folder account: an account that is not the PC''s own name is ignored'
+    Assert-Throws { Resolve-AgentJobAccount -CheckIn ([pscustomobject]@{ computerName = 'PC01'; account = 'CORP\PC01$' }) -Translate { param($a) throw 'none' } } '*No computer account*' 'job folder account: a name the domain does not know gets no folder'
+    Assert-Throws { Resolve-AgentJobAccount -CheckIn ([pscustomobject]@{ computerName = 'PC01$ /grant x'; account = '' }) -Translate $lookup } '*not a computer name*' 'job folder account: only a plain computer name is looked up'
     $mine = [pscustomobject]@{ serial = 'ABC123'; uuid = '4C4C4544-0001'; agentId = 'agent-1' }
     $read = Get-AgentJob -StatusFolder $status -Serial 'abc123'
     Assert-Equal $read.id $job.id 'the PC reads its job'
@@ -213,6 +243,10 @@ try {
 
     # A reimage scheduled for later: signed with its time, kept by the agent until then, and expires an hour after it.
     $at = $now.AddHours(5)
+    Assert-Throws { New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -BootWim $wim -Now $now -SetFolderAccess {} } '*pending or running*' 'never overwrite an unclaimed payload'
+    Remove-AgentJob -StatusFolder $status -Serial ABC123 -RequestId wrong
+    Assert-Equal (Get-AgentJob -StatusFolder $status -Serial ABC123).id $job.id 'stale cancellation preserves a newer job'
+    Remove-AgentJob -StatusFolder $status -Serial ABC123 -RequestId $job.id
     $later = New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -BootWim $wim -Now $now -StartAt $at -SetFolderAccess { param($f, $a) }
     $readLater = Get-AgentJob -StatusFolder $status -Serial 'ABC123'
     Assert-Equal ((Get-AgentJobText $readLater) -match '(?m)^startAt=') $true 'the signature covers startAt'
@@ -224,6 +258,7 @@ try {
     $moved.startAt = $now.AddMinutes(2).ToUniversalTime().ToString('o')
     Assert-Equal ((Test-AgentJob -Job $moved -PublicKeys @($public) -Identity $mine -Now $now.AddMinutes(1)) -like '*not signed*') $true 'a changed start time is refused'
     Assert-Equal "$(Test-AgentFeature -Agent ([pscustomobject]@{ features = @('startAt') }) -Feature 'startAt')|$(Test-AgentFeature -Agent ([pscustomobject]@{ serial = 'x' }) -Feature 'startAt')" 'True|False' 'old agents do not report scheduled jobs'
+    Remove-AgentJob -StatusFolder $status -Serial ABC123 -RequestId $later.id
     $job = New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -BootWim $wim -Now $now -SetFolderAccess { param($f, $a) }
 
     Remove-AgentJob -StatusFolder $status -Serial 'ABC123' -JobFileOnly
@@ -234,7 +269,7 @@ try {
     Assert-Equal (Test-Path (Join-Path $jobDir 'planted.txt')) $false 'the job folder is made fresh'
     Assert-Equal ($job2.id -ne $job.id) $true 'each job has its own id'
     Assert-Throws { New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -BootWim $wim -SetFolderAccess { param($f, $a) Set-Content (Join-Path $f 'x') 'y' } } '*while it was made*' 'a file written into the folder while it was made stops the job'
-    Assert-Equal (Test-Path $jobDir) $false 'and the folder is removed'
+    Assert-Equal (Get-AgentJob -StatusFolder $status -Serial ABC123).id $job2.id 'a failed staging attempt preserves the pending job'
     Assert-Throws { New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn $pc1 -BootWim (Join-Path $root 'none.wim') -SetFolderAccess { param($f, $a) } } '*No network boot image*' 'no boot image, no job'
     Assert-Throws { New-AgentJob -StatusFolder $status -PrivateKey $private -CheckIn ([pscustomobject]@{ serial = 'S1'; computerName = 'X' }) -BootWim $wim } '*no id*' 'an agent with no id gets no job'
     Remove-AgentJob -StatusFolder $status -Serial 'ABC123'
@@ -261,6 +296,12 @@ try {
     $sent = @{ 'S-111111111111' = $code }
     $pick = @(Select-AgentsToUpdate -CheckIns @((& $mk $code), (& $mk '111111111111'), (& $mk '222222222222'), (& $mk '333333333333' $false), $preUpdate) -CurrentCode $code -Sent $sent)
     Assert-Equal (($pick | ForEach-Object computerName) -join ',') 'PC-222222222222,PC-OLD' 'only online agents with other code, not sent yet'
+    $busy = & $mk '444444444444'
+    $busy | Add-Member -NotePropertyName job -NotePropertyValue @{ action = 'reimage'; state = 'Running' }
+    $failedUpdate = & $mk '111111111111'
+    $failedUpdate | Add-Member -NotePropertyName job -NotePropertyValue @{ action = 'update'; state = 'Failed' }
+    $eligible = @(Select-AgentsToUpdate -CheckIns @($busy, $failedUpdate) -CurrentCode $code -Sent $sent)
+    Assert-Equal ($eligible.serial -join ',') $failedUpdate.serial 'retry a failed agent update but leave an active reimage alone'
     Assert-Equal "$((Get-AgentVersionText -Agent (& $mk $code) -CurrentCode $code).Text)|$((Get-AgentVersionText -Agent (& $mk '222222222222') -CurrentCode $code).Text)|$((Get-AgentVersionText -Agent $preUpdate -CurrentCode $code).Text)" 'Up to date|Updating|Updating' 'the Agent version column: an agent without a code is updated too'
     $agentPs1Text = Get-Content -Raw (Join-Path $repo 'src/ImagingAgent.ps1')
     Assert-Equal ($agentPs1Text -match "(?s)function Invoke-UpdateJob.*?Copy-JobPayload.*?Get-AgentFileNames.*?schtasks /Run") $true 'the agent checks the new files, puts them in place and starts again'
@@ -296,7 +337,7 @@ try {
         ConvertTo-Json -Depth 5 | Set-Content (Join-Path $status 'GWHZLG3.json')
     Set-Content $resultTxt ("GWHZLG3 (Dell Inc. Latitude 5521) - Ready, with warnings: BitLocker`r`n" + ('  {0,-8} {1,-13} {2}' -f 'OK', 'Domain join', 'Joined') + "`r`n" + ('  {0,-8} {1,-13} {2}' -f 'WARNING', 'BitLocker', 'Off (FullyDecrypted)'))
     $off = [pscustomobject]@{ Results = @([pscustomobject]@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, (Get-BitLockerCheck -BitLocker ([pscustomobject]@{ VolumeStatus = 'FullyDecrypted'; ProtectionStatus = 'Off'; EncryptionPercentage = 0; Protectors = @() }))) }
-    $on = [pscustomobject]@{ Results = @([pscustomobject]@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, (Get-BitLockerCheck -BitLocker ([pscustomobject]@{ VolumeStatus = 'EncryptionInProgress'; ProtectionStatus = 'Off'; EncryptionPercentage = 5; Protectors = @('Tpm', 'RecoveryPassword') }))) }
+    $on = [pscustomobject]@{ Results = @([pscustomobject]@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, (Get-BitLockerCheck -BitLocker ([pscustomobject]@{ VolumeStatus = 'FullyEncrypted'; ProtectionStatus = 'On'; EncryptionPercentage = 100; Protectors = @('Tpm', 'RecoveryPassword') }))) }
     $sync = @{ ToolDir = $tool; ResultPath = $resultTxt; StatusFolder = $status; Serial = 'GWHZLG3'; Now = $now }
     Assert-Equal @(Sync-AgentDeployChecks @sync -Run $off).Count 0 'still off: nothing changes'
     Assert-Equal ((Get-Content -Raw (Join-Path $status 'GWHZLG3.json') | ConvertFrom-Json).state) 'Warning' 'the row still warns while it is off'
@@ -304,7 +345,7 @@ try {
     Assert-Throws { Sync-AgentDeployChecks @sync -Run $on } 'an unreachable share must leave the check pending'
     $sync.StatusFolder = $status
     $bl = @(Sync-AgentDeployChecks @sync -Run $on)[0]
-    Assert-Equal "$($bl.result)|$($bl.detail)" 'Passed|Encrypting, 5 % done (Tpm, RecoveryPassword)' 'turned on by the task: the check passes'
+    Assert-Equal "$($bl.result)|$($bl.detail)" 'Passed|On (Tpm, RecoveryPassword)' 'turned on by the task: the check passes'
     $saved = Get-Content -Raw (Join-Path $status 'GWHZLG3.json') | ConvertFrom-Json
     Assert-Equal "$(@($saved.checks | Where-Object name -eq 'BitLocker')[0].result)|$($saved.state)|$(@($saved.warnings).Count)" 'Passed|Succeeded|0' 'the Dashboard row is Ready again'
     Import-Module (Join-Path $repo 'src/DeployStatus.psm1')
@@ -359,8 +400,47 @@ try {
     Assert-Equal "$($saved.state)|$(@($saved.warnings).Count)" 'Succeeded|0' 'the Dashboard row is Ready again'
     Assert-Equal ((Get-Content -Raw $txt3) -like 'GWHZLG3 (Dell Inc. Latitude 5521) - Ready*') $true 'DeployResult.txt says Ready'
     Assert-Equal @(Sync-AgentDeployChecks @re -Run $fixed).Count 0 'everything passes: not run again'
+    $incomplete = [pscustomobject]@{ name = 'Deployment verification'; result = 'Failed'; detail = 'Incomplete' }
+    Assert-Equal (Get-DeployResultSummary -Deploy $dep2 -Checks @($incomplete)).Result 'NotReady' 'failed verification alone prevents Ready'
+    $saved.checks = @($incomplete)
+    $saved | Add-Member -NotePropertyName driverPack -NotePropertyValue $dep2.driverPack -Force
+    $saved | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $status 'GWHZLG3.json')
+    $dashboard = { Get-DeploymentStatus -Folder $status -Now $now | Where-Object Serial -eq 'GWHZLG3' }
+    Assert-Equal (& $dashboard).ResultState 'NotReady' 'incomplete verification with a driver pack blocks Ready on the Dashboard'
+    Save-LocalDeployResult -Checks @($incomplete) -Path (Join-Path $tool3 'deploy-result.json')
+    Assert-Equal @(Sync-AgentDeployChecks @re -Run ([pscustomobject]@{ Results = @() })).Count 0 'empty retry cannot clear incomplete verification'
+    $changed = @(Sync-AgentDeployChecks @re -Run $fixed)
+    Assert-Equal ($changed | Where-Object name -eq 'Deployment verification').result 'Passed' 'a completed retry resolves verification'
+    Assert-Equal (& $dashboard).ResultState 'Ready' 'a successful verification retry also updates the Dashboard'
+    Assert-Equal ((Get-Content -Raw $txt3) -like 'GWHZLG3 (Dell Inc. Latitude 5521) - Ready*') $true 'verified result is Ready again'
     $agentScript = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/ImagingAgent.ps1')
     Assert-Equal ($agentScript -match '(?s)nextRecheck = \(Get-Date\)\.AddHours\(24\).{0,80}Sync-AgentDeployChecks') $true 'the agent runs them once a day'
+
+    # A successful app retry with a disconnected share must outlive the local failure it cleared.
+    $runA = [pscustomobject]@{ started = $now.AddHours(-1).ToString('o'); computerName = 'PC1'; state = 'Succeeded' }
+    $failedApp = [pscustomobject]@{ name = 'App: Zoom'; result = 'Failed'; detail = 'Installer failed' }
+    $okApp = [pscustomobject]@{ name = 'Zoom'; ok = $true; status = 'Installed'; message = 'OK' }
+    $retryData = Join-Path $tool3 'deploy-result.json'
+    $retryRow = Join-Path $status 'APP1.json'
+    $retryPlan = [pscustomobject]@{ deploy = $runA; status = @{ id = 'APP1'; folder = (Join-Path $root 'offline') } }
+    Save-LocalDeployResult -Deploy $runA -Checks @($failedApp) -Fields @{ status = $retryPlan.status } -Path $retryData
+    [ordered]@{ id = 'APP1'; started = $runA.started; state = 'Warning'; checks = @($failedApp); warnings = @('Zoom failed'); checkResult = 'Failed' } |
+        ConvertTo-Json -Depth 5 | Set-Content $retryRow
+    Publish-AppRetryResults -Plan $retryPlan -Results @($okApp) -DataPath $retryData -ResultPath $txt3
+    Assert-Equal (Read-LocalDeployResult -Path $retryData).pendingAppResults[0].name 'Zoom' 'the successful retry waits for a share acknowledgement'
+    $null = Sync-AgentDeployChecks -ToolDir $tool3 -StatusFolder $status -Serial APP1 -ResultPath $txt3
+    $saved = Get-Content -Raw $retryRow | ConvertFrom-Json
+    Assert-Equal "$($saved.state)|$($saved.checkResult)|$($saved.checkSummary)" 'Succeeded|Passed|Passed 1/1' 'the retry reaches the share even when all local checks pass'
+    Assert-Equal @((Read-LocalDeployResult -Path $retryData).pendingAppResults).Count 0 'acknowledged retries leave the queue'
+    $runB = [pscustomobject]@{ started = $now.ToString('o'); computerName = 'PC1'; state = 'Running' }
+    $runB | ConvertTo-Json | Set-Content $retryRow
+    $oldText = Get-Content -Raw $retryRow
+    $null = Update-DeployAppResults -StatusFolder $status -Id APP1 -Results @($okApp) -Deploy $runA
+    Assert-Equal (Get-Content -Raw $retryRow) $oldText 'a delayed result cannot modify a later deployment'
+    Save-LocalDeployResult -Deploy $runB -Checks @($failedApp) -Path $retryData
+    Publish-AppRetryResults -Plan $retryPlan -Results @($okApp) -DataPath $retryData -ResultPath $txt3
+    $local = Read-LocalDeployResult -Path $retryData
+    Assert-Equal "$($local.checks[0].result)|$($local.status.id)" 'Failed|' 'a new local deployment rejects the previous retry and its status destination'
 
     # Where a new PC's agent checks in: the folder WinPE reported to, or for a USB deploy that could not reach the
     # share (status kept on the stick), the share's Status folder from the settings.
@@ -449,6 +529,7 @@ Assert-Equal ($console -match 'Start-AgentInstall -Rows \$noAgent') $true 'Reima
 Assert-Equal ($console -match '\$rows = @\(\$rows \| Where-Object \{ \$_\.HasAgent \}\)') $true 'Reimage leaves out a PC whose agent is not checking in now'
 Assert-Equal ($console -match 'if \(\$script:bootBuilding -or \$p\.WaitingAgent\) \{ return \}') $true 'and starts the reimage only once the agent install and the boot image build are both done'
 Assert-Equal ($console -match 'Find-AgentCheckIn -(?:CheckIns|Index) \$\w+ -ComputerName \$_\.Name; \$a -and \$a\.Online') $true 'only the PCs whose agent checks in then are reimaged'
+Assert-Equal ($console -match '\$row\.Address = \$name' -and $console -notmatch '\$row\.Address = [^\r\n]*ipAddress') $true 'Computers rows are reached by name, never by the IP a check-in reports (credentials never go to it)'
 Assert-Equal ($console -match 'function Get-AgentComputerRows' -and $console -match '\$script:computerRows = @\(Get-AgentComputerRows \$checkIns\)') $true 'the Computers tab lists the PCs whose agent checks in'
 Assert-Equal ($console -match 'ActiveDirectory|Get-AdComputers|Search-AdComputers|TxtAdServer') $false 'and nothing reads Active Directory (Patrick, 2026-12-11)'
 Assert-Equal (Test-Path -LiteralPath (Join-Path $repo 'src/ActiveDirectory.psm1')) $false 'the Active Directory module is gone'
@@ -502,5 +583,34 @@ foreach ($f in 'src/ImagingAgent.psm1', 'src/ImagingAgent.ps1', 'src/Install-Rem
     $bytes = [IO.File]::ReadAllBytes((Join-Path $repo $f))
     Assert-Equal (@($bytes | Where-Object { $_ -gt 127 }).Count) 0 "$f is ASCII"
 }
+
+# Agent update, all files or none (2026-12-15 list, item 14).
+$upd = Join-Path ([IO.Path]::GetTempPath()) "AgentUpdate-$([guid]::NewGuid().ToString('N'))"
+try {
+    $newDir = New-Item -ItemType Directory -Path (Join-Path $upd 'new') -Force
+    $liveDir = New-Item -ItemType Directory -Path (Join-Path $upd 'live') -Force
+    foreach ($n in 'a.ps1', 'b.psm1') { Set-Content -LiteralPath (Join-Path $newDir $n) -Value "new $n"; Set-Content -LiteralPath (Join-Path $liveDir $n) -Value "old $n" }
+    Install-AgentFiles -Source $newDir -Destination $liveDir -Names 'a.ps1', 'b.psm1'
+    Assert-Equal "$((Get-Content -LiteralPath (Join-Path $liveDir 'a.ps1')))|$((Get-Content -LiteralPath (Join-Path $liveDir 'b.psm1')))|$(@(Get-ChildItem -LiteralPath $liveDir).Count)" 'new a.ps1|new b.psm1|2' 'agent update: every file replaced, nothing left over'
+    foreach ($n in 'a.ps1', 'b.psm1') { Set-Content -LiteralPath (Join-Path $liveDir $n) -Value "old $n" }
+    Remove-Item -LiteralPath (Join-Path $newDir 'b.psm1')
+    Assert-Throws { Install-AgentFiles -Source $newDir -Destination $liveDir -Names 'a.ps1', 'b.psm1' } '*' 'agent update: a missing new file fails'
+    Assert-Equal "$((Get-Content -LiteralPath (Join-Path $liveDir 'a.ps1')))|$(@(Get-ChildItem -LiteralPath $liveDir).Count)" 'old a.ps1|2' 'agent update: and leaves the old agent whole'
+    Set-Content -LiteralPath (Join-Path $newDir 'b.psm1') -Value 'new b.psm1'
+    New-Item -ItemType Directory -Path (Join-Path $liveDir 'b.psm1.old') -Force | Out-Null   # b.psm1 can't be set aside: a.ps1 is already swapped
+    Assert-Throws { Install-AgentFiles -Source $newDir -Destination $liveDir -Names 'a.ps1', 'b.psm1' } '*' 'agent update: a file that cannot be swapped fails'
+    Assert-Equal "$((Get-Content -LiteralPath (Join-Path $liveDir 'a.ps1')))|$((Get-Content -LiteralPath (Join-Path $liveDir 'b.psm1')))" 'old a.ps1|old b.psm1' 'agent update: every file is the old one again'
+    Set-Content -LiteralPath (Join-Path $newDir 'added.psm1') -Value 'added in the new release'
+    Assert-Throws { Install-AgentFiles -Source $newDir -Destination $liveDir -Names 'added.psm1', 'a.ps1', 'b.psm1' } '*' 'fail after adding a new file and swapping an existing one'
+    Assert-Equal (Test-Path (Join-Path $liveDir 'added.psm1')) $false 'rollback removes files the old release did not contain'
+    # Simulate a process exit between two replacements, before the catch block could run.
+    Copy-Item (Join-Path $liveDir 'a.ps1') (Join-Path $liveDir 'a.ps1.old')
+    Copy-Item (Join-Path $newDir 'a.ps1') (Join-Path $liveDir 'a.ps1') -Force
+    Copy-Item (Join-Path $newDir 'added.psm1') (Join-Path $liveDir 'added.psm1')
+    @{ files = @('added.psm1', 'a.ps1', 'b.psm1'); added = @('added.psm1') } | ConvertTo-Json | Set-Content (Join-Path $liveDir 'update.pending.json')
+    Assert-Equal (Restore-AgentFiles -Destination $liveDir) $true 'the next start recovers the unfinished agent update'
+    Assert-Equal "$((Get-Content (Join-Path $liveDir 'a.ps1')))|$(Test-Path (Join-Path $liveDir 'added.psm1'))" 'old a.ps1|False' 'recovery restores the previous file set'
+    Assert-Equal (Restore-AgentFiles -Destination $liveDir) $false 'a completed recovery is not repeated'
+} finally { Remove-Item -LiteralPath $upd -Recurse -Force -ErrorAction SilentlyContinue }
 
 Complete-Tests 'All agent tests passed.'

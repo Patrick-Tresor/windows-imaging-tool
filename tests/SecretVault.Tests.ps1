@@ -115,7 +115,7 @@ Assert-Equal @(Get-AnswerSecrets -Answer $bare).Count 0 'answer secrets: nothing
 # every password the deploy reads is one Get-AnswerSecrets knows about.
 Assert-Equal ($deploy -match '-MissingSecrets \$missingSecrets -SaveSecrets \$saveSecrets') $true 'wizard is given the missing passwords'
 Assert-Equal ($deploy.Contains('Show-SecretsPrompt') -or $deploy.Contains('Request-DeploySecrets')) $false 'no second password window'
-Assert-Equal ($deploy.Contains('-and -not $needsPasswords) -or $job')) $true 'an unattended answer file that needs passwords opens the wizard'
+Assert-Equal ($deploy.Contains('-not $mustConfirm -and -not $needsPasswords -and')) $true 'a template that needs passwords opens the wizard'
 foreach ($m in [regex]::Matches($deploy, 'Get-DeploySecret -RelativePath \$(\w+(?:\.\w+)+)')) {
     $field = ($m.Groups[1].Value -split '\.')[-1]
     Assert-Equal ((Get-Content -Raw (Join-Path $repo 'src/SecretVault.psm1')) -match [regex]::Escape(".$field")) $true "answer secrets cover $($m.Groups[1].Value)"
@@ -146,6 +146,18 @@ try {
     Initialize-ContentRoot -Path $root
     Assert-Equal ($null -eq (Get-AnswerKey -ContentRoot $root)) $true 'answer key: none until one is needed'
     $k1 = Get-AnswerKey -ContentRoot $root -Create
+    # config\secrets is limited to administrators, SYSTEM and this account, nothing inherited (icacls stand-in).
+    $calls = [Collections.Generic.List[string]]::new()
+    $secretDir = Join-Path $root 'secretcheck'; New-Item -ItemType Directory -Path $secretDir -Force | Out-Null
+    Protect-SecretFolder -Path $secretDir -Icacls { param([string[]]$IcaclsArgs) $calls.Add($IcaclsArgs -join ' '); [pscustomobject]@{ Code = 0; Output = '' } }
+    Assert-Equal ($calls[0] -like "* /inheritance:r /grant:r *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F*") $true 'secrets folder: inheritance removed, administrators and SYSTEM only'
+    Protect-SecretFolder -Path $secretDir -Icacls { param([string[]]$IcaclsArgs) $calls.Add('again'); [pscustomobject]@{ Code = 0; Output = '' } }
+    Assert-Equal $calls.Count 1 'secrets folder: locked once per session'
+    # A share where icacls is refused: tried once, with one warning, not again at every template check.
+    $refused = Join-Path $root 'secretrefused'; New-Item -ItemType Directory -Path $refused -Force | Out-Null
+    $tries = [Collections.Generic.List[string]]::new()
+    foreach ($i in 1..3) { Protect-SecretFolder -Path $refused -Icacls { param([string[]]$IcaclsArgs) $tries.Add('try'); [pscustomobject]@{ Code = 5; Output = 'Access is denied.' } } -WarningAction SilentlyContinue }
+    Assert-Equal $tries.Count 1 'secrets folder: a refused icacls is not run again at every check'
     Assert-Equal (Get-AnswerKey -ContentRoot $root -Create) $k1 'answer key: made once, then reused'
     Assert-Equal (Test-Path (Join-Path $root 'config/secrets/answer-key.txt')) $true 'answer key: kept in config\secrets (left off the stick)'
 
@@ -156,6 +168,18 @@ try {
     Assert-Equal (Find-AnswerKey -ScriptRoot $pe -ContentRoot $root) $key 'find key: boot.wim copy first'
     Assert-Equal (Find-AnswerKey -Vault @{ 'config\secrets\answer-key.txt' = $other } -ScriptRoot $pe -ContentRoot $root) $other 'find key: the WinPE password vault first'
     Assert-Equal ($null -eq (Find-AnswerKey -ScriptRoot (Join-Path $root 'nowhere') -ContentRoot 'Q:\')) $true 'find key: nothing, no error, for a missing drive'
+    # A WinPE-only stick also carries the share's own key (templates another console saved on the share).
+    [IO.File]::WriteAllText((Join-Path $pe 'config/answer-key-share.txt'), $other)
+    $all = @(Find-AnswerKey -All -ScriptRoot $pe -ContentRoot $root)
+    Assert-Equal ($all -join '|') "$key|$other|$k1" 'find key -All: boot.wim key, share key, content root key, each once'
+    Assert-Equal (Find-AnswerKey -ScriptRoot $pe -ContentRoot $root) $key 'find key without -All: still the first one'
+    Assert-Equal ((@(Find-AnswerKey -All -Vault @{ 'config\secrets\answer-key.txt' = $k1; 'config\secrets\answer-key-share.txt' = $other } -ScriptRoot (Join-Path $root 'nowhere'))) -join '|') "$k1|$other" 'find key -All: both keys from the vault'
+    $enc = Protect-AnswerPassword -Password 'Sh4re' -Key $other
+    Assert-Equal (Select-AnswerKey -Value $enc -Keys @($key, $other)) $other 'select key: the one the password was saved with'
+    Assert-Equal (Unprotect-AnswerPassword -Value $enc -Key (Select-AnswerKey -Value $enc -Keys @($key, $other))) 'Sh4re' 'select key: decrypts with the share key'
+    Assert-Equal (Select-AnswerKey -Value 'aes256:00000000:x' -Keys @($key, $other)) $key 'select key: first one when none matches'
+    Assert-Equal (Get-ShareAnswerKey -SharePath $root) $k1 'share key: read from <share>\config\secrets'
+    Assert-Equal (Get-ShareAnswerKey -SharePath (Join-Path $root 'nowhere')) '' 'share key: none there, no error'
 
     # The answer file's encrypted password is what the deploy wizard gets.
     $af = Join-Path $root 'Templates/Default.xml'
@@ -196,7 +220,9 @@ Assert-Equal ($build -match 'deployDir\\config\\answer-key\.txt') $true 'build: 
 Assert-Equal ($build.IndexOf('$answerKey = Get-AnswerKey') -lt $build.IndexOf('New-SecretVault -Password $winPEPassword')) $true 'build: key known before the vault (which then holds it)'
 $readAt = $deploy.IndexOf('function Read-DeployAnswer(')
 Assert-Equal ($deploy.IndexOf('Add-AnswerPasswords -Root $Root -Answer $a', $readAt) -gt $readAt) $true 'deploy: answer file passwords decrypted when it is read'
-Assert-Equal ($build.IndexOf('Get-AnswerKeyMismatch') -gt $build.IndexOf('$answerKey = Get-AnswerKey')) $true 'build: warns about answer file passwords saved with another key'
+Assert-Equal ($build.IndexOf('Get-TemplatePasswordProblems') -gt $build.IndexOf('$answerKey = Get-AnswerKey')) $true 'build: warns about template passwords the stick cannot decrypt'
+$mediaTab = [IO.File]::ReadAllText((Join-Path $repo 'src/Console/Tabs/Media.ps1'))
+Assert-Equal ([regex]::Matches($mediaTab, 'Show-TemplatePasswordProblems -Folder').Count) 2 'Media tab: both stick kinds check the template passwords before erasing'
 $consoleData = [IO.File]::ReadAllText((Join-Path $repo 'src/Console/ConsoleData.psm1'))
 Assert-Equal ($consoleData.Contains('Get-AnswerKeyMismatch -Answer $a -Key')) $true 'console: Answer Files tab lists passwords saved with another key'
 Assert-Equal ([regex]::Matches($deploy, 'Get-DeploySecret -RelativePath \S+ -Label').Count) 0 'deploy: every Get-DeploySecret is given the answer'

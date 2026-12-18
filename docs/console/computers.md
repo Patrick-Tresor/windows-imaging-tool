@@ -101,7 +101,10 @@ the share, written as the computer account, like first boot's status.
   looks for a job every 5 seconds, copies the boot image, checks its SHA-256, and
   restarts into WinPE from its own disk with the same 60 second notice. If the
   agent has not taken the job within 10 minutes, that PC is not reimaged and
-  its row says why.
+  its row says why. By default the console also stops waiting after 10 minutes
+  without a new check-in during copying or 20 minutes from queuing the job.
+  Resolve duplicate active computer names before reimaging. WinPE requires the
+  recorded serial and, when the job specifies one, a matching UUID.
 - **Reinstall agent** puts it on the selected PCs again (an agent that stopped checking in, or trusts another
   console's key) over WinRM or the admin share, with your Deploy Settings account as administrator, and waits for
   each one's first check-in. It is the only thing the console does over WinRM or the admin share.
@@ -120,6 +123,9 @@ on each PC. A job names the PC's serial, UUID and agent id (new at every
 deploy, so an old job can't reimage it again), expires after an hour, and runs
 once. The job's folder is readable only by administrators, the console's
 account and that PC's computer account, since boot.wim holds the template key.
+The console looks that account up in the domain from the PC's name; a check-in
+that reports another account's SID gets no job. Reinstall agent reaches each PC
+by its name, never by the IP address its check-in reports.
 
 A reimage needs a network cable (or dock) on the PC: WinPE has no Wi-Fi. A PC
 whose agent says it is on Wi-Fi only is not restarted. In WinPE the deploy waits

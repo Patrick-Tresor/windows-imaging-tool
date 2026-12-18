@@ -14,8 +14,9 @@ if (-not $script:ProgressWindows) { $script:ProgressWindows = New-Object Collect
 if (-not $script:WindowlessJobs) { $script:WindowlessJobs = New-Object Collections.ArrayList }
 
 # A C# row so each property change redraws only that bit: a busy bar keeps running while its time counts up.
+Import-Module (Join-Path $PSScriptRoot 'CompiledType.psm1')   # Add-CompiledType: compiled once, not at every start
 if (-not ('ImagingTool.BuildStepRow' -as [type])) {
-    Add-Type -TypeDefinition @'
+    Add-CompiledType -TypeDefinition @'
 using System.ComponentModel;
 namespace ImagingTool {
     public class BuildStepRow : INotifyPropertyChanged {
@@ -93,9 +94,9 @@ function Get-ProgressHub {
     $dlg = $form.Window
     # Drawn by the CPU: some graphics drivers leave a WPF window black after it was hidden or minimized.
     $dlg.Add_SourceInitialized({
-        param($sender)
+        param($eventSource)
         try {
-            $src = [Windows.Interop.HwndSource]::FromVisual($sender)
+            $src = [Windows.Interop.HwndSource]::FromVisual($eventSource)
             if ($src) { $src.CompositionTarget.RenderMode = [Windows.Interop.RenderMode]::SoftwareOnly }
         } catch { }
     })
@@ -106,19 +107,19 @@ function Get-ProgressHub {
     $dlg.Tag = $hub
     # The buttons on each card (Tag log or remove) find their job by the card's view.
     $dlg.AddHandler([Windows.Controls.Primitives.ButtonBase]::ClickEvent, [Windows.RoutedEventHandler]{
-        param($sender, $e)
+        param($eventSource, $e)
         $btn = $e.OriginalSource
         if (-not ($btn -is [Windows.Controls.Button]) -or "$($btn.Tag)" -notin 'log', 'remove') { return }
         $c = @($script:ProgressWindows | Where-Object { $_.View -eq $btn.DataContext })[0]
         if ($c) { Invoke-ProgressJobButton -Ctx $c -Action "$($btn.Tag)" }
     })
-    $b.BtnClose.Add_Click({ param($sender) [Windows.Window]::GetWindow($sender).Close() })
+    $b.BtnClose.Add_Click({ param($eventSource) [Windows.Window]::GetWindow($eventSource).Close() })
     $dlg.Add_Closing({
-        param($sender, $e)
+        param($eventSource, $e)
         # WPF refuses Hide() inside Closing, so it is queued just after.
         if (Test-ProgressWindowKeep) {
             $e.Cancel = $true
-            $w = $sender
+            $w = $eventSource
             [void]$w.Dispatcher.BeginInvoke([action]{ $w.Hide() }.GetNewClosure())
         }
     })
@@ -169,7 +170,7 @@ function Show-BuildProgress {
         Noun = $Noun; OnFinished = $OnFinished; Window = $(if ($hub) { $hub.Window } else { $Owner })
         RemoveWhenDoneSeconds = $RemoveWhenDoneSeconds; RemoveTimer = $null; NoWindow = [bool]$NoWindow; OnUpdate = $OnUpdate }
     $timer.Tag = $ctx
-    $timer.Add_Tick({ param($sender) Update-BuildProgressWindow $sender.Tag })
+    $timer.Add_Tick({ param($eventSource) Update-BuildProgressWindow $eventSource.Tag })
     if ($NoWindow) {
         [void]$script:WindowlessJobs.Add($ctx)
         $timer.Start()
@@ -327,7 +328,7 @@ function Stop-ProgressJob {
         $t = New-Object Windows.Threading.DispatcherTimer
         $t.Interval = [TimeSpan]::FromSeconds($Ctx.RemoveWhenDoneSeconds)
         $t.Tag = $Ctx
-        $t.Add_Tick({ param($sender) $sender.Stop(); Remove-ProgressJob -Ctx $sender.Tag })
+        $t.Add_Tick({ param($eventSource) $eventSource.Stop(); Remove-ProgressJob -Ctx $eventSource.Tag })
         $Ctx.RemoveTimer = $t
         $t.Start()
     }

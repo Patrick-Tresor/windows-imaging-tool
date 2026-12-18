@@ -10,7 +10,11 @@ function Invoke-PcErase([object[]]$Disks, $Hardware, [string]$Root, [string]$Too
     # The same final disk check as a deploy, right before diskpart (Deploy-Image.Plan.ps1).
     Assert-EraseTargets -Disks $eraseDisks -Root $Root
     Set-DeployStatus -Step 'Erasing this PC' -Percent 2 -Fields @{ answerFile = '(erase this PC)'; toolVersion = $ToolVersionText }
-    $eraseResults = @(Invoke-DiskErase -Disks $eraseDisks -OnProgress {
+    $eraseResults = @(Invoke-DiskErase -Disks $eraseDisks -BeforeErase {
+        param($target)
+        # Disk numbers can be reused during a long clean of a different drive.
+        Assert-EraseTargets -Disks @($target) -Root $Root -Recheck
+    } -OnProgress {
         param($Index, $Disk, $Elapsed)
         Set-DeployStatus -Step ('Erasing disk {0} of {1} ({2:N0} GB): {3} min so far' -f ($Index + 1), $eraseDisks.Count, ($Disk.Size / 1GB), [int]$Elapsed.TotalMinutes) `
             -Percent ([int](2 + 96 * $Index / [Math]::Max(1, $eraseDisks.Count)))
@@ -28,25 +32,126 @@ function Invoke-PcErase([object[]]$Disks, $Hardware, [string]$Root, [string]$Too
     Write-DeployLog 'Every disk is erased. No Windows was installed: turn the PC off.'
 }
 
+function Get-DriveVolumePath([string]$Letter) {
+    # The \\?\Volume{GUID}\ path behind a drive letter, from mountvol (part of WinPE). Empty when the letter is not in use.
+    $out = @(& mountvol.exe "$($Letter):\" /L 2>$null)
+    @($out | ForEach-Object { "$_".Trim() } | Where-Object { $_ -like '\\?\Volume{*}\' })[0]
+}
+
+function Get-DeployLetterFileSystem([string]$Letter) {
+    # Get-Volume does not always see the EFI partition's letter in WinPE; the drive itself still reports FAT32.
+    $fs = try { "$((Get-Volume -DriveLetter $Letter -ErrorAction Stop).FileSystem)" } catch { '' }
+    if (-not $fs) { $fs = try { ([IO.DriveInfo]::new("$($Letter):\")).DriveFormat } catch { '' } }
+    $fs
+}
+
+function Test-DeployPartitionLayout($Partition, [string]$Letter) {
+    $expected = if ($Letter -eq 'S') { 1 } else { 3 }
+    $fs = if ($Letter -eq 'S') { 'FAT32' } else { 'NTFS' }
+    $type = if ($Letter -eq 'S') { 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b' } else { 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7' }
+    $Partition.PartitionNumber -eq $expected -and "$($Partition.GptType)".Trim('{}') -eq $type -and
+        (Get-DeployLetterFileSystem $Letter) -eq $fs
+}
+
+function Get-DeployLetterPartition([string]$Letter, [int]$DiskNumber, [switch]$AfterPartition, [int]$Tries = 5) {
+    # Right after DiskPart, the Storage cache in WinPE can still hold the old layout, so Get-Partition does not see the
+    # new S: and W: yet (HP 5CD5486G4X, 2026-12-17: "Cannot verify S: on disk 0" on a correctly partitioned disk).
+    # After partitioning, refresh the cache and ask again a few times before giving up.
+    if (-not $AfterPartition) { $Tries = 1 }
+    for ($try = 1; $try -le $Tries; $try++) {
+        if ($AfterPartition -and (Get-Command Update-HostStorageCache -ErrorAction SilentlyContinue)) {
+            try { Update-HostStorageCache -ErrorAction Stop } catch { Write-Verbose "Storage cache refresh unavailable. $($_.Exception.Message)" }
+        }
+        $parts = @(try { Get-Partition -DriveLetter $Letter -ErrorAction Stop } catch { Write-Verbose "Drive letter lookup unavailable. $($_.Exception.Message)" })
+        if ($AfterPartition -and $parts.Count -ne 1) {
+            # The same partition, asked for by disk instead of by letter.
+            $parts = @(try { Get-Partition -DiskNumber $DiskNumber -ErrorAction Stop | Where-Object { "$($_.DriveLetter)" -eq $Letter } } catch { Write-Verbose "Partition lookup by disk unavailable. $($_.Exception.Message)" })
+        }
+        if ($AfterPartition -and $parts.Count -ne 1) {
+            # In WinPE the EFI partition can be listed with no letter although DiskPart gave it S: (HP 5CD5486G4X,
+            # 2026-12-17: partition 1 letter ' ', W: listed). Match the volume behind the letter instead.
+            $volume = try { Get-DriveVolumePath $Letter } catch { '' }
+            if ($volume) {
+                $parts = @(try { Get-Partition -DiskNumber $DiskNumber -ErrorAction Stop | Where-Object { @($_.AccessPaths) -contains $volume } } catch { Write-Verbose "Volume path lookup unavailable. $($_.Exception.Message)" })
+            }
+        }
+        if ($parts.Count -eq 1 -and $null -ne $parts[0].DiskNumber -and $parts[0].DiskNumber -eq $DiskNumber) {
+            if (-not $AfterPartition -or (Test-DeployPartitionLayout $parts[0] $Letter)) { return $parts }
+        }
+        if ($try -lt $Tries) { Start-Sleep -Seconds 2 }
+    }
+    if ($AfterPartition) {
+        $found = @(try { Get-Partition -DiskNumber $DiskNumber -ErrorAction Stop | ForEach-Object { "partition $($_.PartitionNumber) letter '$($_.DriveLetter)' type $($_.GptType) paths $(@($_.AccessPaths) -join ' ')" } } catch { "none: $($_.Exception.Message)" })
+        $byLetter = @(try { Get-Partition -DriveLetter $Letter -ErrorAction Stop | ForEach-Object { "disk $($_.DiskNumber) partition $($_.PartitionNumber)" } } catch { "none: $($_.Exception.Message)" })
+        $volume = try { Get-DriveVolumePath $Letter } catch { '' }
+        try { Write-DeployLog "Drive $($Letter): after DiskPart. Volume: '$volume'. By letter: $($byLetter -join '; '). On disk $($DiskNumber): $($found -join '; ')." -Level WARN } catch { }
+    }
+    return $parts
+}
+
+function Assert-DeployLetters([int]$DiskNumber, [switch]$AfterPartition, [string[]]$Drives = [IO.Directory]::GetLogicalDrives()) {
+    # A letter on the disk being cleaned will be released by DiskPart. Other volumes must stay untouched.
+    if (-not $AfterPartition -and -not (Get-Command Get-Partition -ErrorAction SilentlyContinue)) {
+        throw 'Cannot verify drive letters without Get-Partition. Nothing was erased.'
+    }
+    $seen = @()
+    foreach ($letter in 'S','W') {
+        if (-not $AfterPartition -and "$($letter):\" -notin $drives) { continue }
+        $parts = @(Get-DeployLetterPartition -Letter $letter -DiskNumber $DiskNumber -AfterPartition:$AfterPartition)
+        if ($parts.Count -ne 1 -or $null -eq $parts[0].DiskNumber -or $parts[0].DiskNumber -ne $DiskNumber) {
+            if ($AfterPartition) { throw "Cannot verify $($letter): on disk $DiskNumber. Image application stopped." }
+            throw "Drive $($letter): is in use outside the target disk or its owner is unknown. Nothing was erased."
+        }
+        if ($AfterPartition) {
+            if (-not $parts[0].PartitionNumber -or $parts[0].PartitionNumber -in $seen) {
+                throw 'Cannot verify separate EFI and Windows partitions. Image application stopped.'
+            }
+            if (-not (Test-DeployPartitionLayout $parts[0] $letter)) {
+                throw "Unexpected partition or filesystem on drive $letter. Image application stopped."
+            }
+            $seen += $parts[0].PartitionNumber
+        }
+    }
+}
+
+function Assert-AppliedWindows([string]$Root) {
+    foreach ($relative in 'System32\config\SYSTEM','System32\config\SOFTWARE','System32\ntoskrnl.exe','System32\winload.efi') {
+        $file = [IO.FileInfo]::new([IO.Path]::Combine($Root, $relative.Replace('\', [IO.Path]::DirectorySeparatorChar)))
+        if (-not $file.Exists -or $file.Length -le 0) {
+            throw "The applied Windows installation is incomplete. Missing or empty file: $($file.FullName)."
+        }
+    }
+}
+
 function Install-DeployImage($Answer, $DeployPlan, [string]$Root) {
     $imagePath = $DeployPlan.ImagePath
-    # 1. Partition: EFI, MSR, Windows, Recovery.
-    Set-DeployStatus -Step 'Partitioning the disk' -Percent 8
-    $dp = Join-Path $env:TEMP 'diskpart.txt'
-    New-DiskpartScript -DiskNumber $answer.DiskNumber | Set-Content -Path $dp -Encoding ascii
-    Assert-DeployTarget -Answer $Answer -DeployPlan $DeployPlan -Root $Root
-    Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
+    # Share read access with DISM and other PCs, but prohibit writers, replacement and rollback until apply ends.
+    Set-DeployStatus -Step 'Checking the disk' -Percent 7
+    try { $source = [IO.File]::Open($imagePath, 'Open', 'Read', 'Read') }
+    catch { throw "Cannot hold the selected image open. Nothing was erased. $($_.Exception.Message)" }
+    try {
+        $dp = Join-Path $env:TEMP 'diskpart.txt'
+        New-DiskpartScript -DiskNumber $answer.DiskNumber | Set-Content -LiteralPath $dp -Encoding ascii
+        Assert-DeployTarget -Answer $Answer -DeployPlan $DeployPlan -Root $Root
+        Assert-DeployLetters -DiskNumber $answer.DiskNumber
+        Set-DeployStatus -LocalOnly -Step 'Partitioning the disk' -Percent 8
+        Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
+        Assert-DeployLetters -DiskNumber $answer.DiskNumber -AfterPartition
 
-    # 2. Apply the image.
-    $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\')
-    # The longest step: DISM's percentage maps to 10-70 % overall. The window on this PC follows every few seconds;
-    # the dashboard gets a write at most every 15 s (Update-NativeStepStatus).
-    Set-DeployStatus -Step 'Applying the image' -Percent 10
-    Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList $applyArgs -OnProgress {
-        param($pct)
-        if ($null -ne $pct) { Update-NativeStepStatus -Step "Applying the image: $pct %" -Percent (10 + [int]($pct * 0.6)) }
-        else { Update-NativeStepStatus }
-    }
+        # 2. Apply the image.
+        # No /CheckIntegrity: DISM would read the whole image before copying anything (25 min for 15 GB on a 100 Mbit
+        # link). Patrick (2026-12-17): just apply the image.
+        $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\', '/Verify')
+        # The longest step: DISM's percentage maps to 10-70 % overall. The window on this PC follows every few seconds;
+        # the dashboard gets a write at most every 15 s (Update-NativeStepStatus).
+        Set-DeployStatus -Step 'Applying the image' -Percent 10
+        Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList $applyArgs -OnProgress {
+            param($pct)
+            if ($null -ne $pct) { Update-NativeStepStatus -Step "Applying the image: $pct %" -Percent (10 + [int]($pct * 0.6)) }
+            else { Update-NativeStepStatus }
+        }
+    } finally { $source.Dispose() }
+    Assert-AppliedWindows -Root 'W:\Windows'
 }
 
 function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPackName, $Hardware) {
@@ -81,7 +186,11 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
             }
         } finally {
             # rd, not Remove-Item: W: was made by diskpart after PowerShell started, so it has no PowerShell drive.
-            if ($unpacked) { try { & cmd.exe /c "rd /s /q `"$unpacked`"" 2>&1 | Out-Null } catch { } }
+            if ($unpacked) {
+                try { & cmd.exe /c "rd /s /q `"$unpacked`"" 2>&1 | Out-Null } catch { }
+                # Left behind, the unpacked drivers stay on the new PC's disk (several GB): say so in the log.
+                if ([IO.Directory]::Exists($unpacked)) { Write-DeployLog "Could not remove the unpacked drivers in $unpacked; delete that folder on the PC" -Level WARN }
+            }
         }
     }
     if ($driverMatch -and $driverMatch.PSObject.Properties['WinPEFallback'] -and $driverMatch.WinPEFallback) {
@@ -122,6 +231,49 @@ function Add-DeployLanguagePacks($Answer, [string]$Root) {
             }
             if ($added -lt $lpPack.Cabs.Count) { Set-DeployStatus -Warning "Language $($lpPack.Language): $($lpPack.Cabs.Count - $added) of $($lpPack.Cabs.Count) file(s) not added" }
             Write-DeployLog "Language $($lpPack.Language): $added of $($lpPack.Cabs.Count) file(s) added"
+        }
+    }
+}
+
+function Set-DeployRecovery([int]$DiskNumber) {
+    # Windows Recovery (WinRE) on the Recovery partition, as Microsoft's own apply steps do: copy winre.wim there and
+    # register it with reagentc. A failure only warns: Windows starts without it, and Reset this PC / startup repair
+    # are what is missing.
+    Set-DeployStatus -Step 'Setting up Windows Recovery' -Percent 87
+    $winre = 'W:\Windows\System32\Recovery\Winre.wim'
+    if (-not [IO.File]::Exists($winre)) {
+        Write-DeployLog "No Windows Recovery in the image ($winre is missing): on the reference PC run 'reagentc /disable' before sysprep, then capture again" -Level WARN
+        Set-DeployStatus -Warning 'No Windows Recovery in the image'
+        return
+    }
+    $letter = Get-FreeDriveLetter
+    if (-not $letter) { Write-DeployLog 'Windows Recovery not set up: no free drive letter for the Recovery partition' -Level WARN; Set-DeployStatus -Warning 'Windows Recovery not set up'; return }
+    $dp = [IO.Path]::Combine($env:TEMP, 'recovery-letter.txt')
+    $assigned = $false
+    try {
+        New-RecoveryLetterScript -DiskNumber $DiskNumber -Letter $letter | Set-Content -LiteralPath $dp -Encoding ascii
+        Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
+        $assigned = $true
+        $owner = @(Get-Partition -DriveLetter $letter -ErrorAction Stop)
+        if ($owner.Count -ne 1 -or $owner[0].DiskNumber -ne $DiskNumber -or $owner[0].PartitionNumber -ne 4 -or
+            "$($owner[0].GptType)".Trim('{}') -ne 'de94bba4-06d1-4d40-a16a-bfd50179d6ac' -or
+            (Get-Volume -DriveLetter $letter -ErrorAction Stop).FileSystem -ne 'NTFS') {
+            throw 'Cannot verify the recovery partition.'
+        }
+        $reDir = "${letter}:\Recovery\WindowsRE"
+        [void][IO.Directory]::CreateDirectory($reDir)
+        [IO.File]::Copy($winre, [IO.Path]::Combine($reDir, 'Winre.wim'), $true)
+        Invoke-Native -FilePath 'W:\Windows\System32\Reagentc.exe' -ArgumentList @('/Setreimage', '/Path', $reDir, '/Target', 'W:\Windows')
+        Write-DeployLog "Windows Recovery set up on the Recovery partition"
+    }
+    catch {
+        Write-DeployLog "Windows Recovery not set up: $($_.Exception.Message)" -Level WARN
+        Set-DeployStatus -Warning 'Windows Recovery not set up'
+    }
+    finally {
+        if ($assigned) {
+            New-RecoveryLetterScript -DiskNumber $DiskNumber -Letter $letter -Remove | Set-Content -LiteralPath $dp -Encoding ascii
+            $null = Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp) -NoThrow
         }
     }
 }

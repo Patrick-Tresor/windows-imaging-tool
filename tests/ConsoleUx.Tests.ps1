@@ -140,20 +140,16 @@ foreach ($f in 'Show-ComputerDeployHistory', 'Show-DashDeployHistory') {
 Assert-Equal ($code -match "Header = 'Deploy history'; Click = \{ Show-DashDeployHistory \}") $true 'Dashboard right-click has Deploy history'
 $detailsXaml = Get-Content -Raw -LiteralPath (Join-Path $console 'DetailsWindow.xaml')
 Assert-Equal ($detailsXaml -match 'x:Name="TxtDetails"[^>]*IsReadOnly="True"' -and $detailsXaml -match 'x:Name="BtnCopy"') $true 'Details window: read-only selectable text and Copy all'
-# Share and account in one card (Patrick, 2026-12-07); no domain controller (Patrick, 2026-12-11).
-foreach ($e in 'ExpSettingsAccount', 'ExpSettingsAd') { Assert-Equal $byName.ContainsKey($e) $false "Deploy Settings: no separate $e card" }
-$shareCard = $byName['ExpSettingsShare'].OuterXml
-Assert-Equal ($shareCard -match 'x:Name="TxtSharePath"' -and $shareCard -match 'x:Name="TxtShareUser"' -and $shareCard -match 'x:Name="BtnShareTest"' -and -not $byName.ContainsKey('TxtAdServer')) $true 'Deploy Settings: share, account, Test connection and domain controller in one card'
-# The content root is on Deploy Settings, not in the top bar (Patrick, 2026-12-12).
-$rootCard = $byName['ExpSettingsRoot'].OuterXml
-Assert-Equal (($rootCard -match 'x:Name="TxtRoot"') -and ($rootCard -match 'x:Name="BtnBrowseRoot"') -and ($rootCard -match 'x:Name="BtnOpenRoot"')) $true 'Deploy Settings: content root, Change... and Open in one card'
-Assert-Equal ($byName['BtnShowProgress'].ParentNode.OuterXml -match 'TxtRoot|BtnBrowseRoot') $false 'Top bar: no content root'
-foreach ($e in 'ExpSettingsRoot', 'ExpSettingsShare') {
-    Assert-Equal ($byName.ContainsKey($e) -and $byName[$e].LocalName -eq 'Expander') $true "Deploy Settings: $e folds"
+# One settings card, one line per setting, explanations in (i) tooltips (Patrick, 2026-12-17: "much smaller").
+foreach ($e in 'ExpSettingsAccount', 'ExpSettingsAd', 'ExpSettingsRoot', 'ExpSettingsShare') { Assert-Equal $byName.ContainsKey($e) $false "Deploy Settings: no separate $e card" }
+$card = $byName['CardSettings'].OuterXml
+foreach ($n in 'TxtRoot', 'BtnBrowseRoot', 'BtnOpenRoot', 'TxtSharePath', 'TxtShareUser', 'PwdShare', 'BtnShareTest', 'ChkNetworkSignIn', 'TxtWiredTrust') {
+    Assert-Equal ($card.Contains("x:Name=""$n""")) $true "Deploy Settings: $n is in the one settings card"
 }
-# Fewer settings: wired sign-in with the share and account; PCs at once, Ignore devices, mail, Teams and Versions
-# to keep are gone.
-Assert-Equal ($byName['ExpSettingsShare'].OuterXml.Contains('x:Name="ChkNetworkSignIn"')) $true 'Deploy Settings: wired sign-in is in the share and account card'
+Assert-Equal $byName.ContainsKey('TxtAdServer') $false 'Deploy Settings: no domain controller box'
+Assert-Equal ($byName['BtnShowProgress'].ParentNode.OuterXml -match 'TxtRoot|BtnBrowseRoot') $false 'Top bar: no content root'
+Assert-Equal ($card -match 'Style="\{StaticResource Hint\}"') $false 'Deploy Settings: no hint lines, the (i) tooltips explain'
+Assert-Equal ($byName.ContainsKey('TxtRadiusServerNames') -or $byName.ContainsKey('TxtRadiusRootThumbprint')) $false 'Deploy Settings: no RADIUS boxes, Save reads them from this PC (Patrick, 2026-12-17)'
 foreach ($n in 'TxtMaxAtOnce', 'TxtCheckIgnore', 'TxtVersionsToKeep', 'CmbNotifyWhere', 'CmbNotifyOnly', 'TxtNotifyTo', 'TxtNotifySmtp', 'TxtNotifyFrom', 'LstSettingsNav', 'ExpSettingsMore', 'TxtNotifyTeams', 'BtnNotifyTest') {
     Assert-Equal $byName.ContainsKey($n) $false "Deploy Settings: no $n"
 }
@@ -205,6 +201,19 @@ foreach ($call in 'Update-Dashboard', 'Update-UsbDisks', 'Get-DeploymentStatus')
     Assert-Equal ($timerBody -match "(?m)^\s*[^#\r\n]*\b$call\b") $false "the refresh timer does not call $call on the screen's thread"
 }
 Assert-Equal "$($timerBody -match 'Start-DashboardRefresh')|$($timerBody -match 'Start-UsbDiskRefresh')" 'True|True' 'the timer starts the background refreshes'
+# Switching to the Media tab was slow (2026-12-14): opening it looked at the disks on the screen's thread, and every
+# background look failed with 'Format-ByteSize is not recognized' (MediaContent imports Format.psm1 for itself only).
+$media = Get-Content -Raw -LiteralPath (Join-Path $console 'Tabs/Media.ps1')
+$usbWork = $media.Substring($media.IndexOf('function Start-UsbDiskRefresh'))
+$usbWork = $usbWork.Substring(0, $usbWork.IndexOf('-Done'))
+Assert-Equal ($usbWork -match "'Format\.psm1'") $true 'the background USB look loads Format-ByteSize'
+$tabOpen = $dash.Substring($dash.IndexOf('$ui.Tabs.Add_SelectionChanged'))
+Assert-Equal ($tabOpen -match '(?m)^\s*[^#\r\n]*\b(Update-UsbDisks|Get-Disk)\b') $false 'opening the Media tab does not read the disks on the screen''s thread'
+Assert-Equal ($tabOpen -match 'Start-UsbDiskRefresh') $true 'opening the Media tab starts the background USB look'
+# The Media tab's pack sizes walk every driver file: read in the background, not when the Driver Library opens.
+$packWork = $media.Substring($media.IndexOf('function Update-MediaPacks'))
+$packWork = $packWork.Substring(0, $packWork.IndexOf('function Show-MediaPacks'))
+Assert-Equal ($packWork -match '-Work \{[\s\S]*Get-MediaDriverPacks[\s\S]*-Done') $true 'driver pack sizes are read in the background'
 foreach ($f in 'Tabs/Dashboard.ps1', 'Tabs/Media.ps1', 'Common/AgentUpdates.ps1') {
     $text = Get-Content -Raw -LiteralPath (Join-Path $console $f)
     Assert-Equal ($text -match 'Start-ConsoleCall -Runspace \(Get-ConsoleRunspace') $true "$f reuses an open runspace for its timed refresh"
@@ -244,4 +253,9 @@ foreach ($status in 'Checking...', 'Check failed', 'No .inf files', 'Missing fol
     Assert-Equal ($state.Next.Go -eq 'media') ($status -eq '2 drivers') "Home readiness reflects driver status $status"
     Assert-Equal ($state.Summary -match 'ready for') ($status -eq '2 drivers') "Home summary agrees for $status"
 }
+$script:rowsLibrary = @(@{ Kind = 'Task' }, @{ Kind = 'Application' }, @{ Kind = 'Application' })
+$script:drivers = @([pscustomobject]@{ Status = '2 drivers' }, [pscustomobject]@{ IsDownloadEntry = $true; UnknownModel = @{ Maker = 'Dell' } })
+$state = Get-HomeState
+Assert-Equal $state.Next.Go 'drivers' 'an unrecognized model still directs Home to the driver library'
+Assert-Equal ($state.Counts.Count -eq 5 -and ($state.Counts | ForEach-Object Count) -join ',' -eq '1,1,2,1,1') $true 'Home counts exclude download-only rows'
 Complete-Tests 'All console page tests passed.'

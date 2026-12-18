@@ -107,6 +107,10 @@ function Get-BoundMediaMode {
     Get-MediaBuildMode -Target Wim -Options $PSBoundParameters
 }
 Assert-Equal (Get-BoundMediaMode) 'Network' 'network WIM accepts the CLI parameter dictionary'
+# Media tab: a network stick gets -ContentFromShare and no -AnswerFiles (empty there, Start-Process refused the
+# empty argument); an offline stick always gets its content.
+$mediaTab = Get-Content -Raw (Join-Path $repo 'src/Console/Tabs/Media.ps1')
+Assert-Equal ($mediaTab -match "if \(\`$fromShare\) \{ \`$buildArgs \+= '-ContentFromShare' \}\s*else \{ \`$buildArgs \+= @\('-ContentSource'") $true 'Media tab: content arguments only for an offline stick'
 Assert-Throws { Get-BoundMediaMode -UsbDiskNumber 0 } '*-Target Usb*' 'network WIM validates actual CLI argument presence'
 
 $transaction = Join-Path ([IO.Path]::GetTempPath()) ('imaging-media-publish-' + [guid]::NewGuid())
@@ -121,7 +125,7 @@ try {
     $plan = Get-MediaCopyPlan -ContentRoot $srcFolder -Files 'Images\Win11.wim'
     $defaultUpdate = Get-MediaUpdatePlan -Plan $plan -Destination $dest
     $verified = Get-MediaUpdatePlan -Plan $plan -Destination $dest -VerifyChecksum
-    Assert-Equal $defaultUpdate.Copy.FileCount 0 'the default keeps the quick size/date comparison'
+    Assert-Equal $defaultUpdate.Copy.FileCount 1 'images require matching checksums even in quick mode'
     Assert-Equal $verified.Copy.FileCount 1 'checksum mode detects a changed file with the same size and timestamp'
     Assert-Equal $verified.StagingBytes 3 'a same-size replacement still needs staging room'
     Assert-Equal $verified.InPlaceBytes 0 'a same-size replacement needs no room when it overwrites in place'

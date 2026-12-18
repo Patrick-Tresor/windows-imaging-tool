@@ -28,7 +28,11 @@ function New-PostDeployCheckPlan {
         deviceErrors  = 'Report'
         ignoreDevices = @(& $get 'ignoreDevices' @())
         applications  = @($AppDefinitions | ForEach-Object {
-            [pscustomobject]@{ name = $_.name; detect = if ($_.PSObject.Properties['detect']) { $_.detect } else { $null } }
+            [pscustomobject]@{
+                name = $_.name
+                detect = if ($_.PSObject.Properties['detect']) { $_.detect } else { $null }
+                detection = if ($_.PSObject.Properties['detection']) { $_.detection } else { $null }
+            }
         })
     }
 }
@@ -46,7 +50,7 @@ function Get-PostDeployFacts {
     try {
         $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
         $facts.ComputerName = $cs.Name
-        $facts.PartOfDomain = [bool]$cs.PartOfDomain
+        if ($null -ne $cs.PartOfDomain) { $facts.PartOfDomain = [bool]$cs.PartOfDomain }
         $facts.Domain = $cs.Domain       # the domain's DNS name when joined, the workgroup name otherwise
     } catch { }
     if ($facts.PartOfDomain) {
@@ -55,7 +59,7 @@ function Get-PostDeployFacts {
     }
     elseif ($facts.PartOfDomain -eq $false) {
         # Why the join during Windows setup failed, so the dashboard says it without anyone opening the PC.
-        try { $facts.JoinError = Get-NetSetupJoinError -Lines (Get-Content -Path (Join-Path $env:windir 'Debug\NetSetup.LOG') -ErrorAction Stop) } catch { }
+        try { $facts.JoinError = Get-NetSetupJoinError -Lines (Get-Content -LiteralPath (Join-Path $env:windir 'Debug\NetSetup.LOG') -ErrorAction Stop) } catch { }
     }
     try {
         # ConfigManagerErrorCode is the Device Manager error (28 = no driver, 10 = cannot start, 43 = stopped, ...).
@@ -131,7 +135,7 @@ function Invoke-PostDeployCheck {
         [Parameter(Mandatory)]$Plan,
         [Parameter(Mandatory)]$Facts,
         [object[]]$AppResults = @(),
-        [object[]]$TaskResults = @()
+        [object[]]$TaskResults = @(), [switch]$InitialInstall
     )
     $results = [Collections.Generic.List[object]]::new()
     $add = { param($name, $result, $detail) $results.Add([pscustomobject]@{ name = $name; result = $result; detail = $detail }) }
@@ -145,7 +149,13 @@ function Invoke-PostDeployCheck {
 
     # Domain or workgroup membership.
     if ($Plan.membership -eq 'Domain') {
-        $short = { param($d) "$d".Split('.')[0] }
+        $actual = "$($Facts.Domain)".Trim().TrimEnd('.')
+        $expected = "$($Plan.domain)".Trim().TrimEnd('.')
+        # NetBIOS names can match a DNS label, but two DNS names must match in full.
+        if (-not ($actual.Contains('.') -and $expected.Contains('.'))) {
+            $actual = $actual.Split('.')[0]
+            $expected = $expected.Split('.')[0]
+        }
         if ($null -eq $Facts.PartOfDomain) { & $add 'Domain join' 'Failed' 'Could not read domain membership' }
         elseif (-not $Facts.PartOfDomain) {
             $why = if ($Facts.PSObject.Properties['JoinError'] -and $Facts.JoinError) {
@@ -154,13 +164,19 @@ function Invoke-PostDeployCheck {
             } else { " (in workgroup $($Facts.Domain))" }
             & $add 'Domain join' 'Failed' "Not joined to $($Plan.domain)$why; see C:\Windows\Debug\NetSetup.log"
         }
-        elseif ($Facts.Domain -ine $Plan.domain -and (& $short $Facts.Domain) -ine (& $short $Plan.domain)) {
+        elseif (-not $actual -or $actual -ine $expected) {
             & $add 'Domain join' 'Failed' "Joined to $($Facts.Domain), expected $($Plan.domain)"
         }
         elseif ($Facts.SecureChannel -eq $false) { & $add 'Domain join' 'Warning' "Joined to $($Facts.Domain), but no domain controller answered (secure channel test failed)" }
         else { & $add 'Domain join' 'Passed' "Joined to $($Facts.Domain)" }
     } elseif ($Plan.membership) {
-        if ($Facts.PartOfDomain) { & $add 'Workgroup' 'Failed' "Joined to domain $($Facts.Domain), expected workgroup $($Plan.workgroup)" }
+        if ($null -eq $Facts.PartOfDomain -or [string]::IsNullOrWhiteSpace($Facts.Domain)) {
+            & $add 'Workgroup' 'Failed' 'Could not read workgroup membership'
+        }
+        elseif ($Facts.PartOfDomain) { & $add 'Workgroup' 'Failed' "Joined to domain $($Facts.Domain), expected workgroup $($Plan.workgroup)" }
+        elseif ("$($Facts.Domain)".Trim() -ine "$($Plan.workgroup)".Trim()) {
+            & $add 'Workgroup' 'Failed' "In workgroup $($Facts.Domain), expected $($Plan.workgroup)"
+        }
         else { & $add 'Workgroup' 'Passed' "In workgroup $($Facts.Domain)" }
     }
 
@@ -186,10 +202,34 @@ function Invoke-PostDeployCheck {
     foreach ($app in @($Plan.applications)) {
         $name = "App: $($app.name)"
         $run = @($AppResults | Where-Object name -eq $app.name) | Select-Object -Last 1
-        if ($run -and -not $run.ok) {
-            # FirstBoot.ps1 reports the app pack's result (install and detection) with a message.
+        $restart = $run -and ($run.rebootNeeded -or $run.exitCode -in 3010, 1641)
+        $rules = if ($run.detection) { $run.detection } else { $app.detection }
+        if ($run -and -not $run.ok -and ($InitialInstall -or -not $rules.rules)) {
             $why = if ($run.PSObject.Properties['message'] -and $run.message) { "$($run.status): $($run.message)" } else { "Installer exit code $($run.exitCode)" }
             & $add $name 'Failed' $why; continue
+        }
+        if ($rules.rules) {
+            # Script paths belong to the original pack. A missing script cannot
+            # defeat an independent match in an any group or prove an all group.
+            $safe = @($rules.rules | Where-Object { $_ -and $_.type -ne 'script' })
+            $unknown = $safe.Count -lt @($rules.rules).Count
+            $matchAny = $rules.match -eq 'any'
+            $found = $false
+            if ($safe) {
+                if (-not (Get-Command Test-AppDetection -ErrorAction SilentlyContinue)) {
+                    Import-Module (Join-Path $PSScriptRoot 'AppPack.psm1') -ErrorAction Stop
+                }
+                $test = Test-AppDetection -Definition ([pscustomobject]@{ detection = @{ match = $rules.match; rules = $safe } })
+                $found = $test.Detected
+            }
+            if ($found -and ($matchAny -or -not $unknown)) { & $add $name 'Passed' 'Installation detected' }
+            elseif ($unknown -and ($matchAny -or $found -or -not $safe)) {
+                if ($InitialInstall -and $run.detected) { & $add $name 'Passed' 'Detected by the installer check' }
+                else { & $add $name 'Warning' 'Detection script requires the original app pack' }
+            }
+            elseif ($restart) { & $add $name 'Warning' 'Restart requested, installation not detected yet' }
+            else { & $add $name 'Failed' 'Installation not detected' }
+            continue
         }
         $detect = $app.detect
         if ($detect -and $detect.PSObject.Properties['displayName'] -and $detect.displayName) {
@@ -198,7 +238,8 @@ function Invoke-PostDeployCheck {
         } elseif ($detect -and $detect.PSObject.Properties['path'] -and $detect.path) {
             $path = [Environment]::ExpandEnvironmentVariables($detect.path)
             if (Test-Path -LiteralPath $path) { & $add $name 'Passed' "Found $path" } else { & $add $name 'Failed' "Missing $path" }
-        } elseif ($run) { & $add $name 'Passed' "Installer exit code $($run.exitCode)" }
+        } elseif ($restart) { & $add $name 'Warning' 'Restart requested, no detection rule to verify installation' }
+        elseif ($run) { & $add $name 'Passed' "Installer exit code $($run.exitCode)" }
         else { & $add $name 'Failed' 'Did not run' }
     }
 
@@ -208,7 +249,7 @@ function Invoke-PostDeployCheck {
         else { & $add "Task: $($t.name)" 'Failed' "$($t.status): $($t.message). See C:\Windows\Temp\Task-$($t.name).log" }
     }
 
-    # BitLocker on the Windows drive. Encryption still running counts once a protector is in place.
+    # BitLocker on the Windows drive. Keep checking until encryption is complete and protection is on.
     if ($Plan.bitLocker -and $Plan.bitLocker -ne 'Off') { $results.Add((Get-BitLockerCheck -BitLocker $Facts.BitLocker -Outcome (Get-CheckOutcome $Plan.bitLocker))) }
     , $results.ToArray()
 }
@@ -220,7 +261,9 @@ function Get-BitLockerCheck {
     $b = $BitLocker
     $r = if (-not $b) { $Outcome, 'BitLocker status unavailable (not supported on this edition, or no access)' }
          elseif ($b.VolumeStatus -eq 'FullyEncrypted' -and $b.ProtectionStatus -eq 'On') { 'Passed', "On ($(@($b.Protectors) -join ', '))" }
-         elseif ($b.VolumeStatus -eq 'EncryptionInProgress' -and @($b.Protectors).Count) { 'Passed', "Encrypting, $($b.EncryptionPercentage) % done ($(@($b.Protectors) -join ', '))" }
+         elseif ($b.VolumeStatus -eq 'EncryptionInProgress') {
+             $Outcome, "Encrypting, $($b.EncryptionPercentage) % done, protection $($b.ProtectionStatus)"
+         }
          elseif ($b.VolumeStatus -eq 'FullyEncrypted') { $Outcome, 'Encrypted but protection is suspended or off' }
          else { $Outcome, "Off ($($b.VolumeStatus))" }
     [pscustomobject]@{ name = 'BitLocker'; result = $r[0]; detail = $r[1] }
@@ -248,8 +291,8 @@ function Get-PostDeployCheckSummary {
 function Start-PostDeployCheck {
     # Reads the PC and runs the checks. Used by FirstBoot.ps1 and the agent (Sync-AgentDeployChecks), which keep the results in the
     # PC's one result file (deploy-result.json, DeployStatus.psm1).
-    param([Parameter(Mandatory)]$Plan, [object[]]$AppResults = @(), [object[]]$TaskResults = @())
-    $results = Invoke-PostDeployCheck -Plan $Plan -Facts (Get-PostDeployFacts) -AppResults $AppResults -TaskResults $TaskResults
+    param([Parameter(Mandatory)]$Plan, [object[]]$AppResults = @(), [object[]]$TaskResults = @(), [switch]$InitialInstall)
+    $results = Invoke-PostDeployCheck -InitialInstall:$InitialInstall -Plan $Plan -Facts (Get-PostDeployFacts) -AppResults $AppResults -TaskResults $TaskResults
     $summary = Get-PostDeployCheckSummary -Results $results
     [pscustomobject]@{ Results = $results; Summary = $summary }
 }

@@ -117,15 +117,15 @@ function Test-AppPack {
     if ($d.installerType -and $d.installerType -notin $script:InstallerTypes) { "Unknown installer type '$($d.installerType)'." }
     if ($d.timeoutMinutes -lt 1 -or $d.timeoutMinutes -gt 600) { 'The timeout must be between 1 and 600 minutes.' }
     if (-not @($d.successCodes).Count) { 'There must be at least one success code (usually 0).' }
-    if ($Folder -and $d.installer -and -not $d.downloadUrl -and -not (Test-Path (Join-Path $Folder $d.installer))) { "The installer $($d.installer) is not in the application folder." }
-    if ($d.downloadUrl -and $d.downloadUrl -notmatch '^https?://\S+$') { "The download address '$($d.downloadUrl)' must start with https://." }
+    if ($Folder -and $d.installer -and -not $d.downloadUrl -and -not (Test-Path -LiteralPath (Join-Path $Folder $d.installer))) { "The installer $($d.installer) is not in the application folder." }
+    if ($d.downloadUrl -and $d.downloadUrl -notmatch '^https://\S+$') { "The download address '$($d.downloadUrl)' must start with https://." }
     if ($d.downloadSha256 -and $d.downloadSha256 -notmatch '^[0-9A-Fa-f]{64}$') { "The download's SHA256 '$($d.downloadSha256)' must be 64 hexadecimal characters." }
     if ($d.downloadUrl -and -not $d.installer) { 'An application downloaded at first boot needs the installer file name to save it as (Installer to run).' }
     foreach ($r in $d.detection.rules) {
         if (-not $r.target) { "A $($r.type) detection rule has nothing to look for." }
         if ($r.operator -notin 'exists', '=', '>=') { "Detection operator '$($r.operator)' must be exists, = or >=." }
         if ($r.type -eq 'msi' -and $r.target -notmatch '^\{[0-9A-Fa-f-]{36}\}$') { "MSI product code '$($r.target)' should look like {xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}." }
-        if ($r.type -eq 'script' -and $Folder -and -not (Test-Path (Join-Path $Folder $r.target))) { "The detection script $($r.target) is not in the application folder." }
+        if ($r.type -eq 'script' -and $Folder -and -not (Test-Path -LiteralPath (Join-Path $Folder $r.target))) { "The detection script $($r.target) is not in the application folder." }
     }
     if (-not @($d.detection.rules).Count) { 'Warning: no detection rule, so the result cannot be checked and the app is reinstalled on every run.' }
 }
@@ -195,7 +195,7 @@ function Get-InstallerInfo {
         MSIX package name, and a suggested silent command and detection rule.
     #>
     param([Parameter(Mandatory)][string]$Path)
-    if (-not (Test-Path $Path -PathType Leaf)) { throw "Installer not found: $Path" }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Installer not found: $Path" }
     $leaf = Split-Path $Path -Leaf
     $info = [ordered]@{
         Installer = $leaf; Type = 'exe'; DisplayName = [IO.Path]::GetFileNameWithoutExtension($leaf); Version = ''; Publisher = ''
@@ -567,7 +567,7 @@ function Compare-AppVersion {
 function Get-UninstallEntries {
     # Programs and Features entries (64- and 32-bit) with the key name, which is the product code for MSIs.
     foreach ($k in $script:UninstallKeys) {
-        Get-ChildItem $k -ErrorAction SilentlyContinue | ForEach-Object {
+        Get-ChildItem -LiteralPath $k -ErrorAction SilentlyContinue | ForEach-Object {
             $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
             [pscustomobject]@{ KeyName = $_.PSChildName; DisplayName = $p.DisplayName; DisplayVersion = $p.DisplayVersion }
         }
@@ -640,7 +640,7 @@ function Test-DetectionRule {
         'script' {
             # Exit code 0 means installed.
             $file = if ($AppFolder) { Join-Path $AppFolder $r.target } else { $r.target }
-            if (-not (Test-Path $file)) { return & $result $false "detection script $file not found" }
+            if (-not (Test-Path -LiteralPath $file)) { return & $result $false "detection script $file not found" }
             $p = Start-Process -FilePath powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$file`"" -Wait -PassThru -WindowStyle Hidden
             & $result ($p.ExitCode -eq 0) "script exit $($p.ExitCode)"
         }
@@ -693,6 +693,9 @@ function Get-AppDownload {
     if (-not $d.downloadUrl) { return }
     $path = [IO.Path]::Combine($AppFolder, $d.installer)
     if ([IO.File]::Exists($path)) { & $Log "  $($d.installer) is already in the folder; not downloaded"; return }
+    # The installer runs as SYSTEM: a plain http:// link could be swapped on the way (an app.json edited by hand
+    # skips the editor's check).
+    if ("$($d.downloadUrl)" -notmatch '^https://') { throw "Download refused: $($d.downloadUrl) is not an https:// link." }
     # Windows PowerShell 5.1 does not always offer TLS 1.2 on its own.
     try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
     $old = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
@@ -968,7 +971,9 @@ function Invoke-AppInstall {
         if ($reboot) { return & $out 'Installed' $code $true "exit $code (restart needed); not detected yet: $(($after.Details | ForEach-Object Detail) -join '; ')" }
         return & $out 'Failed' $code $false "exit $code but not detected: $(($after.Details | ForEach-Object Detail) -join '; ')"
     }
-    & $out 'Installed' $code $reboot "exit $code$(if ($reboot) { ' (restart needed)' })$(if (-not $after.HasRules) { ', no detection rule to check' })"
+    $outcome = & $out 'Installed' $code $reboot "exit $code$(if ($reboot) { ' (restart needed)' })$(if (-not $after.HasRules) { ', no detection rule to check' })"
+    if ($reboot -and $after.Detected) { $outcome | Add-Member -NotePropertyName detected -NotePropertyValue $true }
+    $outcome
 }
 
 #endregion
@@ -978,9 +983,10 @@ function Invoke-AppInstall {
 function ConvertTo-AppInstallOutcome {
     param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)]$Result, [switch]$IncludeExitDetails)
     $record = [ordered]@{ name = $Name; ok = $Result.Status -in 'Installed', 'AlreadyInstalled'; status = "$($Result.Status)"; message = "$($Result.Message)" }
-    if ($IncludeExitDetails) {
+    if ($IncludeExitDetails -or $Result.RebootNeeded) {
         $record.exitCode = $Result.ExitCode
         $record.rebootNeeded = $Result.RebootNeeded
+        if ($Result.PSObject.Properties['detected']) { $record.detected = $Result.detected }
     }
     [pscustomobject]$record
 }
@@ -1002,6 +1008,7 @@ function Invoke-AppReinstall {
             Invoke-AppInstall -Definition $app -AppFolder ([IO.Path]::Combine($AppRoot, $name)) -LogPath ([IO.Path]::Combine($LogFolder, "App-$name.log")) -Log $Log
         } catch { [pscustomobject]@{ Status = 'Failed'; ExitCode = $null; RebootNeeded = $false; Message = $_.Exception.Message } }
         $result = ConvertTo-AppInstallOutcome -Name $name -Result $r
+        if ($r.RebootNeeded) { $result | Add-Member -NotePropertyName detection -NotePropertyValue $app.detection }
         & $Log "  $name $(if ($result.ok) { 'OK' } else { 'FAILED' }) ($($result.status)): $($result.message)"
         $result
     }

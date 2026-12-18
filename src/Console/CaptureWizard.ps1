@@ -127,13 +127,13 @@ function Show-CaptureWizard {
                 # Only the copy is running: stop it and its qemu-img, then delete the half-written file.
                 & taskkill.exe /PID $proc.Id /T /F 2>&1 | Out-Null
                 try { $proc.WaitForExit(5000) | Out-Null } catch { }
-                Remove-ConvertedDisk "$($latest.convertedPath)"
+                Remove-ConvertedDisk "$($latest.convertedPath)" -Unfinished -ResultPath $state.ResultPath
             } else {
                 # It may have the disk mounted: let it finish, and tell it to delete its copy.
                 try { [IO.File]::WriteAllText("$($state.ResultPath).cancel", 'cancel') } catch { }
             }
         } elseif ($converted -and -not $state.HandedOver) {
-            Remove-ConvertedDisk $converted
+            Remove-ConvertedDisk $converted -SourcePath $state.Result.readPath
         }
         $state.CheckProc = $null; $state.Result = $null; $state.CheckPassed = $false; $state.Checklist = $null; $state.CheckedDisk = $null
     }
@@ -182,7 +182,7 @@ function Show-CaptureWizard {
         $c = & $getChoice
         $current = $state.CheckPassed -and $state.CheckedDisk -eq $c.DiskFile
         if ($current -and $state.Result -and "$($state.Result.convertedPath)") {
-            $current = Test-ConvertedDiskReusable -ConvertedPath "$($state.Result.convertedPath)" -SourcePath "$($state.Result.readPath)"
+            $current = Test-ConvertedDiskReusable -MetadataOnly -ConvertedPath "$($state.Result.convertedPath)" -SourcePath "$($state.Result.readPath)"
         }
         if (-not $current -and -not ($state.CheckProc -and -not $state.CheckProc.HasExited -and $state.CheckedDisk -eq $c.DiskFile)) { & $startCheck }
         else { & $refreshCheck }

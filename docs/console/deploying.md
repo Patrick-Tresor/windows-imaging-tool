@@ -9,31 +9,40 @@ review the summary. Confirm shows the disk to erase in red. Review RAM, applied 
 minimum space and any warnings. Changing the disk recalculates the checks. If the image size
 is unknown, the summary says that capacity was not checked.
 
-When you pick the template, and again right before erasing, the tool checks the image file itself in a few
-seconds: it must open as a WIM or ESD, hold the edition, have every part its header names inside the file (a copy
-cut short fails here), and, when it has an integrity table (captures and updates made here always do), the
-checksums of its first, middle and last chunks must match. A damaged or incomplete image stops with nothing erased:
-copy it to the stick or share again.
+When you pick the template, the wizard checks the WIM or ESD header, edition and resource bounds.
+It samples the first, middle and last chunks when checksums are available.
+
+The whole image is not read again before erasing: capture and Update image already checked every chunk before
+they saved it (see [Checking an image for damage](images.md#checking-an-image-for-damage)), so the deploy just
+applies it. The image is held open for reading until DISM is done, so nothing can replace it meanwhile.
+An image without checksums needs your confirmation in the wizard.
 
 Tick the erase confirmation and click **Deploy**. Immediately before erasing, the tool
-checks the image file and index, available size information and the confirmed disk's identity and
-eligibility again (a disk that reports no ID and no serial number, such as some RAID/VMD volumes, is
-checked by its model, bus and size, with a warning in the log). When two or more internal disks report no ID and
-no serial number and have the same model, bus and size, the tool can't tell them apart and never guesses: the wizard
-preselects none of them and asks you to pick (an `Unattended` template opens the wizard instead of counting down,
+requires a verified image size and enough disk capacity. It rechecks the model, bus, size and
+available identifiers. The tool excludes removable storage, iSCSI, Fibre Channel and unknown
+bus types from deployment and bulk erase. It ignores placeholder IDs such as 0000. When
+disks share identifiers or lack IDs and have the same model, bus and size, the wizard
+preselects none of them and asks you to pick (the deploy opens the wizard instead of counting down,
 and a reimage from the console waits in the wizard too: its status on the Dashboard says "Waiting for the operator: disks 0 and 1 look the same, pick the disk at this PC", and nothing is erased until someone there picks). A missing or replaced target, an unverifiable index or insufficient space
-stops deployment. The tool then wipes the confirmed disk, applies the image, injects the
-drivers, and reboots. BitLocker, if set, starts at first boot.
+stops deployment. If S: or W: is in use, it must belong to the target disk.
+After partitioning, the tool verifies that both letters point to separate partitions on that disk.
+The image itself gets a quick check (its header and a few chunk checksums), then DISM applies it with `/Verify`:
+the whole image is never read just to check it, so copying starts right after partitioning. The tool checks for the Windows kernel,
+UEFI loader and the SYSTEM and SOFTWARE registry hives before injecting drivers and rebooting. Windows Recovery
+(`Winre.wim` from the image) goes on the Recovery partition; an image without it only gives a warning.
+BitLocker, if set, starts at first boot.
+Cancel in the wizard ends the deploy with nothing changed and opens a command prompt (exit code 2); Erase this PC
+ends the same way as a deploy, with its result.
 While it works, a progress window shows the current step, a progress bar,
 the elapsed time and the end of the log. At the end it shows the result, with
 **Restart**, **Shut down**, **What happened** and **Command prompt** buttons; a
 failure names the step and the error.
 To retire a PC instead, click **Erase this PC...** in the wizard (in red, apart from Command prompt and Copy logs): it wipes every internal disk
-(diskpart clean all) and saves an erase report under `Logs\Erase` on the stick or share as proof. Right before the
-erase it runs the same final disk check as a deploy on every disk you confirmed: a disk that is gone, now removable,
-holds the stick or share content, or is no longer the same disk stops the erase with nothing erased. A disk that
-appeared after you confirmed is left alone, with a warning in the log.
-`Unattended` templates skip the wizard after their
-countdown (the progress window's **Change settings** button, or any key on the
-console, opens it instead), and `Deploy-Image.ps1 -AnswerFile <name> -NoPrompt` skips it
+(diskpart clean all) and saves a report under `Logs\Erase` on the stick or share. It checks the
+whole list before starting, then verifies each disk again immediately before erasing it.
+If a disk changes, disappears or holds deployment content, the tool skips it and all remaining
+disks. The report keeps the results of completed erases. A disk added after confirmation is left alone.
+With one template the deploy skips the wizard after a 10 second
+countdown; with several, the wizard asks only which template and then deploys. During the countdown the progress window's **Change settings** button, or any key on the
+console, opens the full wizard instead, and `Deploy-Image.ps1 -AnswerFile <name> -NoPrompt` skips it
 entirely.

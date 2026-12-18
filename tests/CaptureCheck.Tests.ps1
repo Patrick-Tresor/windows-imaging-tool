@@ -31,7 +31,9 @@ Assert-Equal $reg.InstallDate '0x67000000' 'reg query: dword'
 
 $dir = Join-Path ([IO.Path]::GetTempPath()) ("imaging-check-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $dir | Out-Null
+$oldTemp = $env:TEMP
 try {
+    $env:TEMP = $dir
     $missing = Get-CaptureDiskChecklist -DiskPath (Join-Path $dir 'none.vmdk')
     Assert-Equal $missing.Passed $false 'a missing disk does not pass'
     Assert-Equal (@($missing.Rows).Count) 1 'a missing disk stops at the first line'
@@ -52,8 +54,8 @@ try {
     New-Item -ItemType Directory -Path $vm | Out-Null
     $base = Join-Path $vm 'Ref.vmdk'
     $delta = Join-Path $vm 'Ref-000001.vmdk'
-    Set-Content -LiteralPath $base -Value "# Disk DescriptorFile`nversion=1`nparentCID=ffffffff`ncreateType=`"monolithicSparse`"" -Encoding Ascii
-    Set-Content -LiteralPath $delta -Value "# Disk DescriptorFile`nversion=1`nparentFileNameHint=`"Ref.vmdk`"`ncreateType=`"monolithicSparse`"" -Encoding Ascii
+    Set-Content -LiteralPath $base -Value "# Disk DescriptorFile`nversion=1`nCID=12345678`nparentCID=ffffffff`ncreateType=`"monolithicSparse`"" -Encoding Ascii
+    Set-Content -LiteralPath $delta -Value "# Disk DescriptorFile`nversion=1`nparentCID=12345678`nparentFileNameHint=`"Ref.vmdk`"`ncreateType=`"monolithicSparse`"" -Encoding Ascii
 
     $noReader = Get-CaptureDiskChecklist -DiskPath $base
     Assert-Equal $noReader.Passed $false 'a VMDK without qemu-img does not pass'
@@ -99,12 +101,38 @@ try {
     Remove-Item -LiteralPath $config, $sibling
 
     # The check's copy is reused only while the disk files are unchanged.
-    $copy = Join-Path $dir 'capture-check-1.vhd'
+    $folder = Join-Path $dir 'SharedMount'
+    $lock = Lock-CaptureMount $folder
+    try { Assert-Throws { Lock-CaptureMount $folder } '*reserve*' 'a second capture cannot clear a live mount' }
+    finally { $lock.Dispose() }
+    (Lock-CaptureMount $folder).Dispose()
+    $pending = New-ConversionPath -SourcePath $delta -ResultPath 'active.json'
+    [IO.File]::WriteAllText($pending, 'partial')
+    Remove-ConvertedDisk $pending -Unfinished -ResultPath 'another.json'
+    Assert-Equal (Test-Path $pending) $true 'cancelling a different check leaves the partial conversion alone'
+    Remove-ConvertedDisk $pending -Unfinished -ResultPath 'active.json'
+    Assert-Equal (Test-Path $pending) $false 'the owning check can clean up an interrupted conversion'
+    Remove-ConvertedDisk $vhdx
+    Assert-Equal (Test-Path $vhdx) $true 'cleanup ignores a source file passed as a conversion'
+    $copy = Join-Path $env:TEMP ("capture-check-{0}.vhd" -f [guid]::NewGuid().ToString('N'))
     [IO.File]::WriteAllBytes($copy, [byte[]](1..16))
     Assert-Equal (Test-ConvertedDiskReusable -ConvertedPath $copy -SourcePath $delta) $false 'a copy without its note is not reused'
     Save-ConvertedDiskSource -ConvertedPath $copy -SourcePath $delta
     Assert-Equal (Test-ConvertedDiskReusable -ConvertedPath $copy -SourcePath $delta) $true 'an unchanged disk reuses the copy'
     Assert-Equal (Test-ConvertedDiskReusable -ConvertedPath $copy -SourcePath $base) $false 'another disk does not reuse the copy'
+    Remove-ConvertedDisk $copy -SourcePath $base
+    Assert-Equal (Test-Path $copy) $true 'cannot clean another source disk conversion'
+    $stamp = [IO.File]::GetLastWriteTimeUtc($copy)
+    [IO.File]::WriteAllBytes($copy, [byte[]](2..17))
+    [IO.File]::SetLastWriteTimeUtc($copy, $stamp)
+    Assert-Equal (Test-ConvertedDiskReusable $copy $delta) $false 'same stamp with changed content cannot be reused'
+    [IO.File]::SetLastWriteTimeUtc($copy, [datetime]::UtcNow.AddHours(-1))
+    Assert-Equal (Test-ConvertedDiskReusable $copy $delta) $false 'same size conversion with a changed timestamp is not reused'
+    [IO.File]::WriteAllBytes($copy, [byte[]]@())
+    Assert-Equal (Test-ConvertedDiskReusable $copy $delta) $false 'zero byte VHD refused'
+    [IO.File]::WriteAllBytes($copy, [byte[]](1..10))
+    Assert-Equal (Test-ConvertedDiskReusable $copy $delta) $false 'truncated VHD refused'
+    Save-ConvertedDiskSource $copy $delta
     Add-Content -LiteralPath $delta -Value 'changed'
     Assert-Equal (Test-ConvertedDiskReusable -ConvertedPath $copy -SourcePath $delta) $false 'the VM ran since: the copy is not reused'
     Remove-ConvertedDisk $copy
@@ -161,6 +189,7 @@ try {
     Assert-Equal $view.Passed $true 'view: generalized Windows passes'
     Assert-Equal (@($view.Rows | Where-Object { $_.Mark -ne $tick }).Count) 0 'view: every line has a tick'
 } finally {
+    $env:TEMP = $oldTemp
     Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
 }
 

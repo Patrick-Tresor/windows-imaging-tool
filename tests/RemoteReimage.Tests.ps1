@@ -10,7 +10,8 @@ Import-Module (Join-Path $repo 'src/RemoteReimage.psm1') -Force
 
 # Serial numbers
 Assert-Equal (ConvertTo-SerialKey ' 5cg1234xyz ') '5CG1234XYZ' 'a serial is trimmed and upper case'
-Assert-Equal (ConvertTo-SerialKey 'VMware-56 4d 12, ab') 'VMWARE-56_4D_12__AB' 'spaces and commas become _'
+Assert-Equal ((ConvertTo-SerialKey 'VMware-56 4d 12, ab') -match '^ID_[0-9A-F]{64}$') $true 'complex serials have stable filename-safe hashes'
+Assert-Equal ((ConvertTo-SerialKey 'AB.1234') -ne (ConvertTo-SerialKey 'AB 1234')) $true 'punctuation cannot merge requests'
 foreach ($bad in '', 'To be filled by O.E.M.', 'Default string', '0000000000', 'System Serial Number', 'N/A') {
     Assert-Equal (Test-UsableSerial $bad) $false "serial '$bad' is not unique to one PC"
 }
@@ -37,11 +38,17 @@ try {
     Assert-Equal ($null -eq (Receive-ReimageJob -ContentRoot $root -Serial 'OTHER1' -Now $now)) $true 'another PC finds no job'
     Assert-Equal ($null -eq (Receive-ReimageJob -ContentRoot $root -Serial 'ABC123' -Uuid '4C4C4544-9999' -Now $now -OnNote $note)) $true 'a PC with the same serial but another UUID does not take it'
     Assert-Equal ($notes.Count) 1 'that is logged'
+    Assert-Throws { Receive-ReimageJob -ContentRoot $root -Serial 'ABC123' -Uuid '4C4C4544-9999' -Now $now -OnNote { param($m) throw $m } } '*UUID*' 'a rejected request stops the network deployment'
     Assert-Equal ($null -eq (Receive-ReimageJob -ContentRoot $root -Serial 'ABC123' -Now $now.AddHours(17) -OnNote $note)) $true 'an expired job is not taken'
     Assert-Equal ($null -eq (Receive-ReimageJob -ContentRoot $root -Serial 'To be filled by O.E.M.' -Now $now)) $true 'a shared serial never takes a job'
 
-    # WinPE's clock hours ahead (an older stick reads the PC's Toronto clock as Pacific time): the job is still taken.
-    $taken = Receive-ReimageJob -ContentRoot $root -Serial 'ABC123' -Uuid '4C4C4544-0001' -Now $now.AddHours(3)
+    Assert-Equal ($null -eq (Receive-ReimageJob -ContentRoot $root -Serial 'ABC123' -Now $now)) $true 'missing UUID cannot claim a UUID-bound job'
+    $null = New-ReimageJob -ContentRoot $root -Serial 'AB.1234' -AnswerFile 'Staff-W11' -Now $now
+    Assert-Equal ($null -eq (Receive-ReimageJob -ContentRoot $root -Serial 'AB 1234' -Now $now)) $true 'a different serial cannot take the job'
+    Assert-Equal (Receive-ReimageJob -ContentRoot $root -Serial 'ab.1234' -Now $now).serial 'AB.1234' 'the original job remains available'
+
+    Assert-Equal ($null -eq (Receive-ReimageJob -ContentRoot $root -Serial 'ABC123' -Uuid '4C4C4544-0001' -Now $now.AddHours(3))) $true 'WinPE respects the displayed expiry even with a matching UUID'
+    $taken = Receive-ReimageJob -ContentRoot $root -Serial 'ABC123' -Uuid '4C4C4544-0001' -Now $now.AddHours(1)
     Assert-Equal $taken.answerFile 'Staff-W11' 'WinPE takes the job for its serial'
     Assert-Equal (Test-Path (Join-Path $root 'Reimage/ABC123.json')) $false 'taking a job removes it, so it runs once'
     Assert-Equal ($null -eq (Receive-ReimageJob -ContentRoot $root -Serial 'ABC123' -Now $now.AddMinutes(3))) $true 'a second start of WinPE finds no job'
@@ -50,7 +57,7 @@ try {
     Assert-Equal ($null -ne (Get-StartedJob -ContentRoot $root -Serial 'ABC123' -Since $now)) $true 'by time: a start after the request'
     Assert-Equal ($null -eq (Get-StartedJob -ContentRoot $root -Serial 'ABC123' -Since $now.AddHours(4))) $true 'by time: an older start does not count'
     $states = Get-ReimageStates -ContentRoot $root -Now $now.AddHours(3).AddMinutes(1)
-    Assert-Equal $states['PC01'] "Started $($now.AddHours(3).ToString('HH:mm'))" 'the console shows when it started'
+    Assert-Equal $states['PC01'] "Started $($now.AddHours(1).ToString('HH:mm'))" 'the console shows when it started'
 
     # A job with no UUID (the PC did not report one) is taken by serial alone.
     [void](New-ReimageJob -ContentRoot $root -Serial 'XYZ9' -AnswerFile 'Staff-W11' -Now $now)
@@ -115,11 +122,16 @@ try {
     Assert-Equal $two.Count 2 'two PCs are two targets'
     Assert-Equal $two[1].address 'PC2' 'a PC with no DNS name is reached by its name'
     # Both runs (Install agent, Reimage): the console's file, deleted once read, plus names typed as one string.
-    ConvertTo-Json -InputObject @([ordered]@{ name = 'PC1'; address = 'pc1.corp.local' }) | Set-Content -Path $tf
+    ConvertTo-Json -InputObject @([ordered]@{ name = 'PC1'; address = 'pc1.corp.local'; serial = 'S1'; uuid = 'U1' }) | Set-Content -Path $tf
     $list = @(Get-ReimageTargetList -TargetsFile $tf -Computers 'pc2.corp.local, PC3')
+    Assert-Equal "$($list[0].serial)|$($list[0].uuid)" 'S1|U1' 'preserve selected hardware identity through target JSON'
     Assert-Equal (($list | ForEach-Object name) -join ',') 'PC1,PC2,PC3' 'targets from the file and the typed names'
     Assert-Equal "$($list[1].address)|$($list[1].ou)" 'pc2.corp.local|' 'a typed name keeps its full address and has no OU'
     Assert-Equal (Test-Path -LiteralPath $tf) $false 'the targets file is deleted once read'
+    Assert-Equal (@(Get-ReimageTargetList -Computers '192.0.2.123,lab,LAB,lab.corp.local').name -join ',') '192.0.2.123,LAB' 'preserve IP literals and collapse repeated aliases'
+    Set-Content -LiteralPath $tf -Value '{'
+    Assert-Throws { Get-ReimageTargetList -TargetsFile $tf } 'malformed input fails'
+    Assert-Equal (Test-Path $tf) $true 'failed reads keep the original target list'
     Assert-Equal @(Get-ReimageTargetList).Count 0 'nothing given, no targets'
 } finally { Remove-Item -LiteralPath $tf -Force -ErrorAction SilentlyContinue }
 foreach ($f in 'src/Install-RemoteAgent.ps1', 'src/Start-RemoteReimage.ps1') {
