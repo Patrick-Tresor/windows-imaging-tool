@@ -189,17 +189,25 @@ foreach ($plain in $plan.applications) {
     }
 }
 
+$adminFailure = $null
 if (-not $giveUp -and (Get-FirstBootStepState -Progress $progress -Step 'options') -ne 'Done') {
     Start-FirstBootStep -Progress $progress -Step 'options'; Save-Progress
     if ($plan.enableAdministrator) {
         # By SID (RID 500): the account is "Administrateur" on French Windows, and net user Administrator failed there.
-        $admin = Get-CimInstance Win32_UserAccount -Filter 'LocalAccount=True' | Where-Object { $_.SID -like 'S-1-5-21-*-500' } | Select-Object -First 1
-        if ($admin) {
+        try {
+            $admin = Get-CimInstance Win32_UserAccount -Filter 'LocalAccount=True' -ErrorAction Stop | Where-Object { $_.SID -like 'S-1-5-21-*-500' } | Select-Object -First 1
+            if (-not $admin) { throw 'Built-in Administrator account not found.' }
             & net.exe user $admin.Name /active:yes | Out-Null
-            Write-Log "Built-in Administrator ($($admin.Name)) enabled: exit $LASTEXITCODE"
-        } else { Write-Log 'WARNING: built-in Administrator account not found; not enabled' }
+            if ($LASTEXITCODE -ne 0) { throw "net user failed with exit code $LASTEXITCODE." }
+            $verified = Get-CimInstance Win32_UserAccount -Filter "SID='$($admin.SID)'" -ErrorAction Stop
+            if ($verified.Disabled -ne $false) { throw 'Could not verify that the built-in Administrator is enabled.' }
+            Write-Log "Built-in Administrator ($($admin.Name)) enabled."
+        } catch {
+            $adminFailure = [pscustomobject]@{ name = 'Enable local Administrator'; result = 'Failed'; detail = $_.Exception.Message }
+            Write-Log "Administrator activation failed: $($adminFailure.detail)"
+        }
     }
-    Complete-FirstBootStep -Progress $progress -Step 'options'; Save-Progress
+    if (-not $adminFailure) { Complete-FirstBootStep -Progress $progress -Step 'options'; Save-Progress }
 }
 
 function Enable-DeployBitLocker($cfg) {
@@ -334,6 +342,10 @@ if ($plan.PSObject.Properties['checks'] -and $plan.checks) {
         Import-Module (Join-Path $toolDir 'PostDeployChecks.psm1') -Force -ErrorAction Stop
         $run = Start-PostDeployCheck -InitialInstall -Plan $plan.checks -AppResults $appResults -TaskResults $taskResults
         if (-not $run.Results) { throw 'No verification results returned' }
+        if ($adminFailure) {
+            $run.Results = @($run.Results) + $adminFailure
+            $run.Summary = Get-PostDeployCheckSummary -Results $run.Results
+        }
         foreach ($r in $run.Results) { Write-Log ("  check {0,-8} {1}: {2}" -f $r.result, $r.name, $r.detail) }
         Write-Log "Post-deploy checks: $($run.Summary.Text)"
         $script:nextStatusTry = Get-Date; Set-Progress 'Post-deploy checks done' 99   # one more try at the status share first
@@ -385,6 +397,7 @@ try {
         @(@($appResults) | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ name = "App: $($_.name)"; result = $(if (-not $_.ok) { 'Failed' } elseif ($_.rebootNeeded) { 'Warning' } else { 'Passed' }); detail = "$($_.status): $($_.message)" } }) +
         @(@($taskResults) | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ name = "Task: $($_.name)"; result = $(if ($_.ok) { 'Passed' } else { 'Failed' }); detail = "$($_.message)" } })
         if ($verificationFailure) { $verificationFailure }
+        if ($adminFailure) { $adminFailure }
     })
     if ($giveUp) {
         $unfinished = @(

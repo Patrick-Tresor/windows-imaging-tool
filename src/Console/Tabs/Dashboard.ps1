@@ -68,7 +68,7 @@ function Get-ConsoleDeploymentRows {
 function Update-Dashboard {
     # Coalesce manual refreshes. An earlier read cannot repopulate a removed row.
     $script:dashGeneration++
-    $script:dashLocation = $null
+    # The worker invalidates the cache when the root or settings file changes.
     Start-DashboardRefresh
 }
 
@@ -97,7 +97,12 @@ function Start-DashboardRefresh {
         $script:dashLocation = $data.Location
         if ($data.Location) { $script:settingsChangedCache = [pscustomobject]@{ Root = $context.Root; At = Get-Date; Value = $data.Location.SettingsChanged } }
         $script:deploymentStatusCache = $data.Cache
-        if ($context.NoticesOnly) { Show-DashboardNotices -Rows @($data.Live); return }
+        if ($context.NoticesOnly) {
+            $script:dashboardLive = $data.Live
+            Show-DashboardNotices -Rows @($data.Live)
+            if ($ui.Tabs.SelectedItem -eq $ui.TabHome) { Update-Home }
+            return
+        }
         # A notice can name a PC that was absent from the cached list. Give it one fresh snapshot.
         try { Show-DashboardData $data } finally { $script:dashFocusId = $null }
         if ($data.Problems) { Show-RefreshProblem ($data.Problems -join [Environment]::NewLine) }

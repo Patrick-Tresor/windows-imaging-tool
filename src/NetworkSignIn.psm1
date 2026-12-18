@@ -117,17 +117,25 @@ function Get-LocalWiredSignInTrust {
     )
     $profiles = @(try { & $Export } catch { })
     $problem = 'This PC has no wired 802.1X profile that checks the RADIUS server (netsh lan export profile found none).'
+    $choices = @{}
     foreach ($text in $profiles) {
         try { $doc = [xml]"$text" } catch { continue }
         foreach ($sv in @($doc.SelectNodes("//*[local-name()='ServerValidation']"))) {
             $names = @("$(@($sv.SelectNodes("*[local-name()='ServerNames']"))[0].InnerText)" -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
             $roots = @($sv.SelectNodes("*[local-name()='TrustedRootCA']") | ForEach-Object { ($_.InnerText -replace '[\s:-]', '').ToUpperInvariant() } | Where-Object { $_ -match '^[A-F0-9]{40}$' })
             if (-not $names -or -not $roots) { continue }
-            $root = @($roots | Where-Object { & $IsTrustedRoot $_ })[0]
-            if (-not $root) { $problem = "This PC's wired profile trusts a root CA that is not in its Trusted Root certificates."; continue }
-            try { return [pscustomobject]@{ Trust = (Get-WiredSignInTrust -ServerNames $names -TrustedRootThumbprint $root); Problem = '' } }
-            catch { $problem = "This PC's wired profile lists RADIUS names WinPE cannot use ($($names -join '; ')): exact DNS names only." }
+            foreach ($root in $roots) {
+                if (-not (& $IsTrustedRoot $root)) { $problem = "This PC's wired profile trusts a root CA that is not in its Trusted Root certificates."; continue }
+                try {
+                    $trust = Get-WiredSignInTrust -ServerNames ($names | Sort-Object -Unique) -TrustedRootThumbprint $root
+                    $choices["$root|$($trust.ServerNames -join ';')"] = $trust
+                } catch { $problem = "This PC's wired profile lists RADIUS names WinPE cannot use ($($names -join '; ')): exact DNS names only." }
+            }
         }
+    }
+    if ($choices.Count -eq 1) { return [pscustomobject]@{ Trust = @($choices.Values)[0]; Problem = '' } }
+    if ($choices.Count -gt 1) {
+        return [pscustomobject]@{ Trust = $null; Ambiguous = $true; Problem = 'Multiple wired profiles have different RADIUS settings. Resolve the conflicting profiles before saving.' }
     }
     [pscustomobject]@{ Trust = $null; Problem = $problem }
 }

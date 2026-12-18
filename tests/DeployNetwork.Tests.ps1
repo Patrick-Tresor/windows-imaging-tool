@@ -9,6 +9,15 @@ $repo = Split-Path $PSScriptRoot -Parent
 Import-Module (Join-Path $repo 'src/DeployCommon.psm1') -Force
 Set-DeployLogPath -Path (Join-Path ([IO.Path]::GetTempPath()) "DeployNetwork-$([guid]::NewGuid().ToString('N')).log")
 
+& (Get-Module DeployCommon) {
+    function Get-Volume {
+        [pscustomobject]@{ DriveLetter = 'D'; FileSystemLabel = 'DEPLOY' }
+        [pscustomobject]@{ DriveLetter = 'E'; FileSystemLabel = 'DEPLOY' }
+    }
+    try { Find-ContentRoot; throw 'Ambiguous deployment volumes must stop WinPE.' }
+    catch { if ($_.Exception.Message -notlike '*Multiple DEPLOY volumes*') { throw } }
+}
+
 # Waiting for an address.
 $calls = 0
 $r = Wait-DeployNetwork -TimeoutSeconds 60 -Sleep { } -GetState {

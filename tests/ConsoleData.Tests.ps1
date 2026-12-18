@@ -139,6 +139,18 @@ try {
     } $root
     Assert-Equal "$($none[0].EditionChoices.Count)|$($none[0].Indexes)" '0|' 'a failed edition query gives no selectable placeholder'
 
+    $build = & (Get-Module ConsoleData) {
+        param($dir)
+        $path = Join-Path $dir 'swap.wim'
+        [IO.File]::WriteAllText($path, 'first')
+        $stamp = [IO.File]::GetLastWriteTimeUtc($path)
+        $null = Get-ImageEditionDetails (Get-Item $path) @([pscustomobject]@{ ImageIndex=1; Version='10.0.26200.1' })
+        [IO.File]::WriteAllText($path, 'other')
+        [IO.File]::SetLastWriteTimeUtc($path, $stamp)
+        (Get-ImageEditionDetails (Get-Item $path) @([pscustomobject]@{ ImageIndex=1; Version='10.0.26300.1' })).Version
+    } $root
+    Assert-Equal "$build" '10.0.26300.1' 'replacing a header invalidates the build even with equal size and time'
+
     # What DISM said is kept in %LOCALAPPDATA%\ImagingConsole\image-info.json: the next console start shows the
     # editions and builds without asking DISM again, until the image changes.
     $savedLocal = $env:LOCALAPPDATA

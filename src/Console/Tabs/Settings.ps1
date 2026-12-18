@@ -94,7 +94,7 @@ $ui.BtnShareTest.Add_Click({ Invoke-Safely {
     }
 } })
 
-$ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
+function Save-ConsoleSettings($Profile) {
     if (-not (Test-RootReady)) { return }
     $problems = @(Get-DeploySettingsProblems -SharePath $ui.TxtSharePath.Text -ShareUser $ui.TxtShareUser.Text `
         -PasswordSaved $script:sharePwSaved -NewPassword $ui.PwdShare.Password | Where-Object { $_ })
@@ -107,11 +107,32 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
             return
         }
         # The RADIUS names and root CA come from this PC's own wired profile (the network's Group Policy one).
-        $found = Get-LocalWiredSignInTrust
-        $trust = $found.Trust
+        $trust = $script:savedWiredTrust
+        if (-not $trust -and -not $Profile) {
+            $context = @{ Root = $script:root; Revision = $script:shareTestRevision }
+            $ui.BtnSettingsSave.IsEnabled = $false
+            $ui.TxtSettingsProblem.Text = 'Reading wired network profiles...'
+            try {
+                $null = Start-ConsoleCall -Arguments @($srcDir) -Context $context -TimeoutSeconds 30 -Work {
+                    param($src)
+                    Import-Module (Join-Path $src 'NetworkSignIn.psm1') -ErrorAction Stop
+                    Get-LocalWiredSignInTrust
+                } -Done {
+                    param($result, $context)
+                    $ui.BtnSettingsSave.IsEnabled = $true
+                    if ($context.Root -ne $script:root -or $context.Revision -ne $script:shareTestRevision -or -not $ui.ChkNetworkSignIn.IsChecked) { return }
+                    $profile = $result.Output | Select-Object -Last 1
+                    if ($result.Error -or -not $profile) { $ui.TxtSettingsProblem.Text = 'Could not read the wired network profiles. Try again.'; return }
+                    Invoke-Safely { Save-ConsoleSettings -Profile $profile }
+                }
+            } catch { $ui.BtnSettingsSave.IsEnabled = $true; throw }
+            return
+        }
+        if ($Profile.Ambiguous) { $ui.TxtSettingsProblem.Text = $Profile.Problem; return }
+        if (-not $trust) { $trust = $Profile.Trust }
         if (-not $trust) {
             if ($script:selfTest) { Write-SelfTestLine 'ASKED: unverified wired sign-in'; return }
-            $question = "$($found.Problem) WinPE will not check the RADIUS server, so a fake server could collect sign-in responses. Save anyway?"
+            $question = "$($Profile.Problem) WinPE will not check the RADIUS server, so a fake server could collect sign-in responses. Save anyway?"
             if ([Windows.MessageBox]::Show($window, $question, 'Wired sign-in', 'YesNo', 'Warning', 'No') -ne 'Yes') { return }
         }
         $network = [pscustomobject]@{ signIn = $true; serverNames = @(if ($trust) { $trust.ServerNames }); trustedRootThumbprint = $(if ($trust) { $trust.TrustedRootThumbprint } else { '' }) }
@@ -125,5 +146,6 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
     $script:settingsChangedCache = $null
     Update-StaleStickNote
     if ($r.MediaOutOfDate) { $ui.TxtSettingsProblem.Text = 'Open Media to update existing USB sticks.' }
-} })
+}
 
+$ui.BtnSettingsSave.Add_Click({ Invoke-Safely { Save-ConsoleSettings } })

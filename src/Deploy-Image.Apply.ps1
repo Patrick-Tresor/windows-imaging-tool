@@ -45,6 +45,14 @@ function Get-DeployLetterFileSystem([string]$Letter) {
     $fs
 }
 
+function Test-DeployPartitionLayout($Partition, [string]$Letter) {
+    $expected = if ($Letter -eq 'S') { 1 } else { 3 }
+    $fs = if ($Letter -eq 'S') { 'FAT32' } else { 'NTFS' }
+    $type = if ($Letter -eq 'S') { 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b' } else { 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7' }
+    $Partition.PartitionNumber -eq $expected -and "$($Partition.GptType)".Trim('{}') -eq $type -and
+        (Get-DeployLetterFileSystem $Letter) -eq $fs
+}
+
 function Get-DeployLetterPartition([string]$Letter, [int]$DiskNumber, [switch]$AfterPartition, [int]$Tries = 5) {
     # Right after DiskPart, the Storage cache in WinPE can still hold the old layout, so Get-Partition does not see the
     # new S: and W: yet (HP 5CD5486G4X, 2026-12-17: "Cannot verify S: on disk 0" on a correctly partitioned disk).
@@ -52,22 +60,24 @@ function Get-DeployLetterPartition([string]$Letter, [int]$DiskNumber, [switch]$A
     if (-not $AfterPartition) { $Tries = 1 }
     for ($try = 1; $try -le $Tries; $try++) {
         if ($AfterPartition -and (Get-Command Update-HostStorageCache -ErrorAction SilentlyContinue)) {
-            try { Update-HostStorageCache -ErrorAction Stop } catch { }
+            try { Update-HostStorageCache -ErrorAction Stop } catch { Write-Verbose "Storage cache refresh unavailable. $($_.Exception.Message)" }
         }
-        $parts = @(try { Get-Partition -DriveLetter $Letter -ErrorAction Stop } catch { })
+        $parts = @(try { Get-Partition -DriveLetter $Letter -ErrorAction Stop } catch { Write-Verbose "Drive letter lookup unavailable. $($_.Exception.Message)" })
         if ($AfterPartition -and $parts.Count -ne 1) {
             # The same partition, asked for by disk instead of by letter.
-            $parts = @(try { Get-Partition -DiskNumber $DiskNumber -ErrorAction Stop | Where-Object { "$($_.DriveLetter)" -eq $Letter } } catch { })
+            $parts = @(try { Get-Partition -DiskNumber $DiskNumber -ErrorAction Stop | Where-Object { "$($_.DriveLetter)" -eq $Letter } } catch { Write-Verbose "Partition lookup by disk unavailable. $($_.Exception.Message)" })
         }
         if ($AfterPartition -and $parts.Count -ne 1) {
             # In WinPE the EFI partition can be listed with no letter although DiskPart gave it S: (HP 5CD5486G4X,
             # 2026-12-17: partition 1 letter ' ', W: listed). Match the volume behind the letter instead.
             $volume = try { Get-DriveVolumePath $Letter } catch { '' }
             if ($volume) {
-                $parts = @(try { Get-Partition -DiskNumber $DiskNumber -ErrorAction Stop | Where-Object { @($_.AccessPaths) -contains $volume } } catch { })
+                $parts = @(try { Get-Partition -DiskNumber $DiskNumber -ErrorAction Stop | Where-Object { @($_.AccessPaths) -contains $volume } } catch { Write-Verbose "Volume path lookup unavailable. $($_.Exception.Message)" })
             }
         }
-        if ($parts.Count -eq 1 -and $null -ne $parts[0].DiskNumber -and $parts[0].DiskNumber -eq $DiskNumber) { return $parts }
+        if ($parts.Count -eq 1 -and $null -ne $parts[0].DiskNumber -and $parts[0].DiskNumber -eq $DiskNumber) {
+            if (-not $AfterPartition -or (Test-DeployPartitionLayout $parts[0] $Letter)) { return $parts }
+        }
         if ($try -lt $Tries) { Start-Sleep -Seconds 2 }
     }
     if ($AfterPartition) {
@@ -96,11 +106,7 @@ function Assert-DeployLetters([int]$DiskNumber, [switch]$AfterPartition, [string
             if (-not $parts[0].PartitionNumber -or $parts[0].PartitionNumber -in $seen) {
                 throw 'Cannot verify separate EFI and Windows partitions. Image application stopped.'
             }
-            $expected = if ($letter -eq 'S') { 1 } else { 3 }
-            $fs = if ($letter -eq 'S') { 'FAT32' } else { 'NTFS' }
-            $type = if ($letter -eq 'S') { 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b' } else { 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7' }
-            if ($parts[0].PartitionNumber -ne $expected -or "$($parts[0].GptType)".Trim('{}') -ne $type -or
-                (Get-DeployLetterFileSystem $letter) -ne $fs) {
+            if (-not (Test-DeployPartitionLayout $parts[0] $letter)) {
                 throw "Unexpected partition or filesystem on drive $letter. Image application stopped."
             }
             $seen += $parts[0].PartitionNumber

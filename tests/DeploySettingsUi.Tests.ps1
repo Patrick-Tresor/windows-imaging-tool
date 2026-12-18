@@ -54,6 +54,7 @@ try {
     Assert-Equal ($ui.TxtWiredTrust.Text -like "*from this PC's wired network profile*") $true 'ticked: says where the RADIUS check comes from'
     function Get-LocalWiredSignInTrust { [pscustomobject]@{ Trust = $null; Problem = 'No wired profile here.' } }
     Invoke-Button $ui.BtnSettingsSave
+    & $request.Done @{ Output = @(Get-LocalWiredSignInTrust) } $request.Context
     Assert-Equal $question 'ASKED: unverified wired sign-in' 'no profile on this PC: asks before saving without the server check'
     $ui.TxtShareUser.Text = ''
     $ui.PwdShare.Password = ''

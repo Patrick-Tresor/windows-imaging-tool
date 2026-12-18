@@ -25,6 +25,17 @@ try {
     $drivers = Join-Path $root 'Drivers'
     New-Item -ItemType Directory -Path (Join-Path $drivers 'Dell/Latitude 5440') -Force | Out-Null
 
+    $reports = Join-Path $root 'sample-status'
+    New-Item -ItemType Directory -Path $reports | Out-Null
+    foreach ($i in 1,2,3) {
+        $name = if ($i -eq 3) { 'PC-B' } else { 'PC-A' }
+        $row = @{ started="2026-01-01T12:20:0${i}Z"; computerName=$name; serial=''; maker='Dell'; model='Example'; driverStatus="pack$i" }
+        $row | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $reports "$i.json")
+    }
+    $records = @(Get-DriverReportRecords -ContentRoot $root -StatusFolder $reports)
+    Assert-Equal $records.Count 2 'same model with no serial keeps distinct computer names'
+    Assert-Equal ($records | Where-Object computerName -eq 'PC-A').driverStatus 'pack2' 'latest report within the same minute'
+
     # What the deploy decides, per kind of PC.
     $deploy = {
         param($Pc, $Name)
