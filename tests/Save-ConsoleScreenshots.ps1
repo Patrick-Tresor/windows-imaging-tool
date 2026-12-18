@@ -225,36 +225,49 @@ foreach ($shot in @(@{ File = '97-New-item.png'; Online = $false }, @{ File = '9
     } catch { $global:shotErrors.Add("$($shot.File): $($_.Exception.Message)") } finally { $nw.Close() }
 }
 
-# The WinPE deploy wizard (WinForms), first page, as it opens full screen: drawn once it is idle, then closed.
+# The WinPE deploy wizard (WinForms) as it opens full screen: the template page, then Next to the name page and
+# Next to the Confirm page, each drawn once it is idle, then closed.
 try {
+    Import-Module (Join-Path (Split-Path $console -Parent) 'AnswerFile.psm1') -Force
     Import-Module (Join-Path (Split-Path $console -Parent) 'DeployWizard.psm1') -Force
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $global:wizShotDir = $OutDir
     $timer = New-Object Windows.Forms.Timer -Property @{ Interval = 1500 }
     $timer.add_Tick({
         $this.Stop()
-        foreach ($f in @([Windows.Forms.Application]::OpenForms)) {
+        $f = @([Windows.Forms.Application]::OpenForms)[0]
+        $save = {
+            param($Form, $Name)
             # A picture of the screen: DrawToBitmap paints sibling panels in the wrong order (the card's edge
             # came out on top of the page). DrawToBitmap stays as the fallback when the screen can't be read.
-            $bmp = New-Object Drawing.Bitmap($f.Width, $f.Height)
+            [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 300; [Windows.Forms.Application]::DoEvents()
+            $bmp = New-Object Drawing.Bitmap($Form.Width, $Form.Height)
             try {
-                $f.Activate(); $f.Refresh()
+                $Form.Activate(); $Form.Refresh()
                 $g = [Drawing.Graphics]::FromImage($bmp)
-                try { $g.CopyFromScreen($f.Location, [Drawing.Point]::Empty, $f.Size) } finally { $g.Dispose() }
-            } catch { $f.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $f.Width, $f.Height))) }
-            $file = [IO.Path]::Combine($global:wizShotDir, '98-WinPE-wizard.png')
+                try { $g.CopyFromScreen($Form.Location, [Drawing.Point]::Empty, $Form.Size) } finally { $g.Dispose() }
+            } catch { $Form.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $Form.Width, $Form.Height))) }
+            $file = [IO.Path]::Combine($global:wizShotDir, $Name)
             $bmp.Save($file, [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
             Write-Host "Saved $file"
-            $f.Close()
         }
+        try {
+            & $save $f '98-WinPE-wizard.png'
+            $next = @($f.Controls | Where-Object { $_ -is [Windows.Forms.Button] -and $_.Text -eq 'Next' })[0]
+            $next.PerformClick(); & $save $f '98b-WinPE-wizard-name.png'
+            $next.PerformClick(); & $save $f '98c-WinPE-wizard-confirm.png'
+        } catch { $global:shotErrors.Add("98-WinPE-wizard pages: $($_.Exception.Message)") }
+        $f.Close()
     })
     $timer.Start()
     $hw = [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5521'; Serial = 'GWHZLG3'; Sku = '0A67' }
     $disk = [pscustomobject]@{ Number = 0; FriendlyName = 'NVMe PC SN730 512GB'; Size = 512GB; BusType = 'NVMe' }
     [void](Show-DeployWizard -Hardware $hw -AnswerFiles @('Windows 11 Finance', 'Windows 11 Lab') -Default 'Windows 11 Finance' -Disks @($disk) `
-        -ReadAnswer { param($Name) [pscustomobject]@{ ImageFile = 'Win11-24H2-Base.wim'; ImageIndex = 1; NamingMode = 'WMI'; Prefix = ''; Membership = 'Domain'; Domain = 'corp.local'
+        -ReadAnswer { param($Name) [pscustomobject]@{ Name = $Name; ImageFile = 'Win11-24H2-Base.wim'; ImageIndex = 1; NamingMode = 'WMI'; Prefix = ''; Membership = 'Domain'; Domain = 'corp.local'
+            Workgroup = ''; OrganizationalUnit = 'OU=Laptops,DC=corp,DC=local'; DiskNumber = 0
             Applications = @('7-Zip', 'Chrome', 'Teams', 'VPN client'); Tasks = @('Set power plan'); UILanguage = 'fr-CA'; TimeZone = 'Eastern Standard Time'; Shutdown = $false; Reboot = $true } } `
-        -PreparePlan { param($Answer) })
+        -PreparePlan { param($Answer) [pscustomobject]@{ ImagePath = 'E:\Images\Win11-24H2-Base.wim'; DriverPack = 'Dell\Latitude 5521'; AvailableApps = @('7-Zip', 'Chrome', 'Teams', 'VPN client')
+            DefaultName = 'GWHZLG3'; TargetDisks = @($disk); ExternalDisks = @(); TargetDisk = $null } })
     $timer.Dispose()
 } catch { $global:shotErrors.Add("98-WinPE-wizard.png: $($_.Exception.Message)") }
 
