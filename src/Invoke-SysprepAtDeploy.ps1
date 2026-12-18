@@ -71,7 +71,8 @@ function Wait-ForRestart {
 
 function Set-RunState([string]$State) {
     # What the waiting hook reads: running, restart, sysprep, done or failed.
-    try { [IO.File]::WriteAllText([IO.Path]::Combine($folder, 'state.txt'), $State) } catch { }
+    try { [IO.File]::WriteAllText([IO.Path]::Combine($folder, 'state.txt'), $State) }
+    catch { Write-Log "Could not record the sysprep state '$State': $($_.Exception.Message)" }
 }
 
 function Get-RunState {
@@ -214,7 +215,10 @@ function Invoke-RunStage {
         $outcome = Get-SysprepOutcome -ImageState $state -ExitCode $proc.ExitCode -ErrorLines $errors
         if ($outcome.Ok) {
             # sysprep keeps its own copy in Windows\Panther; this one holds the deploy's passwords.
-            if ([IO.File]::Exists($unattend)) { try { [IO.File]::Delete($unattend) } catch { } }
+            if ([IO.File]::Exists($unattend)) {
+                try { [IO.File]::Delete($unattend) }
+                catch { Write-Log "Could not delete $unattend (it holds the deploy's passwords): $($_.Exception.Message)" }
+            }
             Set-RunState 'done'
             Repair-BootEntry
             Write-Log 'Sysprep finished; Windows restarts into setup.'

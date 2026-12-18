@@ -52,20 +52,21 @@ function Get-PostDeployFacts {
         $facts.ComputerName = $cs.Name
         if ($null -ne $cs.PartOfDomain) { $facts.PartOfDomain = [bool]$cs.PartOfDomain }
         $facts.Domain = $cs.Domain       # the domain's DNS name when joined, the workgroup name otherwise
-    } catch { }
+    } catch { Write-Verbose "Win32_ComputerSystem unreadable: the join check says so. $($_.Exception.Message)" }
     if ($facts.PartOfDomain) {
         # Joined is not enough: the computer account's secure channel must work, or nobody can log on with a domain account.
         try { $facts.SecureChannel = [bool](Test-ComputerSecureChannel -ErrorAction Stop) } catch { $facts.SecureChannel = $false }
     }
     elseif ($facts.PartOfDomain -eq $false) {
         # Why the join during Windows setup failed, so the dashboard says it without anyone opening the PC.
-        try { $facts.JoinError = Get-NetSetupJoinError -Lines (Get-Content -LiteralPath (Join-Path $env:windir 'Debug\NetSetup.LOG') -ErrorAction Stop) } catch { }
+        try { $facts.JoinError = Get-NetSetupJoinError -Lines (Get-Content -LiteralPath (Join-Path $env:windir 'Debug\NetSetup.LOG') -ErrorAction Stop) }
+        catch { Write-Verbose "NetSetup.LOG unreadable: $($_.Exception.Message)" }
     }
     try {
         # ConfigManagerErrorCode is the Device Manager error (28 = no driver, 10 = cannot start, 43 = stopped, ...).
         $facts.ProblemDevices = @(Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode <> 0' -ErrorAction Stop |
             ForEach-Object { [pscustomobject]@{ Name = $_.Name; DeviceId = $_.PNPDeviceID; ErrorCode = [int]$_.ConfigManagerErrorCode } })
-    } catch { }
+    } catch { Write-Verbose "Device list unreadable: the driver check says so. $($_.Exception.Message)" }
     $facts.InstalledPrograms = @(
         foreach ($key in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
                          'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*') {

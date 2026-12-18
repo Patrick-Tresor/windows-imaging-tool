@@ -60,7 +60,8 @@ function Find-ContentRoot {
     }
     # The server's full name and IP addresses, written when the boot image was built: WinPE may not resolve the short name.
     $hostsPath = [IO.Path]::Combine((Split-Path $SettingsPath -Parent), 'share-hosts.json')
-    $hosts = @(try { if ([IO.File]::Exists($hostsPath)) { $h = [IO.File]::ReadAllText($hostsPath) | ConvertFrom-Json; @($h.fqdn) + @($h.ips) } } catch { })
+    $hosts = @(try { if ([IO.File]::Exists($hostsPath)) { $h = [IO.File]::ReadAllText($hostsPath) | ConvertFrom-Json; @($h.fqdn) + @($h.ips) } }
+        catch { Write-DeployLog "Could not read the server's other names in ${hostsPath}: $($_.Exception.Message)" -Level WARN })
     # The short name with the share account's domain (borealc.on.ca\image: imager.borealc.on.ca), for a boot image built
     # where the server's full name was not known.
     if ($settings.share.path) { $hosts += @(Get-ShareDomainHost -SharePath $settings.share.path -User $cred.User) }

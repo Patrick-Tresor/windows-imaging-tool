@@ -21,7 +21,8 @@ function Get-HardwareIdentity {
     $csp  = Get-CimInstance Win32_ComputerSystemProduct
     $bios = Get-CimInstance Win32_BIOS
     $sku  = $null
-    try { $sku = (Get-CimInstance -Namespace root\wmi -ClassName MS_SystemInformation -ErrorAction Stop).SystemSKU } catch { }
+    try { $sku = (Get-CimInstance -Namespace root\wmi -ClassName MS_SystemInformation -ErrorAction Stop).SystemSKU }
+    catch { Write-DeployLog "No system SKU from the firmware ($($_.Exception.Message)): driver packs match on the model instead" -Level WARN }
 
     # Some firmware does not supply all the SMBIOS strings. An absent identifier must not stop deployment.
     $maker = ConvertTo-MakerName ([string]$cs.Manufacturer)
