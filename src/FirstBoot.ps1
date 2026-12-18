@@ -75,6 +75,7 @@ if ($FromTask) {
         Start-Sleep -Seconds 30
     }
 }
+$runTime = [Diagnostics.Stopwatch]::StartNew()
 $who = if ($FromTask) { 'first-boot task' } else { 'SetupComplete.cmd, before the logon screen' }
 # Held until this process ends (a restart ends it too).
 $script:FirstBootLock = Get-FirstBootLock -Path ([IO.Path]::Combine($deployDir, 'firstboot.lock'))
@@ -198,6 +199,16 @@ foreach ($plain in $plan.applications) {
         $r = try { Get-InterruptedAppResult -Detection (Test-AppDetection -Definition $app -AppFolder $dir) }
              catch { Get-InterruptedAppResult -Detection ([pscustomobject]@{ HasRules = $false; Detected = $false }) }
     } else {
+        if (Test-BeforeLogonTimeUp -Elapsed $runTime.Elapsed -FromTask:$FromTask) {
+            # Windows has shown "Just a moment" for 45 minutes: let the logon screen come up. The startup task waits for
+            # Setup to finish (this run to end), then carries on from this app.
+            Write-Log "First boot has run for $([int]$runTime.Elapsed.TotalMinutes) minutes before the logon screen; $($app.name) and the steps after it run from the startup task after the logon screen"
+            # Lock released first, so the task that starts now is not turned away as "running already".
+            $script:FirstBootLock.Dispose()
+            & schtasks.exe /Run /TN $taskName 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) { Write-Log "Could not start $taskName now (exit $LASTEXITCODE); it runs at the next start" }
+            exit 0
+        }
         Start-FirstBootStep -Progress $progress -Step $step; Save-Progress
         Write-Log "Installing $($app.name)"
         Set-Progress "Installing $($app.name) ($n of $total)" (91 + [int](7 * ($n - 1) / [Math]::Max(1, $total)))

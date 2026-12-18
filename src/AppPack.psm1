@@ -25,6 +25,15 @@ function ConvertTo-AppDefinition {
     $ints = { param($v) @($v | Where-Object { "$_" -ne '' } | ForEach-Object { [int]$_ }) }
 
     $req = & $get 'requirements' $null
+    $makers = @(if ($req -and $req.PSObject.Properties['makers']) { $req.makers | ForEach-Object { "$_" } | Where-Object { $_ } })
+    if (-not $makers.Count) {
+        # A maker's update tool added from the winget catalog before its Makers box was filled in by itself (Lenovo
+        # System Update on a Dell): its winget ID is in the notes, else in the pack name (dots became dashes).
+        $notes = "$(& $get 'notes' '')"
+        $id = if ($notes -match 'From the winget catalog \(([^\s)]+)') { $Matches[1] } else { $Name -replace '-', '.' }
+        $maker = Get-VendorToolMaker -Id $id
+        if ($maker) { $makers = @($maker) }
+    }
     $det = & $get 'detection' $null
     $rules = @()
     if ($det) {
@@ -50,7 +59,7 @@ function ConvertTo-AppDefinition {
         rebootCodes      = @(if ($Json.PSObject.Properties['rebootCodes'] -and $null -ne $Json.rebootCodes) { & $ints $Json.rebootCodes } else { 3010, 1641 })
         timeoutMinutes   = [int](& $get 'timeoutMinutes' 60)
         requirements     = [pscustomobject][ordered]@{
-            makers = @(if ($req -and $req.PSObject.Properties['makers']) { $req.makers | ForEach-Object { "$_" } | Where-Object { $_ } })
+            makers = $makers
             models = @(if ($req -and $req.PSObject.Properties['models']) { $req.models | ForEach-Object { "$_" } | Where-Object { $_ } })
         }
         detection        = [pscustomobject][ordered]@{
