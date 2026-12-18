@@ -385,7 +385,8 @@ if (Test-Path -LiteralPath $clearScript) {
 $unattend = "$env:WINDIR\Panther\unattend.xml"
 if (Test-Path -LiteralPath $unattend) {
     try {
-        (Get-Content -Raw $unattend) -replace '(?s)(<(Value|Password)>).*?(</\2>)', '$1*removed*$3' |
+        # The same remover Clear-UnattendPasswords.ps1 uses (ScriptLog.psm1), so the copy never keeps a password it would clear.
+        (Remove-UnattendPasswordText (Get-Content -Raw $unattend)).Text |
             Set-Content -LiteralPath "$env:WINDIR\Temp\unattend-deployed.xml" -Encoding utf8
         Write-Log 'Copy of unattend.xml without passwords kept in C:\Windows\Temp\unattend-deployed.xml'
     } catch { Write-Log "Could not keep a copy of unattend.xml: $($_.Exception.Message)" }

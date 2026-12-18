@@ -105,6 +105,14 @@ $adminOn = $fb.IndexOf("Start-FirstBootStep -Progress `$progress -Step 'options'
 # Win32_UserAccount lists every domain account on a domain-joined PC and never finished on a large domain.
 Assert-Equal ($fb.Contains('Win32_UserAccount')) $false 'first boot reads local accounts with Get-LocalUser, not Win32_UserAccount'
 Assert-Equal ($adminOn -gt 0 -and $adminOn -lt $fb.IndexOf('Invoke-AppInstall') -and $adminOn -lt $fb.IndexOf('Resume-DeployStatus')) $true 'the built-in Administrator is enabled before the status share wait and the applications'
+# One unattend.xml password remover (ScriptLog.psm1) for Clear-UnattendPasswords.ps1 and FirstBoot's kept copy.
+Import-Module (Join-Path $repo 'src/ScriptLog.psm1') -Force
+$xml = '<Password><Value>Adm1n</Value><PlainText>true</PlainText></Password><Credentials><Password>J0in</Password></Credentials><Value wcm:action="add">X</Value>'
+$r = Remove-UnattendPasswordText $xml
+Assert-Equal ($r.Text -match 'Adm1n|J0in|>X<') $false 'unattend: every Value and Password emptied, with or without attributes'
+Assert-Equal $r.Count 3 'unattend: counts what it removed'
+Assert-Equal (Remove-UnattendPasswordText $r.Text).Count 0 'unattend: nothing left the second time'
+Assert-Equal ($fb.Contains('Remove-UnattendPasswordText (Get-Content -Raw $unattend)')) $true 'first boot keeps its unattend copy with the shared remover'
 # A failed Administrator enable is recorded once (options-failed), reported after a restart too, and not retried
 # at every restart until the restart limit hides the real reason.
 Assert-Equal ($fb -match "(?s)catch \{\s+\`$adminFailure = .+?Complete-FirstBootStep -Progress \`$progress -Step 'options-failed'") $true 'admin failure recorded as options-failed'

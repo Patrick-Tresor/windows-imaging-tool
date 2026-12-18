@@ -26,14 +26,6 @@ $ErrorActionPreference = 'Continue'
 Import-Module ([IO.Path]::Combine($PSScriptRoot, 'ScriptLog.psm1')) -Force   # staged next to this script
 function Write-Log([string]$Message) { Write-ScriptLog -Path $LogPath -Message $Message }
 
-function Remove-UnattendPasswordText([string]$Text) {
-    # Every <Value> and <Password> element (local accounts, AutoLogon, AdministratorPassword, domain join Credentials)
-    # keeps its tags and loses its content. Returns the new text and how many were changed.
-    $found = [regex]::Matches($Text, '(?s)<(Value|Password)(\s[^>]*)?>(.*?)</\1>') | Where-Object { $_.Groups[3].Value -ne '*removed*' }
-    $new = [regex]::Replace($Text, '(?s)(<(Value|Password)(\s[^>]*)?>)(.*?)(</\2>)', '$1*removed*$5')
-    [pscustomobject]@{ Text = $new; Count = @($found).Count }
-}
-
 if (-not $NoWait) {
     # A logon during OOBE (defaultuser0) starts this too early: OOBE still needs the passwords.
     $deadline = (Get-Date).AddMinutes($WaitMinutes)
