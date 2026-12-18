@@ -56,8 +56,14 @@ the console; the format is documented in the commented
 
 **BitLocker** needs a TPM that is on and ready, or it is skipped (see
 `C:\Windows\Temp\FirstBoot.log`). Backing the recovery key up to Active
-Directory needs a domain join; on most domains the computer can write its own
-key without extra setup. A recovery key folder (`\\server\share\BitLocker`)
+Directory needs a domain join and permission to write recovery information on
+the computer object. Check the effective computer policy under **Windows Components >
+BitLocker Drive Encryption > Operating System Drives > Choose how BitLocker-protected
+operating system drives can be recovered**. Enable saving recovery information to
+AD DS. Verify that the policy applies at first boot. Use one task to manage encryption
+and confirm the matching recovery key ID in AD before handing over the PC.
+A required backup failure stays in the deployment record even if a later task
+turns on protection. A recovery key folder (`\\server\share\BitLocker`)
 needs write access for Domain Computers and tight read access. BitLocker always
 stays off when no backup worked, so no PC is encrypted without a saved key.
 There is no startup PIN: the TPM unlocks the drive. When Windows 11 already

@@ -154,6 +154,39 @@ function Install-DeployImage($Answer, $DeployPlan, [string]$Root) {
     Assert-AppliedWindows -Root 'W:\Windows'
 }
 
+function Test-DriverCacheSpace([string]$Source, [long]$FreeBytes) {
+    # Reserve room for a second copy in the driver store and for Windows Setup.
+    $budget = ($FreeBytes - 10GB) / 2
+    $pending = [Collections.Generic.Stack[IO.DirectoryInfo]]::new()
+    $pending.Push([IO.DirectoryInfo]::new($Source))
+    while ($pending.Count) {
+        $dir = $pending.Pop()
+        if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+        foreach ($item in $dir.EnumerateFileSystemInfos()) {
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+            if ($item -is [IO.DirectoryInfo]) { $pending.Push($item) }
+            else { $budget -= $item.Length + 4096 }
+            if ($budget -lt 0) { return $false }
+        }
+    }
+    return $budget -gt 0
+}
+
+function Test-NetworkDriverCache([string]$Source) {
+    if (-not [IO.File]::Exists("$env:SystemRoot\System32\robocopy.exe")) { return $false }
+    if (-not $Source.StartsWith('\\') -and [IO.DriveInfo]::new([IO.Path]::GetPathRoot($Source)).DriveType -ne 'Network') { return $false }
+    return Test-DriverCacheSpace -Source $Source -FreeBytes ([IO.DriveInfo]::new('W:\').AvailableFreeSpace)
+}
+
+function Copy-NetworkDriverPack([string]$Source, [string]$Destination) {
+    Set-DeployStatus -Step 'Copying network drivers' -Percent 72
+    $code = Invoke-NativeWithProgress -FilePath "$env:SystemRoot\System32\robocopy.exe" -ArgumentList @(
+        $Source, $Destination, '/E', '/MT:8', '/XJ', '/R:1', '/W:1', '/NFL', '/NDL', '/NP'
+    ) -NoThrow -OnProgress { Update-NativeStepStatus }
+    # A fresh, empty destination should only report files copied. Reject mismatches and partial copies.
+    if ("$code" -ne '1') { throw "Unexpected robocopy exit code $code" }
+}
+
 function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPackName, $Hardware) {
     # 3. The OEM driver pack, injected offline. Sets $script:DriversInjected for the end-of-deploy summary.
     if (-not $DriverPack) { return }
@@ -166,7 +199,7 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
             if ($driverPack -like '*.wim') {
                 # The stick carries the pack as one file (fast to copy): unpack it onto the new Windows
                 # partition, add the drivers from there, then delete the copy.
-                $unpacked = 'W:\_ImagingDrivers'
+                $unpacked = 'W:\_ImagingDrivers_' + [guid]::NewGuid().ToString('N')
                 [void][IO.Directory]::CreateDirectory($unpacked)
                 Set-DeployStatus -Step 'Unpacking drivers' -Percent 72
                 Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList @('/Apply-Image', "/ImageFile:$driverPack", '/Index:1', "/ApplyDir:$unpacked") -OnProgress {
@@ -176,6 +209,19 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
                 }
                 $driverSource = $unpacked
                 Set-DeployStatus -Step 'Injecting drivers' -Percent 72
+            } else {
+                # DISM reopens many small files. Copy once over SMB and let it work locally.
+                try {
+                    if (Test-NetworkDriverCache -Source $driverPack) {
+                        $unpacked = 'W:\_ImagingDrivers_' + [guid]::NewGuid().ToString('N')
+                        [void][IO.Directory]::CreateDirectory($unpacked)
+                        Copy-NetworkDriverPack -Source $driverPack -Destination $unpacked
+                        $driverSource = $unpacked
+                    }
+                } catch {
+                    Write-DeployLog "Driver staging unavailable ($($_.Exception.Message)). Using the original pack." -Level WARN
+                }
+                if ($unpacked) { Set-DeployStatus -Step 'Injecting drivers' -Percent 72 }
             }
             Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList (Get-AddDriverArgs -ImageRoot 'W:\' -DriverPath $driverSource) -OnProgress {
                 param($pct, $info)

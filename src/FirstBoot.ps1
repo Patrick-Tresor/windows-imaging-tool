@@ -232,6 +232,7 @@ foreach ($plain in $plan.applications) {
     }
 }
 
+$script:backupFailure = $null
 function Enable-DeployBitLocker($cfg) {
     $ErrorActionPreference = 'Stop'
     $script:protectorChangeStarted = $false
@@ -256,7 +257,16 @@ function Enable-DeployBitLocker($cfg) {
         # The network and domain controller may not be up yet this early; try for about a minute.
         for ($i = 1; $i -le 4 -and 'AD' -notin $saved; $i++) {
             try { Backup-BitLockerKeyProtector -MountPoint $mount -KeyProtectorId $rp.KeyProtectorId -ErrorAction Stop | Out-Null; $saved += 'AD' }
-            catch { Write-RunLog "  AD backup attempt $i failed: $($_.Exception.Message)"; Start-Sleep -Seconds 15 }
+            catch {
+                $message = $_.Exception.Message
+                Write-RunLog "  AD backup attempt $i failed: $message"
+                # A policy refusal never attempted a network operation. Unknown errors still get retries.
+                if ($message -match 'Group Policy does not (permit|allow) (the )?storage of recovery information (to|in) Active Directory|strat\u00e9gie de groupe ne permet pas le stockage des informations de r\u00e9cup\u00e9ration dans Active Directory') {
+                    Write-RunLog 'Check OS drive recovery policy: enable saving BitLocker recovery information to AD DS.'
+                    break
+                }
+                if ($i -lt 4) { Start-Sleep -Seconds 15 }
+            }
         }
     }
     if ($cfg.recoveryKeyFolder) {
@@ -274,6 +284,8 @@ function Enable-DeployBitLocker($cfg) {
     }
     Write-RunLog "BitLocker recovery key $($rp.KeyProtectorId) saved to: $(if ($saved) { $saved -join ', ' } else { 'nowhere' })"
     if (-not $saved -and $cfg.requireBackup) {
+        # Encryption status alone cannot prove escrow, even if a later task turns protection on.
+        $script:backupFailure = [pscustomobject]@{ name = 'BitLocker backup'; result = 'Failed'; detail = 'Required recovery key backup failed. Check FirstBoot.log and verify escrow before handoff.' }
         Remove-BitLockerKeyProtector -MountPoint $mount -KeyProtectorId $rp.KeyProtectorId | Out-Null
         throw 'BitLocker NOT enabled: the recovery key could not be backed up (bitlocker/requireBackup).'
     }
@@ -364,8 +376,9 @@ if ($plan.PSObject.Properties['checks'] -and $plan.checks) {
         Import-Module (Join-Path $toolDir 'PostDeployChecks.psm1') -Force -ErrorAction Stop
         $run = Start-PostDeployCheck -InitialInstall -Plan $plan.checks -AppResults $appResults -TaskResults $taskResults
         if (-not $run.Results) { throw 'No verification results returned' }
-        if ($adminFailure) {
-            $run.Results = @($run.Results) + $adminFailure
+        if ($adminFailure -or $script:backupFailure) {
+            if ($adminFailure) { $run.Results = @($run.Results) + $adminFailure }
+            if ($script:backupFailure) { $run.Results = @($run.Results) + $script:backupFailure }
             $run.Summary = Get-PostDeployCheckSummary -Results $run.Results
         }
         foreach ($r in $run.Results) { Write-RunLog ("  check {0,-8} {1}: {2}" -f $r.result, $r.name, $r.detail) }
@@ -420,6 +433,7 @@ try {
         @(@($appResults) | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ name = "App: $($_.name)"; result = $(if (-not $_.ok) { 'Failed' } elseif ($_.rebootNeeded) { 'Warning' } else { 'Passed' }); detail = "$($_.status): $($_.message)" } }) +
         @(@($taskResults) | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ name = "Task: $($_.name)"; result = $(if ($_.ok) { 'Passed' } else { 'Failed' }); detail = "$($_.message)" } })
         if ($verificationFailure) { $verificationFailure }
+        if ($script:backupFailure) { $script:backupFailure }
         if ($adminFailure) { $adminFailure }
     })
     if ($giveUp) {

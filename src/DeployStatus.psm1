@@ -536,7 +536,7 @@ function Get-DeployResultSummary {
         }
         & $add $kind[0] $(if (@($bad | Where-Object result -eq 'Failed')) { 'Failed' } elseif ($bad) { 'Warning' } else { 'OK' }) $text
     }
-    foreach ($name in 'Computer name', 'Domain join', 'Workgroup', 'BitLocker', 'First boot', 'Deployment verification') {
+    foreach ($name in 'Computer name', 'Domain join', 'Workgroup', 'BitLocker', 'BitLocker backup', 'First boot', 'Deployment verification') {
         $c = @($Checks | Where-Object name -eq $name) | Select-Object -First 1
         if ($c) { & $add $name (& $fromCheck $c.result) $c.detail }
     }
