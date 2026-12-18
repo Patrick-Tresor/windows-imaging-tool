@@ -136,8 +136,10 @@ function New-ConsoleWindow {
     Set-ConsoleLogo -Window $window -Controls $controls
     if ($Name -eq 'MainWindow.xaml') {
         # Leave at least the compact window's content width after docking the menu.
-        $window.Add_SizeChanged({
-            param($sender, $change)
+        $window.Content.Add_SizeChanged({
+            param($surface, $change)
+            $sender = [Windows.Window]::GetWindow($surface)
+            if (-not $sender) { return }
             $size = $change.NewSize
             $side = $size.Width -ge 1200 -and $size.Height -ge 660
             $sender.FindName('PnlBrandText').Visibility = if ($size.Width -lt 1120) { 'Collapsed' } else { 'Visible' }
