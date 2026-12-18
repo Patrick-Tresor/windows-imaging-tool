@@ -17,6 +17,13 @@ foreach ($bad in '', 'To be filled by O.E.M.', 'Default string', '0000000000', '
 }
 Assert-Throws { ConvertTo-SerialKey 'To be filled by O.E.M.' } 'a job cannot be keyed by a shared serial'
 
+# Job expiry: a job with no readable expiry time is never used, and a job is expired at its expiry time exactly.
+$t0 = [datetime]::new(2026, 11, 11, 14, 0, 0, [DateTimeKind]::Utc)
+Assert-Equal (Test-JobExpired -Job ([pscustomobject]@{ serial = 'A1' }) -Now $t0) $true 'a job without an expiry time is expired, never used'
+Assert-Equal (Test-JobExpired -Job ([pscustomobject]@{ expiresAt = 'not a time' }) -Now $t0) $true 'a job with an unreadable expiry time is expired'
+Assert-Equal (Test-JobExpired -Job ([pscustomobject]@{ expiresAt = $t0.ToString('o') }) -Now $t0) $true 'a job is expired at its expiry time exactly'
+Assert-Equal (Test-JobExpired -Job ([pscustomobject]@{ expiresAt = $t0.AddSeconds(1).ToString('o') }) -Now $t0) $false 'a job one second before its expiry time is still used'
+
 $root = Join-Path ([IO.Path]::GetTempPath()) ("reimage-test-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path (Join-Path $root 'Templates') -Force | Out-Null
 Set-Content -Path (Join-Path $root 'Templates/Staff-W11.xml') -Value '<answer/>'

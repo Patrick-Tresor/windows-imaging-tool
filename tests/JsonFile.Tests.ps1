@@ -4,6 +4,12 @@ $repo = Split-Path $PSScriptRoot -Parent
 Import-Module (Join-Path $repo 'src/JsonFile.psm1') -Force
 . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
 
+# A serial of one repeated character is a placeholder many boards share, not one PC's serial.
+foreach ($s in '1111111111', 'FFFFFFFF', ' 9999999 ') {
+    Assert-Equal (Test-HardwareSerial $s) $false "serial '$s' (one character repeated) is not a real serial"
+}
+Assert-Equal (Test-HardwareSerial 'GWHZLG3') $true 'a real serial is accepted'
+
 $root = Join-Path ([IO.Path]::GetTempPath()) ('imaging-json-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($root)
 $path = Join-Path $root 'shared.json'

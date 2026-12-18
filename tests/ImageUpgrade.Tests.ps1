@@ -85,6 +85,10 @@ try {
     $bad = Join-Path $tempDir ('windows11.0-kb5121794-x64_' + ('0' * 40) + '.msu')
     Copy-Item -LiteralPath $path -Destination $bad
     Assert-Throws { Assert-EnablementFile $bad $rule 9 } '*Checksum mismatch*' 'digest in a package name must match'
+    # The name must be the package's own name from start to end, not one with something added before it.
+    $renamed = Join-Path $tempDir 'copy-of-windows11.0-kb5121794-x64.msu'
+    Copy-Item -LiteralPath $path -Destination $renamed
+    Assert-Throws { & $module $check $renamed $rule 'Valid' $subject } '*filename*' 'a package name with text before it is refused'
 } finally {
     Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
 }
