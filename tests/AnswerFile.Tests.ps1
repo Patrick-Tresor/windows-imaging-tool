@@ -12,7 +12,7 @@ New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
     # The shipped sample is valid as is.
     $default = Read-AnswerFile -Path (Join-Path $repo 'config/templates/Default.xml')
-    Assert-Equal "$($default.Mode)|$($default.ImageFile)|$($default.Membership)|$($default.NamingMode)" 'Interactive|Images\Win11-Enterprise.wim|Workgroup|WMI' 'sample answer file parses'
+    Assert-Equal "$($default.Mode)|$($default.ImageFile)|$($default.Membership)|$($default.NamingMode)" 'Unattended|Images\Win11-Enterprise.wim|Workgroup|WMI' 'sample answer file parses'
     Assert-Equal $default.Applications.Count 0 'commented-out applications are ignored'
     $promptXml = Join-Path $tmp 'Prompt.xml'
     (Get-Content -Raw (Join-Path $repo 'config/templates/Default.xml')) -replace '<naming mode="WMI">', '<naming mode="Prompt">' | Set-Content -LiteralPath $promptXml

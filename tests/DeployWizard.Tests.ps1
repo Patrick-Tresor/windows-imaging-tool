@@ -186,8 +186,8 @@ Assert-Equal ($deployOnly -match 'Show-DeployWizard [^\r\n]*-TemplateOnly') $tru
 Assert-Equal ($deployOnly -match '\$confirmed = if \(\$pickedTemplate\) \{ \$true \}') $true 'a template picked by hand starts without a countdown'
 Assert-Equal ($deployOnly -match '-not \$NoPrompt -and -not \(Get-NetworkStickRoot\)') $true 'a WinPE-only stick does not force the wizard'
 Assert-Equal ($deployOnly -match '-not \$networkBoot -and -not \$needsPasswords') $false 'a network deploy no longer always opens the wizard'
-Assert-Equal ($deployOnly -match '\$answer\.Mode -eq') $false 'the template mode (Interactive/Unattended) no longer opens the wizard'
-Assert-Equal ((Get-Content -Raw (Join-Path $repo 'src/Console/AnswerEditor.xaml')) -match 'RbInteractive|RbUnattended') $false 'the template editor has no Mode choice'
+Assert-Equal ($deployOnly -match '\$answer\.Mode -ne ''Interactive'' -and -not \$mustConfirm') $true 'an Interactive template opens the wizard, an Unattended one starts by itself'
+Assert-Equal ((Get-Content -Raw (Join-Path $repo 'src/Console/AnswerEditor.xaml')) -match '(?s)RbUnattended.*RbInteractive') $true 'the template editor lists Unattended first'
 # Sidebar text fits its labels even when the font renders wider than Segoe UI (WinPE cut off "Deploy Win").
 if ($env:OS -eq 'Windows_NT') {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing

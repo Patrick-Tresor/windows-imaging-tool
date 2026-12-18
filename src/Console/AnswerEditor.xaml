@@ -44,6 +44,11 @@
             <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
             <Label Content="Template name"/>
             <TextBox x:Name="TxtName" Grid.Column="1" ToolTip="Letters, digits, dot, dash and underscore. Shown in the menu on the PC."/>
+            <Label Grid.Row="1" Content="Mode"/>
+            <StackPanel Grid.Row="1" Grid.Column="1">
+              <RadioButton x:Name="RbUnattended" GroupName="Mode" Content="Unattended: start automatically after a 10 second countdown (any key opens the wizard instead)"/>
+              <RadioButton x:Name="RbInteractive" GroupName="Mode" Content="Interactive: the wizard asks for the name, disk and applications, then Confirm"/>
+            </StackPanel>
           </Grid>
         </StackPanel>
       </ScrollViewer>

@@ -42,7 +42,8 @@ To retire a PC instead, click **Erase this PC...** in the wizard (in red, apart 
 whole list before starting, then verifies each disk again immediately before erasing it.
 If a disk changes, disappears or holds deployment content, the tool skips it and all remaining
 disks. The report keeps the results of completed erases. A disk added after confirmation is left alone.
-With one template the deploy skips the wizard after a 10 second
-countdown; with several, the wizard asks only which template and then deploys. During the countdown the progress window's **Change settings** button, or any key on the
+With an `Unattended` template (the default) the deploy skips the wizard after a 10 second
+countdown; with several, the wizard asks only which template and then deploys. An `Interactive`
+template opens the whole wizard (name, disk, applications, Confirm). During the countdown the progress window's **Change settings** button, or any key on the
 console, opens the full wizard instead, and `Deploy-Image.ps1 -AnswerFile <name> -NoPrompt` skips it
 entirely.

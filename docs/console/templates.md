@@ -22,9 +22,10 @@ A template (`Templates\<name>.xml`) is one deployment profile (it used to be cal
 the console; the format is documented in the commented
 [config/templates/Default.xml](../../config/templates/Default.xml). It sets:
 
-- **mode**: no longer used (old templates keep it). Every template starts by
-  itself: a 10 second countdown (a key pressed during it opens the wizard), or
-  only the template choice when there are several.
+- **mode**: `Unattended` (the default: start after a 10 second countdown, a key
+  pressed during it opens the wizard; with several templates only the template is
+  asked) or `Interactive` (the wizard asks for the name, disk and applications,
+  then Confirm).
 - **image** and index (the first internal disk is always erased and partitioned again; drivers come from `Drivers`).
 - **applications** installed in order at first boot (see below).
 - **product key**, **user information**, **regional** settings (time zone and
