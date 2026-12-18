@@ -45,7 +45,7 @@ DISM progress is reported every 15 seconds.
 | Not ready | Deployment finished but a required check failed. Select the PC to review the results. |
 | Failed | Deployment stopped with an error. |
 | Cancelled | The operator cancelled at the prompt. |
-| Stalled | The PC stopped reporting for 45 minutes. Check power, networking and access to the share. |
+| Stalled | The PC stopped reporting for 45 minutes (2 hours on "Windows setup on the PC", which sends nothing until it ends). Check power, networking and access to the share. |
 
 At the end of first boot each PC gets one **Result**: Ready, Ready with warnings,
 Not ready or Failed, with one line each for the image, drivers (pack, drivers
@@ -57,8 +57,11 @@ PC's agent an hour later, then hourly (up to 3 tries); a PC without the agent (d
 share) is not retried. When a retry works, and when a first-logon task turns
 BitLocker on, the result, the Dashboard and the Computers tab are updated together.
 
-After WinPE the PC restarts into Windows, and `FirstBoot.ps1` carries on from
-90 % while the applications install, then marks it Succeeded. That part needs
+After WinPE the PC restarts into Windows. The row says **Windows setup on the PC; applications
+install next** at 90 % while Windows sets itself up (and runs sysprep first when the image was
+captured without it); nothing on the PC can report during that part. Before the logon screen,
+`FirstBoot.ps1` takes over: **Windows setup done; installing applications**, then each application
+and task by name, then it marks it Succeeded. That part needs
 a UNC path, so it works when the PC deployed from the share (or a status share
 is set), and it writes **as the computer account**: give `Domain Computers`
 modify rights on the `Status` folder. Without that, the PC shows as Stalled
