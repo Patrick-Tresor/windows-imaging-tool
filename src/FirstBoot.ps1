@@ -122,6 +122,29 @@ if ((Get-ItemProperty -Path $noticeKey -Name legalnoticecaption -ErrorAction Sil
     Write-Log 'Removed the sysprep failure notice from the logon screen: sysprep finished after all.'
 }
 
+# Setup has finished. Apply the template's account choice before waiting for
+# the status share or starting installers that might restart the machine.
+$adminFailure = $null
+if (-not $giveUp -and (Get-FirstBootStepState -Progress $progress -Step 'options') -ne 'Done') {
+    Start-FirstBootStep -Progress $progress -Step 'options'; Save-Progress
+    if ($plan.enableAdministrator) {
+        # By SID (RID 500): the account is "Administrateur" on French Windows, and net user Administrator failed there.
+        try {
+            $admin = Get-CimInstance Win32_UserAccount -Filter 'LocalAccount=True' -ErrorAction Stop | Where-Object { $_.SID -like 'S-1-5-21-*-500' } | Select-Object -First 1
+            if (-not $admin) { throw 'Built-in Administrator account not found.' }
+            & net.exe user $admin.Name /active:yes | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "net user failed with exit code $LASTEXITCODE." }
+            $verified = Get-CimInstance Win32_UserAccount -Filter "SID='$($admin.SID)'" -ErrorAction Stop
+            if ($verified.Disabled -ne $false) { throw 'Could not verify that the built-in Administrator is enabled.' }
+            Write-Log "Built-in Administrator ($($admin.Name)) enabled."
+        } catch {
+            $adminFailure = [pscustomobject]@{ name = 'Enable local Administrator'; result = 'Failed'; detail = $_.Exception.Message }
+            Write-Log "Administrator activation failed: $($adminFailure.detail)"
+        }
+    }
+    if (-not $adminFailure) { Complete-FirstBootStep -Progress $progress -Step 'options'; Save-Progress }
+}
+
 $reporting = $false
 if ($plan.PSObject.Properties['status'] -and $plan.status.folder) {
     Import-Module (Join-Path $deployDir 'DeployStatus.psm1') -Force
@@ -187,27 +210,6 @@ foreach ($plain in $plan.applications) {
     if (-not $result.ok) {
         Set-Progress "Installed $($app.name)" (91 + [int](7 * $n / [Math]::Max(1, $total))) "$($app.name) failed ($($r.Status))"
     }
-}
-
-$adminFailure = $null
-if (-not $giveUp -and (Get-FirstBootStepState -Progress $progress -Step 'options') -ne 'Done') {
-    Start-FirstBootStep -Progress $progress -Step 'options'; Save-Progress
-    if ($plan.enableAdministrator) {
-        # By SID (RID 500): the account is "Administrateur" on French Windows, and net user Administrator failed there.
-        try {
-            $admin = Get-CimInstance Win32_UserAccount -Filter 'LocalAccount=True' -ErrorAction Stop | Where-Object { $_.SID -like 'S-1-5-21-*-500' } | Select-Object -First 1
-            if (-not $admin) { throw 'Built-in Administrator account not found.' }
-            & net.exe user $admin.Name /active:yes | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "net user failed with exit code $LASTEXITCODE." }
-            $verified = Get-CimInstance Win32_UserAccount -Filter "SID='$($admin.SID)'" -ErrorAction Stop
-            if ($verified.Disabled -ne $false) { throw 'Could not verify that the built-in Administrator is enabled.' }
-            Write-Log "Built-in Administrator ($($admin.Name)) enabled."
-        } catch {
-            $adminFailure = [pscustomobject]@{ name = 'Enable local Administrator'; result = 'Failed'; detail = $_.Exception.Message }
-            Write-Log "Administrator activation failed: $($adminFailure.detail)"
-        }
-    }
-    if (-not $adminFailure) { Complete-FirstBootStep -Progress $progress -Step 'options'; Save-Progress }
 }
 
 function Enable-DeployBitLocker($cfg) {

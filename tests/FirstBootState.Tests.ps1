@@ -100,6 +100,9 @@ Assert-Equal ($fb -match '(?s)if \(\(Get-FirstBootStepState -Progress \$progress
 Assert-Equal ($fb.IndexOf('[IO.File]::Delete($planPath)') -lt $fb.IndexOf('schtasks.exe /Delete /TN $taskName')) $true 'the deployment plan is removed before the recovery task'
 Assert-Equal ($cleanupCall -gt $fb.IndexOf('Enable-DeployBitLocker $plan.bitlocker')) $true 'the task stays while apps, tasks and BitLocker run'
 Assert-Equal ($fb.Contains('firstboot.started')) $false 'no one-shot claim file any more'
+# The logon screen is up while first boot runs, so the built-in Administrator is turned on before any installer.
+$adminOn = $fb.IndexOf("Start-FirstBootStep -Progress `$progress -Step 'options'")
+Assert-Equal ($adminOn -gt 0 -and $adminOn -lt $fb.IndexOf('Invoke-AppInstall') -and $adminOn -lt $fb.IndexOf('Resume-DeployStatus')) $true 'the built-in Administrator is enabled before the status share wait and the applications'
 foreach ($s in "'app:", "'task:", "'options'", "'bitlocker'", "'finished'") {
     Assert-Equal ($fb.Contains($s) -or $fb.Contains("`"$($s.Trim("'"))")) $true "first boot records the $s step"
 }

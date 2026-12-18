@@ -81,8 +81,8 @@ exit $LASTEXITCODE
     $code = $LASTEXITCODE
     if ($code -ne 87) { Write-Host ($out | Out-String); throw "Expected first boot to be interrupted (exit 87), got $code." }
     $checkpoint = Read-FirstBootProgress -Path $progressPath
-    Assert-Equal ($checkpoint.done -join ',') 'app:1' 'the completed install is checkpointed before the interruption'
-    Assert-Equal ($checkpoint.started -join ',') 'app:1,app:2' 'the installer in progress is recorded'
+    Assert-Equal ($checkpoint.done -join ',') 'options,app:1' 'the Administrator step and the completed install are checkpointed before the interruption'
+    Assert-Equal ($checkpoint.started -join ',') 'options,app:1,app:2' 'the installer in progress is recorded'
     Assert-Equal (Test-Path (Join-Path $fixture 'scheduler.txt')) $false 'the interrupted run leaves the recovery task available'
     Assert-Equal (Test-Path (Join-Path $fixture 'AfterRestart.txt')) $false 'the later installer has not run'
     Assert-Equal (Test-Path -LiteralPath $pending) $true 'first-logon tasks are held while first boot is unfinished'
