@@ -53,14 +53,13 @@ Import-Module (Join-Path $PSScriptRoot 'Requirements.psm1') -Force
 . (Join-Path $PSScriptRoot 'Deploy-Image.Apply.ps1')
 . (Join-Path $PSScriptRoot 'Deploy-Image.Stage.ps1')
 
-# Locked media: the WinPE password first, before the content, the wizard or anything else.
 # The deploy windows fill the screen and show the log, so the console window behind them is hidden in WinPE.
 # Whatever stops this script before its own end (the trap) or makes it fail with no progress window brings the
 # console back, so startnet.cmd's command prompt and the error can be seen.
 [void](Set-DeployConsoleWindow)
 trap { [void](Set-DeployConsoleWindow -Show); break }
 
-Unlock-DeployMedia
+# Deploy steps start here (tests/DeployEndToEnd.Tests.ps1 puts its stand-ins above this line).
 
 # Thrown when the wizard was cancelled or erased the PC: the deploy steps are skipped, the end of the script still runs.
 if (-not ('ImagingTool.DeployEnded' -as [type])) { Add-Type -TypeDefinition 'namespace ImagingTool { public class DeployEnded : System.Exception { } }' }

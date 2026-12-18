@@ -332,7 +332,7 @@ function Start-UsbMediaBuild {
     if (-not $fromShare -and $packArgs.ContainsKey('DriverPacks')) {
         if ($packs) { $buildArgs += @('-DriverPacks', (ConvertTo-Arg ($packs -join '|'))) } else { $buildArgs += '-NoDriverPacks' }
     }
-    # No WinPE password: the stick starts without asking anything. The template key goes into boot.wim as it is.
+    # The stick starts without asking anything. The template key goes into boot.wim as it is.
 
     # Its own hidden process: the build takes minutes and must not freeze the console. The Progress window shows
     # each step; What happened reads the build's log for problems.

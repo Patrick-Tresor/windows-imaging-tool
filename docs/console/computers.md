@@ -29,8 +29,7 @@ on the ones you pick, with nobody at the PCs.
    the network boot image first when there is none, or when it is older than the
    tool, maps another share or predates the last Deploy Settings save (a few
    minutes, a card in the Progress window; the reimage starts when it is done).
-   It is WinPE with the deploy tool in `Boot\` on the content root, without a
-   WinPE password (nobody is there to type it).
+   It is WinPE with the deploy tool in `Boot\` on the content root.
 3. Select the PCs (Ctrl+click, Shift+click), right-click and choose **Reimage...**. One window
    shows the PCs, the **Template** and **When** (both remembered for the next time), and what will
    happen to them; **Erase and reimage** starts it. Each PC is named by the template (for example its serial) and,

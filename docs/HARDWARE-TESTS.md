@@ -34,7 +34,6 @@ The Latitude 5521 with Intel VMD was used previously. Each new candidate needs f
 | 1.1 | Build a stick on the Media tab | Build ends with "USB media ready" and the boot key line; `config\secrets` is not on the DEPLOY partition |
 | 1.1b | Media tab with a USB stick, a USB hard drive or SSD with files on it and the internal disk | **USB disk** lists only the stick (a stick of any size); `New-DeploymentMedia.ps1 -Target Usb -UsbDiskNumber <external drive>` stops at once with "Disk N is a USB hard drive with partitions on it, not a USB stick. Not erased." (or "an external USB drive...") and the drive is untouched; the build log shows the media type it read |
 | 1.2 | Boot console-built media on the 5521 (F12) | Verify the test disk before booting. WinPE skips the media password. Several templates show a choice. One fully configured template with an unambiguous disk starts a 10-second countdown. |
-| 1.2b | Boot a command-line build with a WinPE password | WinPE asks for the password first; a wrong one says "tries left"; Shut down turns the PC off |
 | 1.3 | Password-protected build, Ctrl+C at the password window | WinPE restarts; no command prompt |
 | 1.4 | Deploy wizard when input is required | The SSD shows (Intel RST/VMD driver), the USB stick is not offered as the target disk |
 | 1.4a | Deploy wizard on a PC with one internal disk, then on the Confirm page | The **Name and disk** step shows the disk as text (no drop-down); Confirm lists one line per item with no scroll bar and the ERASE line in red |
@@ -63,7 +62,7 @@ The Latitude 5521 with Intel VMD was used previously. Each new candidate needs f
 
 | # | Test | Pass when |
 |---|------|-----------|
-| 2.1 | WinPE-only stick reaching the share | Console-built media maps the share with the saved account without a password prompt. For a password-protected command-line build, unlock the vault first. |
+| 2.1 | WinPE-only stick reaching the share | Console-built media maps the share with the saved account without a password prompt. |
 | 2.3 | Dashboard | Each PC shows live progress, then the post-deploy checks |
 | 2.3a | Dashboard with USB deploys, no network share set | Deploy a PC from the stick with no network, then plug the stick into the console PC with the Dashboard open: the PC appears within 10 s (state Succeeded, "applications install at first boot"), its log shows under its Dashboard row, and the stick's `Status` folder is empty |
 | 2.3b | Dashboard with USB deploys, network share set (Domain Computers can write to its `Status` folder) | The PC shows live from WinPE, then first boot (apps, checks) until "Deployment complete"; unplug the network cable in WinPE before the deploy and the status goes to the stick instead (2.3a) |

@@ -130,9 +130,7 @@ typing a password; someone with the whole stick could take the key out of
 `boot.wim`, so keep sticks safe. When the share in Deploy Settings has its own
 key (`<share>\config\secrets\answer-key.txt`, templates saved by a console that
 used the share as its content root), the build puts that key in too, so the
-share's templates open on a WinPE-only stick. (`New-DeploymentMedia.ps1
--WinPEPasswordFile` from the command line still locks the keys with a WinPE
-password that WinPE asks for at start.) The network boot image's key sits in
+share's templates open on a WinPE-only stick. The network boot image's key sits in
 `Boot\boot.wim` on the share, so keep that folder readable only by the share
 account.
 

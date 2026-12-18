@@ -11,7 +11,7 @@ function Get-MediaBuildMode {
     # Interpret the existing CLI switches before the builder opens a password file or touches a disk.
     param([Parameter(Mandatory)][ValidateSet('Usb', 'Wim')][string]$Target, [Parameter(Mandatory)][System.Collections.IDictionary]$Options)
     if ($Target -eq 'Wim') {
-        $usbOnly = @('UsbDiskNumber', 'UsbDiskUniqueId', 'UsbDiskFingerprint', 'AnswerFiles', 'DriverPacks', 'NoDriverPacks', 'WinPEPasswordFile', 'UpdateOnly', 'ContentFromShare', 'Force', 'VerifyContent')
+        $usbOnly = @('UsbDiskNumber', 'UsbDiskUniqueId', 'UsbDiskFingerprint', 'AnswerFiles', 'DriverPacks', 'NoDriverPacks', 'UpdateOnly', 'ContentFromShare', 'Force', 'VerifyContent')
         foreach ($name in $usbOnly) {
             if ($Options.Keys -contains $name) { throw "-$name is only for -Target Usb." }
         }

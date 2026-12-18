@@ -320,7 +320,7 @@ function Test-JoinAccount {
 
 function Get-ShareCredential {
     # The share account from deploy-settings.json. The console keeps its password encrypted in share.encryptedPassword
-    # (AES-256 with the answer file key, which is in the boot image or the vault); Decrypt turns it into text.
+    # (AES-256 with the answer file key, which is in the boot image); Decrypt turns it into text.
     param([Parameter(Mandatory)][string]$SettingsPath, [scriptblock]$Decrypt)
     $settings = Get-Content -Raw $SettingsPath | ConvertFrom-Json
     $password = $null

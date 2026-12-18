@@ -1,6 +1,6 @@
 # Plain-PowerShell test: every script in src imports, itself, each module whose functions it calls.
 # A module another module imports stays inside that module, so the script can't see its functions. That was the
-# stick build's "The term 'ConvertFrom-SecretBytes' is not recognized" (New-DeploymentMedia.ps1 with a WinPE password).
+# stick build's "The term '...' is not recognized" (a module function New-DeploymentMedia.ps1 called without importing it).
 # src\Console\*.ps1 are left out: the console dot-sources them into its own scope, which has its modules.
 # Run: pwsh -File tests/ScriptImports.Tests.ps1
 

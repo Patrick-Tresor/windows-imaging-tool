@@ -8,7 +8,7 @@ function Start-NetworkBootBuild {
     if (-not $adk.Ready) { Show-Error ("Can't build the network boot image on this PC yet:`n`n" + ($adk.Problems -join "`n`n")); return $false }
     $out = Join-Path $script:root 'Boot'
     New-Item -ItemType Directory -Path $out -Force | Out-Null
-    # No WinPE password: nobody is at the PCs to type it. The share password goes in encrypted with the answer file key.
+    # Nobody is at the PCs to type anything. The share password goes in encrypted with the answer file key.
     $buildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (ConvertTo-Arg "$srcDir\New-DeploymentMedia.ps1"),
         '-SettingsPath', (ConvertTo-Arg (Join-Path $script:root 'config\deploy-settings.json')), '-Target', 'Wim', '-OutputPath', (ConvertTo-Arg $out))
     $job = Start-ConsoleJob -Name 'network-boot' -ArgumentList $buildArgs
