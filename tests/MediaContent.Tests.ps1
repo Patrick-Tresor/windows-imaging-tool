@@ -37,6 +37,10 @@ try {
     Assert-Equal ($c.Files -join ';') 'Templates\Default.xml;Images\Win11-Enterprise.wim;Images\Win11-Enterprise.updates.json' 'answer file, its image and history are copied'
     Assert-Equal ($c.Folders -join ';') 'config;Tools;Drivers;Applications;Tasks' 'config, tools, drivers, applications and tasks are copied'
     Assert-Equal ($c.AnswerFiles[0].Image) 'Images\Win11-Enterprise.wim' 'answer file row shows its image'
+    Assert-Equal (($c.Notes -join ' ') -like '*Template Default uses image Images\Win11-Enterprise.wim (not checked yet): run Images > Check image*') $true 'never-checked image: the build warns, no problem'
+    & (Get-Module MediaContent) { param($file) Save-ImageCheckRecord $file $true 'all chunks' } (Join-Path $images 'Win11-Enterprise.wim')
+    Assert-Equal (((Get-MediaContent -ContentRoot $root).Notes -join ' ') -like '*Check image*') $false 'checked image: no warning'
+    Remove-Item -LiteralPath (Join-Path $images 'Win11-Enterprise.wim.check.json') -ErrorAction SilentlyContinue
 
     $stamp = Get-ReimageSourceStamp -Share $root -Name Default
     $image = Join-Path $images 'Win11-Enterprise.wim'

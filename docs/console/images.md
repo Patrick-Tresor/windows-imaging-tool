@@ -17,7 +17,8 @@ The card shows the last check: **Checked 2026-12-17, no damage**, **Check failed
 **Not checked since it changed** or **Not checked yet**. To check an image again later, for example after it was
 copied to another server or disk, right-click it and choose **Check image** (it reads the whole file, so it takes a
 few minutes; the image can't be updated or rolled back meanwhile). Its log is `CHECK-<name>` under **What happened**.
-Without the console: `src\Test-GoldenImage.ps1 -ImagePath <image file>`.
+Without the console: `src\Test-GoldenImage.ps1 -ImagePath <image file>`. A USB stick build warns (it still builds) when a template's image
+was never checked or changed since its last check, because the deploy erases the disk before it reads the image.
 
 The update date tracks the latest Windows cumulative update recorded for every edition.
 When editions received the same update on different days, the oldest installation date counts.
