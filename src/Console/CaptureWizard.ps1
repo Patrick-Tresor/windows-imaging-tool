@@ -75,7 +75,7 @@ function Show-CaptureWizard {
     # Page 1: reference machine choices.
     # The disk file choice starts at the current disk of the first VMware Workstation VM, when there is one.
     $prefillDiskFile = {
-        $vmx = @(try { Get-VMwareInventory } catch { })
+        $vmx = @(try { Get-VMwareInventory } catch { Write-ConsoleNote $_ })
         if ($vmx -and -not $w.TxtDiskFile.Text) {
             try {
                 $disk = @(Get-VmxDiskPaths -VmxPath $vmx[0])[0]
@@ -84,7 +84,7 @@ function Show-CaptureWizard {
                     if ($leaves.Count -eq 1) { $disk = $leaves[0] }
                 }
                 if ($disk) { $w.TxtDiskFile.Text = $disk }
-            } catch { }
+            } catch { Write-ConsoleNote $_ }
         }
     }
     $w.TxtDiskFileStatus.Text = 'qemu-img.exe is missing, so only VHD and VHDX files can be read: install QEMU for Windows and add its folder to PATH.'
@@ -275,7 +275,7 @@ function Show-CaptureWizard {
         }
         $state.HandedOver = $true
         $null = Start-RowJob -Job $job -Title "Capturing $($c.Name)" -Grid 'images' -Keys @($fileName) -FailedWord 'Capture failed' -Noun 'capture' `
-            -Owner $Owner -OnFinished { try { Update-Images; Update-Answers } catch { } }
+            -Owner $Owner -OnFinished { try { Update-Images; Update-Answers } catch { Write-ConsoleNote $_ } }
         $true
     }
 

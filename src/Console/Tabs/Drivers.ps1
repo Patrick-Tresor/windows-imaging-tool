@@ -8,7 +8,7 @@ function Update-Drivers {
     $script:drivers.Clear()
     if (Test-ContentRoot $script:root) {
         $catalog = Get-DriverCatalog -ContentRoot $script:root
-        try { [void](Repair-DriverCatalogModels -ContentRoot $script:root -Catalog $catalog) } catch { }
+        try { [void](Repair-DriverCatalogModels -ContentRoot $script:root -Catalog $catalog) } catch { Write-ConsoleNote $_ }
         # A pack counted before shows its last count at once (not Checking... each time the tab opens); the count
         # running in the background puts the new one in place.
         if ($script:driverCountRoot -ne $script:root) { $script:driverCountKnown = @{}; $script:driverCountRoot = $script:root }
@@ -38,7 +38,7 @@ function Start-DriverCounts {
         param($dir, $root)
         if (-not (Get-Module ConsoleData)) { Import-Module (Join-Path $dir 'ConsoleData.psm1') -DisableNameChecking -ErrorAction Stop }
         if (-not (Get-Module DriverReport)) { Import-Module (Join-Path $dir 'DriverReport.psm1') -DisableNameChecking -ErrorAction Stop }
-        $unknown = @(try { Get-UnknownModels -ContentRoot $root } catch { })
+        $unknown = @(try { Get-UnknownModels -ContentRoot $root } catch { Write-ConsoleNote $_ })
         [pscustomobject]@{ Rows = @(Get-DriverCatalogRows -ContentRoot $root); Unknown = $unknown }
     } -Done {
         param($result, $root)
@@ -140,7 +140,7 @@ $ui.GridDrivers.Add_RowEditEnding({
 # A row still being typed in when the console closes is kept too.
 $window.Add_Closing({
     if (-not $script:driversEdited) { return }
-    try { [void]$ui.GridDrivers.CommitEdit('Row', $true); Save-DriverLibrary } catch { }
+    try { [void]$ui.GridDrivers.CommitEdit('Row', $true); Save-DriverLibrary } catch { Write-ConsoleNote $_ }
 })
 # Newer driver packs: each time the Driver Library opens, the Dell, HP and Lenovo catalogs (read from the cache,
 # downloaded at most once a day) are checked in the background for packs newer than the downloaded ones in the

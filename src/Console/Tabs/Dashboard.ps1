@@ -299,7 +299,7 @@ function Show-DashboardNotices([object[]]$Rows) {
         $text = if ($notices.Count -gt 1) { ($notices | ForEach-Object Title) -join "`n" } else { $n.Text }
         $script:dashNoticeId = $n.Id
         $script:dashNotifyIcon.ShowBalloonTip(10000, $title, $(if ($text) { $text } else { ' ' }), $(if (@($notices | Where-Object Bad)) { 'Warning' } else { 'Info' }))
-    } catch { }
+    } catch { Write-ConsoleNote $_ }
     try {
         if (-not $window.IsActive) { [ImagingTool.TaskbarFlash]::Flash((New-Object Windows.Interop.WindowInteropHelper $window).Handle) }
     } catch { }

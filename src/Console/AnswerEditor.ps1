@@ -57,7 +57,7 @@ function Show-AnswerEditor {
         $previous = $e.CmbIndex.Text
         if ($img -and $pinned) {
             $editions = @()
-            try { $editions = @(Get-ImageEditions -ImagePath (Get-ImageVersionPath -ImagePath (Join-Path (Join-Path $ContentRoot 'Images') $img.Name) -Version $pinned)) } catch { }
+            try { $editions = @(Get-ImageEditions -ImagePath (Get-ImageVersionPath -ImagePath (Join-Path (Join-Path $ContentRoot 'Images') $img.Name) -Version $pinned)) } catch { Write-ConsoleNote $_ }
             $e.CmbIndex.ItemsSource = $editions
         } else {
             $e.CmbIndex.ItemsSource = @(if ($img) { $img.EditionChoices })

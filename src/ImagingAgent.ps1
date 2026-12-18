@@ -24,10 +24,10 @@ $dir = $PSScriptRoot
 $log = "$env:WINDIR\Temp\ImagingAgent.log"
 Import-Module ([IO.Path]::Combine($dir, 'ScriptLog.psm1')) -Force
 # -Once (run by hand) shows each line on the screen too: the agent otherwise only writes its log.
-function Write-Log([string]$Message) { Write-ScriptLog -Path $log -Message $Message; if ($Once) { Write-Host $Message } }
+function Write-RunLog([string]$Message) { Write-ScriptLog -Path $log -Message $Message; if ($Once) { Write-Host $Message } }
 # An error that stops the script before the main loop is logged too: an agent that stopped there used to
 # leave no line at all.
-trap { Write-Log "The agent stopped while starting: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; exit 1 }
+trap { Write-RunLog "The agent stopped while starting: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; exit 1 }
 # The log stays small: over 1 MB, the older half goes.
 try {
     $fi = New-Object IO.FileInfo $log
@@ -41,10 +41,10 @@ if ($Register) {
     $xml = [IO.Path]::Combine($dir, 'agent-task.xml')
     $out = & schtasks.exe /Create /TN 'ImagingTool\Agent' /XML $xml /F 2>&1
     $code = $LASTEXITCODE
-    Write-Log "Task ImagingTool\Agent made: exit $code $(@($out) -join ' ')"
+    Write-RunLog "Task ImagingTool\Agent made: exit $code $(@($out) -join ' ')"
     if ($code -ne 0) { exit $code }
     & schtasks.exe /Run /TN 'ImagingTool\Agent' 2>&1 | Out-Null
-    Write-Log "Task ImagingTool\Agent started: exit $LASTEXITCODE"
+    Write-RunLog "Task ImagingTool\Agent started: exit $LASTEXITCODE"
     exit 0
 }
 
@@ -54,10 +54,10 @@ $owned = $false
 try { $owned = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $owned = $true }
 if (-not $owned) {
     $others = @(try { Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop | Where-Object { "$($_.CommandLine)" -match 'ImagingAgent\.ps1' -and $_.ProcessId -ne $PID } | ForEach-Object { "$($_.ProcessId)" } } catch { })
-    Write-Log "Another agent is already running on this PC$(if ($others) { " (process $($others -join ', '))" }): this start does nothing."
+    Write-RunLog "Another agent is already running on this PC$(if ($others) { " (process $($others -join ', '))" }): this start does nothing."
     exit 0
 }
-Write-Log "Agent starting: PowerShell $($PSVersionTable.PSVersion) as $([Security.Principal.WindowsIdentity]::GetCurrent().Name)"
+Write-RunLog "Agent starting: PowerShell $($PSVersionTable.PSVersion) as $([Security.Principal.WindowsIdentity]::GetCurrent().Name)"
 
 # RemoteReimage.psm1 here too, not only inside ImagingAgent.psm1: a module's own imports stay inside it, so this
 # script could not see Invoke-LocalDiskBoot (a reimage job failed with "Invoke-LocalDiskBoot is not recognized").
@@ -67,21 +67,21 @@ Write-Log "Agent starting: PowerShell $($PSVersionTable.PSVersion) as $([Securit
 # Each one stops the agent with its reason in the log (an antivirus blocking a module says so here).
 foreach ($m in 'JsonFile.psm1', 'AnswerFile.psm1', 'RemoteReimage.psm1', 'DeployStatus.psm1', 'ImagingAgent.psm1', 'AppPack.psm1') {
     try { Import-Module ([IO.Path]::Combine($dir, $m)) -Force -ErrorAction Stop }
-    catch { Write-Log "Could not load ${m}: $($_.Exception.Message). The agent stops."; exit 1 }
+    catch { Write-RunLog "Could not load ${m}: $($_.Exception.Message). The agent stops."; exit 1 }
 }
 
 # Recover before checking in or accepting work. The next scheduled invocation
 # reloads the restored files together, including this script.
 try {
     if (Restore-AgentFiles -Destination $dir) {
-        Write-Log 'Rolled back an interrupted update. Waiting for the next scheduled start.'
+        Write-RunLog 'Rolled back an interrupted update. Waiting for the next scheduled start.'
         exit 1
     }
-} catch { Write-Log "Agent update recovery failed: $($_.Exception.Message)"; exit 1 }
+} catch { Write-RunLog "Agent update recovery failed: $($_.Exception.Message)"; exit 1 }
 
 $configPath = [IO.Path]::Combine($dir, 'agent.json')
 try { $config = [IO.File]::ReadAllText($configPath) | ConvertFrom-Json }
-catch { Write-Log "Could not read ${configPath}: $($_.Exception.Message). The agent stops."; exit 1 }
+catch { Write-RunLog "Could not read ${configPath}: $($_.Exception.Message). The agent stops."; exit 1 }
 $statusFolder = "$($config.statusFolder)"
 $keys = @($config.publicKeys | Where-Object { $_ })
 $installId = if ($config.PSObject.Properties['installId']) { "$($config.installId)" }
@@ -96,7 +96,7 @@ if (-not $state.PSObject.Properties['doneJobs']) { $state | Add-Member -NoteProp
 if (-not $state.PSObject.Properties['lastJob']) { $state | Add-Member -NotePropertyName lastJob -NotePropertyValue $null }
 function Save-State {
     try { Save-JsonFile -Path $statePath -InputObject $state -Depth 4 -ErrorAction Stop }
-    catch { Write-Log "Could not save ${statePath}: $($_.Exception.Message)" }
+    catch { Write-RunLog "Could not save ${statePath}: $($_.Exception.Message)" }
 }
 Save-State
 
@@ -154,28 +154,40 @@ $script:agentVersion = if ($config.deploy -and $config.deploy.toolVersion) { "$(
 # This agent's code version: the console compares it with its own and sends an update job when they differ.
 $script:agentCode = try { Get-AgentCodeHash -Folder $dir } catch { '' }
 # The console keys it takes jobs from, in every check-in: the console sees a PC that would refuse its jobs.
-$script:keyIds = @(try { Get-AgentKeyIds $keys } catch { Write-Log "Could not read the console keys: $($_.Exception.Message)" })
-Write-Log ("Agent started: {0}, serial {1}, agent id {2}, checks in to {3} every {4} s; {5}" -f $env:COMPUTERNAME, $identity.serial, $state.agentId, $statusFolder, $every,
+$script:keyIds = @(try { Get-AgentKeyIds $keys } catch { Write-RunLog "Could not read the console keys: $($_.Exception.Message)" })
+Write-RunLog ("Agent started: {0}, serial {1}, agent id {2}, checks in to {3} every {4} s; {5}" -f $env:COMPUTERNAME, $identity.serial, $state.agentId, $statusFolder, $every,
     $(if ($keys) { "takes jobs signed by console key $($script:keyIds -join ', ')" } else { 'no console key: takes no jobs' }))
-if (-not (Test-UsableSerial $identity.serial)) { Write-Log "The BIOS serial '$($identity.serial)' is not unique to this PC: the agent can't check in. It stops."; exit 1 }
+if (-not (Test-UsableSerial $identity.serial)) { Write-RunLog "The BIOS serial '$($identity.serial)' is not unique to this PC: the agent can't check in. It stops."; exit 1 }
 
 $script:lastCheckIn = [datetime]::MinValue
 $script:lastError = ''
+$script:osInfo = $null
+$script:osInfoRead = [datetime]::MinValue
+function Get-OsInfo {
+    # The Windows name and version and the start time change only with an update or a restart (which restarts the
+    # agent too): read once an hour, not at every 30-second check-in.
+    if (-not $script:osInfo -or ((Get-Date) - $script:osInfoRead).TotalMinutes -ge 60) {
+        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+        if ($os) { $script:osInfo = [pscustomobject]@{ Name = "$($os.Caption) $($os.Version)".Trim(); BootTime = $os.LastBootUpTime }; $script:osInfoRead = Get-Date }
+    }
+    $script:osInfo
+}
 function Send-CheckIn {
     Get-ComputerAccount
     $net = Get-Network
-    $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+    $os = Get-OsInfo
     $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
-    $free = try { [int64](Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'" -ErrorAction Stop).FreeSpace } catch { $null }
+    # Free space on C: from .NET: no WMI query at each check-in.
+    $free = try { [int64]([IO.DriveInfo]::new("$env:SystemDrive".TrimEnd(':'))).TotalFreeSpace } catch { $null }
     $deploy = if ($config.PSObject.Properties['deploy']) { $config.deploy } else { $null }
     $script:lastCheckIn = Get-Date
     # A problem building the record is logged (once) and tried again at the next check-in: the agent keeps running.
     $record = try { New-AgentCheckIn -Identity $identity -Network $net -Deploy $deploy -AgentId $state.agentId -AgentVersion $script:agentVersion -AgentCode $script:agentCode -KeyIds $script:keyIds -InstallId $installId -CheckInSeconds $every `
-        -Account $script:account -AccountSid $script:accountSid -OU (Get-AgentComputerOU) -Os $(if ($os) { "$($os.Caption) $($os.Version)".Trim() }) -UserSignedIn "$($cs.UserName)" `
-        -BootTime $(if ($os) { $os.LastBootUpTime }) -FreeC $free -Result (Get-DeployResultLine) -Job $state.lastJob -ErrorAction Stop
+        -Account $script:account -AccountSid $script:accountSid -OU (Get-AgentComputerOU) -Os $(if ($os) { $os.Name }) -UserSignedIn "$($cs.UserName)" `
+        -BootTime $(if ($os) { $os.BootTime }) -FreeC $free -Result (Get-DeployResultLine) -Job $state.lastJob -ErrorAction Stop
     } catch {
         $m = "Could not make the check-in: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
-        if ($script:lastError -ne $m) { Write-Log $m }
+        if ($script:lastError -ne $m) { Write-RunLog $m }
         $script:lastError = $m
         return
     }
@@ -183,18 +195,18 @@ function Send-CheckIn {
         Save-AgentCheckIn -StatusFolder $statusFolder -Record $record
         # The first one is logged: a check-in that works said nothing, so the log looked like it never did.
         if (-not $script:checkedIn) {
-            Write-Log "Checked in to $(Get-AgentFolder $statusFolder) as $($record.serial).json"
+            Write-RunLog "Checked in to $(Get-AgentFolder $statusFolder) as $($record.serial).json"
             $state | Add-Member -NotePropertyName lastCheckIn -NotePropertyValue ([pscustomobject]@{
                 agentId = $record.agentId; lastSeen = $record.lastSeen; keyIds = @($record.keyIds); installId = $record.installId
             }) -Force
             Save-State
             $script:checkedIn = $true
         }
-        elseif ($script:lastError) { Write-Log 'Checked in again' }
+        elseif ($script:lastError) { Write-RunLog 'Checked in again' }
         $script:lastError = ''
     } catch {
         # Logged once until it works again: the share is down, or the computer account can't write there.
-        if ($script:lastError -ne $_.Exception.Message) { Write-Log "Could not check in to ${statusFolder}: $($_.Exception.Message)" }
+        if ($script:lastError -ne $_.Exception.Message) { Write-RunLog "Could not check in to ${statusFolder}: $($_.Exception.Message)" }
         $script:lastError = $_.Exception.Message
     }
 }
@@ -206,7 +218,7 @@ function Set-JobState($Job, [string]$JobState, [string]$Message) {
 }
 
 function Set-JobFailed($Job, $ErrorRecord) {
-    Write-Log "Job $($Job.id) FAILED: $($ErrorRecord.Exception.Message)"
+    Write-RunLog "Job $($Job.id) FAILED: $($ErrorRecord.Exception.Message)"
     Set-JobState $Job 'Failed' $ErrorRecord.Exception.Message
 }
 
@@ -230,7 +242,7 @@ function Invoke-UpdateJob($Job, [string]$JobDir) {
         if (-not $code) { throw 'the new agent is missing some of its files' }
         # All files or none: a failed copy leaves the agent as it was, never half old and half new.
         Install-AgentFiles -Source $work -Destination $dir -Names @(Get-AgentFileNames)
-        Write-Log "Agent updated from $script:agentCode to ${code}: starting again"
+        Write-RunLog "Agent updated from $script:agentCode to ${code}: starting again"
         Set-JobState $Job 'Done' "Updated to $code"
         Start-Process -FilePath cmd.exe -ArgumentList "/c timeout /t 10 >nul & schtasks /Run /TN `"ImagingTool\Agent`"" -WindowStyle Hidden
         $script:restart = $true
@@ -248,12 +260,12 @@ function Send-FirstBootReport {
     if ($script:firstBootSent) { return }
     try {
         $r = Sync-AgentFirstBootReport -StatusFolder $statusFolder -Serial $identity.serial
-        if ($r -eq 'Sent') { Write-Log "First boot could not reach the share: its result is on the Dashboard now" }
-        elseif ($r -eq 'NoRow') { Write-Log 'No Dashboard row for this PC: first boot''s result stays on this PC (DeployResult.txt)' }
+        if ($r -eq 'Sent') { Write-RunLog "First boot could not reach the share: its result is on the Dashboard now" }
+        elseif ($r -eq 'NoRow') { Write-RunLog 'No Dashboard row for this PC: first boot''s result stays on this PC (DeployResult.txt)' }
         $script:firstBootSent = $true
     } catch {
         $m = "Could not send first boot's result to the Dashboard: $($_.Exception.Message)"
-        if ($script:lastReportError -ne $m) { Write-Log $m }
+        if ($script:lastReportError -ne $m) { Write-RunLog $m }
         $script:lastReportError = $m
     }
 }
@@ -271,16 +283,16 @@ function Invoke-SlowRound {
         $script:nextRecheck = (Get-Date).AddHours(24)
         try {
             $fixed = @(Sync-AgentDeployChecks -StatusFolder $statusFolder -Serial $identity.serial)
-            if ($fixed) { Write-Log "Checks run again: $(@($fixed | ForEach-Object { "$($_.name) $($_.result)" }) -join ', '): deploy result and Dashboard updated"; Send-CheckIn }
-        } catch { Write-Log "Could not run the checks again: $($_.Exception.Message)" }
+            if ($fixed) { Write-RunLog "Checks run again: $(@($fixed | ForEach-Object { "$($_.name) $($_.result)" }) -join ', '): deploy result and Dashboard updated"; Send-CheckIn }
+        } catch { Write-RunLog "Could not run the checks again: $($_.Exception.Message)" }
     }
 }
 
 function Invoke-FailedAppsRetry {
     # The applications that failed at first boot (C:\ProgramData\ImagingTool\RetryApps): installed again an hour
     # after first boot, then hourly, up to 3 tries. Skipped while another install runs (it is tried 5 minutes later).
-    $r = Invoke-AppRetryPlan -By 'the agent' -WaitMinutes 0 -MinMinutes 60 -Log { param($m) Write-Log $m } `
-        -OnResults { param($Plan, $Results) Publish-AppRetryResults -Plan $Plan -Results $Results -By 'the agent' -Log { param($m) Write-Log $m } }
+    $r = Invoke-AppRetryPlan -By 'the agent' -WaitMinutes 0 -MinMinutes 60 -Log { param($m) Write-RunLog $m } `
+        -OnResults { param($Plan, $Results) Publish-AppRetryResults -Plan $Plan -Results $Results -By 'the agent' -Log { param($m) Write-RunLog $m } }
     if ($r.Ran) { Send-CheckIn }
 }
 
@@ -293,7 +305,7 @@ function Invoke-AgentJob {
     $jobDir = Get-AgentJobFolder -StatusFolder $statusFolder -Serial $identity.serial
     if ($why) {
         # Refused once: the job file goes, so it is not read every 5 seconds. The console sees why in the check-in.
-        Write-Log "Job $($job.id) ($($job.action)) refused: $why"
+        Write-RunLog "Job $($job.id) ($($job.action)) refused: $why"
         Remove-AgentJob -StatusFolder $statusFolder -Serial $identity.serial -JobFileOnly -RequestId $job.id
         Set-JobState $job 'Refused' $why
         return
@@ -303,14 +315,14 @@ function Invoke-AgentJob {
     if ($startAt) {
         $last = $state.lastJob
         if (-not ($last -and "$($last.id)" -eq "$($job.id)" -and "$($last.state)" -eq 'Scheduled')) {
-            Write-Log "Job $($job.id): reimage scheduled for $($startAt.ToString('yyyy-MM-dd HH:mm')), asked by $($job.requestedBy)"
+            Write-RunLog "Job $($job.id): reimage scheduled for $($startAt.ToString('yyyy-MM-dd HH:mm')), asked by $($job.requestedBy)"
             Set-JobState $job 'Scheduled' "Reimage at $($startAt.ToString('yyyy-MM-dd HH:mm'))"
         }
         return
     }
     # Taken: it can't run twice, even if the restart below does not happen.
     $state.doneJobs = @(@($state.doneJobs) + "$($job.id)" | Select-Object -Last 20)
-    Write-Log "Job $($job.id): $($job.action) asked by $($job.requestedBy) at $($job.createdAt)"
+    Write-RunLog "Job $($job.id): $($job.action) asked by $($job.requestedBy) at $($job.createdAt)"
     if ($job.action -eq 'update') {
         try { Invoke-UpdateJob $job $jobDir }
         finally { Remove-AgentJob -StatusFolder $statusFolder -Serial $identity.serial -RequestId $job.id }
@@ -351,9 +363,9 @@ function Invoke-AgentJob {
                 -not $deadline -or $deadline.ToUniversalTime() -le [datetime]::UtcNow) {
                 throw 'The reimage request was cancelled, replaced or expired.'
             }
-            Write-Log 'Boot image copied and checked; adding the one-time WinPE boot entry'
+            Write-RunLog 'Boot image copied and checked; adding the one-time WinPE boot entry'
             $r = Invoke-LocalDiskBoot -ComputerName $env:COMPUTERNAME -Method Local -BootWim $wim -DelaySeconds ([int]$job.delaySeconds) -Message "$($job.message)"
-            Write-Log "Restarting into WinPE in $($job.delaySeconds) s (boot entry $($r.BootEntry))"
+            Write-RunLog "Restarting into WinPE in $($job.delaySeconds) s (boot entry $($r.BootEntry))"
             Set-JobState $job 'Restarting' "Restarting into WinPE in $($job.delaySeconds) s"
             # The share's copy is not needed any more (this PC's account may delete it).
             try { [IO.File]::Delete([IO.Path]::Combine($jobDir, 'boot.wim')) } catch { }
@@ -375,17 +387,17 @@ try {
             if (-not $script:lastError -and $script:checkedIn) { Send-FirstBootReport }
             Invoke-SlowRound
             Invoke-AgentJob
-            if ($script:restart) { Write-Log 'The agent stops for its update; the new one starts in a few seconds.'; break }
+            if ($script:restart) { Write-RunLog 'The agent stops for its update; the new one starts in a few seconds.'; break }
         } catch {
             $m = "Error: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
-            if ($script:lastLoopError -ne $m) { Write-Log $m }
+            if ($script:lastLoopError -ne $m) { Write-RunLog $m }
             $script:lastLoopError = $m
         }
         if ($Once) { break }
         Start-Sleep -Seconds 5
     }
 } catch {
-    Write-Log "The agent stopped: $($_.Exception.Message)"
+    Write-RunLog "The agent stopped: $($_.Exception.Message)"
     exit 1
 } finally {
     if ($owned) { try { $mutex.ReleaseMutex() } catch { } }

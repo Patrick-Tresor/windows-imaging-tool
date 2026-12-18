@@ -35,7 +35,7 @@ $noticeKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 Import-Module ([IO.Path]::Combine($folder, 'SysprepAtDeploy.psm1')) -Force -ErrorAction Stop
 Import-Module ([IO.Path]::Combine($folder, 'ScriptLog.psm1')) -Force -ErrorAction Stop
 
-function Write-Log([string]$Message, [string]$Level = 'INFO') { Write-ScriptLog -Path $logPath -Message $Message -Prefix "[$Level] [$Stage] " }
+function Write-RunLog([string]$Message, [string]$Level = 'INFO') { Write-ScriptLog -Path $logPath -Message $Message -Prefix "[$Level] [$Stage] " }
 
 function Read-Plan {
     $path = [IO.Path]::Combine($folder, 'sysprep.json')
@@ -48,7 +48,7 @@ function Set-Notice([string]$Caption, [string]$Text) {
         if (-not (Test-Path -LiteralPath $noticeKey)) { New-Item -Path $noticeKey -Force -ErrorAction Stop | Out-Null }
         Set-ItemProperty -Path $noticeKey -Name legalnoticecaption -Value $Caption -ErrorAction Stop
         Set-ItemProperty -Path $noticeKey -Name legalnoticetext -Value $Text -ErrorAction Stop
-    } catch { Write-Log "Could not set the logon notice: $($_.Exception.Message)" 'WARN' }
+    } catch { Write-RunLog "Could not set the logon notice: $($_.Exception.Message)" 'WARN' }
 }
 
 $script:InHook = $false
@@ -58,9 +58,9 @@ function Repair-BootEntry {
     # (winload.efi 0xc000000f): point it back at this Windows partition. A failure is only logged.
     foreach ($a in (Get-BootEntryRepairArgs -SystemDrive $env:SystemDrive)) {
         $out = (& bcdedit.exe @a 2>&1 | Out-String).Trim()
-        if ($LASTEXITCODE -ne 0) { Write-Log "bcdedit $($a -join ' ') failed (exit $LASTEXITCODE): $out" 'WARN' }
+        if ($LASTEXITCODE -ne 0) { Write-RunLog "bcdedit $($a -join ' ') failed (exit $LASTEXITCODE): $out" 'WARN' }
     }
-    Write-Log "Boot entry set to partition=$env:SystemDrive"
+    Write-RunLog "Boot entry set to partition=$env:SystemDrive"
 }
 
 function Wait-ForRestart {
@@ -72,7 +72,7 @@ function Wait-ForRestart {
 function Set-RunState([string]$State) {
     # What the waiting hook reads: running, restart, sysprep, done or failed.
     try { [IO.File]::WriteAllText([IO.Path]::Combine($folder, 'state.txt'), $State) }
-    catch { Write-Log "Could not record the sysprep state '$State': $($_.Exception.Message)" }
+    catch { Write-RunLog "Could not record the sysprep state '$State': $($_.Exception.Message)" }
 }
 
 function Get-RunState {
@@ -97,7 +97,7 @@ function Set-StartupHook {
 
 function Stop-WithFailure([string]$Reason) {
     # Leaves the PC as it is (a copy of the reference VM that never generalized) and says so on the logon screen.
-    Write-Log $Reason 'ERROR'
+    Write-RunLog $Reason 'ERROR'
     Clear-StartupHook
     Set-RunState 'failed'
     & schtasks.exe /Delete /TN $taskName /F 2>&1 | Out-Null
@@ -114,14 +114,14 @@ function Disable-ReservedStorage {
     $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\ReserveManager'
     $values = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue
     if (-not (Test-ReservedStorageInUse -Values $values)) { return }
-    Write-Log "Reserved storage is in use (ActiveScenario $($values.ActiveScenario), ShippedWithReserves $($values.ShippedWithReserves)); turning it off so sysprep can run"
+    Write-RunLog "Reserved storage is in use (ActiveScenario $($values.ActiveScenario), ShippedWithReserves $($values.ShippedWithReserves)); turning it off so sysprep can run"
     foreach ($n in 'ActiveScenario', 'ShippedWithReserves') {
-        try { Set-ItemProperty -Path $key -Name $n -Value 0 -Type DWord -ErrorAction Stop } catch { Write-Log "Can't set ${n}: $($_.Exception.Message)" 'WARN' }
+        try { Set-ItemProperty -Path $key -Name $n -Value 0 -Type DWord -ErrorAction Stop } catch { Write-RunLog "Can't set ${n}: $($_.Exception.Message)" 'WARN' }
     }
     $out = & dism.exe /Online /Set-ReservedStorageState /State:Disabled /English 2>&1
     if ($LASTEXITCODE -ne 0) {
         $last = @($out | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) | Select-Object -Last 1
-        Write-Log "DISM could not turn reserved storage off (exit $LASTEXITCODE): $last" 'WARN'
+        Write-RunLog "DISM could not turn reserved storage off (exit $LASTEXITCODE): $last" 'WARN'
     }
 }
 
@@ -129,17 +129,17 @@ function Remove-AppxForEveryUser([string]$FullName) {
     # Remove-AppxPackage -AllUsers can leave the app with a user who is not logged on; the -User pass catches those.
     # The provisioned copy (an older version of a Windows app the Store updated) is left alone, so new users still get it.
     try { Remove-AppxPackage -Package $FullName -AllUsers -ErrorAction Stop }
-    catch { Write-Log "  Remove-AppxPackage -AllUsers: $($_.Exception.Message)" 'WARN' }
+    catch { Write-RunLog "  Remove-AppxPackage -AllUsers: $($_.Exception.Message)" 'WARN' }
     $name = Get-AppxPackageNameFromFullName -FullName $FullName
     $left = @(Get-AppxPackage -AllUsers -Name $name -PackageTypeFilter Main, Framework, Optional -ErrorAction SilentlyContinue | Where-Object { $_.PackageFullName -eq $FullName })
     foreach ($user in @($left | ForEach-Object { $_.PackageUserInformation } | Where-Object { "$($_.InstallState)" -eq 'Installed' })) {
         $sid = "$($user.UserSecurityId.Sid)"
         if (-not $sid) { continue }
-        try { Remove-AppxPackage -Package $FullName -User $sid -ErrorAction Stop; Write-Log "  Removed it for $sid" }
-        catch { Write-Log "  Could not remove it for ${sid}: $($_.Exception.Message)" 'WARN' }
+        try { Remove-AppxPackage -Package $FullName -User $sid -ErrorAction Stop; Write-RunLog "  Removed it for $sid" }
+        catch { Write-RunLog "  Could not remove it for ${sid}: $($_.Exception.Message)" 'WARN' }
     }
     $kept = @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Where-Object { "$($_.DisplayName)" -eq $name })
-    if ($kept.Count) { Write-Log "  $name stays provisioned ($($kept[0].Version)), so new users still get it" }
+    if ($kept.Count) { Write-RunLog "  $name stays provisioned ($($kept[0].Version)), so new users still get it" }
 }
 
 function Invoke-RunStage {
@@ -149,16 +149,16 @@ function Invoke-RunStage {
     $attempt++
     [IO.File]::WriteAllText($attemptFile, "$attempt")
     Set-RunState 'running'
-    Write-Log "Run $attempt on $env:COMPUTERNAME (still the reference VM's name until sysprep)"
+    Write-RunLog "Run $attempt on $env:COMPUTERNAME (still the reference VM's name until sysprep)"
 
     $markers = @(Get-PendingRebootMarkers -ExistingKeys @(@(
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending',
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
     ) | Where-Object { Test-Path -LiteralPath $_ }))
-    if ($markers.Count) { Write-Log "Windows says a restart is needed: $($markers -join ', ')" }
+    if ($markers.Count) { Write-RunLog "Windows says a restart is needed: $($markers -join ', ')" }
     if (Test-RebootPendingFor -Markers $markers -Attempt $attempt) {
         # The hook (still set) starts this again after the restart, without a logon screen in between.
-        Write-Log 'Windows servicing is waiting for a restart; restarting before sysprep.' 'WARN'
+        Write-RunLog 'Windows servicing is waiting for a restart; restarting before sysprep.' 'WARN'
         Set-RunState 'restart'
         Set-StartupHook
         & shutdown.exe /r /t 0 2>&1 | Out-Null
@@ -168,16 +168,16 @@ function Invoke-RunStage {
     if ($markers.Count) {
         # The restarts this stage could do are done (or only Windows Update's flag is left, which a restart does not
         # clear on a copied Windows). Sysprep checks for itself what really blocks it and says so when it fails.
-        Write-Log 'Going on with sysprep anyway; sysprep reports it if this really blocks it.' 'WARN'
+        Write-RunLog 'Going on with sysprep anyway; sysprep reports it if this really blocks it.' 'WARN'
     }
 
     # The reference checks, on this PC: BitLocker, Store apps installed for one user only (removed), the Store.
     $prepare = [IO.Path]::Combine($folder, 'Prepare-Reference.ps1')
     # -SkipRebootCheck: this stage has already handled the pending restart above.
-    Write-Log 'Running Prepare-Reference.ps1 -CheckOnly -RemoveUserApps -SkipRebootCheck'
+    Write-RunLog 'Running Prepare-Reference.ps1 -CheckOnly -RemoveUserApps -SkipRebootCheck'
     $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $prepare -CheckOnly -RemoveUserApps -SkipRebootCheck 2>&1
     $prepareExit = $LASTEXITCODE
-    foreach ($line in @($out)) { if ("$line".Trim()) { Write-Log "  $line" } }
+    foreach ($line in @($out)) { if ("$line".Trim()) { Write-RunLog "  $line" } }
     if ($prepareExit -ne 0) {
         $problem = @($out | ForEach-Object { "$_" } | Where-Object { $_ -match '^PROBLEM:' }) | Select-Object -First 1
         Stop-WithFailure "The checks before sysprep failed. $(if ($problem) { $problem.Trim() } else { "Prepare-Reference exit $prepareExit." })"
@@ -188,7 +188,7 @@ function Invoke-RunStage {
     & schtasks.exe /Delete /TN $taskName /F 2>&1 | Out-Null
     if ($plan.PSObject.Properties['preventDeviceEncryptionSet'] -and $plan.preventDeviceEncryptionSet) {
         Remove-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\BitLocker' -Name PreventDeviceEncryption -ErrorAction SilentlyContinue
-        Write-Log 'Device encryption allowed again'
+        Write-RunLog 'Device encryption allowed again'
     }
 
     Disable-ReservedStorage
@@ -204,7 +204,7 @@ function Invoke-RunStage {
     # Windows app the Store updated on the reference. Each failed run names one: remove it for every user and run
     # sysprep again. The 5521 had 40 Store-updated apps, hence the many rounds; each takes seconds.
     for ($round = 1; $round -le 80; $round++) {
-        Write-Log "Running sysprep $($sysprepArgs -join ' ')$(if ($round -gt 1) { " (round $round)" })"
+        Write-RunLog "Running sysprep $($sysprepArgs -join ' ')$(if ($round -gt 1) { " (round $round)" })"
         $started = (Get-Date).AddSeconds(-1)
         $proc = Start-Process -FilePath $sysprep -ArgumentList $sysprepArgs -Wait -PassThru -ErrorAction Stop
         $state = if ([IO.File]::Exists($ini)) {
@@ -217,11 +217,11 @@ function Invoke-RunStage {
             # sysprep keeps its own copy in Windows\Panther; this one holds the deploy's passwords.
             if ([IO.File]::Exists($unattend)) {
                 try { [IO.File]::Delete($unattend) }
-                catch { Write-Log "Could not delete $unattend (it holds the deploy's passwords): $($_.Exception.Message)" }
+                catch { Write-RunLog "Could not delete $unattend (it holds the deploy's passwords): $($_.Exception.Message)" }
             }
             Set-RunState 'done'
             Repair-BootEntry
-            Write-Log 'Sysprep finished; Windows restarts into setup.'
+            Write-RunLog 'Sysprep finished; Windows restarts into setup.'
             & shutdown.exe /r /t 0 2>&1 | Out-Null
             Wait-ForRestart; exit 0
         }
@@ -234,7 +234,7 @@ function Invoke-RunStage {
                 Stop-WithFailure "Sysprep still fails on the Store app $pkg after removing it for every user. $($outcome.Reason)"
             }
             $removed[$pkg] = $true
-            Write-Log "Sysprep stopped on $pkg (installed for a user but not provisioned); removing it for every user" 'WARN'
+            Write-RunLog "Sysprep stopped on $pkg (installed for a user but not provisioned); removing it for every user" 'WARN'
             Remove-AppxForEveryUser -FullName $pkg
         }
     }
@@ -248,7 +248,7 @@ try {
         $hookRuns = 1 + $(if ([IO.File]::Exists($hookFile)) { [int]([IO.File]::ReadAllText($hookFile).Trim()) } else { 0 })
         [IO.File]::WriteAllText($hookFile, "$hookRuns")
         if ($hookRuns -gt 5) { Stop-WithFailure "The first start was interrupted $($hookRuns - 1) times before sysprep could finish." }
-        Write-Log "First start of a deployed image that was not sysprepped (start $hookRuns)"
+        Write-RunLog "First start of a deployed image that was not sysprepped (start $hookRuns)"
         Set-RunState ''
         $run = "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$folder\Invoke-SysprepAtDeploy.ps1`" -Stage Run"
         $created = & schtasks.exe /Create /TN $taskName /TR $run /SC ONSTART /DELAY 0000:30 /RU SYSTEM /RL HIGHEST /F 2>&1
@@ -259,19 +259,19 @@ try {
             try {
                 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
                 Set-ScheduledTask -TaskPath '\ImagingTool\' -TaskName 'SysprepAtDeploy' -Settings $settings -ErrorAction Stop | Out-Null
-            } catch { Write-Log "Could not let the task run on battery: $($_.Exception.Message)" 'WARN' }
+            } catch { Write-RunLog "Could not let the task run on battery: $($_.Exception.Message)" 'WARN' }
             $started = & schtasks.exe /Run /TN $taskName 2>&1
             $ok = $LASTEXITCODE -eq 0
-            if (-not $ok) { Write-Log "Could not start the task $taskName ($started)." 'WARN' }
-        } else { Write-Log "Could not create the task $taskName ($created)." 'WARN' }
+            if (-not $ok) { Write-RunLog "Could not start the task $taskName ($started)." 'WARN' }
+        } else { Write-RunLog "Could not create the task $taskName ($created)." 'WARN' }
         if (-not $ok) {
-            Write-Log 'Running sysprep here instead.' 'WARN'
+            Write-RunLog 'Running sysprep here instead.' 'WARN'
             & schtasks.exe /Delete /TN $taskName /F 2>&1 | Out-Null
             $script:InHook = $true
             $Stage = 'Run'
             Invoke-RunStage
         }
-        Write-Log "Task $taskName started; waiting for it (no logon screen meanwhile)"
+        Write-RunLog "Task $taskName started; waiting for it (no logon screen meanwhile)"
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $state = ''
         # The limit grows once sysprep itself runs (Get-SysprepWaitMinutes), so a slow sysprep is not called failed.
@@ -284,7 +284,7 @@ try {
                 & schtasks.exe /Delete /TN $taskName /F 2>&1 | Out-Null
                 Start-Sleep -Seconds 2
                 if (-not (Get-RunState)) {
-                    Write-Log "Task $taskName did not start within $([int]$clock.Elapsed.TotalMinutes) minutes; running sysprep here instead." 'WARN'
+                    Write-RunLog "Task $taskName did not start within $([int]$clock.Elapsed.TotalMinutes) minutes; running sysprep here instead." 'WARN'
                     $script:InHook = $true
                     $Stage = 'Run'
                     Invoke-RunStage

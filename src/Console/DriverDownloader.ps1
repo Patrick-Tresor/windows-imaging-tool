@@ -64,7 +64,7 @@ function Start-DriverPackDownload {
     # No Progress window: each pack shows in its library row (Update-DriverDownloadRows). A download that worked
     # leaves after 5 seconds, its row then shows its drivers; a failed one stays with its reason until Remove row.
     $ctx = Show-BuildProgress -Owner $Owner -ProgressFile $run.ProgressFile -LogPath $run.LogPath -Process $run.Process -Title "Downloading the $title" `
-        -Noun 'download' -RemoveWhenDoneSeconds 5 -NoWindow -OnFinished { try { Update-Drivers } catch { } } `
+        -Noun 'download' -RemoveWhenDoneSeconds 5 -NoWindow -OnFinished { try { Update-Drivers } catch { Write-ConsoleNote $_ } } `
         -OnUpdate { param($job) Update-DriverDownloadRows }
     $ctx.Packs = @($Packs)
     # The shared right-click menu (Add-RowJobMenu): What happened, Clear the message; one key per pack.

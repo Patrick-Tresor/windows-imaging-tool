@@ -126,7 +126,7 @@ function Update-EmptyColumns($Grid) {
         if (-not $any -and "$($c.Visibility)" -eq 'Visible') { $c.Visibility = 'Collapsed'; [void]$hidden.Add($c); $changed = $true }
         elseif ($any -and $hidden.Contains($c)) { [void]$hidden.Remove($c); $c.Visibility = 'Visible'; $changed = $true }
     }
-    if ($changed) { try { Update-DataGridFit $Grid } catch { } }
+    if ($changed) { try { Update-DataGridFit $Grid } catch { Write-ConsoleNote $_ } }
 }
 function Get-ConfiguredShare {
     # The share in this content root's Deploy Settings, which a WinPE-only stick loads everything from, or ''.

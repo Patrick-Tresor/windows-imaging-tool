@@ -26,7 +26,9 @@ WinPE, DISM, Sysprep) and driven by PowerShell. No third-party runtime.
 work lives in `ConsoleData.psm1` (with its image upkeep and Deploy Settings parts in
 `ConsoleData\`) so it is testable without a UI. Each page is a file in `Tabs\` (the Computers
 tab in two: the list and network check, then reimage, agent and PC actions); `Common\` holds the shared helpers,
-the agent check-ins and updates, and the content root bar. `ImagingConsole.ps1` itself only starts the console. The console
+the agent check-ins and updates, and the content root bar. `ImagingConsole.ps1` itself only starts the console. The Driver Library's driver counts and the Media tab's pack sizes are kept in
+`%LOCALAPPDATA%\ImagingConsole\folder-scans.json` (`src/FolderScan.psm1`) and walked again only for a pack folder
+that changed (a folder added, removed or renamed, or a file added or removed anywhere in it) or once a day. The console
 edits the content root directly, so a USB stick or the share is managed the
 same way. Media builds run `New-DeploymentMedia.ps1` hidden in the background, with a
 card in the Progress window, and with `-Force` (the console already confirmed the erase) and bake in the
@@ -44,7 +46,8 @@ shows a message box.
 
 ## WinPE windows
 
-`DeployWizard.psm1` is the WinForms wizard the technician sees in WinPE (WinPE-NetFX has no WPF). It holds no
+`DeployWizard.psm1` is the WinForms wizard the technician sees in WinPE (WinPE-NetFX has no WPF). Its parts are
+`DeployWizard.Look.ps1` (colours, sidebar, layout helpers) and `DeployWizard.Disks.ps1` (which disks Windows may go on). It holds no
 deploy logic: `Deploy-Image.ps1` passes it a script block that reads a template and one (`Get-DeployPlan`)
 that finds the image, driver pack, applications and suggested name, so a missing image shows before anything is
 erased. Its choices come back as a copy of the answer object. `-NoPrompt` and an `Unattended` template's 10 second countdown skip it; an `Interactive` template opens it. With several templates and no

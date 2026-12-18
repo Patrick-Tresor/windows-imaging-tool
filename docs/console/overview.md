@@ -5,6 +5,9 @@
 Double-click `ImagingConsole.cmd` on a Windows admin PC (it asks for admin rights). Only the console window
 opens: the PowerShell window behind it stays hidden. If the console stops on an error, a message says so and
 the details go to `%LOCALAPPDATA%\ImagingConsole\console-error.log`.
+Errors the console carries on after (a list that could not refresh, a check that could not run) are written
+there too, one line each with the time and the file and line they came from, so a click that seems to do nothing
+leaves a trace.
 The top menu shows the tool's version (under **Imaging Console**, beside the logo), `v1.NN`, where NN counts the pull requests merged since v1.00
 (from `src\version.txt` in a downloaded zip, or git in a clone). The same number is written on every
 stick and network boot image, in WinPE and at the top of `Deploy.log`. When a plugged-in stick is older than

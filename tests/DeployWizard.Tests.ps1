@@ -98,7 +98,7 @@ $twins = [pscustomobject]@{ Disk = $raidA; Choices = @($raidA, $raidB) }
 & (Get-Module DeployWizard) { param($w, $target) Set-WizardDiskChoices -Wiz $w -Disks $target.Choices -Requested $target.Disk.Number -NoDefault } $wiz $twins
 Assert-Equal "$($wiz.DiskBox.Items.Count)|$($wiz.DiskBox.SelectedIndex)|$($wiz.DiskBox.Visible)" '2|-1|True' 'look-alike disks: none preselected, the operator must pick'
 Assert-Equal ($wiz.DiskLabel.Text -like '*look the same*pick*') $true 'look-alike disks: the label asks to pick'
-$wizSource = Get-Content -Raw (Join-Path $repo 'src/DeployWizard.psm1')
+$wizSource = Get-ModuleSource (Join-Path $repo 'src/DeployWizard.psm1')
 Assert-Equal ($wizSource -match 'Add-Member -NotePropertyName DiskPicked -NotePropertyValue \$true') $true 'the wizard marks the disk as picked by the operator'
 Assert-Equal ($wizSource -match '-NoDefault:\$sameLooking') $true 'the wizard preselects no disk when the plan has look-alike disks'
 
@@ -217,7 +217,7 @@ foreach ($f in Get-ChildItem (Join-Path $repo 'src') -Recurse -Include *.ps1, *.
 # Errors are shown as they are.
 Assert-Equal (Get-WizardErrorText -Exception (New-Object System.Exception 'Pick the disk to install Windows on.')) 'Pick the disk to install Windows on.' 'other errors are shown as they are'
 # No Windows 11 hardware check: any PC gets Windows (Patrick, 2026-11-22).
-$wizSrc = Get-Content -Raw (Join-Path $repo 'src/DeployWizard.psm1')
+$wizSrc = Get-ModuleSource (Join-Path $repo 'src/DeployWizard.psm1')
 $deploySrc = Get-DeployImageCode
 Assert-Equal ($wizSrc -match 'Win11|Install Windows 11 anyway') $false 'the wizard has no Windows 11 Install anyway box'
 Assert-Equal ($deploySrc -match 'Win11Readiness|Invoke-Windows11Check|IgnoreWindows11Check') $false 'Deploy-Image does not check Windows 11 requirements'
