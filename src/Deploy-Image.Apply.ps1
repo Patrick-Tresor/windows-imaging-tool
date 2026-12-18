@@ -140,8 +140,9 @@ function Install-DeployImage($Answer, $DeployPlan, [string]$Root) {
 
         # 2. Apply the image.
         # No /CheckIntegrity: DISM would read the whole image before copying anything (25 min for 15 GB on a 100 Mbit
-        # link). Patrick (2026-12-17): just apply the image.
-        $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\', '/Verify')
+        # link). Patrick (2026-12-17): just apply the image. No /Verify either: its extra error and duplicate checks
+        # slow every file; the image is fully checked when it is captured or updated (Patrick 2026-12-18: 15-20 min).
+        $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\')
         # The longest step: DISM's percentage maps to 10-70 % overall. The window on this PC follows every few seconds;
         # the dashboard gets a write at most every 15 s (Update-NativeStepStatus).
         Set-DeployStatus -Step 'Applying the image' -Percent 10
@@ -223,6 +224,16 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
                 }
                 if ($unpacked) { Set-DeployStatus -Step 'Injecting drivers' -Percent 72 }
             }
+            if ($unpacked -and -not $fallback) {
+                # Only this PC's drivers (Patrick 2026-12-18): the whole 5521 pack took 5.7 min to add.
+                try {
+                    $trim = Remove-OtherHardwareInfs -Root $unpacked -DeviceIds (Get-PCDeviceIds)
+                    if ($trim.Removed) { Write-DeployLog "Drivers for this PC: $($trim.Total - $trim.Removed) of $($trim.Total) .inf files kept, $($trim.Removed) for hardware this PC doesn't have skipped" }
+                    else { Write-DeployLog "Drivers for this PC: all $($trim.Total) .inf files kept" }
+                } catch {
+                    Write-DeployLog "Could not pick this PC's drivers ($($_.Exception.Message)); adding the whole pack" -Level WARN
+                }
+            }
             Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList (Get-AddDriverArgs -ImageRoot 'W:\' -DriverPath $driverSource) -OnProgress {
                 param($pct, $info)
                 if ($info -and $info.Total) {
@@ -239,7 +250,8 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
             }
         }
     }
-    if ($driverMatch -and $driverMatch.PSObject.Properties['WinPEFallback'] -and $driverMatch.WinPEFallback) {
+    $fallback = [bool]($driverMatch -and $driverMatch.PSObject.Properties['WinPEFallback'] -and $driverMatch.WinPEFallback)
+    if ($fallback) {
         # A model with no driver pack gets the WinPE packs' storage and network drivers. They are a bonus, made
         # for WinPE: a DISM error on them must not stop a deploy whose disk is already erased.
         try { & $injectDrivers }

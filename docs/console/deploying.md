@@ -26,10 +26,14 @@ preselects none of them and asks you to pick (the deploy opens the wizard instea
 and a reimage from the console waits in the wizard too: its status on the Dashboard says "Waiting for the operator: disks 0 and 1 look the same, pick the disk at this PC", and nothing is erased until someone there picks). A missing or replaced target, an unverifiable index or insufficient space
 stops deployment. If S: or W: is in use, it must belong to the target disk.
 After partitioning, the tool verifies that both letters point to separate partitions on that disk.
-The image itself gets a quick check (its header and a few chunk checksums), then DISM applies it with `/Verify`:
+The image itself gets a quick check (its header and a few chunk checksums), then DISM applies it (no `/Verify`, the full check is done at capture):
 the whole image is never read just to check it, so copying starts right after partitioning. The tool checks for the Windows kernel,
 UEFI loader and the SYSTEM and SOFTWARE registry hives before injecting drivers and rebooting. Windows Recovery
 (`Winre.wim` from the image) goes on the Recovery partition; an image without it only gives a warning.
+Only the model pack's drivers this PC can use are added: once the pack is copied onto the new disk (unpacked
+from the stick's `.wim`, or copied from the share), each `.inf` written only for PCI or ACPI devices that this PC
+doesn't have is skipped. Drivers for devices that show up only under Windows (audio codecs, touchpads, sensors)
+are always kept, and so is any `.inf` whose device IDs can't all be read. The log says how many were kept.
 BitLocker, if set, starts at first boot.
 Cancel in the wizard ends the deploy with nothing changed and opens a command prompt (exit code 2); Erase this PC
 ends the same way as a deploy, with its result.
