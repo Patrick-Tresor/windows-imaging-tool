@@ -317,7 +317,11 @@ try {
         # Right after DiskPart the Storage cache can miss the new letters; a refresh and a second ask must find them.
         $script:cacheRefreshes = 0
         $script:partitionAsks = @{}
-        function Get-Volume { param($DriveLetter) [pscustomobject]@{ FileSystem = $(if ($DriveLetter -eq 'S') { 'FAT32' } else { 'NTFS' }) } }
+        $script:volumeAsks = 0
+        function Get-Volume { param($DriveLetter)
+            $script:volumeAsks++
+            if ($script:volumeAsks -eq 1) { return [pscustomobject]@{ FileSystem = 'RAW' } }
+            [pscustomobject]@{ FileSystem = $(if ($DriveLetter -eq 'S') { 'FAT32' } else { 'NTFS' }) } }
         function Get-Partition {
             param($DriveLetter, $DiskNumber)
             if (-not $DriveLetter) { return }
@@ -327,6 +331,7 @@ try {
             else { [pscustomobject]@{ DiskNumber=0; PartitionNumber=3; GptType='{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}' } }
         }
         Assert-DeployLetters -DiskNumber 0 -AfterPartition
+        Assert-Equal ($script:partitionAsks.S -ge 3) $true 'apply: retry when the partition appears before the filesystem'
         Assert-Equal ($script:cacheRefreshes -ge 2) $true 'apply: the Storage cache is refreshed after partitioning'
         # Found by disk when the letter query still misses it.
         function Get-Partition {

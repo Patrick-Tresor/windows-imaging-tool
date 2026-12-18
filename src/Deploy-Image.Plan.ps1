@@ -59,6 +59,8 @@ function Assert-ImageFile([string]$Path, [int]$Index) {
     # the wizard's result unless the file changed. No full read: the deploy goes straight to applying the image.
     $stamp = Get-ImageFileKey -ImagePath $Path
     if (-not $stamp) { throw 'Cannot identify the selected image. Nothing was erased.' }
+    # Recheck the verdict even when the quick check was cached before confirmation.
+    Assert-ImageCheckPassed -ImagePath $Path -Key $stamp
     $key = "$Path|$Index|$stamp"
     if (-not $script:ImageChecks.ContainsKey($key)) {
         # No progress step: this runs while the wizard waits, and a step there would replace "Waiting for the operator",

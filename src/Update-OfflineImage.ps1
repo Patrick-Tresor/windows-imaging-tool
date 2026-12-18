@@ -502,7 +502,7 @@ try {
     Start-BuildStep 'verify'
     $integrity = Test-ImageIntegrity -ImagePath $outFile -OnProgress { param($pct) Set-BuildStepProgress 'verify' -Percent $pct }
     Write-DeployLog "Image check passed: $($integrity.Checked)"
-    Complete-BuildStep 'verify' -Detail 'No damage found'
+    Complete-BuildStep 'verify' -Detail $(if ($integrity.NoChecksums) { 'Readable only (no checksums)' } else { 'No damage found' })
     Start-BuildStep 'save' -Detail $imagesDir
     # Copy to the destination volume before touching the current image. One swap publishes the new image and archives the old.
     $publishPath = Join-Path $imagesDir ".serviced-$([guid]::NewGuid().ToString('N')).tmp"

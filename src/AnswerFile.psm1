@@ -911,6 +911,8 @@ function Get-DeployShareProblems {
     $user = "$($Settings.share.user)".Trim()
     if ($user -and -not ($Settings.share.PSObject.Properties['encryptedPassword'] -and "$($Settings.share.encryptedPassword)")) {
         "The share account $user has no saved password: type it on the Deploy Settings tab and click Save."
+    } elseif ($user -and "$($Settings.share.encryptedPassword)" -notmatch '^aes256:[0-9a-f]{8}:[A-Za-z0-9+/=]+$') {
+        "The saved password for $user is invalid. Save it again on the Deploy Settings tab."
     }
 }
 

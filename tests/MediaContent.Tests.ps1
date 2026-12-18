@@ -184,12 +184,15 @@ try {
     Assert-Equal ($p[0] -like '*is not a \\SERVER\Share path*') $true 'a drive letter is not a share'
     $p = @(Get-NetworkStickProblems -Settings (& $set '\\IMAGER\Imager' 'DOM\svc' '') -ShareAnswerFiles @('Staff'))
     Assert-Equal ($p[0] -like '*DOM\svc has no saved password*') $true 'share account without its password'
-    $p = @(Get-NetworkStickProblems -Settings (& $set '\\IMAGER\Imager' 'DOM\svc' 'aes256:k:x') -ShareAnswerFiles @())
+    $p = @(Get-NetworkStickProblems -Settings (& $set '\\IMAGER\Imager' 'DOM\svc' 'aes256:12345678:AAAA') -ShareAnswerFiles @())
     Assert-Equal ($p[0] -like '\\IMAGER\Imager has no template*') $true 'a share without answer files has nothing to deploy'
-    $p = @(Get-NetworkStickProblems -Settings (& $set '\\IMAGER\Imager' 'DOM\svc' 'aes256:k:x') -ShareAnswerFiles @() -ShareUnreachable)
+    $p = @(Get-NetworkStickProblems -Settings (& $set '\\IMAGER\Imager' 'DOM\svc' 'aes256:12345678:AAAA') -ShareAnswerFiles @() -ShareUnreachable)
     Assert-Equal $p.Count 0 'a share this PC cannot read does not stop the build'
     $p = @(Get-NetworkStickProblems -Settings (& $set '\\IMAGER\Imager' '' '') -ShareAnswerFiles @('Staff', 'Lab'))
     Assert-Equal $p.Count 0 'share with answer files: ready'
+
+    $bad = & $set '\\IMAGER\Imager' 'DOM\svc' 'invalid'
+    Assert-Equal (@(Get-NetworkStickProblems -Settings $bad -ShareAnswerFiles @('Staff'))[0] -like '*invalid*') $true 'malformed saved password blocks the build'
 
     # Template passwords the stick can't decrypt: WinPE would ask for them at every deploy, so the build stops
     # before erasing (2026-12-17: a WinPE-only stick asked for both passwords on an HP).

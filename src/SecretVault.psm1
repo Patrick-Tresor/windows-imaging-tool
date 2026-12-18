@@ -1,7 +1,7 @@
 # Keeps passwords off the USB stick in plain text: encrypted in the answer files (below), with the key that decrypts
 # them in boot.wim. With a WinPE password that key goes into a vault baked into boot.wim
-# (X:\Deploy\config\vault.json), locked with the WinPE password the admin sets on the Media tab. WinPE asks
-# for that password before anything else, so a lost stick or a copied boot.wim gives away nothing.
+# (X:\Deploy\config\vault.json) for password-protected command-line builds. Treat unattended
+# media and boot images as credentials because they include the decryption key.
 # Plain password files are not used: the editor and Deploy Settings type each password once and save it encrypted.
 #
 # PBKDF2-SHA256 turns the password into two keys: AES-256-CBC encrypts the secrets, HMAC-SHA256 over the IV and the
@@ -245,8 +245,8 @@ function Get-ShareAnswerKey {
     if (-not "$SharePath".Trim()) { return '' }
     try {
         $p = [IO.Path]::Combine("$SharePath".Trim(), 'config', 'secrets', 'answer-key.txt')
-        if ([IO.File]::Exists($p)) { $k = ([IO.File]::ReadAllText($p)).Trim(); try { $null = Get-AnswerKeyId $k; return $k } catch { } }
-    } catch { }
+        if ([IO.File]::Exists($p)) { $k = ([IO.File]::ReadAllText($p)).Trim(); try { $null = Get-AnswerKeyId $k; return $k } catch { Write-Verbose "The share template key is invalid." } }
+    } catch { Write-Verbose "The share template key could not be read." }
     ''
 }
 
@@ -270,7 +270,7 @@ function Find-AnswerKey {
     if ($ContentRoot) { $paths += [IO.Path]::Combine($ContentRoot, 'config', 'secrets', 'answer-key.txt') }
     foreach ($p in $paths) {
         if ($found.Count -and -not $All) { break }
-        try { if ([IO.File]::Exists($p)) { $k = ([IO.File]::ReadAllText($p)).Trim(); if ($k -and -not $found.Contains($k)) { $found.Add($k) } } } catch { }
+        try { if ([IO.File]::Exists($p)) { $k = ([IO.File]::ReadAllText($p)).Trim(); if ($k -and -not $found.Contains($k)) { $found.Add($k) } } } catch { Write-Verbose "A candidate template key could not be read." }
     }
     if ($All) { return $found.ToArray() }
     if ($found.Count) { $found[0] }

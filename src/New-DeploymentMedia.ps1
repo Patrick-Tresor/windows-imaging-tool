@@ -193,9 +193,8 @@ if ($content) {
     Write-Host ('Content to copy: {0} files, {1}' -f $copyPlan.FileCount, (Format-ByteSize $copyPlan.TotalBytes))
     $scanErrors = @($copyPlan.ScanErrors | Where-Object { $_ })
     if ($scanErrors.Count) {
-        # Those files are not copied, and an update deletes nothing from the stick (Get-MediaUpdatePlan).
-        Write-Warning ('{0} folder(s) or file(s) in the content root could not be read and are not on the stick. An update deletes nothing this time.' -f $scanErrors.Count)
         foreach ($e in @($scanErrors | Select-Object -First 10)) { Write-Warning "  $e" }
+        throw "Cannot read $($scanErrors.Count) source items. The stick was not changed."
     }
 }
 if ($Target -eq 'Usb') {
@@ -448,19 +447,25 @@ try {
     $answerKey = Get-AnswerKey -ContentRoot $secretRoot
     # The share's own key too, when its templates were saved by a console that used the share as its content root:
     # WinPE then opens them without asking (a WinPE-only stick or a network boot deploys the share's templates).
-    $shareKey = Get-ShareAnswerKey -SharePath "$($stagedSettings.share.path)"
+    $shareKey = if ($ContentFromShare -or $Target -eq 'Wim') { Get-ShareAnswerKey -SharePath "$($stagedSettings.share.path)" }
     if ($shareKey -eq $answerKey) { $shareKey = '' }
-    # Templates whose passwords this key can't decrypt (not saved, or saved with another console's key): WinPE asks
-    # for them, so an Unattended template opens the wizard instead of counting down. A WinPE-only stick deploys the
-    # share's templates; the console's Media tab refuses to build in both cases, this covers command-line builds.
-    $templateRoot = if ($ContentFromShare) { "$($stagedSettings.share.path)" } else { $secretRoot }
-    try {
-        $templateNames = if ($ContentFromShare) { @() } else { @($AnswerFiles) }
-        $keyShare = if ($ContentFromShare) { "$($stagedSettings.share.path)" } else { '' }
-        foreach ($p in @(Get-TemplatePasswordProblems -ContentRoot $secretRoot -Folder (Get-TemplateFolder -Root $templateRoot) -Names $templateNames -SharePath $keyShare)) {
-            Write-Warning "$p Then update the stick."
+    $useShare = $ContentFromShare -or ($Target -eq 'Wim' -and $stagedSettings.share.path)
+    if ($useShare -or (Test-WiredSignInEnabled $stagedSettings)) {
+        $issues = @(Get-DeployShareProblems -Settings $stagedSettings)
+        if ($issues) { throw $issues[0] }
+        if ($stagedSettings.share.user) {
+            $encrypted = "$($stagedSettings.share.encryptedPassword)"
+            $key = Select-AnswerKey -Value $encrypted -Keys @($answerKey, $shareKey)
+            try { $valid = $key -and [bool](Unprotect-AnswerPassword -Value $encrypted -Key $key) }
+            catch { $valid = $false }
+            if (-not $valid) { throw 'This boot image cannot read the share password. Save it again in Deploy Settings.' }
         }
-    } catch { Write-Warning "Could not check the template passwords in $templateRoot`: $($_.Exception.Message)" }
+    }
+    $templateRoot = if ($useShare) { "$($stagedSettings.share.path)" } else { $secretRoot }
+    $templateNames = if ($useShare) { @() } else { @($AnswerFiles) }
+    $keyShare = if ($useShare) { $templateRoot } else { '' }
+    $issues = @(Get-TemplatePasswordProblems -ContentRoot $secretRoot -Folder (Get-TemplateFolder -Root $templateRoot) -Names $templateNames -SharePath $keyShare)
+    if ($issues) { throw ($issues -join [Environment]::NewLine) }
     # The console's public key: the agent on each PC this WinPE deploys takes only the jobs signed with the console's
     # private key (config\secrets\agent-key.xml, made here the first time; it never goes on a stick).
     try {
@@ -547,6 +552,7 @@ switch ($Target) {
         foreach ($file in Get-ChildItem -LiteralPath "$WorkDir\media" -Force -Recurse -File -ErrorAction Stop) { $bootBytes += $file.Length }
         if ($ContentFromShare) { $vendorPacks = @() }
         $packPlans = @(foreach ($pack in $vendorPacks) { Get-WinPEPackCopyPlan -PackPath $pack.Path })
+        $inputs = @($ContentSource, $WorkDir, $PSScriptRoot, $SettingsPath, $secretRoot, $stickShare) + @($vendorPacks | ForEach-Object { $_.Path })
         $stageUpdate = $false
         if ($UpdateOnly) {
             # Plan the differential copy before changing the stick.
@@ -589,7 +595,7 @@ switch ($Target) {
             }
             Write-Host "Erasing and partitioning USB disk $UsbDiskNumber..."
             Start-BuildStep 'stick' -Detail "$($disk.FriendlyName): WINPE (FAT32) and DEPLOY (NTFS)"
-            Assert-UsbInputPaths -DiskNumber $UsbDiskNumber -Paths @($ContentSource, $WorkDir, $PSScriptRoot)
+            Assert-UsbInputPaths -DiskNumber $UsbDiskNumber -Paths $inputs
             Reset-UsbDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint
             $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint
             $boot = New-Partition -InputObject $disk -Size 2GB -IsActive -AssignDriveLetter
@@ -606,6 +612,13 @@ switch ($Target) {
         $binding = @{ DiskNumber = $UsbDiskNumber; ExpectedUniqueId = $UsbDiskUniqueId; ExpectedFingerprint = $UsbDiskFingerprint; Volumes = $sticks }
         Assert-UsbStickVolumes @binding
         $destination = "${dataLetter}:\"
+        if ($UpdateOnly) {
+            Assert-UsbInputPaths -DiskNumber $UsbDiskNumber -Paths $inputs
+            Assert-UsbStickVolumes @binding
+            # An interrupted refresh must not advertise the previous successful build.
+            $oldVersion = Join-Path $destination 'tool-version.json'
+            if (Test-Path -LiteralPath $oldVersion) { Remove-Item -LiteralPath $oldVersion -Force -ErrorAction Stop }
+        }
         if (-not $UpdateOnly -or $update) { Disable-ShortNames $dataLetter }
         # An Images folder identifies offline media to Find-ContentRoot.
         if (-not $ContentFromShare -and (-not $UpdateOnly -or $payload)) {

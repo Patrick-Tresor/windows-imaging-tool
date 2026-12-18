@@ -26,12 +26,14 @@ function Get-UsbDiskFacts {
     try {
         $all = @(try { Get-Partition -DiskNumber $number -ErrorAction Stop } catch {
             $none = "$($_.CategoryInfo.Category)" -eq 'ObjectNotFound' -and
-                $Disk.PSObject.Properties['NumberOfPartitions'] -and [int]$Disk.NumberOfPartitions -eq 0
+                $_.FullyQualifiedErrorId -like 'CmdletizationQuery_NotFound_DiskNumber*' -and
+                $Disk.PSObject.Properties['NumberOfPartitions'] -and "$($Disk.NumberOfPartitions)" -eq '0'
             if (-not $none) { throw }
         })
         $parts = @($all | Where-Object { $_.Type -ne 'Reserved' })
         $count = $parts.Count
-        if ($null -ne $Disk.NumberOfPartitions -and $Disk.NumberOfPartitions -ne $all.Count) { $count = -1 }
+        if (-not $all.Count -and "$($Disk.NumberOfPartitions)" -ne '0') { $count = -1 }
+        elseif ($null -ne $Disk.NumberOfPartitions -and $Disk.NumberOfPartitions -ne $all.Count) { $count = -1 }
     } catch { $count = -1 }
     $formatted = $true
     $labels = @(foreach ($p in $parts) {
@@ -101,7 +103,21 @@ function Assert-UsbInputPaths {
     foreach ($path in $Paths) {
         if (-not $path) { continue }
         $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
-        if ($item.FullName.StartsWith('\\') -or "$($item.PSDrive.DisplayRoot)".StartsWith('\\')) { continue }
+        $unc = $item.FullName
+        if ("$($item.PSDrive.DisplayRoot)".StartsWith('\\')) {
+            $unc = $item.PSDrive.DisplayRoot.TrimEnd('\') + '\' + $item.FullName.Substring($item.PSDrive.Root.Length)
+        }
+        if ($unc -match '^\\\\([^\\]+)\\([^\\]+)(\\.*)?$') {
+            $server = $Matches[1]; $share = $Matches[2]; $suffix = $Matches[3]
+            $local = @('localhost','127.0.0.1','::1',$env:COMPUTERNAME) + @([Net.Dns]::GetHostAddresses([Net.Dns]::GetHostName()) | ForEach-Object IPAddressToString)
+            if ($server.Split('.')[0] -ne $env:COMPUTERNAME -and $server -notin $local) {
+                $addresses = @([Net.Dns]::GetHostAddresses($server) | ForEach-Object IPAddressToString)
+                if (-not ($addresses | Where-Object { $_ -in $local })) { continue }
+            }
+            $shares = @(Get-SmbShare -Name $share -ErrorAction Stop | Where-Object Name -eq $share)
+            if ($shares.Count -ne 1 -or -not $shares[0].Path) { throw "Cannot verify the local share for $path." }
+            $item = Get-Item -LiteralPath ($shares[0].Path + $suffix) -Force -ErrorAction Stop
+        }
         $volumes = @(Get-Volume -FilePath $item.FullName -ErrorAction Stop)
         if ($volumes.Count -ne 1) { throw "Cannot verify the source volume for $path." }
         $parts = @(Get-Partition -Volume $volumes[0] -ErrorAction Stop)

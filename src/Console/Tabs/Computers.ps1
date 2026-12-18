@@ -97,6 +97,7 @@ function Update-ComputerRowsLive {
     foreach ($row in $script:computerRows) {
         if (-not $names.ContainsKey($row.Name)) { Show-ComputerRows; return }
     }
+    if ($ui.TxtFilterComputers.Text) { Show-ComputerRows; return }
     $script:computerRows = @(Get-AgentComputerRows $checkIns)
     $null = Set-ComputerRowValues -CheckIns $checkIns
     Update-ComputerRowJobs
@@ -106,7 +107,7 @@ function Update-ComputerRowsLive {
 # The columns Set-ComputerRowValues writes on each Computers row. They are added once per row, then only set: Add-Member
 # for each value of each row made the tab slow with hundreds of PCs.
 $script:computerRowColumns = @('IpAddress', 'Agent', 'AgentDetail', 'HasAgent',
-    'Serial', 'AgentOtherKey', 'Reimage', 'ReimagePending')
+    'Serial', 'Uuid', 'AgentOtherKey', 'Reimage', 'ReimagePending')
 
 function Set-ComputerRowValues($CheckIns) {
     if (-not $script:computerRows) { return }
@@ -123,6 +124,7 @@ function Set-ComputerRowValues($CheckIns) {
         $row.Agent = $view.Agent
         $row.AgentDetail = $view.AgentDetail
         $row.HasAgent = [bool]($agent -and $agent.Online)
+        $row.Uuid = "$($agent.uuid)"
         $row.Serial = $(if ($agent) { "$($agent.serial)" } else { '' })
         # An agent that trusts another console key refuses this console's jobs: Reimage installs it again first.
         $row.AgentOtherKey = [bool]($agent -and $agent.Online -and (Test-AgentKeyMismatch -Agent $agent -KeyId $keyId))
