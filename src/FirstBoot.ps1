@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Runs as SYSTEM on the deployed PC after Windows Setup finishes.
+    Runs as SYSTEM on the deployed PC from SetupComplete.cmd, before the logon screen (or from the startup task).
 .DESCRIPTION
     Deploy-Image.ps1 copies this to C:\Temp with firstboot.json and the answer file's applications.
     Installs the applications in order, applies options, runs FIRSTBOOT tasks, turns on BitLocker, runs the post-deploy checks
@@ -14,7 +14,8 @@
     write to it; if it cannot be reached the deployment still finishes and the dashboard shows it as Stalled.
 #>
 param(
-    # Started by ImagingTool\FirstBoot, either on demand from SetupComplete.cmd or at startup.
+    # Started by the ImagingTool\FirstBoot startup task (after a restart, or when Windows skipped SetupComplete.cmd).
+    # Without it: started by SetupComplete.cmd, before the logon screen.
     [switch]$FromTask
 )
 $ErrorActionPreference = 'Continue'
@@ -74,7 +75,7 @@ if ($FromTask) {
         Start-Sleep -Seconds 30
     }
 }
-$who = if ($FromTask) { 'first-boot task' } else { 'direct invocation' }
+$who = if ($FromTask) { 'first-boot task' } else { 'SetupComplete.cmd, before the logon screen' }
 # Held until this process ends (a restart ends it too).
 $script:FirstBootLock = Get-FirstBootLock -Path ([IO.Path]::Combine($deployDir, 'firstboot.lock'))
 if (-not $script:FirstBootLock) { Write-Log "First boot is running already; this run ($who) stops"; exit 0 }

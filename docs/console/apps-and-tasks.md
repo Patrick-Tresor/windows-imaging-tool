@@ -54,10 +54,10 @@ a click nobody gives (a wrong silent switch, an error box): it is stopped then
 instead of after its whole timeout, so the PC does not stay on "Please wait". Results go to
 `C:\Windows\Temp\FirstBoot.log` and `C:\Windows\Temp\DeployResult.txt`, and
 each installer's own output to `C:\Windows\Temp\App-<name>.log`, as a task's does.
-Windows Setup requests `ImagingTool\FirstBoot` from `SetupComplete.cmd`.
-The task waits for Windows Setup and OOBE to finish before starting installers.
-Its five-minute startup trigger resumes after a restart and also handles editions
-that skip `SetupComplete.cmd` with OEM keys. If someone signs in while first
+Windows Setup runs first boot from `SetupComplete.cmd` and waits for it, so the logon
+screen appears only once the applications and FIRSTBOOT tasks are installed.
+The `ImagingTool\FirstBoot` startup task (five minutes after start) resumes after a
+restart and also handles editions that skip `SetupComplete.cmd` with OEM keys. If someone signs in while first
 boot is still running, First sign-in tasks wait for it to finish, for at most 2 hours. They depend on first boot,
 so when it still has not finished after that they are not run: each one's log
 (`C:\Windows\Temp\Task-<name>-<user>.log`) says **Failed: not run, first boot had not finished**, and you run

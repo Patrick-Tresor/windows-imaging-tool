@@ -101,7 +101,7 @@ function Write-DeployUnattend($Answer, [string]$ComputerName, [string]$UnattendX
 }
 
 function Copy-FirstBootContent([string]$Root, $Answer, [string]$ComputerName, $DeployPlan, $Content, $Hardware, $Settings, $StatusTarget, [string]$StatusId, [string]$ToolVersionText, [datetime]$Started) {
-    # 5. Applications and FIRSTBOOT tasks run as SYSTEM after Windows Setup finishes.
+    # 5. Applications and FIRSTBOOT tasks run as SYSTEM from SetupComplete.cmd, before the logon screen.
     # Returns the first boot plan (C:\Temp\firstboot.json).
     $apps = $Content.Apps; $deployTasks = $Content.Tasks; $driverPackName = $Content.DriverPackName
     $logonPlan = @(New-LogonTaskPlan -Tasks $deployTasks)
@@ -180,8 +180,9 @@ function Copy-FirstBootContent([string]$Root, $Answer, [string]$ComputerName, $D
     Set-Content -Path 'W:\Temp\firstboot.lock' -Value '' -Encoding ascii
     foreach ($f in Get-FirstBootFileNames) { Protect-StagedItem -Path "W:\Temp\$f" }
     New-Item -ItemType Directory -Path 'W:\Windows\Setup\Scripts' -Force | Out-Null
-    # Return to Windows Setup as soon as the task is requested. An interrupted installer must not interrupt Setup.
-    @('@echo off', (Get-FirstBootTaskCommand -Run)) |
+    # First boot runs here, before the logon screen: whoever signs in finds the applications installed. A restart
+    # in the middle is picked up by the startup task, which carries on after the last finished step.
+    @('@echo off', (Get-FirstBootTaskCommand -SetupComplete)) |
         Set-Content -Path 'W:\Windows\Setup\Scripts\SetupComplete.cmd' -Encoding ascii
     $plan
 }

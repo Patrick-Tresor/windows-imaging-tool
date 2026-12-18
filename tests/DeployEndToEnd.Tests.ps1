@@ -163,7 +163,7 @@ function Set-WindowsBootNext { param([string]$SystemDrive) Add-E2ECall "bootnext
         Assert-Equal (Test-Path (Join-Path 'W:\Temp' $f)) $true "staged: C:\Temp\$f"
     }
     $setupComplete = @(Get-Content -LiteralPath 'W:\Windows\Setup\Scripts\SetupComplete.cmd')
-    Assert-Equal ($setupComplete -join '|') '@echo off|schtasks.exe /Run /TN "ImagingTool\FirstBoot"' 'SetupComplete.cmd requests the task and returns without running installers'
+    Assert-Equal ($setupComplete -join '|') '@echo off|powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Temp\FirstBoot.ps1' 'SetupComplete.cmd runs first boot before the logon screen'
     Assert-Equal (Test-Path 'W:\ProgramData\ImagingTool\Clear-UnattendPasswords.ps1') $true 'the unattend password cleanup is staged'
     Assert-Equal (Test-Path 'W:\ProgramData\ImagingTool\ScriptLog.psm1') $true 'with the log writer it imports'
     Assert-Equal (@(Get-ChildItem (Join-Path $root 'Logs') -Filter "${serial}_*_OK.log").Count) 1 'Deploy.log copied to the content root''s Logs as OK'

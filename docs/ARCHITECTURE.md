@@ -153,9 +153,10 @@ Media boot in UEFI mode only; the deploy stops on a PC that started WinPE in leg
 7. Stage the applications in `W:\Temp\Apps` (leaving out those whose maker or
    model requirements don't match this PC), plus `FirstBoot.ps1`, `AppPack.psm1`,
    `TaskPack.psm1`, `LibraryPack.psm1`, `ScriptLog.psm1` and `firstboot.json`. Specialize creates the task
-   `ImagingTool\FirstBoot` (`FirstBoot.ps1 -FromTask`). `SetupComplete.cmd` requests the task and exits, and
-   the task waits for Windows Setup and OOBE to finish before running installers. Its five-minute startup
-   trigger also handles restarts and Windows editions that skip `SetupComplete.cmd` with OEM keys. A run holds
+   `ImagingTool\FirstBoot` (`FirstBoot.ps1 -FromTask`). `SetupComplete.cmd` runs `FirstBoot.ps1` itself and
+   waits for it, so the logon screen appears only once the applications and FIRSTBOOT tasks are installed. The
+   task's five-minute startup trigger handles restarts and Windows editions that skip `SetupComplete.cmd` with
+   OEM keys; it waits for Windows Setup and OOBE to finish before running installers. A run holds
    `C:\Temp\firstboot.lock`. A restart resumes from the checkpoint. First boot publishes the result,
    saves any application retries, and records completion. Cleanup releases any waiting FIRSTLOGON tasks,
    then removes the deployment plan and recovery task.
@@ -174,7 +175,7 @@ before anything is erased, telling the operator to pick the UEFI boot entry.
 |---|---|---|
 | GPT | EFI 260 MB FAT32 (S:), MSR 16 MB, Windows (W:), Recovery 1 GB | `bcdboot /f UEFI` |
 
-After Windows Setup and OOBE finish, `FirstBoot.ps1` (as SYSTEM) installs the applications in order
+From `SetupComplete.cmd`, before the logon screen, `FirstBoot.ps1` (as SYSTEM) installs the applications in order
 (`Invoke-AppInstall`: detect, skip if present, run with a timeout, check the exit code, detect again), applies the
 options, runs FIRSTBOOT tasks, turns on BitLocker when asked, runs the post-deploy checks, writes
 `C:\ProgramData\ImagingTool\deploy-result.json` and removes only the files it staged in `C:\Temp`.
