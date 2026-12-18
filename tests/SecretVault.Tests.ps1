@@ -222,7 +222,9 @@ $readAt = $deploy.IndexOf('function Read-DeployAnswer(')
 Assert-Equal ($deploy.IndexOf('Add-AnswerPasswords -Root $Root -Answer $a', $readAt) -gt $readAt) $true 'deploy: answer file passwords decrypted when it is read'
 Assert-Equal ($build.IndexOf('Get-TemplatePasswordProblems') -gt $build.IndexOf('$answerKey = Get-AnswerKey')) $true 'build: warns about template passwords the stick cannot decrypt'
 $mediaTab = [IO.File]::ReadAllText((Join-Path $repo 'src/Console/Tabs/Media.ps1'))
-Assert-Equal ([regex]::Matches($mediaTab, 'Show-TemplatePasswordProblems -Folder').Count) 2 'Media tab: both stick kinds check the template passwords before erasing'
+Assert-Equal ([regex]::Matches($mediaTab, 'Show-TemplatePasswordProblems -Folder').Count) 1 'Media tab: a full stick refuses templates whose passwords it cannot decrypt'
+Assert-Equal ($mediaTab -match '\$passwordNotes = @\(if \(-not \$unreachable\) \{ Get-TemplatePasswordProblems') $true 'Media tab: a WinPE-only stick lists share template password problems in the confirmation, it does not refuse'
+Assert-Equal ($build -match 'if \(\$issues -and \$useShare\) \{ foreach') $true 'build: share template password problems only warn'
 $consoleData = [IO.File]::ReadAllText((Join-Path $repo 'src/Console/ConsoleData.psm1'))
 Assert-Equal ($consoleData.Contains('Get-AnswerKeyMismatch -Answer $a -Key')) $true 'console: Answer Files tab lists passwords saved with another key'
 Assert-Equal ([regex]::Matches($deploy, 'Get-DeploySecret -RelativePath \S+ -Label').Count) 0 'deploy: every Get-DeploySecret is given the answer'

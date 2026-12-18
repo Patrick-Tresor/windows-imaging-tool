@@ -465,7 +465,11 @@ try {
     $templateNames = if ($useShare) { @() } else { @($AnswerFiles) }
     $keyShare = if ($useShare) { $templateRoot } else { '' }
     $issues = @(Get-TemplatePasswordProblems -ContentRoot $secretRoot -Folder (Get-TemplateFolder -Root $templateRoot) -Names $templateNames -SharePath $keyShare)
-    if ($issues) { throw ($issues -join [Environment]::NewLine) }
+    # Templates copied onto the stick must open by themselves. Every template on the share is checked for a WinPE-only
+    # stick or the network boot image: one old template there only warns (WinPE asks for its passwords), it never
+    # blocks the build.
+    if ($issues -and $useShare) { foreach ($i in $issues) { Write-Warning "$i Then deploy again; no rebuild needed." } }
+    elseif ($issues) { throw ($issues -join [Environment]::NewLine) }
     # The console's public key: the agent on each PC this WinPE deploys takes only the jobs signed with the console's
     # private key (config\secrets\agent-key.xml, made here the first time; it never goes on a stick).
     try {

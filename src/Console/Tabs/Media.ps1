@@ -284,12 +284,14 @@ function Start-UsbMediaBuild {
         }
         $problems = @(Get-NetworkStickProblems -Settings (Get-DeploySettings -ContentRoot $script:root) -ShareAnswerFiles $shareNames -ShareUnreachable:$unreachable)
         if ($problems) { Show-Error $problems[0]; return }
-        # The share's templates must open with the key this build puts in boot.wim, or WinPE asks for their passwords.
-        if (-not $unreachable -and -not (Show-TemplatePasswordProblems -Folder (Get-TemplateFolder -Root $share) -SharePath $share)) { return }
+        # The share's templates should open with the key this build puts in boot.wim, or WinPE asks for their passwords.
+        # Every template on the share is checked, so one old template only warns: it does not block the stick.
+        $passwordNotes = @(if (-not $unreachable) { Get-TemplatePasswordProblems -ContentRoot $script:root -Folder (Get-TemplateFolder -Root $share) -SharePath $share })
         $text = if ($disk.Ours) { "USB disk $($disk.Label) becomes a WinPE-only stick: WinPE is replaced and any images, drivers and apps on it are deleted (its Logs folder is kept)." }
             else { "Everything on USB disk $($disk.Label) will be erased." }
         $text += "`n`nAt deploy it loads everything from $share, so the PC needs a network cable."
         if ($unreachable) { $text += " This PC can't open $share right now, so its templates were not checked." }
+        if ($passwordNotes) { $text += "`n`nWinPE will ask for these passwords at deploy (fix them in Templates, no rebuild needed):`n" + (@($passwordNotes | Select-Object -First 4) -join "`n") }
         if (-not (Confirm-Action "$text`n`nContinue?")) { return }
     } else {
         # Check the answer files and their images before erasing the stick: without them it boots but can't deploy.
