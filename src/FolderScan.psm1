@@ -55,10 +55,13 @@ function Get-FolderTreeStamp {
         $root = [IO.DirectoryInfo]::new($Folder)
         if (-not $root.Exists) { return '' }
         $count = 0
-        $newest = $root.LastWriteTimeUtc.Ticks
-        foreach ($d in $root.EnumerateDirectories('*', [IO.SearchOption]::AllDirectories)) {
+        $newest = [IO.Directory]::GetLastWriteTimeUtc($root.FullName).Ticks
+        # Each folder's time asked of the folder itself: the time a folder listing gives for a sub-folder comes from
+        # its parent's entry, which NTFS updates late, so a driver just added would not change the stamp.
+        foreach ($d in [IO.Directory]::EnumerateDirectories($root.FullName, '*', [IO.SearchOption]::AllDirectories)) {
             $count++
-            if ($d.LastWriteTimeUtc.Ticks -gt $newest) { $newest = $d.LastWriteTimeUtc.Ticks }
+            $t = [IO.Directory]::GetLastWriteTimeUtc($d).Ticks
+            if ($t -gt $newest) { $newest = $t }
         }
         "$count|$newest"
     } catch { '' }
