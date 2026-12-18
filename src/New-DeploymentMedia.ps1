@@ -193,8 +193,10 @@ if ($content) {
     Write-Host ('Content to copy: {0} files, {1}' -f $copyPlan.FileCount, (Format-ByteSize $copyPlan.TotalBytes))
     $scanErrors = @($copyPlan.ScanErrors | Where-Object { $_ })
     if ($scanErrors.Count) {
+        # Those files are not copied, and an update deletes nothing from the stick this time (Get-MediaUpdatePlan).
+        # A warning, not a stop: one locked file must not block the stick. The templates' images were checked above.
+        Write-Warning ('{0} folder(s) or file(s) in the content root could not be read and are not on the stick. An update deletes nothing this time.' -f $scanErrors.Count)
         foreach ($e in @($scanErrors | Select-Object -First 10)) { Write-Warning "  $e" }
-        throw "Cannot read $($scanErrors.Count) source items. The stick was not changed."
     }
 }
 if ($Target -eq 'Usb') {
