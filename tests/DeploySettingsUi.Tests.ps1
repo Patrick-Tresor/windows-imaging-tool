@@ -62,6 +62,15 @@ try {
     $script:savedWiredTrust = Get-WiredSignInTrust -ServerNames 'radius1.example.org' -TrustedRootThumbprint ('AB' * 20)
     Update-WiredTrustText
     Assert-Equal ($ui.TxtWiredTrust.Text -like '*radius1.example.org*ABABABAB...*') $true 'saved check is shown in one line'
+    # Saving on a PC with no wired profile (Wi-Fi, a VM) keeps the saved RADIUS check instead of turning it off.
+    $ui.TxtShareUser.Text = 'CORP\second'
+    $ui.PwdShare.Password = 'changed'
+    $script:question = ''
+    function Save-DeploySettingsPage($ContentRoot, $SharePath, $ShareUser, $NewPassword, $Options) { $script:savedOptions = $Options; [pscustomobject]@{ MediaOutOfDate = $false } }
+    function Update-Answers { }; function Update-Settings { }; function Update-Dashboard { }; function Update-Computers { }; function Update-StaleStickNote { }
+    Invoke-Button $ui.BtnSettingsSave
+    Assert-Equal $question '' 'saved check kept: nothing to ask'
+    Assert-Equal "$(@($savedOptions.Network.serverNames) -join ',')|$($savedOptions.Network.trustedRootThumbprint)" "radius1.example.org|$('AB' * 20)" 'saved RADIUS names and root kept on Save'
     $ui.ChkNetworkSignIn.IsChecked = $false
     Assert-Equal $ui.TxtWiredTrust.Text '' 'no line when wired sign-in is off'
 } finally { $window.Close() }

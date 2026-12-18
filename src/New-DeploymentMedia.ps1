@@ -447,8 +447,9 @@ try {
     $secretRoot = if ($ContentSource) { $ContentSource } else { Split-Path (Split-Path $SettingsPath -Parent) -Parent }
     $answerKey = Get-AnswerKey -ContentRoot $secretRoot
     # The share's own key too, when its templates were saved by a console that used the share as its content root:
-    # WinPE then opens them without asking (a WinPE-only stick or a network boot deploys the share's templates).
-    $shareKey = Get-ShareAnswerKey -SharePath "$($stagedSettings.share.path)"
+    # WinPE then opens them without asking. Only a WinPE-only stick or a network boot deploys the share's templates: an
+    # offline stick never needs that key, so it does not carry it.
+    $shareKey = if ($ContentFromShare -or $Target -eq 'Wim') { Get-ShareAnswerKey -SharePath "$($stagedSettings.share.path)" } else { '' }
     if ($shareKey -eq $answerKey) { $shareKey = '' }
     # Templates whose passwords this key can't decrypt (not saved, or saved with another console's key): WinPE asks
     # for them, so an Unattended template opens the wizard instead of counting down. A WinPE-only stick deploys the

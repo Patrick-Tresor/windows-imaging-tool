@@ -77,7 +77,7 @@ function Update-MediaKind {
     $share = if ($fromShare) { try { Get-ConfiguredShare } catch { '' } }
     $ui.TxtMediaShare.Visibility = if ($fromShare) { 'Visible' } else { 'Collapsed' }
     $ui.TxtMediaShare.Text = if (-not $share) { 'No network share yet: set it on the Deploy Settings tab first.' }
-        else { "At deploy, WinPE maps $share and shows every template there, with the images, drivers and apps on that share. Build it on any PC; only the WinPE password and the Deploy Settings go on the stick." }
+        else { "At deploy, WinPE maps $share and shows every template there, with the images, drivers and apps on that share. Build it on any PC; only the template key and the Deploy Settings go on the stick, so keep it safe." }
 }
 
 function Get-SelectedDeployStickRoot($Disk) {

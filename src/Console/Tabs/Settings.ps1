@@ -107,8 +107,10 @@ $ui.BtnSettingsSave.Add_Click({ Invoke-Safely {
             return
         }
         # The RADIUS names and root CA come from this PC's own wired profile (the network's Group Policy one).
+        # A PC with no such profile (Wi-Fi, a VM, another site) keeps the names saved before instead of turning the check off.
         $found = Get-LocalWiredSignInTrust
         $trust = $found.Trust
+        if (-not $trust) { $trust = $script:savedWiredTrust }
         if (-not $trust) {
             if ($script:selfTest) { Write-SelfTestLine 'ASKED: unverified wired sign-in'; return }
             $question = "$($found.Problem) WinPE will not check the RADIUS server, so a fake server could collect sign-in responses. Save anyway?"
