@@ -180,6 +180,13 @@ ManifestVersion: 1.9.0
     $ffInst = [pscustomobject]@{ InstallerUrl = 'https://download-installer.cdn.mozilla.net/pub/firefox/releases/160.0.1/win64/en-US/Firefox%20Setup%20160.0.1.exe'; InstallerType = 'nullsoft'; Silent = '/S'; DisplayName = 'Mozilla Firefox (en-US)'; ProductCode = ''; InstallerSha256 = 'AB' }
     $ffw = New-AppDefinitionFromWinget -Installer $ffInst -Id 'Mozilla.Firefox' -Version '160.0.1'
     Assert-Equal $ffw.detection.rules[0].target 'Mozilla Firefox*' 'winget app: detection leaves out the language in brackets'
+    Assert-Equal @($ffw.requirements.makers).Count 0 'winget app: an ordinary app is for every maker'
+    $lsu = New-AppDefinitionFromWinget -Installer $ffInst -Id 'Lenovo.SystemUpdate' -Version '5.08'
+    $dcu = New-AppDefinitionFromWinget -Installer $ffInst -Id 'Dell.CommandUpdate.Universal' -Version '5.7.2'
+    Assert-Equal "$(@($lsu.requirements.makers) -join ',')|$(@($dcu.requirements.makers) -join ',')|$(Get-VendorToolMaker -Id 'HP.ImageAssistant')" 'Lenovo|Dell|HP' 'winget app: a maker''s update tool is only for that maker'
+    $lenovoPC = [pscustomobject]@{ Maker = 'Lenovo'; Model = 'ThinkPad T14'; MachineType = '21HD' }
+    $dellPC = [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5521'; MachineType = $null }
+    Assert-Equal "$(Test-PackRequirement -Definition (ConvertTo-AppDefinition -Name x -Json ($lsu | ConvertTo-Json -Depth 8 | ConvertFrom-Json)) -Identity $dellPC)|$(Test-PackRequirement -Definition $lsu -Identity $lenovoPC)" 'False|True' 'winget app: Lenovo System Update is skipped on a Dell, kept on a Lenovo'
 
     $msiYaml = @"
 PackageIdentifier: Contoso.Tool

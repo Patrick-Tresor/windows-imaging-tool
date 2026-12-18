@@ -459,6 +459,19 @@ function Select-WingetInstaller {
         Sort-Object { $arch["$($_.Architecture)"] }, { $scope["$($_.Scope)"] }) | Select-Object -First 1
 }
 
+function Get-VendorToolMaker {
+    # The maker a PC maker's own update tool is for (Dell Command Update -> Dell), from its winget ID, or '' for any
+    # other app. Such a tool added from the catalog is limited to that maker, so a Dell never gets Lenovo System Update.
+    param([Parameter(Mandatory)][string]$Id)
+    $tools = [ordered]@{
+        'Dell.CommandUpdate*' = 'Dell'; 'Dell.CommandConfigure*' = 'Dell'; 'Dell.SupportAssist*' = 'Dell'
+        'Lenovo.SystemUpdate*' = 'Lenovo'; 'Lenovo.*Vantage*' = 'Lenovo'; 'Lenovo.UpdateRetriever*' = 'Lenovo'
+        'HP.ImageAssistant*' = 'HP'; 'HP.SupportAssistant*' = 'HP'; 'HP.ClientManagementScriptLibrary*' = 'HP'
+    }
+    foreach ($pattern in $tools.Keys) { if ($Id -like $pattern) { return $tools[$pattern] } }
+    ''
+}
+
 function New-AppDefinitionFromWinget {
     # An application pack definition for a winget installer: downloaded at first boot from the publisher's address,
     # checked against the catalog's SHA256, installed silently, detected by MSI product code or uninstall name.
@@ -479,11 +492,14 @@ function New-AppDefinitionFromWinget {
             }
     $note = "From the winget catalog ($Id $Version). The PC downloads it from the publisher at first boot and checks its SHA256."
     if ($type -eq 'exe' -and -not $i.Silent) { $note += ' The catalog gives no silent switch: /S is a guess, test it on a VM first.' }
+    $maker = Get-VendorToolMaker -Id $Id
+    if ($maker) { $note += " Only installed on $maker PCs (Makers box)." }
     ConvertTo-AppDefinition -Name $(if ($Name) { $Name } else { $Id -replace '\.', '-' }) -Json @{
         displayName = $shown; version = $Version; publisher = $Publisher
         installer = $file; installerType = $type; command = $command
         downloadUrl = $i.InstallerUrl; downloadSha256 = "$($i.InstallerSha256)".ToUpperInvariant()
         detection = @{ match = 'all'; rules = @($rule) }; timeoutMinutes = 30; notes = $note
+        requirements = @{ makers = @(if ($maker) { $maker }); models = @() }
     }
 }
 
@@ -1098,7 +1114,7 @@ function Invoke-AppRetryPlan {
 Export-ModuleMember -Function ConvertTo-AppDefinition, Get-UninstallNameStem, ConvertTo-DetectionRule, Read-AppPack, Get-AppPackNames, ConvertTo-AppJson, Test-AppPack,
     Find-InstallerFramework, Get-SilentInstallCommand, Get-InstallerTypeNote, Get-InstallerInfo, Get-MsiProperties, Get-MsixIdentity,
     ConvertFrom-WingetSearch, Remove-ConsoleControl, Get-WingetSearchFailure, Find-WingetPackage, Get-WingetManifestUrl, ConvertFrom-WingetInstallerYaml, Select-WingetInstaller,
-    New-AppDefinitionFromWinget, New-AppFromWinget, Get-AppDownload, Get-HttpErrorStatus, Test-AppDownloadFile, Test-AppSignerMatch, Get-AppExpectedSigners,
+    Get-VendorToolMaker, New-AppDefinitionFromWinget, New-AppFromWinget, Get-AppDownload, Get-HttpErrorStatus, Test-AppDownloadFile, Test-AppSignerMatch, Get-AppExpectedSigners,
     Get-MediaAppDownloads, Add-MediaCopyItems,
     Save-AppPack,
     Compare-AppVersion, Get-UninstallEntries, Test-DetectionRule, Test-AppDetection, Update-MsiDetectionRule, Invoke-AppInstall,

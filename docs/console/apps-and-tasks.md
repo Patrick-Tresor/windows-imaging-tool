@@ -89,7 +89,10 @@ Enter or click **Search**, pick the right result and click **Add**. The
 search uses Microsoft's winget catalog, so the console PC needs winget (App
 Installer, on Windows 10 1809 and later and Windows 11). The new pack keeps
 the publisher's download address, the silent switches and the file's SHA256
-from the catalog; nothing big is downloaded when you add it. The PC downloads
+from the catalog; nothing big is downloaded when you add it. A PC maker's own
+update tool (Dell Command Update, Lenovo System Update or Vantage, HP Image
+Assistant) gets that maker in its **Makers** box, so it only installs on that
+maker's PCs; packs added before this change keep an empty box until you fill it. The PC downloads
 the installer at first boot and checks its SHA256. A "latest" link whose file
 the publisher has since replaced (Chrome's MSI) gives
 another SHA256: the file is still kept when it has a valid signature from the
