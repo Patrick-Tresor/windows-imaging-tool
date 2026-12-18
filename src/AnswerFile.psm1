@@ -414,8 +414,10 @@ function Resolve-JoinAccount {
 # FirstBoot.ps1's backup start: a SYSTEM task at startup, created in specialize (New-UnattendXml).
 $script:FirstBootTaskName = 'ImagingTool\FirstBoot'
 function Get-FirstBootTaskCommand {
-    param([switch]$Run)
-    if ($Run) { return "schtasks.exe /Run /TN `"$script:FirstBootTaskName`"" }
+    # -SetupComplete: the SetupComplete.cmd line. It runs FirstBoot.ps1 itself and waits for it, so Windows shows
+    # the logon screen only once the applications and FIRSTBOOT tasks are installed.
+    param([switch]$SetupComplete)
+    if ($SetupComplete) { return 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Temp\FirstBoot.ps1' }
     # Delayed startup also covers recovery and Windows editions that skip SetupComplete.cmd.
     "schtasks.exe /Create /F /TN `"$script:FirstBootTaskName`" /SC ONSTART /DELAY 0005:00 /RU SYSTEM /RL HIGHEST /TR `"powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Temp\FirstBoot.ps1 -FromTask`""
 }
@@ -507,8 +509,9 @@ function New-UnattendXml {
     # the built-in Administrator has a password, or the PC joins a domain.
     $skipAccount = $a.EnableAdministrator -or $a.Membership -eq 'Domain'
     $hideLocal = if ($skipAccount) { 'true' } else { 'false' }
-    # Specialize creates the task that SetupComplete.cmd requests. Its startup trigger also covers deployments
-    # that skip SetupComplete.cmd with an OEM product key and restarts that interrupt first boot.
+    # Specialize creates the backup task. SetupComplete.cmd runs first boot before the logon screen; the task's
+    # startup trigger covers deployments that skip SetupComplete.cmd with an OEM product key and restarts that
+    # interrupt first boot.
     $sync = @()
     if ($skipAccount) { $sync += 'reg.exe add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Setup\OOBE /v UnattendCreatedUser /t REG_DWORD /d 1 /f' }
     $sync += Get-FirstBootTaskCommand

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Runs as SYSTEM on the deployed PC after Windows Setup finishes.
+    Runs as SYSTEM on the deployed PC from SetupComplete.cmd, before the logon screen (or from the startup task).
 .DESCRIPTION
     Deploy-Image.ps1 copies this to C:\Temp with firstboot.json and the answer file's applications.
     Installs the applications in order, applies options, runs FIRSTBOOT tasks, turns on BitLocker, runs the post-deploy checks
@@ -14,7 +14,8 @@
     write to it; if it cannot be reached the deployment still finishes and the dashboard shows it as Stalled.
 #>
 param(
-    # Started by ImagingTool\FirstBoot, either on demand from SetupComplete.cmd or at startup.
+    # Started by the ImagingTool\FirstBoot startup task (after a restart, or when Windows skipped SetupComplete.cmd).
+    # Without it: started by SetupComplete.cmd, before the logon screen.
     [switch]$FromTask
 )
 $ErrorActionPreference = 'Continue'
@@ -74,7 +75,7 @@ if ($FromTask) {
         Start-Sleep -Seconds 30
     }
 }
-$who = if ($FromTask) { 'first-boot task' } else { 'direct invocation' }
+$who = if ($FromTask) { 'first-boot task' } else { 'SetupComplete.cmd, before the logon screen' }
 # Held until this process ends (a restart ends it too).
 $script:FirstBootLock = Get-FirstBootLock -Path ([IO.Path]::Combine($deployDir, 'firstboot.lock'))
 if (-not $script:FirstBootLock) { Write-Log "First boot is running already; this run ($who) stops"; exit 0 }
@@ -129,13 +130,15 @@ if (-not $giveUp -and (Get-FirstBootStepState -Progress $progress -Step 'options
     Start-FirstBootStep -Progress $progress -Step 'options'; Save-Progress
     if ($plan.enableAdministrator) {
         # By SID (RID 500): the account is "Administrateur" on French Windows, and net user Administrator failed there.
+        # Get-LocalUser reads this PC's own accounts only. The WMI user account class also lists every domain account on a
+        # domain-joined PC, which on a large domain never finished, so first boot stopped here.
         try {
-            $admin = Get-CimInstance Win32_UserAccount -Filter 'LocalAccount=True' -ErrorAction Stop | Where-Object { $_.SID -like 'S-1-5-21-*-500' } | Select-Object -First 1
+            $admin = Get-LocalUser -ErrorAction Stop | Where-Object { "$($_.SID)" -like 'S-1-5-21-*-500' } | Select-Object -First 1
             if (-not $admin) { throw 'Built-in Administrator account not found.' }
             & net.exe user $admin.Name /active:yes | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "net user failed with exit code $LASTEXITCODE." }
-            $verified = Get-CimInstance Win32_UserAccount -Filter "SID='$($admin.SID)'" -ErrorAction Stop
-            if ($verified.Disabled -ne $false) { throw 'Could not verify that the built-in Administrator is enabled.' }
+            $verified = Get-LocalUser -SID $admin.SID -ErrorAction Stop
+            if (-not $verified.Enabled) { throw 'Could not verify that the built-in Administrator is enabled.' }
             Write-Log "Built-in Administrator ($($admin.Name)) enabled."
         } catch {
             $adminFailure = [pscustomobject]@{ name = 'Enable local Administrator'; result = 'Failed'; detail = $_.Exception.Message }
