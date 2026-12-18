@@ -160,3 +160,108 @@ function Resolve-DriverPack {
     if (-not $Detailed) { return $full }
     $m | Add-Member -NotePropertyName FullPath -NotePropertyValue $full -PassThru
 }
+
+function Get-InfHardwareIds {
+    <#
+    .SYNOPSIS
+        The device IDs an .inf installs on, read from its [Manufacturer] model sections:
+        @{ Ids = 'PCI\VEN_8086&DEV_A0E8', ...; Unknown = $true when an ID can't be read (a %string%, no models) }.
+        .NET reads only: in WinPE the driver folder may have no PowerShell drive.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+    $sections = @{}
+    $current = $null
+    $reader = [IO.StreamReader]::new($Path, [Text.Encoding]::UTF8, $true)
+    try {
+        while ($null -ne ($line = $reader.ReadLine())) {
+            $semi = $line.IndexOf(';')
+            if ($semi -ge 0 -and $line.Substring(0, $semi).Split('"').Count % 2 -eq 1) { $line = $line.Substring(0, $semi) }
+            $line = $line.Trim()
+            if (-not $line) { continue }
+            if ($line -match '^\[(.+)\]$') {
+                $current = $Matches[1].Trim().ToLowerInvariant()
+                if (-not $sections.ContainsKey($current)) { $sections[$current] = [Collections.Generic.List[string]]::new() }
+                continue
+            }
+            if ($current) { $sections[$current].Add($line) }
+        }
+    } finally { $reader.Dispose() }
+
+    $ids = [Collections.Generic.List[string]]::new()
+    $unknown = $false
+    if (-not $sections.ContainsKey('manufacturer')) { return @{ Ids = @(); Unknown = $true } }
+    $models = [Collections.Generic.HashSet[string]]::new()
+    foreach ($entry in $sections['manufacturer']) {
+        $eq = $entry.IndexOf('=')
+        if ($eq -lt 0) { continue }
+        $parts = @($entry.Substring($eq + 1).Split(',') | ForEach-Object { $_.Trim().Trim('"').ToLowerInvariant() })
+        if (-not $parts[0]) { continue }
+        [void]$models.Add($parts[0])
+        foreach ($decoration in @($parts | Select-Object -Skip 1)) { if ($decoration) { [void]$models.Add("$($parts[0]).$decoration") } }
+    }
+    $found = $false
+    foreach ($name in $sections.Keys) {
+        $isModel = $models.Contains($name) -or @($models | Where-Object { $name.StartsWith("$_.") }).Count -gt 0
+        if (-not $isModel) { continue }
+        $found = $true
+        foreach ($entry in $sections[$name]) {
+            $eq = $entry.IndexOf('=')
+            if ($eq -lt 0) { continue }
+            foreach ($token in @($entry.Substring($eq + 1).Split(',') | Select-Object -Skip 1)) {
+                $id = $token.Trim().Trim('"')
+                if (-not $id) { continue }
+                if ($id.Contains('%')) { $unknown = $true; continue }
+                $ids.Add($id.ToUpperInvariant())
+            }
+        }
+    }
+    if (-not $found -or $ids.Count -eq 0) { $unknown = $true }
+    @{ Ids = @($ids); Unknown = $unknown }
+}
+
+function Get-PCDeviceIds {
+    # Every hardware and compatible ID of the devices this PC shows, upper case. Empty when WMI can't tell.
+    $set = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($dev in @(Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue)) {
+        foreach ($id in @($dev.HardwareID) + @($dev.CompatibleID)) { if ($id) { [void]$set.Add("$id") } }
+    }
+    ,$set
+}
+
+function Test-InfForOtherHardware {
+    <#
+    .SYNOPSIS
+        $true when an .inf is only for PCI or ACPI devices and none of them is in this PC. WinPE sees every PCI and
+        ACPI device, so such a driver can never be used here. Drivers for devices that appear only once Windows runs
+        a parent driver (audio codecs, touchpads, sensors, software components: HDAUDIO\, HID\, SWC\, ...) are
+        always kept, as is any .inf whose IDs can't all be read.
+    #>
+    param([Parameter(Mandatory)]$Inf, [Parameter(Mandatory)][AllowEmptyCollection()]$DeviceIds)
+    if ($Inf.Unknown -or @($Inf.Ids).Count -eq 0) { return $false }
+    foreach ($id in $Inf.Ids) {
+        if ($id -notlike 'PCI\*' -and $id -notlike 'ACPI\*') { return $false }
+        if ($DeviceIds.Contains($id)) { return $false }
+    }
+    $true
+}
+
+function Remove-OtherHardwareInfs {
+    <#
+    .SYNOPSIS
+        Deletes from a staged driver folder (our own copy, never the stick or the share) the .inf files for
+        hardware this PC doesn't have, so DISM /Add-Driver /Recurse only adds what the PC needs. The driver files
+        stay; DISM only looks for .inf files. Returns @{ Total; Removed }. Nothing is removed when WMI shows no
+        device or when every .inf would go: then the whole pack is added as before.
+    #>
+    param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][AllowEmptyCollection()]$DeviceIds)
+    $infs = @([IO.Directory]::GetFiles($Root, '*.inf', [IO.SearchOption]::AllDirectories))
+    $result = @{ Total = $infs.Count; Removed = 0 }
+    if ($DeviceIds.Count -eq 0 -or $infs.Count -eq 0) { return $result }
+    $drop = @(foreach ($inf in $infs) {
+        $read = try { Get-InfHardwareIds -Path $inf } catch { @{ Ids = @(); Unknown = $true } }
+        if (Test-InfForOtherHardware -Inf $read -DeviceIds $DeviceIds) { $inf }
+    })
+    if ($drop.Count -ge $infs.Count) { return $result }
+    foreach ($inf in $drop) { [IO.File]::Delete($inf); $result.Removed++ }
+    $result
+}
