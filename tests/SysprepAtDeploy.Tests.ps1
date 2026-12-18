@@ -33,7 +33,7 @@ Assert-Equal ($repair[0] -join ' ') '/set {default} device partition=C:' 'boot e
 Assert-Equal ($repair[1] -join ' ') '/set {default} osdevice partition=C:' 'boot entry osdevice back on C:'
 Assert-Equal ((Get-BootEntryRepairArgs -SystemDrive 'C:\')[0] -join ' ') '/set {default} device partition=C:' 'a trailing backslash is dropped'
 $script = Get-Content (Join-Path $PSScriptRoot '..\src\Invoke-SysprepAtDeploy.ps1') -Raw
-Assert-Equal ($script -match "Repair-BootEntry\s*\r?\n\s*Write-Log 'Sysprep finished") $true 'the boot entry is repaired after sysprep, before the restart'
+Assert-Equal ($script -match "Repair-BootEntry\s*\r?\n\s*Write-RunLog 'Sysprep finished") $true 'the boot entry is repaired after sysprep, before the restart'
 
 $cbs = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'
 $wu = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'

@@ -24,7 +24,7 @@ param(
 )
 $ErrorActionPreference = 'Continue'
 Import-Module ([IO.Path]::Combine($PSScriptRoot, 'ScriptLog.psm1')) -Force   # staged next to this script
-function Write-Log([string]$Message) { Write-ScriptLog -Path $LogPath -Message $Message }
+function Write-RunLog([string]$Message) { Write-ScriptLog -Path $LogPath -Message $Message }
 
 if (-not $NoWait) {
     # A logon during OOBE (defaultuser0) starts this too early: OOBE still needs the passwords.
@@ -36,7 +36,7 @@ if (-not $NoWait) {
     }
     $setup = Get-ItemProperty 'HKLM:\SYSTEM\Setup' -ErrorAction SilentlyContinue
     if ($setup -and ($setup.SystemSetupInProgress -or $setup.OOBEInProgress)) {
-        Write-Log 'unattend.xml passwords: Windows setup is still running; the next logon tries again'
+        Write-RunLog 'unattend.xml passwords: Windows setup is still running; the next logon tries again'
         exit 0
     }
 }
@@ -49,16 +49,16 @@ foreach ($p in $Path) {
         $r = Remove-UnattendPasswordText $text
         if ($r.Count) {
             [IO.File]::WriteAllText($p, $r.Text, (New-Object Text.UTF8Encoding($false)))
-            Write-Log "unattend.xml passwords: removed $($r.Count) from $p"
+            Write-RunLog "unattend.xml passwords: removed $($r.Count) from $p"
         } else {
-            Write-Log "unattend.xml passwords: none left in $p"
+            Write-RunLog "unattend.xml passwords: none left in $p"
         }
     } catch {
         $failed = $true
-        Write-Log "unattend.xml passwords: could not clean $p ($($_.Exception.Message)); the next logon tries again"
+        Write-RunLog "unattend.xml passwords: could not clean $p ($($_.Exception.Message)); the next logon tries again"
     }
 }
 if ($failed -or $KeepTask) { exit 0 }
 & schtasks.exe /Delete /TN $TaskName /F 2>&1 | Out-Null
-Write-Log "unattend.xml passwords: task $TaskName removed (exit $LASTEXITCODE)"
+Write-RunLog "unattend.xml passwords: task $TaskName removed (exit $LASTEXITCODE)"
 Start-Process -FilePath cmd.exe -ArgumentList "/c timeout /t 5 >nul & del /f /q `"$PSCommandPath`" `"$PSScriptRoot\ScriptLog.psm1`"" -WindowStyle Hidden

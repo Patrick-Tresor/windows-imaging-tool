@@ -248,7 +248,7 @@ if ($env:CI -or $env:IMAGING_E2E) {
     $plan = @{ bitlocker = @{ enabled = $true } }
     $giveUp = $false
     $trial = @{ calls = 0; partial = $false }
-    function Write-Log { }
+    function Write-RunLog { }
     function Save-Progress { }
     function Start-Sleep { }
     function Enable-DeployBitLocker {
