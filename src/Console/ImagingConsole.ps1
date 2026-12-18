@@ -100,6 +100,9 @@ $script:consoleDir = $PSScriptRoot
 Import-Module (Join-Path $PSScriptRoot 'ConsoleData.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'WheelScroll.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'XamlWindow.psm1') -Force
+# XamlWindow's own GridFit, here too: the pages re-fit a grid after hiding its empty columns (Update-DataGridFit).
+# Not -Force, so it is the same module (with the same pending fits), only made visible here.
+Import-Module (Join-Path $PSScriptRoot 'GridFit.psm1')
 Import-Module (Join-Path $srcDir 'AnswerFile.psm1') -Force
 Import-Module (Join-Path $srcDir 'JsonFile.psm1') -Force
 Import-Module (Join-Path $srcDir 'ImageVersions.psm1') -Force
