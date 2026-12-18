@@ -54,6 +54,7 @@ try {
     Assert-Equal ($ui.TxtWiredTrust.Text -like "*from this PC's wired network profile*") $true 'ticked: says where the RADIUS check comes from'
     function Get-LocalWiredSignInTrust { [pscustomobject]@{ Trust = $null; Problem = 'No wired profile here.' } }
     Invoke-Button $ui.BtnSettingsSave
+    & $request.Done @{ Output = @(Get-LocalWiredSignInTrust) } $request.Context
     Assert-Equal $question 'ASKED: unverified wired sign-in' 'no profile on this PC: asks before saving without the server check'
     $ui.TxtShareUser.Text = ''
     $ui.PwdShare.Password = ''
@@ -66,9 +67,11 @@ try {
     $ui.TxtShareUser.Text = 'CORP\second'
     $ui.PwdShare.Password = 'changed'
     $script:question = ''
+    $script:request = $null
     function Save-DeploySettingsPage($ContentRoot, $SharePath, $ShareUser, $NewPassword, $Options) { $script:savedOptions = $Options; [pscustomobject]@{ MediaOutOfDate = $false } }
     function Update-Answers { }; function Update-Settings { }; function Update-Dashboard { }; function Update-Computers { }; function Update-StaleStickNote { }
     Invoke-Button $ui.BtnSettingsSave
+    Assert-Equal ($null -eq $script:request) $true 'saved trust does not trigger local profile discovery'
     Assert-Equal $question '' 'saved check kept: nothing to ask'
     Assert-Equal "$(@($savedOptions.Network.serverNames) -join ',')|$($savedOptions.Network.trustedRootThumbprint)" "radius1.example.org|$('AB' * 20)" 'saved RADIUS names and root kept on Save'
     $ui.ChkNetworkSignIn.IsChecked = $false

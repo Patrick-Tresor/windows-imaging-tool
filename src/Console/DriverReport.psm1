@@ -29,10 +29,11 @@ function ConvertFrom-AgentCheckInIdentity {
     $type = ''
     if ($maker -eq 'Lenovo') { $type = $model.Substring(0, [Math]::Min(4, $model.Length)).ToUpperInvariant(); $model = '' }
     $seen = ConvertFrom-IsoTime $CheckIn.lastSeen -Local
+    $ticks = if ($seen) { $seen.ToUniversalTime().Ticks } else { 0 }
     $seen = if ($seen) { $seen.ToString('yyyy-MM-dd HH:mm') } else { '' }
     [pscustomobject]@{
         serial = "$($CheckIn.serial)"; computerName = "$($CheckIn.computerName)"; maker = $maker; model = $model
-        sku = ''; machineType = $type; driverStatus = 'Agent'; date = $seen
+        sku = ''; machineType = $type; driverStatus = 'Agent'; date = $seen; ticks = $ticks
     }
 }
 
@@ -57,10 +58,11 @@ function Get-DriverReportRecords {
             $s = $entry.Record
             if (-not $s.PSObject.Properties['driverStatus'] -or -not $s.driverStatus -or $s.state -eq 'Cancelled') { continue }
             $when = ConvertFrom-IsoTime $s.started -Local
+            $ticks = if ($when) { $when.ToUniversalTime().Ticks } else { 0 }
             $when = if ($when) { $when.ToString('yyyy-MM-dd HH:mm') } else { '' }
             [pscustomobject]@{
                 serial = $s.serial; computerName = $s.computerName; maker = $s.maker; model = $s.model
-                sku = $s.sku; machineType = $s.machineType; driverStatus = $s.driverStatus; date = $when
+                sku = $s.sku; machineType = $s.machineType; driverStatus = $s.driverStatus; date = $when; ticks = $ticks
             }
         }
     )
@@ -68,10 +70,10 @@ function Get-DriverReportRecords {
     foreach ($r in $all) { if ($r.serial) { $known["$($r.serial)"] = $true } }
     $all += @(Get-AgentCheckInRecords -StatusFolder $StatusFolder | Where-Object { $_ -and -not $known.ContainsKey("$($_.serial)") })
     # Keep the newest row per computer without sorting a collection for each serial.
-    $newest = @{}
+    $newest = @{}; $anonymous = 0
     foreach ($r in $all) {
-        $key = if ($r.serial) { "$($r.serial)" } else { "$($r.maker)|$($r.model)" }
-        if (-not $newest.ContainsKey($key) -or $r.date -gt $newest[$key].date) { $newest[$key] = $r }
+        $key = if ($r.serial) { "$($r.serial)" } elseif ($r.computerName) { "name:$($r.computerName)" } else { "unknown:$($anonymous++)" }
+        if (-not $newest.ContainsKey($key) -or $r.ticks -gt $newest[$key].ticks) { $newest[$key] = $r }
     }
     foreach ($key in @($newest.Keys | Sort-Object)) { $newest[$key] }
 }

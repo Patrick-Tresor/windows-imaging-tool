@@ -45,7 +45,11 @@ function Get-SharePasswordState {
     param([Parameter(Mandatory)][string]$ContentRoot, [AllowEmptyString()][string]$Encrypted)
     if (-not (Test-AnswerPasswordText $Encrypted)) { return 'None' }
     $key = Get-AnswerKey -ContentRoot $ContentRoot
-    if ($key -and ($Encrypted -split ':')[1] -eq (Get-AnswerKeyId $key)) { return 'Saved' }
+    if ($key -and ($Encrypted -split ':')[1] -eq (Get-AnswerKeyId $key)) {
+        try { if (Unprotect-AnswerPassword -Value $Encrypted -Key $key) { return 'Saved' } }
+        catch { return 'None' }
+        return 'None'
+    }
     'OtherKey'
 }
 

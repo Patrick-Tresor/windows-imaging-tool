@@ -448,7 +448,7 @@ try {
     $verifyClock = [Diagnostics.Stopwatch]::StartNew()
     $integrity = Test-ImageIntegrity -ImagePath $captured -OnProgress { param($pct) Set-BuildStepProgress 'verify' -Percent $pct }
     Write-DeployLog ("Image check passed in {0:hh\:mm\:ss}: {1}" -f $verifyClock.Elapsed, $integrity.Checked)
-    Complete-BuildStep 'verify' -Detail 'No damage found'
+    Complete-BuildStep 'verify' -Detail $(if ($integrity.NoChecksums) { 'Readable only (no checksums)' } else { 'No damage found' })
     Start-BuildStep 'save' -Detail $(if ($staging -notlike "$imagesDir*") { 'Copying the image from the PC''s disk' } else { '' })
 
     Assert-ImageLock $imageLock

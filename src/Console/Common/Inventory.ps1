@@ -47,6 +47,7 @@ function Start-InventoryRefresh {
         # Opening a page already being read can reuse that read. An edit
         # always needs a fresh read and invalidates the older result.
         if ($OnOpen -and $page -in $script:inventoryCall.Context.Pages) { continue }
+        if ($page -eq 'Answers') { $script:inventoryLoading = $true }
         $script:inventoryQueue[$page] = $true
     }
     if ($script:inventoryCall -or -not $script:inventoryQueue.Count) { return }
@@ -58,10 +59,14 @@ function Start-InventoryRefresh {
         $script:inventoryCall = $null
         try {
             if (-not $result.Output) { throw "Cannot read the content folder. $($result.Error)" }
-            $script:inventoryLoading = $false
             foreach ($data in $result.Output) {
                 if ($script:inventoryQueue.ContainsKey($data.Page)) { continue }
-                if ($data.Error) { Show-Error "Could not refresh $($data.Page). $($data.Error)"; continue }
+                if ($data.Page -eq 'Answers') { $script:inventoryFailed = [bool]$data.Error }
+                if ($data.Error) {
+                    Clear-InventoryPage $data.Page
+                    Show-Error "Could not refresh $($data.Page). $($data.Error)"
+                    continue
+                }
                 switch ($data.Page) {
                     'Images'  { Show-ImageRows $data.Rows }
                     'Answers' { Show-AnswerRows $data.Rows $data.Choices }
@@ -72,9 +77,10 @@ function Start-InventoryRefresh {
                 Write-SelfTestLine "INVENTORY images=$($script:rowsImages.Count) templates=$($script:rowsAnswers.Count) library=$($script:rowsLibrary.Count) at=$($script:startClock.ElapsedMilliseconds)"
             }
         } catch {
-            $script:inventoryLoading = $false
+            foreach ($page in $context.Pages) { Clear-InventoryPage $page }
             Show-Error "Inventory refresh failed. $($_.Exception.Message)"
         } finally {
+            $script:inventoryLoading = $script:inventoryQueue.ContainsKey('Answers')
             Start-InventoryRefresh
             if ($ui.Tabs.SelectedItem -eq $ui.TabMedia) { Update-UsbMode; Update-StaleStickNote }
             if ($ui.Tabs.SelectedItem -eq $ui.TabHome) { Update-Home }
@@ -83,15 +89,24 @@ function Start-InventoryRefresh {
     $script:inventoryBuilds.Clear()
 }
 
+function Clear-InventoryPage([string]$Page) {
+    switch ($Page) {
+        'Images' { $script:rowsImages = @(); $ui.GridImages.ItemsSource = $null }
+        'Answers' {
+            $script:inventoryFailed = $true
+            $script:rowsAnswers = @(); $ui.GridAnswers.ItemsSource = $null; $ui.LstMediaAnswers.ItemsSource = $null
+        }
+        'Library' { $script:rowsLibrary = @(); $ui.GridLibrary.ItemsSource = $null }
+    }
+}
+
 function Reset-ConsoleInventory {
     Stop-ConsoleCall $script:inventoryCall
     $script:inventoryCall = $null
     $script:inventoryQueue.Clear()
-    $script:rowsImages = @(); $script:rowsAnswers = @(); $script:rowsLibrary = @()
-    $ui.GridImages.ItemsSource = $null
-    $ui.GridAnswers.ItemsSource = $null
-    $ui.GridLibrary.ItemsSource = $null
-    $ui.LstMediaAnswers.ItemsSource = $null
+    foreach ($page in 'Images','Answers','Library') { Clear-InventoryPage $page }
+    $script:mediaPacksReady = $false
+    if ($ui.LstMediaPacks) { $ui.LstMediaPacks.ItemsSource = $null }
     $script:inventoryLoading = [bool]$script:root
     if ($script:inventoryLoading) { Start-InventoryRefresh -Pages Answers,Images,Library }
 }

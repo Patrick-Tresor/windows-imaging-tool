@@ -122,8 +122,9 @@ try {
     Assert-Equal $two.Count 2 'two PCs are two targets'
     Assert-Equal $two[1].address 'PC2' 'a PC with no DNS name is reached by its name'
     # Both runs (Install agent, Reimage): the console's file, deleted once read, plus names typed as one string.
-    ConvertTo-Json -InputObject @([ordered]@{ name = 'PC1'; address = 'pc1.corp.local' }) | Set-Content -Path $tf
+    ConvertTo-Json -InputObject @([ordered]@{ name = 'PC1'; address = 'pc1.corp.local'; serial = 'S1'; uuid = 'U1' }) | Set-Content -Path $tf
     $list = @(Get-ReimageTargetList -TargetsFile $tf -Computers 'pc2.corp.local, PC3')
+    Assert-Equal "$($list[0].serial)|$($list[0].uuid)" 'S1|U1' 'preserve selected hardware identity through target JSON'
     Assert-Equal (($list | ForEach-Object name) -join ',') 'PC1,PC2,PC3' 'targets from the file and the typed names'
     Assert-Equal "$($list[1].address)|$($list[1].ou)" 'pc2.corp.local|' 'a typed name keeps its full address and has no OU'
     Assert-Equal (Test-Path -LiteralPath $tf) $false 'the targets file is deleted once read'

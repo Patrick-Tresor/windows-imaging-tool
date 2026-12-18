@@ -5,6 +5,7 @@ $script:mediaPackCall = $null
 function Update-MediaPacks {
     # The Media tab's driver pack list, read in the background: its sizes walk every driver file on the content root
     # (often a share), which froze the console for seconds each time the Driver Library opened.
+    $script:mediaPacksReady = $false
     Stop-ConsoleCall $script:mediaPackCall
     $script:mediaPackCall = $null
     if (-not (Test-ContentRoot $script:root)) { Show-MediaPacks @() @(); return }
@@ -19,11 +20,12 @@ function Update-MediaPacks {
         [pscustomobject]@{ Packs = $packs; Fleet = $fleet }
     } -Done {
         param($result, $root)
-        $script:mediaPackCall = $null
         if ($root -ne $script:root) { return }
-        if ($result.Error) { $ui.TxtMediaPacks.Text = "The driver packs could not be read: $($result.Error)"; return }
+        $script:mediaPackCall = $null
+        if ($result.Error -or -not $result.Output) { Show-MediaPacks @() @(); $ui.TxtMediaPacks.Text = "The driver packs could not be read: $($result.Error)"; return }
         $data = $result.Output | Select-Object -Last 1
         Show-MediaPacks @($data.Packs) @($data.Fleet)
+        $script:mediaPacksReady = $true
     }
 }
 
@@ -77,7 +79,7 @@ function Update-MediaKind {
     $share = if ($fromShare) { try { Get-ConfiguredShare } catch { '' } }
     $ui.TxtMediaShare.Visibility = if ($fromShare) { 'Visible' } else { 'Collapsed' }
     $ui.TxtMediaShare.Text = if (-not $share) { 'No network share yet: set it on the Deploy Settings tab first.' }
-        else { "At deploy, WinPE maps $share and shows every template there, with the images, drivers and apps on that share. Build it on any PC; only the template key and the Deploy Settings go on the stick, so keep it safe." }
+        else { "WinPE loads templates, images, drivers and apps from $share. Keep the stick secure because it holds deployment settings and template keys." }
 }
 
 function Get-SelectedDeployStickRoot($Disk) {
@@ -300,6 +302,7 @@ function Start-UsbMediaBuild {
         } else {
             # The pack list is still being read: an empty list would copy every pack.
             if ($script:mediaPackCall) { $ui.TxtUsbMode.Text = 'Still reading the driver packs. Try again in a moment.'; return }
+            if (-not $script:mediaPacksReady -or $script:inventoryFailed) { Show-Error 'Refresh the templates and driver packs before building.'; return }
             $names = @($ui.LstMediaAnswers.SelectedItems | ForEach-Object Name)
             $allPacks = @($ui.LstMediaPacks.Items)
             $packs = @($ui.LstMediaPacks.SelectedItems | ForEach-Object Path)

@@ -170,7 +170,14 @@ try {
     Assert-Equal (Get-ImageCheckText -ImagePath $checked) 'Checked 2026-12-17, no damage' 'card: the last check and its date'
     Save-ImageCheckRecord -ImagePath $checked -Ok $false -Detail 'The image is damaged: chunk 3 of 4' -Now ([datetime]'2026-12-17 11:00')
     Assert-Equal (Get-ImageCheckText -ImagePath $checked) 'Check failed 2026-12-17: The image is damaged: chunk 3 of 4' 'card: a failed check says why'
+    Assert-Throws { Assert-ImageCheckPassed $checked } '*failed its last full check*' 'failed check blocks reusing this image'
+    $esd = [IO.Path]::ChangeExtension($checked, 'esd')
+    [IO.File]::WriteAllText($esd, 'compressed')
+    Save-ImageCheckRecord $esd $true 'read through (no checksums in this image)'
+    Assert-Equal ((Get-ImageCheckText $esd) -like '*readable only*') $true 'readability is distinct from integrity'
+    Assert-Throws { Assert-ImageCheckPassed $checked } '*failed its last full check*' 'ESD record cannot replace WIM failure'
     [IO.File]::WriteAllText($checked, 'updated image, longer')
+    Assert-ImageCheckPassed $checked
     Assert-Equal (Get-ImageCheckText -ImagePath $checked) 'Not checked since it changed' 'card: a record for an earlier file does not count'
     foreach ($f in 'Capture-VMImage.ps1', 'Update-OfflineImage.ps1') {
         $code = Get-Content -Raw (Join-Path $repo "src/$f")

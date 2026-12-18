@@ -23,6 +23,7 @@ param(
     [Parameter(Mandatory)][string]$ContentRoot,     # the deployment share WinPE maps (jobs go there)
     [Parameter(Mandatory)][string]$BootWim,         # the network boot image to start on each PC
     [Parameter(Mandatory)][string]$AnswerFile,
+    [string]$SourceStamp,
     [string]$TargetsFile,           # JSON from the console: [{ name, address, ou }]; deleted once read. Each PC joins back into its OU
     [string[]]$Computers,           # or names/addresses (these join the answer file's OU)
     [int]$TimeoutMinutes = 20,      # how long to wait for each PC to start its deploy
@@ -34,6 +35,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'MediaContent.psm1')
 Import-Module (Join-Path $PSScriptRoot 'RemoteReimage.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1') -Force   # Get-TemplateFolder
 Import-Module (Join-Path $PSScriptRoot 'BuildSteps.psm1') -Force
@@ -58,6 +60,7 @@ $pcs = @(for ($i = 0; $i -lt $targets.Count; $i++) {
     $t = $targets[$i]
     [pscustomobject]@{
         Id = "pc$i"; Name = "$($t.name)".ToUpperInvariant(); OU = "$($t.ou)"
+        ExpectedSerial = "$($t.serial)"; ExpectedUuid = "$($t.uuid)"
         State = 'Pending'; Serial = $null; RequestId = $null; RequestedAt = $null; RestartAt = $null
         AgentJob = $null; QueuedAt = $null
     }
@@ -68,6 +71,9 @@ Write-Host "Reimaging $($pcs.Count) PC(s) with template $AnswerFile from $Conten
 
 try {
     if (-not (Test-Path -LiteralPath ([IO.Path]::Combine((Get-TemplateFolder -Root $ContentRoot), "$AnswerFile.xml")))) { throw "Template $AnswerFile is not on $ContentRoot." }
+    if ($SourceStamp -and (Get-ReimageSourceStamp -Share $ContentRoot -Name $AnswerFile) -ne $SourceStamp) {
+        throw 'The selected template or image changed. Confirm the reimage again.'
+    }
     # The agents that checked in lately, and the console's key to sign their jobs.
     $checkIns = @(); $bootHash = $null
     $checkInCache = @{}
@@ -79,7 +85,7 @@ try {
     Write-Host "Jobs are signed with console key $keyId ($(if ($KeyRoot) { $KeyRoot } else { $ContentRoot })\config\secrets\agent-key.xml)"
     try { $checkIns = @(Get-AgentCheckIns -StatusFolder $StatusFolder -Cache $checkInCache) } catch { Write-Host "Could not read the agents' check-ins in ${StatusFolder}: $($_.Exception.Message)" }
     # The agents write their job's progress there as their computer accounts.
-    if ($checkIns) { try { $null = Grant-StatusFolderAccess -StatusFolder $StatusFolder } catch { } }
+    if ($checkIns) { try { $null = Grant-StatusFolderAccess -StatusFolder $StatusFolder } catch { Write-Warning "Cannot verify Status permissions. $($_.Exception.Message)" } }
     $index = Get-AgentCheckInIndex -CheckIns $checkIns
 
     # One PC at a time up to its restart: each copy of boot.wim is a few hundred MB.
@@ -99,6 +105,11 @@ try {
         if (-not $agent -or -not $agent.agentId) {
             Write-Host "$($p.Name): no agent has checked in from it. Select it and click Reinstall agent on the Computers tab (or run <share>\Agent\Install-Agent.cmd on it as administrator), then reimage it."
             Stop-PcStep $p 'Not reimaged: it has no agent; click Reinstall agent first'; continue
+        }
+        if (($SourceStamp -and -not $p.ExpectedSerial) -or ($p.ExpectedSerial -and $p.ExpectedSerial -ne $agent.serial) -or
+            (($SourceStamp -or $p.ExpectedUuid) -and $p.ExpectedUuid -ne "$($agent.uuid)")) {
+            Stop-PcStep $p 'Not reimaged: the hardware identity changed. Verify this computer and select it again.'
+            continue
         }
         if ($queuedSerials["$($agent.serial)"]) {
             Stop-PcStep $p 'Skipped duplicate target for this serial.'
