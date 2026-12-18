@@ -106,7 +106,7 @@ function Save-ConsoleSettings($Profile) {
             $ui.TxtSettingsProblem.Text = 'Wired sign-in needs a content share and account. Enter both or turn off 802.1X.'
             return
         }
-        # The RADIUS names and root CA come from this PC's own wired profile (the network's Group Policy one).
+        # Keep saved RADIUS trust when saving from another PC. Discover a profile only when trust is unset.
         $trust = $script:savedWiredTrust
         if (-not $trust -and -not $Profile) {
             $context = @{ Root = $script:root; Revision = $script:shareTestRevision }

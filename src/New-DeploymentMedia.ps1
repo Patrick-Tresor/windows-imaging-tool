@@ -446,8 +446,8 @@ try {
     $secretRoot = if ($ContentSource) { $ContentSource } else { Split-Path (Split-Path $SettingsPath -Parent) -Parent }
     $answerKey = Get-AnswerKey -ContentRoot $secretRoot
     # The share's own key too, when its templates were saved by a console that used the share as its content root:
-    # WinPE then opens them without asking (a WinPE-only stick or a network boot deploys the share's templates).
-    $shareKey = if ($ContentFromShare -or $Target -eq 'Wim') { Get-ShareAnswerKey -SharePath "$($stagedSettings.share.path)" }
+    # Offline media never needs the separate key for network templates.
+    $shareKey = if ($ContentFromShare -or $Target -eq 'Wim') { Get-ShareAnswerKey -SharePath "$($stagedSettings.share.path)" } else { '' }
     if ($shareKey -eq $answerKey) { $shareKey = '' }
     $useShare = $ContentFromShare -or ($Target -eq 'Wim' -and $stagedSettings.share.path)
     if ($useShare -or (Test-WiredSignInEnabled $stagedSettings)) {
