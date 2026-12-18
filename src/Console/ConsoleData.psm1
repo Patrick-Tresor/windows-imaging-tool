@@ -921,7 +921,7 @@ function Get-ImageLogPath {
 
 #endregion
 
-function Filter-ConsoleRows {
+function Select-ConsoleRows {
     # The rows whose text contains -Text, for the console's "Filter rows" boxes: every property of the row joined,
     # case-insensitive. Get-ListFilterSource keeps a single match in a collection for WPF.
     param($Rows, [string]$Text)
@@ -946,7 +946,7 @@ function Get-ListFilterSource {
     param($Rows, [string]$Text)
     if (-not "$Text".Trim() -and $Rows -is [Collections.Specialized.INotifyCollectionChanged]) { return , $Rows }
     $list = [Collections.Generic.List[object]]::new()
-    foreach ($r in @(Filter-ConsoleRows -Rows $Rows -Text $Text)) {
+    foreach ($r in @(Select-ConsoleRows -Rows $Rows -Text $Text)) {
         if ($r.PSObject.BaseObject -is [ComponentModel.INotifyPropertyChanged]) { $list.Add($r.PSObject.BaseObject) }
         else { $list.Add($r) }
     }
@@ -956,7 +956,7 @@ function Get-ListFilterSource {
 # The rest of the module, one file per subject (they define functions only).
 foreach ($part in 'ImageUpkeep.ps1', 'DeploySettingsPage.ps1', 'ShareProbe.ps1') { . ([IO.Path]::Combine($PSScriptRoot, 'ConsoleData', $part)) }
 
-Export-ModuleMember -Function Format-ImageRelease, Test-VirtualMachineModel, Get-ImageFreshness, Filter-ConsoleRows, Get-ListFilterSource, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot,
+Export-ModuleMember -Function Format-ImageRelease, Test-VirtualMachineModel, Get-ImageFreshness, Select-ConsoleRows, Get-ListFilterSource, Join-ContentPath, Get-ConsoleConfig, Save-ConsoleConfig, Initialize-ContentRoot, Test-ContentRoot,
     Get-ImageList, Get-DriverCatalog, Repair-DriverCatalogModels, Get-DriverCatalogRows, Save-DriverCatalog, Import-DriverPack, Get-DriverPackMaker,
     Get-DeploySettings, Save-DeploySettings,
     Get-UncRoot, Test-ExampleShare, Get-DeploySettingsView, Get-SharePasswordState, Get-SharePassword, Get-DeploySettingsProblems, Save-DeploySettingsPage, Get-ShareErrorText, Test-ShareConnection,
