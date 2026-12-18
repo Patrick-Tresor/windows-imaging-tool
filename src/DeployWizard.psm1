@@ -116,7 +116,7 @@ function Set-ThemeListBox {
     # left (like the console's lists), long names cut with "...".
     param([Parameter(Mandatory)][Windows.Forms.ListBox]$List)
     $List.DrawMode = 'OwnerDrawFixed'
-    $List.ItemHeight = [Math]::Max(24, $List.Font.Height + 10)
+    $List.ItemHeight = [Math]::Max(30, $List.Font.Height + 16)
     $List.add_DrawItem({
         param($eventSource, $e)
         if ($e.Index -lt 0 -or $e.Index -ge $eventSource.Items.Count) { return }
@@ -696,13 +696,14 @@ function Show-DeployWizard {
     }
 
     # Page 0: the templates (the title says "Choose a template", so the list has no label of its own). The list sits
-    # in a 1-pixel panel in the theme's border colour: its own border was Windows blue.
+    # flush on the card with a 1-pixel divider on its right (no box inside the card; its own border was Windows blue).
     $w.ListEdge = New-Object Windows.Forms.Panel -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(300, 314))
-        Padding = (New-Object Windows.Forms.Padding(1)); BackColor = (Get-ThemeColor 'ControlBorder'); Tag = 'Edge' }
+        Padding = (New-Object Windows.Forms.Padding(0, 0, 1, 0)); BackColor = (Get-ThemeColor 'Line'); Tag = 'Edge' }
     $w.List = New-Object Windows.Forms.ListBox -Property @{ Dock = 'Fill'; BorderStyle = 'None'; IntegralHeight = $false }
     $w.List.Items.AddRange([object[]]$AnswerFiles)
     $w.ListEdge.Controls.Add($w.List)
-    $w.About = New-Object Windows.Forms.Label -Property @{ Location = (New-Object Drawing.Point(316, 0)); Size = (New-Object Drawing.Size(356, 314)) }
+    # What the picked template does: its name, then one name / value row per setting (Set-KeyValueRows).
+    $w.About = New-Object Windows.Forms.Panel -Property @{ Location = (New-Object Drawing.Point(316, 0)); Size = (New-Object Drawing.Size(356, 314)); BackColor = [Drawing.Color]::White }
     $pages[0].Controls.AddRange(@($w.ListEdge, $w.About))
 
     # Page 1: the passwords that are not on the media, one box each (filled in by Set-SecretRows). Skipped when
@@ -734,7 +735,7 @@ function Show-DeployWizard {
 
     # Page 4: summary and confirmation. The summary is one label pair per line (Set-SummaryRows), sized to fit: no
     # scroll bar.
-    $w.Summary = New-Object Windows.Forms.Panel -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 260)); BackColor = (Get-ThemeColor 'Subtle') }
+    $w.Summary = New-Object Windows.Forms.Panel -Property @{ Location = (New-Object Drawing.Point(0, 0)); Size = (New-Object Drawing.Size(672, 260)); BackColor = [Drawing.Color]::White }
     $w.Confirm = New-Object Windows.Forms.CheckBox -Property @{ Location = (New-Object Drawing.Point(0, 276)); Size = (New-Object Drawing.Size(672, 26)); ForeColor = (Get-ThemeColor 'Bad') }
     $pages[4].Controls.AddRange(@($w.Summary, $w.Confirm))
 
@@ -838,20 +839,19 @@ function Show-DeployWizard {
         try {
             $a = & $w.ReadAnswer $w.List.SelectedItem
             $w.Answer = $a
-            $w.About.ForeColor = Get-ThemeColor 'Text'
-            $w.About.Text = (@(
+            Set-KeyValueRows -Panel $w.About -Heading "$($w.List.SelectedItem)" -Lines @(
                 "Image: $($a.ImageFile) (index $($a.ImageIndex))",
                 "Naming: $($a.NamingMode)$(if ($a.Prefix) { ", prefix $($a.Prefix)" })",
-                $(if ($a.Membership -eq 'Domain') { "Joins domain $($a.Domain)" } else { "Workgroup $($a.Workgroup)" }),
+                $(if ($a.Membership -eq 'Domain') { "Joins: domain $($a.Domain)" } else { "Joins: workgroup $($a.Workgroup)" }),
                 "Applications: $(if ($a.Applications) { $a.Applications.Count } else { 'none' })",
                 "Tasks: $(if (@($a.Tasks).Count) { @($a.Tasks).Count } else { 'none' })",
                 "Regional: $($a.UILanguage), $($a.TimeZone)",
                 "When done: $(if ($a.Shutdown) { 'shut down' } elseif ($a.Reboot) { 'restart' } else { 'stay in WinPE' })"
-            ) -join "`n")
+            )
         }
         catch {
-            $w.About.ForeColor = Get-ThemeColor 'Bad'
-            $w.About.Text = $_.Exception.Message
+            # A template with a problem: its name, then the problem in red.
+            Set-KeyValueRows -Panel $w.About -Heading "$($w.List.SelectedItem)" -Lines @($_.Exception.Message) -Bad
         }
     })
 
@@ -1015,7 +1015,8 @@ function Update-DeployWizardLayout {
 
     # Page 0: the list and what the template does side by side.
     $w.ListEdge.SetBounds(0, 0, [int]($width * 0.45), $pageHeight)
-    $w.About.SetBounds($w.ListEdge.Right + 16, 0, $width - $w.ListEdge.Right - 16, $pageHeight)
+    $w.About.SetBounds($w.ListEdge.Right + 24, 0, $width - $w.ListEdge.Right - 24, $pageHeight)
+    if ($w.About -is [Windows.Forms.Panel]) { Update-KeyValueRows -Panel $w.About }
 
     # Page 1 (Passwords): the note, then a label and a box per password.
     if ($w.SecretIntro) {
@@ -1068,47 +1069,96 @@ function Update-DeployWizardLayout {
     }
 }
 
-function Set-SummaryRows {
+function Set-KeyValueRows {
     <#
     .SYNOPSIS
-        Fills the Confirm page's summary (Wiz.Summary, a panel) from Get-DeploySummary's lines: the part before the
-        first colon in bold, the rest beside it, the ERASE line in red. Replaces the previous rows.
+        Fills a panel with one row per "Name: value" line: the name small and grey in a column, the value beside it,
+        a thin line between rows, an optional heading on top. ERASE rows (and every row with -Bad) are red. Replaces
+        the previous rows and returns them (Key, Value). The rows live in the panel's Tag for Update-KeyValueRows.
     #>
-    param([Parameter(Mandatory)][hashtable]$Wiz, [string[]]$Lines = @())
-    $w = $Wiz
-    $w.Summary.Controls.Clear()
-    $w.SummaryRows = @(foreach ($line in $Lines) {
+    param([Parameter(Mandatory)][Windows.Forms.Panel]$Panel, [string[]]$Lines = @(), [string]$Heading, [switch]$Bad)
+    foreach ($c in @($Panel.Controls)) { $c.Dispose() }
+    $Panel.Controls.Clear()
+    $font = $Panel.Font
+    $hooked = $Panel.Tag -is [hashtable] -and $Panel.Tag.Hooked
+    $head = $null
+    if ($Heading) {
+        $head = New-Object Windows.Forms.Label -Property @{ Text = $Heading; AutoEllipsis = $true; Font = New-Object Drawing.Font('Segoe UI Semibold', ($font.Size * 1.25)) }
+        $Panel.Controls.Add($head)
+    }
+    $rows = @(foreach ($line in @($Lines | Where-Object { $_ })) {
         $i = $line.IndexOf(':')
         $k = if ($i -gt 0) { $line.Substring(0, $i).Trim() } else { '' }
         $v = if ($i -gt 0) { $line.Substring($i + 1).Trim() } else { $line.Trim() }
-        $erase = $k -like 'ERASE*'
-        $key = New-Object Windows.Forms.Label -Property @{ Text = $k; Font = New-Object Drawing.Font('Segoe UI Semibold', 10); AutoEllipsis = $true }
-        $value = New-Object Windows.Forms.Label -Property @{ Text = $v; AutoEllipsis = $true }
-        if ($erase) { foreach ($c in $key, $value) { $c.ForeColor = Get-ThemeColor 'Bad' }; $value.Font = New-Object Drawing.Font('Segoe UI Semibold', 10) }
-        $w.Summary.Controls.AddRange(@($key, $value))
+        $red = $Bad -or $k -like 'ERASE*'
+        $key = New-Object Windows.Forms.Label -Property @{ Text = $k; AutoEllipsis = $true; ForeColor = (Get-ThemeColor 'Muted') }
+        $value = New-Object Windows.Forms.Label -Property @{ Text = $v; AutoEllipsis = $true; ForeColor = (Get-ThemeColor 'Text') }
+        if ($red) { foreach ($c in $key, $value) { $c.ForeColor = Get-ThemeColor 'Bad' }; $value.Font = New-Object Drawing.Font('Segoe UI Semibold', $font.Size) }
+        $Panel.Controls.AddRange(@($key, $value))
         [pscustomobject]@{ Key = $key; Value = $value }
     })
-    Update-SummaryLayout -Wiz $w
+    $Panel.Tag = @{ Heading = $head; Rows = $rows; Lines = @(); Hooked = $true }
+    if (-not $hooked) {
+        # The lines between rows, drawn on the panel (a 1-pixel panel per row would be one more control to place).
+        $Panel.add_Paint({
+            param($s, $e)
+            $t = $s.Tag
+            if (-not ($t -is [hashtable]) -or -not $t.Lines) { return }
+            $pen = New-Object Drawing.Pen (Get-ThemeColor 'Line')
+            try { foreach ($y in $t.Lines) { $e.Graphics.DrawLine($pen, 0, $y, $s.ClientSize.Width, $y) } } finally { $pen.Dispose() }
+        })
+    }
+    Update-KeyValueRows -Panel $Panel
+    $rows
+}
+
+function Update-KeyValueRows {
+    # Lays out Set-KeyValueRows' rows: names in one column as wide as the widest (a third of the panel at most), each
+    # value beside its name, two lines at most then "..." (the full plan is in Deploy.log). Never scrolls.
+    param([Parameter(Mandatory)][Windows.Forms.Panel]$Panel)
+    $t = $Panel.Tag
+    if (-not ($t -is [hashtable])) { return }
+    $width = $Panel.ClientSize.Width
+    $y = 0
+    if ($t.Heading) {
+        $t.Heading.SetBounds(0, 0, $width, 10); Set-FittedHeight -Control $t.Heading -MaxLines 1
+        $y = $t.Heading.Bottom + 6
+    }
+    $rows = @($t.Rows | Where-Object { $_ })
+    $keyW = 0
+    foreach ($r in $rows) { $keyW = [Math]::Max($keyW, [Windows.Forms.TextRenderer]::MeasureText($r.Key.Text, $r.Key.Font).Width + 6) }
+    $keyW = [Math]::Min($keyW, [int]($width * 0.35))
+    # Room above and below each row: 7 px when everything fits, less (down to 1) on a small screen or a big font.
+    $need = $y
+    foreach ($r in $rows) {
+        $r.Value.Width = [Math]::Max(40, $width - $keyW - 16); Set-FittedHeight -Control $r.Value -MaxLines 2
+        $need += $r.Value.Height
+    }
+    $padY = if ($rows.Count) { [Math]::Max(1, [Math]::Min(7, [int][Math]::Floor(($Panel.ClientSize.Height - $need) / (2 * $rows.Count)))) } else { 7 }
+    $lines = New-Object Collections.Generic.List[int]
+    foreach ($r in $rows) {
+        # A line above every row but the first one (the first one too under a heading).
+        if (-not [object]::ReferenceEquals($r, $rows[0]) -or $t.Heading) { $lines.Add($y) }
+        $top = $y + $padY
+        $r.Key.SetBounds(0, $top, $keyW, 10); Set-FittedHeight -Control $r.Key -MaxLines 1
+        $r.Value.SetBounds($keyW + 16, $top, [Math]::Max(40, $width - $keyW - 16), 10)
+        Set-FittedHeight -Control $r.Value -MaxLines 2
+        $y = [Math]::Max($r.Key.Bottom, $r.Value.Bottom) + $padY
+    }
+    $t.Lines = $lines.ToArray()
+    $Panel.Invalidate()
+}
+
+function Set-SummaryRows {
+    # Fills the Confirm page's summary (Wiz.Summary) from Get-DeploySummary's lines, the ERASE line in red.
+    param([Parameter(Mandatory)][hashtable]$Wiz, [string[]]$Lines = @())
+    $Wiz.SummaryRows = @(Set-KeyValueRows -Panel $Wiz.Summary -Lines $Lines)
 }
 
 function Update-SummaryLayout {
-    # Lays out the summary rows: keys in one column as wide as the widest, each value wrapped beside its key (two
-    # lines at most, then "..."; the full plan is in Deploy.log). Rows that do not fit are cut, never scrolled.
+    # Lays out the Confirm page's summary rows again (the page was resized).
     param([Parameter(Mandatory)][hashtable]$Wiz)
-    $w = $Wiz
-    $rows = @($w.SummaryRows | Where-Object { $_ })
-    if (-not $rows) { return }
-    $pad = 10
-    $keyW = 0
-    foreach ($r in $rows) { $keyW = [Math]::Max($keyW, [Windows.Forms.TextRenderer]::MeasureText($r.Key.Text, $r.Key.Font).Width + 6) }
-    $keyW = [Math]::Min($keyW, [int]($w.Summary.Width * 0.35))
-    $y = $pad
-    foreach ($r in $rows) {
-        $r.Key.SetBounds($pad, $y, $keyW, 10); Set-FittedHeight -Control $r.Key -MaxLines 1
-        $r.Value.SetBounds($pad + $keyW + 8, $y, [Math]::Max(40, $w.Summary.Width - $keyW - 8 - 2 * $pad), 10)
-        Set-FittedHeight -Control $r.Value -MaxLines 2
-        $y += [Math]::Max($r.Key.Height, $r.Value.Height) + 2
-    }
+    if ($Wiz.Summary -is [Windows.Forms.Panel]) { Update-KeyValueRows -Panel $Wiz.Summary }
 }
 
 function Show-PasswordPrompt {
@@ -1197,5 +1247,5 @@ function Copy-DeployLogs {
     [pscustomobject]@{ Path = $folder; Count = $count }
 }
 
-Export-ModuleMember -Function Get-DeploySteps, Show-SidebarStepMarker, Get-DeployWizardStepIndexes, New-DeploySidebar, Set-SummaryRows, Update-SummaryLayout, Set-FullScreen, Set-FittingFont, Get-TextHeight, Set-FittedHeight, Set-FittedButton, Set-StackLayout, Set-ButtonRow, Update-DeployWizardLayout, Get-WizardErrorText, Set-DeploySidebarStep, Format-DiskChoice, Select-TargetDisks, Get-TargetDisks, Get-ExternalDiskNumbers, Get-DiskModelKey, Test-DiskHasId, Get-DiskLookalikes, Get-DiskChangeReason, Format-SameLookingDisks, Get-SameLookingDisksWaitStep, Resolve-TargetDisk, Get-AppChoices, Get-DeploySummary,
+Export-ModuleMember -Function Get-DeploySteps, Show-SidebarStepMarker, Set-KeyValueRows, Update-KeyValueRows, Get-DeployWizardStepIndexes, New-DeploySidebar, Set-SummaryRows, Update-SummaryLayout, Set-FullScreen, Set-FittingFont, Get-TextHeight, Set-FittedHeight, Set-FittedButton, Set-StackLayout, Set-ButtonRow, Update-DeployWizardLayout, Get-WizardErrorText, Set-DeploySidebarStep, Format-DiskChoice, Select-TargetDisks, Get-TargetDisks, Get-ExternalDiskNumbers, Get-DiskModelKey, Test-DiskHasId, Get-DiskLookalikes, Get-DiskChangeReason, Format-SameLookingDisks, Get-SameLookingDisksWaitStep, Resolve-TargetDisk, Get-AppChoices, Get-DeploySummary,
     Show-DeployWizard, Show-PasswordPrompt, Get-ThemeColor, Get-LogoImage, New-WinPEWallpaper, Set-ThemeButton, Set-ModernLook, Set-SecretRows, Get-LogCopyTarget, Copy-DeployLogs
