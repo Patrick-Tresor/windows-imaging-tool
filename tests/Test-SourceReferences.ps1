@@ -12,12 +12,40 @@ $unusedAssignments = @()
 # Explicitly list callbacks dispatched by name at runtime if a future addition cannot use a direct call.
 $dynamicFunctions = @()
 
+# Bound existing empty handlers per file so cleaning up one script cannot hide
+# a new silent failure in another. New deployment and agent scripts start at zero.
+$emptyCatchLimits = @{
+    'Deploy-Image.Apply.ps1' = 2
+    'Deploy-Image.Plan.ps1' = 1
+    'Deploy-Image.ps1' = 2
+    'DeployCommon.Disk.ps1' = 1
+    'DeployCommon.Drivers.ps1' = 1
+    'DeployCommon.Network.ps1' = 1
+    'DeployCommon.psm1' = 3
+    'DeployCommon.WinPE.ps1' = 2
+    'DeployStatus.psm1' = 4
+    'ImagingAgent.ps1' = 10
+    'ImagingAgent.psm1' = 6
+    'PostDeployChecks.psm1' = 3
+    'RemoteReimage.psm1' = 10
+}
+
 foreach ($file in Get-ChildItem -LiteralPath $SourcePath -Recurse -File | Where-Object Extension -in '.ps1', '.psm1') {
     $tokens = $null
     $parseErrors = $null
     $tree = [Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors) { throw "Cannot check references in $($file.FullName): $($parseErrors[0].Message)" }
     $path = $file.FullName.Substring($sourceRoot.Length)
+    if ($file.Name -match '^(Deploy-Image|DeployCommon|FirstBoot|ImagingAgent|PostDeployChecks|SecretVault|DeployStatus|RemoteReimage|SysprepAtDeploy)') {
+        $empty = $tree.FindAll({
+            param($n)
+            $n -is [Management.Automation.Language.CatchClauseAst] -and -not $n.Body.Statements.Count
+        }, $true)
+        $limit = [int]$emptyCatchLimits[$path]
+        if ($empty.Count -gt $limit) {
+            throw "$path has $($empty.Count) empty catch blocks (limit $limit). Handle or log the error."
+        }
+    }
     foreach ($call in $tree.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true)) {
         $name = $call.GetCommandName()
         # PowerShell stores -InputObject:value on the parameter and -InputObject value in the next element.
