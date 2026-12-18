@@ -190,7 +190,7 @@ try {
     Assert-Equal ($ui.LogEdge.Bottom -lt $ui.Footer.Top -and $ui.Log.Bottom -le $ui.LogEdge.Bottom -and $ui.Log.Top -gt $ui.StatusEdge.Bottom) $true 'full screen: the log sits in its card above the footer'
 }
 finally { $ui.Form.Dispose() }
-$wizSrc = Get-Content -Raw (Join-Path $repo 'src/DeployWizard.psm1')
+$wizSrc = Get-ModuleSource (Join-Path $repo 'src/DeployWizard.psm1')
 $progSrc = Get-Content -Raw (Join-Path $repo 'src/DeployProgress.psm1')
 Assert-Equal ($wizSrc -match 'Set-FullScreen -Form \$form' -and $progSrc -match 'Set-FullScreen -Form \$ui\.Form') $true 'wizard and progress window are full screen'
 $wizForm = [regex]::Match($wizSrc, "(?s)Text = 'Deploy Windows'; ClientSize.*?\}").Value
@@ -219,7 +219,7 @@ $mediaSrc = Get-Content -Raw (Join-Path $repo 'src/New-DeploymentMedia.ps1')
 Assert-Equal ($mediaSrc -match "New-WinPEWallpaper" -and $mediaSrc -match "Windows\\System32\\winpe\.jpg") $true 'the stick build replaces winpe.jpg'
 
 # Show-DeployWizard lays the wizard out on each page.
-$src = Get-Content -Raw (Join-Path $repo 'src/DeployWizard.psm1')
+$src = Get-ModuleSource (Join-Path $repo 'src/DeployWizard.psm1')
 Assert-Equal ($src -match '\$w\.Layout = \{ Update-DeployWizardLayout') $true 'Show-DeployWizard uses Update-DeployWizardLayout'
 
 Complete-Tests 'All WinPE layout tests passed.'

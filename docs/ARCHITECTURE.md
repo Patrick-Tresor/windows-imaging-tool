@@ -46,7 +46,8 @@ shows a message box.
 
 ## WinPE windows
 
-`DeployWizard.psm1` is the WinForms wizard the technician sees in WinPE (WinPE-NetFX has no WPF). It holds no
+`DeployWizard.psm1` is the WinForms wizard the technician sees in WinPE (WinPE-NetFX has no WPF). Its parts are
+`DeployWizard.Look.ps1` (colours, sidebar, layout helpers) and `DeployWizard.Disks.ps1` (which disks Windows may go on). It holds no
 deploy logic: `Deploy-Image.ps1` passes it a script block that reads a template and one (`Get-DeployPlan`)
 that finds the image, driver pack, applications and suggested name, so a missing image shows before anything is
 erased. Its choices come back as a copy of the answer object. `-NoPrompt` and an `Unattended` template's 10 second countdown skip it; an `Interactive` template opens it. With several templates and no
