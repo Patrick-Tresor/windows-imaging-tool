@@ -134,12 +134,15 @@ function Import-ImageInfoCache {
 }
 
 function Save-ImageInfoCache {
-    # What DISM answered, for the images still there.
+    param([object[]]$Files)
+    # Serialize only this inventory. Probing old paths can block on disconnected shares.
+    $present = @{}
+    foreach ($f in $Files) { $present[$f.FullName] = $true }
     $path = Get-ImageInfoCachePath
     if (-not $path) { return }
     $data = [pscustomobject]@{
-        editions = @(foreach ($k in @($script:editionCache.Keys)) { if ([IO.File]::Exists($k)) { [pscustomobject]@{ Path = $k; Key = $script:editionCache[$k].Key; Editions = @($script:editionCache[$k].Editions) } } })
-        details  = @(foreach ($k in @($script:VersionCache.Keys)) { if ([IO.File]::Exists($k)) { [pscustomobject]@{ Path = $k; Key = $script:VersionCache[$k].Key; Details = @($script:VersionCache[$k].Details) } } })
+        editions = @(foreach ($k in @($script:editionCache.Keys)) { if ($present[$k]) { [pscustomobject]@{ Path = $k; Key = $script:editionCache[$k].Key; Editions = @($script:editionCache[$k].Editions) } } })
+        details  = @(foreach ($k in @($script:VersionCache.Keys)) { if ($present[$k]) { [pscustomobject]@{ Path = $k; Key = $script:VersionCache[$k].Key; Details = @($script:VersionCache[$k].Details) } } })
     }
     try {
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
@@ -151,13 +154,14 @@ function Save-ImageInfoCache {
 
 function Get-ImageEditionDetails {
     # Keep the edition and architecture along with the build for compatibility checks.
-    param($File, [object[]]$Editions)
+    param($File, [object[]]$Editions, [string]$FileKey)
     if (-not $Editions) { return @() }
     # The console refreshes the list whenever the tab opens. Avoid repeating
     # slow DISM detail queries for an unchanged image, especially over SMB.
-    $key = "$($File.LastWriteTimeUtc.Ticks)|$($File.Length)|$($Editions.ImageIndex -join ',')"
+    if (-not $FileKey) { $FileKey = Get-ImageFileKey $File.FullName }
+    $key = "$FileKey|$($Editions.ImageIndex -join ',')"
     $cached = $script:VersionCache[$File.FullName]
-    if ($cached -and $cached.Key -eq $key) { return @($cached.Details) }
+    if ($FileKey -and $cached -and $cached.Key -eq $key) { return @($cached.Details) }
     $details = [Collections.Generic.List[object]]::new()
     foreach ($edition in $Editions) {
         $detail = $edition
@@ -212,7 +216,7 @@ function Get-ImageList {
         }
         $choices = @($editions | ForEach-Object { "$($_.ImageIndex): $($_.ImageName)" })
         $versions = @(Get-ImageVersions -ImagePath $f.FullName)
-        $details = @(if (-not $SkipRelease) { Get-ImageEditionDetails -File $f -Editions $editions })
+        $details = @(if (-not $SkipRelease) { Get-ImageEditionDetails -File $f -Editions $editions -FileKey $key })
         $builds = @($details | ForEach-Object { "$($_.Version)" })
         $summary = Get-ImageUpdateSummary -File $f -Versions $versions -Now $Now -Indexes @($editions | ForEach-Object ImageIndex) -Builds $builds
         $checkText = try { Get-ImageCheckText -ImagePath $f.FullName -Key $key } catch { '' }
@@ -245,7 +249,7 @@ function Get-ImageList {
             FullName = $f.FullName
         }
     }
-    if ($script:imageInfoChanged) { Save-ImageInfoCache }
+    if ($script:imageInfoChanged) { Save-ImageInfoCache -Files @($files) }
 }
 
 #endregion

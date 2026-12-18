@@ -13,8 +13,13 @@ function Find-ContentRoot {
     # Decrypt: turns the share password the console encrypted in the settings into text (Get-ShareCredential).
     param([string]$SettingsPath, [scriptblock]$Decrypt)
     $networkStick = $null; $script:NetworkStickRoot = $null
-    foreach ($vol in Get-Volume | Where-Object { $_.DriveLetter -and $_.FileSystemLabel -eq 'DEPLOY' }) {
+    $volumes = @(Get-Volume | Where-Object { $_.DriveLetter -and $_.FileSystemLabel -eq 'DEPLOY' })
+    if ($volumes.Count -gt 1) { throw 'Multiple DEPLOY volumes found. Disconnect the extra media and restart WinPE.' }
+    foreach ($vol in $volumes) {
         $root = "$($vol.DriveLetter):\"
+        if ([IO.File]::Exists([IO.Path]::Combine($root, 'media-build.incomplete'))) {
+            throw "The USB build at $root did not finish. Rebuild or update the stick before deploying."
+        }
         # .NET, not Test-Path/Join-Path: a volume PowerShell has no drive for makes those fail in WinPE.
         if ([IO.Directory]::Exists([IO.Path]::Combine($root, 'Images'))) { Write-DeployLog "Using USB content at $root"; return $root }
         # A WinPE-only stick (built with "Content from the share"): everything comes from the share below.

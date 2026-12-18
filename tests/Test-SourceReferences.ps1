@@ -20,6 +20,19 @@ foreach ($file in Get-ChildItem -LiteralPath $SourcePath -Recurse -File | Where-
     $path = $file.FullName.Substring($sourceRoot.Length)
     foreach ($call in $tree.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true)) {
         $name = $call.GetCommandName()
+        # PowerShell stores -InputObject:value on the parameter and -InputObject value in the next element.
+        if ($name -eq 'Save-JsonFile') {
+            $elements = $call.CommandElements
+            $params = @($elements | Where-Object { $_ -is [Management.Automation.Language.CommandParameterAst] })
+            if ($params.ParameterName -notcontains 'Depth') {
+                foreach ($param in $params | Where-Object ParameterName -eq 'InputObject') {
+                    $value = if ($param.Argument) { $param.Argument } else { $elements[$elements.IndexOf($param) + 1] }
+                    if ($value.Extent.Text -match '@\(|@\{') {
+                        throw "$path line $($call.Extent.StartLineNumber) needs an explicit JSON depth for structured data."
+                    }
+                }
+            }
+        }
         if ($name) { $calls[($name -split '\\')[-1]] = $true }
     }
     foreach ($function in $tree.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) {

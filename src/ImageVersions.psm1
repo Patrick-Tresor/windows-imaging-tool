@@ -186,7 +186,8 @@ function Get-ImageSidecarFiles {
     param([Parameter(Mandatory)][string]$ImagePath)
     $dir = Split-Path $ImagePath -Parent
     $base = [IO.Path]::GetFileNameWithoutExtension($ImagePath)
-    @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq "$base.updates.json" })
+    $checkName = [IO.Path]::GetFileName((Get-ImageCheckPath $ImagePath))
+    @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -in "$base.updates.json", $checkName })
 }
 
 function Get-ImageVersionFolder {
@@ -318,7 +319,7 @@ function Save-ImageVersion {
 
     try {
         # Finish the archive metadata before moving any image data out of the current slot.
-        Save-JsonFile -Path (Join-Path $folder 'version.json') -InputObject ([pscustomobject]@{ image = (Split-Path $ImagePath -Leaf)
+        Save-JsonFile -Path (Join-Path $folder 'version.json') -Depth 6 -InputObject ([pscustomobject]@{ image = (Split-Path $ImagePath -Leaf)
             archived = $Date.ToString('yyyy-MM-dd HH:mm'); reason = $Reason; note = "$Note" })
         foreach ($f in Get-ImageSidecarFiles -ImagePath $ImagePath) {
             Copy-Item -LiteralPath $f.FullName -Destination $folder -ErrorAction Stop
@@ -364,6 +365,7 @@ function Restore-ImageVersion {
     $dir = Split-Path $ImagePath -Parent
     $sourceFile = Get-ImageFileItem -ImagePath $source
     if (-not $sourceFile) { throw "Version $Version of $(Split-Path $ImagePath -Leaf) is not a file." }
+    Assert-ImageCheckPassed -ImagePath $source
     $sourceSidecars = @(Get-ImageSidecarFiles -ImagePath $source)
     $currentSidecars = @(Get-ImageSidecarFiles -ImagePath $ImagePath)
 
@@ -638,9 +640,33 @@ function Unlock-Image {
 #region Image check (the full check, on the console PC)
 
 function Get-ImageCheckPath {
-    # Images\<name>.check.json, next to the image: the result of its last full check.
+    # Images\<filename>.check.json, next to the image: the result of its last full check.
     param([Parameter(Mandatory)][string]$ImagePath)
-    [IO.Path]::Combine((Split-Path $ImagePath -Parent), [IO.Path]::GetFileNameWithoutExtension($ImagePath) + '.check.json')
+    "$ImagePath.check.json"
+}
+
+function Get-ImageCheckRecord([string]$ImagePath) {
+    $path = Get-ImageCheckPath $ImagePath
+    if (-not [IO.File]::Exists($path)) {
+        # Older consoles used a shared stem for WIM and ESD. Only honor the matching file.
+        $path = [IO.Path]::ChangeExtension($ImagePath, 'check.json')
+        if (-not [IO.File]::Exists($path)) { return }
+    }
+    $record = Read-JsonFile -Path $path
+    if (-not $record -or $record.ok -isnot [bool] -or -not $record.image -or -not $record.key) {
+        throw "Invalid image check record at $path. Run Check image again."
+    }
+    if ($record.image -eq [IO.Path]::GetFileName($ImagePath)) { $record }
+}
+
+function Assert-ImageCheckPassed {
+    param([string]$ImagePath, [string]$Key)
+    $record = Get-ImageCheckRecord $ImagePath
+    if (-not $record -or $record.ok) { return }
+    if (-not $Key) { $Key = Get-ImageFileKey $ImagePath }
+    if (-not $Key -or $record.key -eq $Key) {
+        throw "Image $ImagePath failed its last full check. Repair it and run Check image again."
+    }
 }
 
 function Test-ImageIntegrity {
@@ -661,10 +687,10 @@ function Test-ImageIntegrity {
 }
 
 function Save-ImageCheckRecord {
-    # Writes Images\<name>.check.json for the image as it is now (Get-ImageFileKey), so the Images card can say when
+    # Writes Images\<filename>.check.json for the image as it is now (Get-ImageFileKey), so the Images card can say when
     # it was last checked. A file changed since (update, rollback, copy) no longer matches the record.
     param([Parameter(Mandatory)][string]$ImagePath, [Parameter(Mandatory)][bool]$Ok, [string]$Detail, [datetime]$Now = (Get-Date))
-    Save-JsonFile -Path (Get-ImageCheckPath $ImagePath) -InputObject ([pscustomobject]@{
+    Save-JsonFile -Path (Get-ImageCheckPath $ImagePath) -Depth 6 -InputObject ([pscustomobject]@{
         image = (Split-Path $ImagePath -Leaf); checked = $Now.ToString('o'); ok = $Ok; detail = "$Detail"
         key = (Get-ImageFileKey -ImagePath $ImagePath) })
 }
@@ -673,7 +699,7 @@ function Get-ImageCheckText {
     # One line for the Images card: 'Checked 2026-12-17, no damage', 'Check failed 2026-12-17: ...', or
     # 'Not checked since it changed' / 'Not checked yet' (right-click > Check image).
     param([Parameter(Mandatory)][string]$ImagePath, [string]$Key)   # Key: Get-ImageFileKey's answer, when the caller has it
-    $record = try { Read-JsonFile -Path (Get-ImageCheckPath $ImagePath) } catch { $null }
+    $record = try { Get-ImageCheckRecord $ImagePath } catch { return 'Check record unreadable' }
     if (-not $record -or -not $record.checked) { return 'Not checked yet' }
     # PowerShell 7's ConvertFrom-Json already turns the ISO time into a DateTime; 5.1 leaves the text.
     $when = try {
@@ -682,12 +708,13 @@ function Get-ImageCheckText {
     } catch { '' }
     if (-not $Key) { $Key = Get-ImageFileKey -ImagePath $ImagePath }
     if ("$($record.key)" -ne $Key) { return 'Not checked since it changed' }
+    if ($record.ok -and $record.detail -match 'no checksums') { return "Checked $when, readable only (no checksums)" }
     if ($record.ok -eq $true) { "Checked $when, no damage" } else { "Check failed $($when): $($record.detail)" }
 }
 
 #endregion
 
-Export-ModuleMember -Function Get-ImageCheckPath, Test-ImageIntegrity, Save-ImageCheckRecord, Get-ImageCheckText, Get-ImageJobLogFolder, Save-ImageJobLog, Get-ImageLockPath, Get-ImageLock, Lock-Image, Assert-ImageLock, Unlock-Image, Remove-ImageLock, Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Get-VerifiedImageEditions, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileKey, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
+Export-ModuleMember -Function Assert-ImageCheckPassed, Get-ImageCheckPath, Test-ImageIntegrity, Save-ImageCheckRecord, Get-ImageCheckText, Get-ImageJobLogFolder, Save-ImageJobLog, Get-ImageLockPath, Get-ImageLock, Lock-Image, Assert-ImageLock, Unlock-Image, Remove-ImageLock, Get-ExistingImageFiles, Get-ImageFileExtension, Get-CaptureImageArgs, Get-CaptureExclusionList, New-CaptureConfigFile, Get-VerifiedImageEditions, Convert-ImageToEsd, Publish-CapturedImage, Test-ImageVersionName, Get-ImageFileKey, Get-ImageFileItem, Get-ImageVersions, Get-ImageVersionPath,
     Save-ImageVersion, Restore-ImageVersion, Remove-ImageVersion, Get-ImageVersionsToPrune,
     Get-ImageVersionUsage, Invoke-ImageVersionRetention,
     Test-ImageHardLinks

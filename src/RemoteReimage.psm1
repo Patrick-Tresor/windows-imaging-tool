@@ -1016,7 +1016,7 @@ function Read-ReimageTargets {
         if (-not $name) { throw 'A remote target is missing its name.' }
         $address = if ($_.PSObject.Properties['address'] -and "$($_.address)".Trim()) { "$($_.address)".Trim() } else { $name }
         $ou = if ($_.PSObject.Properties['ou']) { "$($_.ou)".Trim() } else { '' }
-        [pscustomobject]@{ name = $name.ToUpperInvariant(); address = $address; ou = $ou }
+        [pscustomobject]@{ name = $name.ToUpperInvariant(); address = $address; ou = $ou; serial = "$($_.serial)"; uuid = "$($_.uuid)" }
     })
 }
 
@@ -1038,7 +1038,8 @@ function Get-ReimageTargetList {
         $key = $target.name
         if ($unique.Contains($key)) {
             $existing = $unique[$key]
-            if (($existing.address -match '\.' -and $target.address -match '\.' -and $existing.address -ne $target.address) -or
+            if ("$($existing.serial)" -ne "$($target.serial)" -or "$($existing.uuid)" -ne "$($target.uuid)" -or
+                ($existing.address -match '\.' -and $target.address -match '\.' -and $existing.address -ne $target.address) -or
                 ($existing.ou -and $target.ou -and $existing.ou -ne $target.ou)) {
                 throw "Conflicting targets for $key. Verify the address and OU."
             }

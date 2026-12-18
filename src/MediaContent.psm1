@@ -98,6 +98,7 @@ function Read-MediaAnswer {
     elseif (Test-MediaRooted $image) {
         $notes += "Template $name reads its image from $image, which is not copied: the PC needs that path at deploy time."
     } else {
+        $file = $null
         $current = Join-ContentPath $ContentRoot $image
         $sp = Split-MediaPath $image
         if ($a.ImageVersion) {
@@ -117,6 +118,10 @@ function Read-MediaAnswer {
             if (Test-Path -LiteralPath (Join-Path (Split-Path $current -Parent) "$($sp.Base).updates.json")) {
                 $files += Join-MediaRelative $sp.Dir, "$($sp.Base).updates.json"
             }
+        }
+        if ($file) {
+            try { Assert-ImageCheckPassed -ImagePath $file.FullName }
+            catch { $problems += "Template $name : $($_.Exception.Message)" }
         }
     }
     $row = [pscustomobject]@{ Name = $name; Image = $image; Version = $a.ImageVersion; Size = $size }
@@ -343,6 +348,21 @@ function Test-NetworkStick {
     [IO.File]::Exists([IO.Path]::Combine($StickRoot, 'network-stick.json')) -and -not [IO.Directory]::Exists([IO.Path]::Combine($StickRoot, 'Images'))
 }
 
+function Get-ReimageSourceStamp {
+    # Pin the exact share template and the resolved image while WinPE or an agent is being prepared.
+    param([string]$Share, [string]$Name)
+    if (-not $Name -or [IO.Path]::GetFileName($Name) -ne $Name) { throw 'Invalid template name.' }
+    $path = [IO.Path]::Combine((Get-TemplateFolder -Root $Share), "$Name.xml")
+    $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash
+    $answer = Read-AnswerFile -Path $path
+    $image = Join-ContentPath $Share $answer.ImageFile
+    if ($answer.ImageVersion) { $image = Get-ImageVersionPath -ImagePath $image -Version $answer.ImageVersion }
+    $key = Get-ImageFileKey $image
+    if (-not $key) { throw "Cannot read the image for template $Name on $Share." }
+    Assert-ImageCheckPassed -ImagePath $image -Key $key
+    "$hash|$key"
+}
+
 function Get-NetworkStickProblems {
     <#
     .SYNOPSIS
@@ -379,7 +399,7 @@ function Get-TemplatePasswordProblems {
     foreach ($f in $files) {
         $name = [IO.Path]::GetFileNameWithoutExtension($f)
         $a = try { Read-AnswerFile -Path $f -SkipValidation } catch { $null }
-        if (-not $a) { continue }
+        if (-not $a) { "Cannot read template $name. Check the file and permissions."; continue }
         foreach ($s in @(Get-AnswerSecrets -Answer $a)) {
             $why = if (-not (Test-AnswerPasswordText $s.Encrypted)) { 'is not saved in it' }
                 elseif ($ids -notcontains ($s.Encrypted -split ':')[1]) { "was saved with another key ($(($s.Encrypted -split ':')[1]), this console has $(if ($id) { $id } else { 'none' }))" }
@@ -432,5 +452,5 @@ function Test-MediaBootFiles {
     }
 }
 
-Export-ModuleMember -Function Test-MediaBootFiles, Get-MediaBuildMode, Get-MediaSecretExcludes, Get-MediaContent, Get-MediaAnswerChoices, Get-MediaDriverPacks, Get-StickContentChoice, Test-NetworkStick, Get-NetworkStickProblems,
+Export-ModuleMember -Function Get-ReimageSourceStamp, Test-MediaBootFiles, Get-MediaBuildMode, Get-MediaSecretExcludes, Get-MediaContent, Get-MediaAnswerChoices, Get-MediaDriverPacks, Get-StickContentChoice, Test-NetworkStick, Get-NetworkStickProblems,
     Get-TemplatePasswordProblems

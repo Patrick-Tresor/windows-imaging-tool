@@ -59,6 +59,7 @@ Assert-Equal ($script:calls -join ',') 'app:Zoom,refresh,answers' 'edit: an appl
 $srcDir = Join-Path $repo 'src'
 function ConvertTo-Arg([string]$Value) { $Value }
 function Get-DashboardFolder { '\\SRV\Deploy\Status' }
+function Get-ConfiguredShare { '\\SRV\Deploy' }
 function Get-NetworkBootImage { param($ContentRoot) [pscustomobject]@{ Path = '\\SRV\Deploy\Boot\boot.wim' } }
 function Format-ReimageStartTime($When) { "$When" }
 function Show-ComputerRows { }
@@ -69,11 +70,12 @@ $script:rebuildWhy = $null
 function Get-NetworkBootRebuild { $script:rebuildWhy }
 $script:online = @()
 function Get-ConsoleAgentCheckIns { @($script:online | ForEach-Object { [pscustomobject]@{ ComputerName = $_ } }) }
-function Find-AgentCheckIn { param($CheckIns, $ComputerName) $c = @($CheckIns | Where-Object ComputerName -eq $ComputerName); if ($c) { [pscustomobject]@{ Online = $true } } }
+function Find-AgentCheckIn { param($CheckIns, $ComputerName) $c = @($CheckIns | Where-Object ComputerName -eq $ComputerName); if ($c) { [pscustomobject]@{ Online = $true; serial = "SER-$ComputerName"; uuid = "ID-$ComputerName" } } }
 function Save-JsonFile { param($Path, $InputObject) $script:targets = @($InputObject) }
 
 $pcs = @([pscustomobject]@{ Name = 'PC1'; Address = 'PC1'; JoinOU = 'OU=A' }, [pscustomobject]@{ Name = 'PC2'; Address = 'PC2'; JoinOU = 'OU=B' })
-$pending = { [pscustomobject]@{ Rows = $pcs; Answer = 'Lab'; Share = '\\SRV\Deploy'; WaitingAgent = $false; StartAt = $null } }
+foreach ($pc in $pcs) { $pc | Add-Member Serial "SER-$($pc.Name)"; $pc | Add-Member Uuid "ID-$($pc.Name)" }
+$pending = { [pscustomobject]@{ Root = $script:root; Status = Get-DashboardFolder; SourceStamp = 'TEST'; Rows = $pcs; Answer = 'Lab'; Share = '\\SRV\Deploy'; WaitingAgent = $false; StartAt = $null } }
 
 Reset-Calls
 $script:pendingReimage = & $pending
@@ -107,6 +109,17 @@ Assert-Equal "$($script:targets.Count)|$($script:targets[0].name)|$($script:targ
 Assert-Equal "$($script:errors.Count)|$($script:errors[0] -like '*skipped them. PC1')" '1|True' 'reimage: the PCs left out are named'
 Assert-Equal (($script:jobArgs -join ' ') -like '*-AnswerFile Lab*-StatusFolder \\SRV\Deploy\Status -KeyRoot C:\Content*') $true 'reimage: the template, the Dashboard folder and the signing key are passed'
 
+Reset-Calls
+$script:pendingReimage = & $pending
+$script:pendingReimage.Root = 'Other'
+Start-PendingReimage
+Assert-Equal $script:calls.Count 0 'a different root cancels a waiting reimage'
+Reset-Calls
+$script:online = @('PC1')
+$script:pendingReimage = & $pending
+$pcs[0].Serial = 'REPLACED'
+Start-PendingReimage
+Assert-Equal $script:calls.Count 0 'a reused computer name cannot redirect a reimage'
 Reset-Calls
 function Get-ConfiguredShare { $null }
 Assert-Equal "$(Start-AgentInstall -Rows $pcs)|$($script:errors[0] -like 'Set Network share*')|$($script:calls.Count)" 'False|True|0' 'agent: with no network share it does not start, and says why'

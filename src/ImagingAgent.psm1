@@ -80,7 +80,7 @@ function Install-AgentFiles {
             if ([IO.File]::Exists("$target.old")) { [IO.File]::Delete("$target.old") }
             if (-not [IO.File]::Exists($target)) { $added += $n }
         }
-        Save-JsonFile -Path $journal -InputObject @{ files = $Names; added = $added } -ErrorAction Stop
+        Save-JsonFile -Path $journal -Depth 6 -InputObject @{ files = $Names; added = $added } -ErrorAction Stop
         foreach ($n in $Names) {
             $target = [IO.Path]::Combine($Destination, $n)
             if ($n -in $added) { [IO.File]::Move("$target.new", $target) }
@@ -1006,7 +1006,7 @@ function Grant-StatusFolderAccess {
     $lines = [Collections.Generic.List[string]]::new()
     $changed = $false
     $shares = @{}
-    try { foreach ($s in @(Get-SmbShare -ErrorAction Stop)) { $shares[$s.Name] = $s.Path } } catch { }
+    try { foreach ($s in @(Get-SmbShare -ErrorAction Stop)) { $shares[$s.Name] = $s.Path } } catch { Write-Verbose "Cannot enumerate local shares. $($_.Exception.Message)" }
     $local = Resolve-LocalSharePath -Unc $StatusFolder -Shares $shares -ThisPC @($env:COMPUTERNAME)
     if (-not $local) {
         $lines.Add("$StatusFolder is not a share on this PC: on its server, give Domain Computers modify rights on that folder and Change on the share.")
@@ -1018,7 +1018,13 @@ function Grant-StatusFolderAccess {
     [void][IO.Directory]::CreateDirectory($local.Path)
     # The folder: an allow rule for Domain Computers with at least Modify, passed on to what is in it.
     $modify = [Security.AccessControl.FileSystemRights]::Modify
-    $hasNtfs = @((Get-Acl -LiteralPath $local.Path).Access | Where-Object {
+    $folderRules = @((Get-Acl -LiteralPath $local.Path -ErrorAction Stop).Access)
+    $shareRules = @(Get-SmbShareAccess -Name $local.Share -ErrorAction Stop)
+    if (@(($folderRules + $shareRules) | Where-Object AccessControlType -eq 'Deny').Count) {
+        throw 'Status permissions include deny rules. Review effective access before granting permissions.'
+    }
+    $hasNtfs = @($folderRules | Where-Object {
+        ([int]$_.InheritanceFlags -band 3) -eq 3 -and ([int]$_.PropagationFlags -eq 0) -and
         $_.AccessControlType -eq 'Allow' -and (($_.FileSystemRights -band $modify) -eq $modify) -and
         $(try { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -in $dc, 'S-1-1-0', 'S-1-5-11' } catch { $false })
     }).Count -gt 0
@@ -1029,7 +1035,7 @@ function Grant-StatusFolderAccess {
         $lines.Add("$($local.Path): gave $dcName modify rights."); $changed = $true
     }
     # The share: Change or Full for Domain Computers, Everyone or Authenticated Users.
-    $hasShare = @(Get-SmbShareAccess -Name $local.Share -ErrorAction Stop | Where-Object {
+    $hasShare = @($shareRules | Where-Object {
         $_.AccessControlType -eq 'Allow' -and "$($_.AccessRight)" -in 'Change', 'Full' -and
         $(try { ([Security.Principal.NTAccount]"$($_.AccountName)").Translate([Security.Principal.SecurityIdentifier]).Value -in $dc, 'S-1-1-0', 'S-1-5-11' } catch { $false })
     }).Count -gt 0
