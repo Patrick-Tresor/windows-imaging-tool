@@ -179,10 +179,9 @@ try {
             if (-not $wizardNotice) { $wizardNotice = 'Some passwords are not on this USB stick: type them on the Passwords page.' }
         }
         if ($NoPrompt) { $confirmed = $true }
-        # Everything is in the template, so it starts by itself (a 10 second countdown, none after the operator picked
-        # it). The template's old Interactive/Unattended mode no longer matters (Patrick, 2026-12-17).
-        # Only a template whose naming is "Ask the technician" opens the name page.
-        elseif ((-not $mustConfirm -and -not $needsPasswords -and $answer.NamingMode -ne 'Prompt') -or $job) {
+        # An Unattended template starts by itself (a 10 second countdown, none after the operator picked it); an
+        # Interactive one, or one whose naming is "Ask the technician", opens the wizard (Patrick, 2026-12-18).
+        elseif (($answer.Mode -ne 'Interactive' -and -not $mustConfirm -and -not $needsPasswords -and $answer.NamingMode -ne 'Prompt') -or $job) {
             $deployPlan = & $preparePlan $answer
             if ($deployPlan.ConfirmationReason) {
                 $wizardNotice = $deployPlan.ConfirmationReason

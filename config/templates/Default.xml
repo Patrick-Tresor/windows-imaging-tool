@@ -8,8 +8,9 @@
   password (no file is read or written there). Use a join account that can only join computers to one OU.
 -->
 <deployment version="1.0">
-  <!-- Interactive: pick the template and type YES. Unattended: start after 10 seconds unless a key is pressed. -->
-  <mode>Interactive</mode>
+  <!-- Unattended (default): start after 10 seconds unless a key is pressed. Interactive: the wizard asks for the name,
+       disk and applications, then Confirm. -->
+  <mode>Unattended</mode>
 
   <image>
     <file>Images\Win11-Enterprise.wim</file>

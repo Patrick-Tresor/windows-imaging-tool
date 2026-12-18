@@ -82,7 +82,7 @@ function Read-AnswerFile {
     $a = [pscustomobject]@{
         Name                 = [IO.Path]::GetFileNameWithoutExtension($Path)
         Path                 = $Path
-        Mode                 = Get-XmlText $d 'mode' 'Interactive'
+        Mode                 = Get-XmlText $d 'mode' 'Unattended'
         ImageFile            = Get-XmlText $d 'image/file'
         ImageIndex           = [int](Get-XmlText $d 'image/index' '1')
         ImageVersion         = Get-XmlText $d 'image/version'
