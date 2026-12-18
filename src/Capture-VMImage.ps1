@@ -385,6 +385,9 @@ try {
         }
         Write-DeployLog "Windows on this disk was not sysprepped ($($state.ImageState)): each PC deployed from this image runs sysprep at its first start." -Level WARN
     }
+    if (-not [IO.File]::Exists([IO.Path]::Combine($windowsRoot, 'Windows\System32\Recovery\Winre.wim'))) {
+        Write-DeployLog "Winre.wim missing or unreadable. For Windows Recovery, run reagentc /disable on the reference VM before sysprep and verify Windows\System32\Recovery\Winre.wim before capture." -Level WARN
+    }
     $windowsInfo = try { Get-OfflineWindowsInfo -Root $windowsRoot } catch { $null }
     Complete-BuildStep 'read' -Detail $(if ($windowsInfo) { $windowsInfo.Name } else { '' })
 

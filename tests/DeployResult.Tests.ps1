@@ -43,6 +43,9 @@ Assert-Equal $s.Result 'NotReady' 'a failed application: not ready'
 Assert-Equal $s.Verdict 'Not ready: Zoom failed' 'verdict names the failed application'
 Assert-Equal (@($s.Lines | Where-Object Item -eq 'Applications')[0].Detail) '1 of 2 installed: Zoom (Failed: exit 1603)' 'applications line names the app and why'
 
+$noBackup = @($checks) + [pscustomobject]@{ name = 'BitLocker backup'; result = 'Failed'; detail = 'Required backup failed' }
+Assert-Equal (Get-DeployResultSummary -Deploy $deploy -Checks $noBackup -Now $now).Result 'NotReady' 'protection on cannot clear a required backup failure'
+
 # No driver pack for the model and BitLocker off in Report mode: Ready with warnings.
 $noPack = $deploy.PSObject.Copy(); $noPack.driverPack = 'inbox only'; $noPack.driversAdded = $null
 $warn = @($checks | Where-Object { $_.name -notin 'BitLocker', 'Device drivers' }) + [pscustomobject]@{ name = 'BitLocker'; result = 'Warning'; detail = 'Off (FullyDecrypted)' }

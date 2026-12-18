@@ -237,6 +237,40 @@ if ($env:CI -or $env:IMAGING_E2E) {
   } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 } else { Write-Host 'SKIP running the retry: it writes to C:\Windows\Temp (set IMAGING_E2E=1).' -ForegroundColor Yellow }
 
+# Run the real backup loop with no access to drives, AD or encryption.
+& {
+    $fn = [scriptblock]::Create($fb).Ast.Find({
+        param($node)
+        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Enable-DeployBitLocker'
+    }, $true)
+    . ([scriptblock]::Create($fn.Extent.Text))
+    function Write-RunLog { }
+    function Get-BitLockerVolume { @{ VolumeStatus = 'FullyDecrypted' } }
+    function Get-Tpm { @{ TpmPresent = $true; TpmReady = $true } }
+    function Add-BitLockerKeyProtector { @{ KeyProtector = [pscustomobject]@{ KeyProtectorType = 'RecoveryPassword'; KeyProtectorId = 'mock' } } }
+    function Remove-BitLockerKeyProtector { $trial.removed++ }
+    function Enable-BitLocker { $trial.enabled++ }
+    function Start-Sleep { $trial.sleeps++ }
+    function Backup-BitLockerKeyProtector {
+        $trial.calls++
+        if ($trial.calls -le $trial.failures) { throw $trial.message }
+    }
+    $cfg = @{ backupToAD = $true; requireBackup = $true }
+    foreach ($message in 'controller unavailable', 'Group Policy does not permit the storage of recovery information to Active Directory.',
+        ('La strat{0}gie de groupe ne permet pas le stockage des informations de r{0}cup{0}ration dans Active Directory.' -f [char]233)) {
+        $trial = @{ calls = 0; sleeps = 0; removed = 0; enabled = 0; failures = 4; message = $message }
+        $script:backupFailure = $null
+        Assert-Throws { Enable-DeployBitLocker $cfg } '*could not be backed up*' 'required escrow fails closed'
+        $expected = if ($message -like 'controller*') { '4|3' } else { '1|0' }
+        Assert-Equal "$($trial.calls)|$($trial.sleeps)" $expected 'sleep only between transient retries'
+        Assert-Equal "$($trial.removed)|$($trial.enabled)|$($script:backupFailure.result)" '1|0|Failed' 'rollback and report missing backup'
+    }
+    $script:backupFailure = $null
+    $trial = @{ calls = 0; sleeps = 0; removed = 0; enabled = 0; failures = 1; message = 'network down' }
+    Enable-DeployBitLocker $cfg
+    Assert-Equal "$($trial.calls)|$($trial.sleeps)|$($trial.enabled)" '2|1|1' 'transient failure recovers before enabling'
+}
+
 # Exercise first boot's checkpoint logic without invoking encryption cmdlets.
 & {
     $block = [scriptblock]::Create($fb).Ast.Find({

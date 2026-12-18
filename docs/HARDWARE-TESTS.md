@@ -3,6 +3,25 @@
 Windows CI cannot verify a physical deployment. Test only on lab PCs whose target disks
 are approved for erasure. Use **Copy logs** in WinPE if a step fails.
 
+## Timing a network deployment
+
+Use the same PC, wired link, template and application versions for repeated runs.
+Time from WinPE startup through the final first boot result. Record time to usable
+network, image apply, driver copy plus injection, Windows Setup and first boot
+separately. Compare the slowest run with the 30-minute target. Keep image verification
+and required recovery backup enabled.
+
+- If wired sign-in fails but the share connects, check the switch policy, RADIUS
+  server names and trusted root certificate. Rebuild boot media after changes.
+- To avoid running Sysprep on every PC, follow [reference preparation](REFERENCE-PC.md)
+  and capture the generalized VM after shutdown. Confirm that the source contains
+  `Windows\System32\Recovery\Winre.wim` and check `reagentc /info` on the deployed PC.
+- Check Deploy.log for robocopy and the subsequent DISM driver path. Compare the
+  driver count and Device Manager with a direct network deployment. Confirm no
+  temporary driver folder remains on the Windows volume.
+- Verify domain join, recovery key escrow, protection status and application results.
+  A fast deployment with a failed required backup does not pass.
+
 ## Release validation
 
 Use the same candidate ZIP for all three runs. Verify its SHA-256, then record the commit,

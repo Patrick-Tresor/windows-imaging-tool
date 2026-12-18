@@ -229,6 +229,24 @@ try {
     Assert-Equal $jobAnswer.Reboot $true 'end: a PC reimaged from the console restarts by itself'
     Assert-Equal (@($script:statusCalls | Where-Object { $_.State -eq 'Succeeded' -and $_.Percent -eq 100 }).Count -ge 1) $true 'end: with no first boot reporting the dashboard shows it done'
 
+    & {
+        $pack = Join-Path $tmp 'model pack'
+        $sub = [IO.Directory]::CreateDirectory((Join-Path $pack 'storage'))
+        [IO.File]::WriteAllText((Join-Path $sub.FullName 'disk.inf'), 'test')
+        Assert-Equal (Test-DriverCacheSpace $pack 20GB) $true 'driver staging: enough room'
+        Assert-Equal (Test-DriverCacheSpace $pack (10GB + 4096)) $false 'driver staging: nested files count toward reserve'
+        function Invoke-NativeWithProgress {
+            param($FilePath, $ArgumentList, [switch]$NoThrow, $OnProgress)
+            if (-not $NoThrow -or $ArgumentList[0] -ne $pack -or '/MT:8' -notin $ArgumentList) { throw 'unexpected copy arguments' }
+            return $copyCode
+        }
+        $copyCode = 1
+        Copy-NetworkDriverPack $pack 'local'
+        foreach ($copyCode in 0, 4, 8, 16) {
+            Assert-Throws { Copy-NetworkDriverPack $pack 'local' } '*robocopy exit code*' 'driver staging: never inject an empty or partial copy'
+        }
+    }
+
     # --- Writing the disk (Deploy-Image.Apply.ps1) --------------------------------------------------------------------
     $script:native = [Collections.Generic.List[string]]::new()
     function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress)
