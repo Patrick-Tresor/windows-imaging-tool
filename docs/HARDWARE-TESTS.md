@@ -99,6 +99,9 @@ The Latitude 5521 with Intel VMD was used previously. Each new candidate needs f
 | 3.5 | FIRSTLOGON task on a PC whose first boot does not finish (stop the `ImagingTool\FirstBoot` task in Task Scheduler, sign in, wait 2 hours) | The task does not run; `C:\Windows\Temp\Task-<name>-<user>.log` says "Failed: not run, first boot had not finished after 2 hour(s)" |
 | 3.6 | BitLocker on a PC where Windows 11 already started device encryption (protection off) | `FirstBoot.log` says it took over the encryption; `manage-bde -status C:` shows protection On with a TPM and a recovery password protector; the key is in AD and/or the share as `<name>_<serial>.txt` |
 | 3.7 | Agent update from the console while one agent file is locked (open `ImagingAgent.psm1` in an editor that locks it) | The update job fails, the agent keeps running its old version with every file intact; once unlocked the next update works |
+| 3.8 | Deploy a template with applications (Office among them) on a domain PC; watch the screen after Windows setup | "Just a moment" stays up while the applications install, then the logon screen; `FirstBoot.log` starts with "Started by the SetupComplete.cmd, before the logon screen" and every application is installed before anyone signs in |
+| 3.9 | Same, and restart the PC by hand while an application installs | After the restart, the logon screen comes up; about 5 minutes later `FirstBoot.log` says "Started again by the first-boot task after a restart" and carries on after the last finished step |
+| 3.10 | Template with Advanced > **Built-in Administrator** ticked, on a PC where it can't be enabled (rename or delete it by a POSTIMAGE task) | The Dashboard and `DeployResult.txt` show "Enable local Administrator: Failed"; after a restart it is not tried again and the restart limit is not given as the reason |
 
 ## 4. Capture and image upkeep
 
