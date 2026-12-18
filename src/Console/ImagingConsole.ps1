@@ -17,6 +17,7 @@ param(
 # as usual but off screen, visits every tab, and closes by itself; every error message goes to that file instead of a
 # message box, so the Windows checks catch a console that stops at start.
 $script:selfTest = "$env:IMAGING_CONSOLE_SELFTEST"
+if ($script:selfTest) { $script:startClock = [Diagnostics.Stopwatch]::StartNew() }
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -27,12 +28,15 @@ if (-not $script:selfTest -and (-not $isAdmin -or [Threading.Thread]::CurrentThr
     return
 }
 
+# The console's C# types are compiled once and kept (Add-CompiledType), not at every start.
+Import-Module (Join-Path $PSScriptRoot 'CompiledType.psm1')
+
 if ($HideConsole) {
     # -WindowStyle Hidden can leave the window up for a moment, or for good when it was opened another way (the .cmd
     # run as administrator from an older copy, a shortcut); hiding it here catches those. Tools the console runs
     # inline (cmd /c, winget, dism) share this hidden window, so they don't flash one either.
     try {
-        Add-Type -Namespace ImagingTool -Name ConsoleWindow -MemberDefinition @'
+        Add-CompiledType -Namespace ImagingTool -Name ConsoleWindow -MemberDefinition @'
 [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
 [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 '@
@@ -45,7 +49,7 @@ if ($HideConsole) {
 # PowerShell's icon. Its own app ID, set before any window opens, gives it a taskbar button of its own that shows
 # the window's icon (the logo, Set-ConsoleLogo in XamlWindow.psm1).
 try {
-    Add-Type -Namespace ImagingTool -Name AppId -MemberDefinition @'
+    Add-CompiledType -Namespace ImagingTool -Name AppId -MemberDefinition @'
 [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
 '@
     [void][ImagingTool.AppId]::SetCurrentProcessExplicitAppUserModelID('ImagingTool.ImagingConsole')
@@ -93,15 +97,15 @@ trap {
 }
 $srcDir = Split-Path $PSScriptRoot -Parent
 $script:consoleDir = $PSScriptRoot
-Import-Module (Join-Path $PSScriptRoot 'ConsoleData.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'ConsoleData.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'WheelScroll.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'XamlWindow.psm1') -Force
 Import-Module (Join-Path $srcDir 'AnswerFile.psm1') -Force
 Import-Module (Join-Path $srcDir 'JsonFile.psm1') -Force
 Import-Module (Join-Path $srcDir 'ImageVersions.psm1') -Force
 Import-Module (Join-Path $srcDir 'AdkCheck.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot 'DriverPacks.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot 'DriverReport.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'DriverPacks.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'DriverReport.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $srcDir 'DeployCommon.psm1') -Function ConvertTo-MakerName   # Computers tab: Dell, not Dell Inc.
 Import-Module (Join-Path $srcDir 'DeployStatus.psm1') -Force
 Import-Module (Join-Path $srcDir 'AppPack.psm1') -Force
@@ -117,7 +121,7 @@ Import-Module (Join-Path $srcDir 'RemoteReimage.psm1') -Force
 Import-Module (Join-Path $srcDir 'ImagingAgent.psm1') -Force
 Import-Module (Join-Path $srcDir 'ToolVersion.psm1') -Force
 Import-Module (Join-Path $srcDir 'LogProblems.psm1') -Force      # What happened windows (ProblemWindow.ps1)
-Import-Module (Join-Path $srcDir 'NetworkSignIn.psm1') -Force   # Test-WiredSignInEnabled (Deploy Settings)
+Import-Module (Join-Path $srcDir 'NetworkSignIn.psm1') -Force   # Deploy Settings wired sign-in
 . (Join-Path $PSScriptRoot 'CaptureWizard.ps1')
 . (Join-Path $PSScriptRoot 'AnswerEditor.ps1')
 . (Join-Path $PSScriptRoot 'ImageVersions.ps1')
@@ -162,12 +166,14 @@ $script:root = $config.contentRoot
 $script:drivers = New-Object 'Collections.ObjectModel.ObservableCollection[ImagingTool.DriverRow]'
 # The full, unfiltered rows of each list grid; the "Filter rows" boxes only narrow what the grid shows.
 $script:rowsImages = @(); $script:rowsAnswers = @(); $script:rowsLibrary = @()
+$script:buildLookup = $null
 $script:rowsDrivers = $null; $script:rowsComputers = @()
 $script:dashboardLive = @(); $script:dashboardHistory = @()
 
 # Shared helpers, the agents and the content root bar (src\Console\Common), then one file per tab.
 . (Join-Path $PSScriptRoot 'Common\Helpers.ps1')
 . (Join-Path $PSScriptRoot 'Common\AgentUpdates.ps1')
+. (Join-Path $PSScriptRoot 'Common\Inventory.ps1')
 . (Join-Path $PSScriptRoot 'Common\ContentRoot.ps1')
 
 # One file per tab (src\Console\Tabs), in the order of the top menu.
@@ -186,19 +192,29 @@ $script:dashboardLive = @(); $script:dashboardHistory = @()
 Update-TemplateFolder   # AnswerFiles -> Templates, once
 Update-All
 
-Invoke-Safely { Initialize-WinPEPassword }
-Invoke-Safely { Update-AdkStatus | Out-Null }
 if ($script:selfTest) {
     # Off screen, every tab once (each tab's refresh and first-visit work runs), then closed after the timers ticked.
     $window.WindowStartupLocation = 'Manual'; $window.Left = -20000; $window.Top = -20000; $window.ShowActivated = $false
-    $script:selfTestTabs = @($ui.Tabs.Items)
+    # Time WPF through the first layout after each switch. Keep background
+    # data loading separate from the time the window takes to respond.
+    $window.Add_ContentRendered({ Write-SelfTestLine "TIMING Startup $($script:startClock.ElapsedMilliseconds)" })
+    $script:selfTestTabs = @($ui.Tabs.Items | Where-Object { $_ -ne $ui.TabHome }) + @($ui.TabHome)
+    $script:selfTestTimings = New-Object 'Collections.Generic.Queue[object]'
     $script:selfTestTimer = [Windows.Threading.DispatcherTimer]::new()
     $script:selfTestTimer.Interval = [timespan]::FromSeconds(1)
     $script:selfTestTimer.Add_Tick({
         if ($script:selfTestTabs.Count) {
             $tab = $script:selfTestTabs[0]; $script:selfTestTabs = @($script:selfTestTabs | Select-Object -Skip 1)
             Write-SelfTestLine "TAB: $($tab.Header)"
+            $clock = [Diagnostics.Stopwatch]::StartNew()
             $ui.Tabs.SelectedItem = $tab
+            # Queued per tab: a slow layout can let the next tick switch tabs before this callback runs, so it must
+            # not read the selected tab or a shared clock then. Callbacks of one priority run in order.
+            $script:selfTestTimings.Enqueue([pscustomobject]@{ Name = $tab.Name; Clock = $clock; Handler = $clock.ElapsedMilliseconds })
+            [void]$window.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::ContextIdle, [action]{
+                $t = $script:selfTestTimings.Dequeue()
+                Write-SelfTestLine "TIMING $($t.Name) $($t.Clock.ElapsedMilliseconds) handler=$($t.Handler)"
+            })
         } else {
             $script:selfTestTimer.Stop()
             $window.Close()

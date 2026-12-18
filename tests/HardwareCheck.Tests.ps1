@@ -14,6 +14,7 @@ Assert-Equal "$($ok.Stop)|$(@($ok.Warnings).Count)" '|0' 'a 256 GB disk and 16 G
 $small = Get-DeployHardwareCheck -DiskBytes 24GB -ImageBytes 20GB -RamBytes 8GB
 Assert-Equal ($small.Stop -like 'The disk is 24 GB but this image needs at least 26 GB. Nothing was erased*') $true 'a disk smaller than the image stops before erasing'
 
+Assert-Equal ([bool](Get-DeployHardwareCheck -DiskBytes 64GB -ImageBytes 58GB -RamBytes 16GB -StagingBytes 8GB).Stop) $true 'preflight includes app and task staging bytes'
 $tight = Get-DeployHardwareCheck -DiskBytes 32GB -ImageBytes 20GB -RamBytes 8GB
 Assert-Equal "$($tight.Stop)|$(@($tight.Warnings).Count)" '|1' 'a disk with little room left only warns'
 Assert-Equal ($tight.Warnings[0] -like '*less than 20 GB free*') $true 'the warning says why'

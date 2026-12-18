@@ -70,6 +70,15 @@ foreach ($m in 'JsonFile.psm1', 'AnswerFile.psm1', 'RemoteReimage.psm1', 'Deploy
     catch { Write-Log "Could not load ${m}: $($_.Exception.Message). The agent stops."; exit 1 }
 }
 
+# Recover before checking in or accepting work. The next scheduled invocation
+# reloads the restored files together, including this script.
+try {
+    if (Restore-AgentFiles -Destination $dir) {
+        Write-Log 'Rolled back an interrupted update. Waiting for the next scheduled start.'
+        exit 1
+    }
+} catch { Write-Log "Agent update recovery failed: $($_.Exception.Message)"; exit 1 }
+
 $configPath = [IO.Path]::Combine($dir, 'agent.json')
 try { $config = [IO.File]::ReadAllText($configPath) | ConvertFrom-Json }
 catch { Write-Log "Could not read ${configPath}: $($_.Exception.Message). The agent stops."; exit 1 }
@@ -228,7 +237,6 @@ function Invoke-UpdateJob($Job, [string]$JobDir) {
     } catch {
         Set-JobFailed $Job $_
     } finally {
-        try { [IO.Directory]::Delete($JobDir, $true) } catch { Write-Log "Could not delete the job folder $($JobDir): $($_.Exception.Message)" }
         try { if ([IO.Directory]::Exists($work)) { [IO.Directory]::Delete($work, $true) } } catch { }
     }
 }
@@ -286,7 +294,7 @@ function Invoke-AgentJob {
     if ($why) {
         # Refused once: the job file goes, so it is not read every 5 seconds. The console sees why in the check-in.
         Write-Log "Job $($job.id) ($($job.action)) refused: $why"
-        Remove-AgentJob -StatusFolder $statusFolder -Serial $identity.serial -JobFileOnly
+        Remove-AgentJob -StatusFolder $statusFolder -Serial $identity.serial -JobFileOnly -RequestId $job.id
         Set-JobState $job 'Refused' $why
         return
     }
@@ -302,27 +310,59 @@ function Invoke-AgentJob {
     }
     # Taken: it can't run twice, even if the restart below does not happen.
     $state.doneJobs = @(@($state.doneJobs) + "$($job.id)" | Select-Object -Last 20)
-    Remove-AgentJob -StatusFolder $statusFolder -Serial $identity.serial -JobFileOnly
     Write-Log "Job $($job.id): $($job.action) asked by $($job.requestedBy) at $($job.createdAt)"
-    if ($job.action -eq 'update') { Invoke-UpdateJob $job $jobDir; return }
+    if ($job.action -eq 'update') {
+        try { Invoke-UpdateJob $job $jobDir }
+        finally { Remove-AgentJob -StatusFolder $statusFolder -Serial $identity.serial -RequestId $job.id }
+        return
+    }
     Set-JobState $job 'Running' 'Copying the boot image'
     $work = [IO.Path]::Combine($dir, 'Work')
     $wim = [IO.Path]::Combine($work, 'boot.wim')
     try {
         [void][IO.Directory]::CreateDirectory($work)
-        [IO.File]::Copy([IO.Path]::Combine($jobDir, 'boot.wim'), $wim, $true)
+        $source = [IO.File]::Open([IO.Path]::Combine($jobDir, 'boot.wim'), 'Open', 'Read', 'Read')
+        try {
+            $destination = [IO.File]::Open($wim, 'Create', 'Write', 'None')
+            try {
+                $buffer = New-Object byte[] (4MB)
+                $progressClock = [Diagnostics.Stopwatch]::StartNew()
+                while (($read = $source.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                    $destination.Write($buffer, 0, $read)
+                    if ($progressClock.Elapsed.TotalSeconds -ge 20) {
+                        $pending = Get-AgentJob -StatusFolder $statusFolder -Serial $identity.serial
+                        if ($pending.id -ne $job.id) { throw 'The reimage request was cancelled or replaced.' }
+                        Send-CheckIn
+                        $progressClock.Restart()
+                    }
+                }
+                $destination.Flush($true)
+            } finally { $destination.Dispose() }
+        } finally { $source.Dispose() }
+        Send-CheckIn
         $hash = (Get-FileHash -LiteralPath $wim -Algorithm SHA256).Hash
         if ($hash -ne "$($job.bootWimSha256)".ToUpperInvariant()) { throw "the boot image's SHA-256 ($hash) is not the one the console signed" }
-        Write-Log 'Boot image copied and checked; adding the one-time WinPE boot entry'
-        $r = Invoke-LocalDiskBoot -ComputerName $env:COMPUTERNAME -Method Local -BootWim $wim -DelaySeconds ([int]$job.delaySeconds) -Message "$($job.message)"
-        Write-Log "Restarting into WinPE in $($job.delaySeconds) s (boot entry $($r.BootEntry))"
-        Set-JobState $job 'Restarting' "Restarting into WinPE in $($job.delaySeconds) s"
-        # The share's copy is not needed any more (this PC's account may delete it).
-        try { [IO.File]::Delete([IO.Path]::Combine($jobDir, 'boot.wim')) } catch { }
+        # Serialize cancellation and the final boot decision with the console.
+        $guard = [IO.File]::Open("$jobDir.guard", 'OpenOrCreate', 'ReadWrite', 'None')
+        try {
+            $pending = Get-AgentJob -StatusFolder $statusFolder -Serial $identity.serial
+            $deadline = ConvertFrom-IsoTime $job.expiresAt
+            if ($pending.id -ne $job.id -or $pending.signature -ne $job.signature -or
+                -not $deadline -or $deadline.ToUniversalTime() -le [datetime]::UtcNow) {
+                throw 'The reimage request was cancelled, replaced or expired.'
+            }
+            Write-Log 'Boot image copied and checked; adding the one-time WinPE boot entry'
+            $r = Invoke-LocalDiskBoot -ComputerName $env:COMPUTERNAME -Method Local -BootWim $wim -DelaySeconds ([int]$job.delaySeconds) -Message "$($job.message)"
+            Write-Log "Restarting into WinPE in $($job.delaySeconds) s (boot entry $($r.BootEntry))"
+            Set-JobState $job 'Restarting' "Restarting into WinPE in $($job.delaySeconds) s"
+            # The share's copy is not needed any more (this PC's account may delete it).
+            try { [IO.File]::Delete([IO.Path]::Combine($jobDir, 'boot.wim')) } catch { }
+        } finally { $guard.Dispose() }
     } catch {
         Set-JobFailed $job $_
     } finally {
         try { [IO.File]::Delete($wim) } catch { }
+        Remove-AgentJob -StatusFolder $statusFolder -Serial $identity.serial -JobFileOnly -RequestId $job.id
     }
 }
 

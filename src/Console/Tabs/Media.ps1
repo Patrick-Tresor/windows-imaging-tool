@@ -5,25 +5,27 @@ $script:mediaPackCall = $null
 function Update-MediaPacks {
     # The Media tab's driver pack list, read in the background: its sizes walk every driver file on the content root
     # (often a share), which froze the console for seconds each time the Driver Library opened.
+    $script:mediaPacksReady = $false
     Stop-ConsoleCall $script:mediaPackCall
     $script:mediaPackCall = $null
     if (-not (Test-ContentRoot $script:root)) { Show-MediaPacks @() @(); return }
-    $status = try { Get-DashboardFolder } catch { $null }
     if (-not @($ui.LstMediaPacks.Items).Count) { $ui.TxtMediaPacks.Text = 'Reading the driver packs...' }
-    $script:mediaPackCall = Start-ConsoleCall -Context $script:root -TimeoutSeconds 300 -Arguments @($srcDir, $script:consoleDir, $script:root, $status) -Work {
-        param($srcDir, $consoleDir, $root, $status)
-        Import-Module ([IO.Path]::Combine($srcDir, 'MediaContent.psm1')) -DisableNameChecking -ErrorAction Stop
-        Import-Module ([IO.Path]::Combine($consoleDir, 'DriverReport.psm1')) -DisableNameChecking -ErrorAction Stop
+    $script:mediaPackCall = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'mediaPacks') -Context $script:root -TimeoutSeconds 300 -Arguments @($srcDir, $script:consoleDir, $script:root) -Work {
+        param($srcDir, $consoleDir, $root)
+        if (-not (Get-Module MediaContent)) { Import-Module ([IO.Path]::Combine($srcDir, 'MediaContent.psm1')) -DisableNameChecking -ErrorAction Stop }
+        if (-not (Get-Module DriverReport)) { Import-Module ([IO.Path]::Combine($consoleDir, 'DriverReport.psm1')) -DisableNameChecking -ErrorAction Stop }
         $packs = @(Get-MediaDriverPacks -ContentRoot $root)
+        $status = if ($packs) { try { Get-DriverReportDir -ContentRoot $root } catch { $null } }
         $fleet = @(if ($packs) { try { Get-FleetDriverPackPaths -ContentRoot $root -StatusFolder $status } catch { } })
         [pscustomobject]@{ Packs = $packs; Fleet = $fleet }
     } -Done {
         param($result, $root)
-        $script:mediaPackCall = $null
         if ($root -ne $script:root) { return }
-        if ($result.Error) { $ui.TxtMediaPacks.Text = "The driver packs could not be read: $($result.Error)"; return }
+        $script:mediaPackCall = $null
+        if ($result.Error -or -not $result.Output) { Show-MediaPacks @() @(); $ui.TxtMediaPacks.Text = "The driver packs could not be read: $($result.Error)"; return }
         $data = $result.Output | Select-Object -Last 1
         Show-MediaPacks @($data.Packs) @($data.Fleet)
+        $script:mediaPacksReady = $true
     }
 }
 
@@ -32,14 +34,20 @@ function Show-MediaPacks([object[]]$Packs, [object[]]$Fleet) {
     # uses it (the Dashboard's deployments and the agents' check-ins, Get-FleetDriverPackPaths), or always when no PC
     # is known yet.
     $old = @{}
-    foreach ($i in @($ui.LstMediaPacks.Items)) { $old[$i.Path] = $ui.LstMediaPacks.SelectedItems.Contains($i) }
+    foreach ($i in $ui.LstMediaPacks.Items) { $old[$i.Path] = $false }
+    foreach ($i in $ui.LstMediaPacks.SelectedItems) { $old[$i.Path] = $true }
     $packs = @($Packs | Where-Object { $_ })
-    $fleet = @($Fleet | Where-Object { $_ })
-    $ui.LstMediaPacks.ItemsSource = $packs
-    foreach ($p in $packs) {
-        $want = if ($old.ContainsKey($p.Path)) { $old[$p.Path] } else { -not $fleet -or $p.Path -in $fleet }
-        if ($want) { [void]$ui.LstMediaPacks.SelectedItems.Add($p) }
-    }
+    $wanted = @{}
+    foreach ($item in $Fleet) { if ($item) { $wanted[$item] = $true } }
+    # SelectionChanged fires for each addition. Sum selected sizes just once.
+    $script:loadingPacks = $true
+    try {
+        $ui.LstMediaPacks.ItemsSource = $packs
+        foreach ($p in $packs) {
+            $want = if ($old.ContainsKey($p.Path)) { $old[$p.Path] } else { -not $wanted.Count -or $wanted.ContainsKey($p.Path) }
+            if ($want) { [void]$ui.LstMediaPacks.SelectedItems.Add($p) }
+        }
+    } finally { $script:loadingPacks = $false }
     Update-MediaPackTotal
 }
 
@@ -51,11 +59,11 @@ function Update-MediaPackTotal {
                              else { "$($picked.Count) of $($all.Count) packs, $(Format-ByteSize $size)" }
 }
 
-function Update-MediaAnswers {
+function Update-MediaAnswers([object[]]$Choices) {
     # The Media tab's answer file list: keeps what was unchecked, checks answer files that are new since last time.
     $old = @{}
-    foreach ($i in @($ui.LstMediaAnswers.Items)) { $old[$i.Name] = $ui.LstMediaAnswers.SelectedItems.Contains($i) }
-    $choices = @(if (Test-ContentRoot $script:root) { Get-MediaAnswerChoices -ContentRoot $script:root })
+    foreach ($i in $ui.LstMediaAnswers.Items) { $old[$i.Name] = $false }
+    foreach ($i in $ui.LstMediaAnswers.SelectedItems) { $old[$i.Name] = $true }
     $ui.LstMediaAnswers.ItemsSource = $choices
     foreach ($c in $choices) {
         if (-not $old.ContainsKey($c.Name) -or $old[$c.Name]) { [void]$ui.LstMediaAnswers.SelectedItems.Add($c) }
@@ -71,12 +79,12 @@ function Update-MediaKind {
     $share = if ($fromShare) { try { Get-ConfiguredShare } catch { '' } }
     $ui.TxtMediaShare.Visibility = if ($fromShare) { 'Visible' } else { 'Collapsed' }
     $ui.TxtMediaShare.Text = if (-not $share) { 'No network share yet: set it on the Deploy Settings tab first.' }
-        else { "At deploy, WinPE maps $share and shows every template there, with the images, drivers and apps on that share. Build it on any PC; only the WinPE password and the Deploy Settings go on the stick." }
+        else { "At deploy, WinPE maps $share and shows every template there, with the images, drivers and apps on that share. The stick contains deployment settings and keys. Keep it secure." }
 }
 
 function Get-SelectedDeployStickRoot($Disk) {
     if (-not $Disk -or -not $Disk.Ours -or -not $Disk.DeployRoot) { return '' }
-    $target = Get-UsbTargetDisk -DiskNumber $Disk.Number -ExpectedUniqueId $Disk.UniqueId
+    $target = Get-UsbTargetDisk -DiskNumber $Disk.Number -ExpectedUniqueId $Disk.UniqueId -ExpectedFingerprint $Disk.Fingerprint
     $deploy = @(Get-Partition -Disk $target -ErrorAction Stop | Get-Volume -ErrorAction SilentlyContinue |
         Where-Object { $_.FileSystemLabel -eq 'DEPLOY' -and "$($_.DriveLetter):\" -eq $Disk.DeployRoot })
     if ($deploy.Count -eq 1 -and $Disk.DeployRoot -in @(Get-DeployStickRoots)) { $Disk.DeployRoot }
@@ -102,6 +110,7 @@ function Start-UsbDiskRefresh {
                 [pscustomobject]@{
                     Number = $disk.Number
                     UniqueId = "$($disk.UniqueId)".Trim()
+                    Fingerprint = Get-UsbDiskFingerprint $disk
                     Ours = Test-ToolStickLabels @($volumes | ForEach-Object FileSystemLabel)
                     DeployRoot = if ($deploy) { "$($deploy.DriveLetter):\" } else { '' }
                     Label = "$($disk.Number): $($disk.FriendlyName) ($(Format-ByteSize $disk.Size))"
@@ -124,11 +133,11 @@ function Start-UsbDiskRefresh {
 function Show-UsbDisks([object[]]$disks) {
     $was = $ui.CmbUsb.SelectedItem
     $disks = @($disks | Where-Object { $_ })
-    $signature = ($disks | Sort-Object UniqueId | ForEach-Object { "$($_.UniqueId)|$($_.Number)|$($_.Ours)|$($_.DeployRoot)|$($_.Label)" }) -join ';'
+    $signature = ($disks | Sort-Object UniqueId | ForEach-Object { "$($_.Fingerprint)|$($_.Number)|$($_.Ours)|$($_.DeployRoot)|$($_.Label)" }) -join ';'
     if ($signature -ne $script:usbSignature) {
         $script:usbSignature = $signature
         $ui.CmbUsb.ItemsSource = $disks
-        $selected = @(if ($was) { $disks | Where-Object UniqueId -eq $was.UniqueId })[0]
+        $selected = @(if ($was) { $disks | Where-Object Fingerprint -eq $was.Fingerprint })[0]
         if ($selected) { $ui.CmbUsb.SelectedItem = $selected }
         elseif (-not $was -and $disks.Count -eq 1 -and -not $script:usbSelectionLost) { $ui.CmbUsb.SelectedIndex = 0 }
         if ($was -and -not $selected) { $script:usbSelectionLost = $true }
@@ -137,27 +146,11 @@ function Show-UsbDisks([object[]]$disks) {
     Update-StaleStickNote
 }
 
-function Initialize-WinPEPassword {
-    # The password of the last build, remembered for this Windows account: no typing it twice for every update.
-    $script:winPeSaved = Read-WinPEPassword
-    $ui.PwdWinPE.Password = $script:winPeSaved
-    $ui.PwdWinPE2.Password = $script:winPeSaved
-    Update-WinPEPasswordAgain
-}
-
-function Update-WinPEPasswordAgain {
-    # "Again" only when the password is new or changed; the remembered one was already typed twice once.
-    $same = $script:winPeSaved -and $ui.PwdWinPE.Password -eq $script:winPeSaved
-    $ui.PnlWinPEAgain.Visibility = if ($same) { 'Collapsed' } else { 'Visible' }
-    if ($same) { $ui.PwdWinPE2.Password = $script:winPeSaved }
-    elseif ($ui.PwdWinPE2.Password -eq $script:winPeSaved) { $ui.PwdWinPE2.Password = '' }
-}
-
 function Update-UsbMode {
     # Says what Build media will do with the selected stick, in a few words: update one this tool built, or erase
     # any other. The tooltip names the stick.
     $d = $ui.CmbUsb.SelectedItem
-    $ui.BtnBuild.IsEnabled = [bool]$d -and $script:usbBuildReady -ne $false
+    $ui.BtnBuild.IsEnabled = [bool]$d -and $script:usbBuildReady -eq $true -and -not $script:inventoryLoading
     $ui.BtnBuild.Content = if (-not $d) { 'Build USB' } elseif ($d.Ours) { 'Update USB' } else { 'Erase and build...' }
     $ui.TxtUsbMode.Text = if (-not $d -and $script:usbSelectionLost) { 'The selected USB stick was disconnected. Select the intended stick again.' }
         elseif (-not $d -and $ui.CmbUsb.Items.Count) { 'Select the intended USB stick.' }
@@ -191,7 +184,34 @@ function Update-StaleStickNote {
 
 function Update-AdkStatus {
     # Shown on the Media tab; media builds and captures need the ADK and the WinPE add-on.
+    # A build always rechecks synchronously and supersedes any earlier probe.
+    Stop-ConsoleCall $script:adkProbe
+    $script:adkProbe = $null
     $s = Get-AdkStatus
+    Show-AdkStatus $s
+    $s
+}
+
+function Start-AdkProbe {
+    if ($script:adkProbe -or $script:usbBuildReady -eq $true) { return }
+    $script:adkProbe = Start-ConsoleCall -TimeoutSeconds 45 -Arguments @($srcDir) -Work {
+        param($source)
+        Import-Module (Join-Path $source 'AdkCheck.psm1') -ErrorAction Stop
+        Get-AdkStatus
+    } -Done {
+        param($result)
+        $script:adkProbe = $null
+        $status = $result.Output | Select-Object -Last 1
+        if ($status) { Show-AdkStatus $status }
+        else {
+            $script:usbBuildReady = $false
+            Update-UsbMode
+            $ui.TxtUsbMode.Text = "ADK check failed. $($result.Error)"
+        }
+    }
+}
+
+function Show-AdkStatus($s) {
     $text = $s.Summary
     if ($s.Warnings) { $text += ' ' + ($s.Warnings -join ' ') }
     $ui.TxtAdk.Text = $text
@@ -204,23 +224,12 @@ function Update-AdkStatus {
     $ui.BrdAdk.Visibility = if ($ok) { 'Collapsed' } else { 'Visible' }
     $script:usbBuildReady = [bool]$s.Ready
     Update-UsbMode
-    $s
+    Update-StaleStickNote
 }
 
-$ui.LstMediaPacks.Add_SelectionChanged({ Update-MediaPackTotal })
+$ui.LstMediaPacks.Add_SelectionChanged({ if (-not $script:loadingPacks) { Update-MediaPackTotal } })
 # The stick type picked last time on this PC (console.json).
 if ($config.PSObject.Properties['mediaFromShare'] -and $config.mediaFromShare) { $ui.RdoMediaShare.IsChecked = $true }
-# The boot certificate picked last time on this PC (console.json).
-if ($config.PSObject.Properties['mediaBoot2023'] -and $config.mediaBoot2023) { $ui.ChkBoot2023.IsChecked = $true }
-$onBoot2023 = {
-    Invoke-Safely {
-        $c = Get-ConsoleConfig
-        $c | Add-Member -NotePropertyName mediaBoot2023 -NotePropertyValue ($ui.ChkBoot2023.IsChecked -eq $true) -Force
-        Save-ConsoleConfig $c
-    }
-}
-$ui.ChkBoot2023.Add_Checked($onBoot2023)
-$ui.ChkBoot2023.Add_Unchecked($onBoot2023)
 $onMediaKind = {
     Invoke-Safely {
         Update-MediaKind
@@ -233,8 +242,17 @@ $ui.RdoMediaFull.Add_Checked($onMediaKind)
 $ui.RdoMediaShare.Add_Checked($onMediaKind)
 
 $ui.CmbUsb.Add_SelectionChanged({ Invoke-Safely { Update-UsbMode; Update-StaleStickNote } })
-$ui.PwdWinPE.Add_PasswordChanged({ Update-WinPEPasswordAgain })
 $ui.BtnAdkDownload.Add_Click({ Invoke-Safely { Start-Process (Get-AdkDownloadUrl) } })
+
+function Show-TemplatePasswordProblems {
+    # Before anything is erased: a template password the stick can't decrypt makes WinPE ask for it at every deploy.
+    # False (and the reason shown) when there is one.
+    param([string]$Folder, [string[]]$Names, [string]$SharePath)
+    $problems = @(Get-TemplatePasswordProblems -ContentRoot $script:root -Folder $Folder -Names $Names -SharePath $SharePath)
+    if (-not $problems) { return $true }
+    Show-Error ("The stick would ask for passwords at every deploy:`n`n" + (@($problems | Select-Object -First 4) -join "`n`n") + "`n`nThen build the stick again.")
+    $false
+}
 
 function Start-UsbMediaBuild {
     param($Disk, [string]$ExistingStickRoot)
@@ -245,16 +263,11 @@ function Start-UsbMediaBuild {
     $buildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (ConvertTo-Arg "$srcDir\New-DeploymentMedia.ps1"), '-SettingsPath', (ConvertTo-Arg $settingsPath))
 
     if (-not $disk) { $ui.TxtUsbMode.Text = 'Select the USB stick to build.'; return }
-    $null = Get-UsbTargetDisk -DiskNumber $disk.Number -ExpectedUniqueId $disk.UniqueId
+    $null = Get-UsbTargetDisk -DiskNumber $disk.Number -ExpectedUniqueId $disk.UniqueId -ExpectedFingerprint $disk.Fingerprint
     if ($ExistingStickRoot -and (Get-SelectedDeployStickRoot $disk) -ne $ExistingStickRoot) {
         Show-Error 'The selected stick changed. Select the intended stick and try again.'
         return
     }
-    # A stick always has a WinPE password: the answer files' passwords and the key that decrypts them are on it.
-    $pePw = $ui.PwdWinPE.Password
-    if (-not $pePw) { Show-Error 'Type the WinPE password. Every stick needs one: it locks the passwords on the stick.'; [void]$ui.PwdWinPE.Focus(); return }
-    if ($pePw -ne $ui.PwdWinPE2.Password) { Show-Error 'The two WinPE passwords are not the same.'; [void]$ui.PwdWinPE2.Focus(); return }
-    if ($pePw.Length -lt 8) { Show-Error 'The WinPE password needs at least 8 characters.'; [void]$ui.PwdWinPE.Focus(); return }
     $fromShare = if ($ExistingStickRoot) { Test-NetworkStick -StickRoot $ExistingStickRoot } else { $ui.RdoMediaShare.IsChecked -eq $true }
     if ($fromShare) {
         # WinPE only: the share must be set, its account usable at deploy, and hold answer files. A share this PC
@@ -271,6 +284,8 @@ function Start-UsbMediaBuild {
         }
         $problems = @(Get-NetworkStickProblems -Settings (Get-DeploySettings -ContentRoot $script:root) -ShareAnswerFiles $shareNames -ShareUnreachable:$unreachable)
         if ($problems) { Show-Error $problems[0]; return }
+        # The share's templates must open with the key this build puts in boot.wim, or WinPE asks for their passwords.
+        if (-not $unreachable -and -not (Show-TemplatePasswordProblems -Folder (Get-TemplateFolder -Root $share) -SharePath $share)) { return }
         $text = if ($disk.Ours) { "USB disk $($disk.Label) becomes a WinPE-only stick: WinPE is replaced and any images, drivers and apps on it are deleted (its Logs folder is kept)." }
             else { "Everything on USB disk $($disk.Label) will be erased." }
         $text += "`n`nAt deploy it loads everything from $share, so the PC needs a network cable."
@@ -287,6 +302,7 @@ function Start-UsbMediaBuild {
         } else {
             # The pack list is still being read: an empty list would copy every pack.
             if ($script:mediaPackCall) { $ui.TxtUsbMode.Text = 'Still reading the driver packs. Try again in a moment.'; return }
+            if (-not $script:mediaPacksReady -or $script:inventoryFailed) { Show-Error 'Refresh the templates and driver packs before building.'; return }
             $names = @($ui.LstMediaAnswers.SelectedItems | ForEach-Object Name)
             $allPacks = @($ui.LstMediaPacks.Items)
             $packs = @($ui.LstMediaPacks.SelectedItems | ForEach-Object Path)
@@ -295,6 +311,7 @@ function Start-UsbMediaBuild {
         if (-not $names) { $ui.TxtUsbMode.Text = 'Choose at least one template for the stick in Build media.'; return }
         $content = Get-MediaContent -ContentRoot $script:root -AnswerFiles $names @packArgs
         if ($content.Problems) { Show-Error ("The USB stick would not deploy:`n`n" + ($content.Problems -join "`n`n")); return }
+        if (-not (Show-TemplatePasswordProblems -Folder (Get-TemplateFolder -Root $script:root) -Names $names)) { return }
         $text = if ($disk.Ours) { "Update USB disk $($disk.Label) in place? WinPE is replaced, changed files are copied, and files no longer needed are deleted. Logs are kept." }
             else { "Erase everything on USB disk $($disk.Label) and build media?" }
         if ($packArgs.ContainsKey('DriverPacks') -and -not $packs) { $text += " No driver packs will be copied, so the deployed PCs will use Windows inbox drivers." }
@@ -306,26 +323,18 @@ function Start-UsbMediaBuild {
         $errors = @(Import-StickDashboard $dashFolder)
         if ($errors) { throw ($errors -join [Environment]::NewLine) }
     }
-    $buildArgs += @('-Target', 'Usb', '-UsbDiskNumber', $disk.Number, '-UsbDiskUniqueId', (ConvertTo-Arg $disk.UniqueId), '-Force')
+    $buildArgs += @('-Target', 'Usb', '-UsbDiskNumber', $disk.Number, '-UsbDiskUniqueId', (ConvertTo-Arg $disk.UniqueId), '-UsbDiskFingerprint', $disk.Fingerprint, '-Force')
     if ($disk.Ours) { $buildArgs += '-UpdateOnly' }
     if ($fromShare) { $buildArgs += '-ContentFromShare' }
-    if ($ui.ChkBoot2023.IsChecked -eq $true) { $buildArgs += @('-BootCertificate', '2023') }
     else { $buildArgs += @('-ContentSource', (ConvertTo-Arg $script:root), '-AnswerFiles', ($names -join ',')) }
     if (-not $fromShare -and $packArgs.ContainsKey('DriverPacks')) {
         if ($packs) { $buildArgs += @('-DriverPacks', (ConvertTo-Arg ($packs -join '|'))) } else { $buildArgs += '-NoDriverPacks' }
     }
-    # WinPE password: checked here, handed to the build in a file in %TEMP% that the build deletes once read
-    # (a command line argument would show in the process list).
-    # Required (checked before anything is asked, see the top of this handler).
-    $pwFile = Join-Path $env:TEMP ("winpe-{0}.txt" -f [guid]::NewGuid().ToString('N'))
-    [IO.File]::WriteAllText($pwFile, $pePw, (New-Object Text.UTF8Encoding($false)))
-    try { Save-WinPEPassword -Password $pePw; $script:winPeSaved = $pePw; Update-WinPEPasswordAgain } catch { }
-    $buildArgs += @('-WinPEPasswordFile', (ConvertTo-Arg $pwFile))
+    # No WinPE password: the stick starts without asking anything. The template key goes into boot.wim as it is.
 
     # Its own hidden process: the build takes minutes and must not freeze the console. The Progress window shows
     # each step; What happened reads the build's log for problems.
-    try { $job = Start-ConsoleJob -Name 'media-build' -ArgumentList $buildArgs }
-    catch { [IO.File]::Delete($pwFile); throw }
+    $job = Start-ConsoleJob -Name 'media-build' -ArgumentList $buildArgs
     Show-BuildProgress -Owner $window -ProgressFile $job.ProgressFile -LogPath $job.LogPath -Process $job.Process -Title "Building USB stick $($disk.Label)"
 }
 

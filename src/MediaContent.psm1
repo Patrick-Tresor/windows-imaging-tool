@@ -4,13 +4,14 @@
 
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'ImageVersions.psm1')
+Import-Module (Join-Path $PSScriptRoot 'SecretVault.psm1')  # Get-TemplatePasswordProblems
 Import-Module (Join-Path $PSScriptRoot 'Format.psm1')     # Format-ByteSize
 
 function Get-MediaBuildMode {
     # Interpret the existing CLI switches before the builder opens a password file or touches a disk.
     param([Parameter(Mandatory)][ValidateSet('Usb', 'Wim')][string]$Target, [Parameter(Mandatory)][System.Collections.IDictionary]$Options)
     if ($Target -eq 'Wim') {
-        $usbOnly = @('UsbDiskNumber', 'UsbDiskUniqueId', 'AnswerFiles', 'DriverPacks', 'NoDriverPacks', 'WinPEPasswordFile', 'UpdateOnly', 'ContentFromShare', 'Force', 'VerifyContent')
+        $usbOnly = @('UsbDiskNumber', 'UsbDiskUniqueId', 'UsbDiskFingerprint', 'AnswerFiles', 'DriverPacks', 'NoDriverPacks', 'WinPEPasswordFile', 'UpdateOnly', 'ContentFromShare', 'Force', 'VerifyContent')
         foreach ($name in $usbOnly) {
             if ($Options.Keys -contains $name) { throw "-$name is only for -Target Usb." }
         }
@@ -77,7 +78,7 @@ function Get-MediaSecretExcludes {
 function Read-MediaAnswer {
     # What one answer file puts on the stick (its image, language packs, driver, application and task folders) and
     # its problems and notes. Get-MediaContent adds these up; Get-MediaAnswerChoices reads one per row.
-    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Name, [bool]$PickPacks, [string[]]$Packs)
+    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Name, [bool]$PickPacks, [string[]]$Packs, [hashtable]$ReadCache)
     $packs = @($Packs | Where-Object { $_ })
     $folders = @(); $files = @(); $problems = @(); $notes = @(); $driverRoots = @(); $packsCopied = @(); $row = $null
     $out = { [pscustomobject]@{ Row = $row; Folders = $folders; Files = $files; Problems = $problems; Notes = $notes; DriverRoots = $driverRoots; PacksCopied = $packsCopied } }
@@ -88,7 +89,7 @@ function Read-MediaAnswer {
     if (-not (Test-Path -LiteralPath $path)) { $problems += "Template $name is not in $ContentRoot\$folder."; return (& $out) }
     $files += "$folder\$name.xml"
     $a = $null
-    try { $a = Read-AnswerFile -Path $path -SkipValidation } catch { $problems += "Template $name can't be read: $($_.Exception.Message)" }
+    try { $a = Read-AnswerFile -Path $path -SkipValidation -ReadCache $ReadCache } catch { $problems += "Template $name can't be read: $($_.Exception.Message)" }
     if (-not $a) { return (& $out) }
 
     $image = "$($a.ImageFile)"
@@ -97,6 +98,7 @@ function Read-MediaAnswer {
     elseif (Test-MediaRooted $image) {
         $notes += "Template $name reads its image from $image, which is not copied: the PC needs that path at deploy time."
     } else {
+        $file = $null
         $current = Join-ContentPath $ContentRoot $image
         $sp = Split-MediaPath $image
         if ($a.ImageVersion) {
@@ -116,6 +118,10 @@ function Read-MediaAnswer {
             if (Test-Path -LiteralPath (Join-Path (Split-Path $current -Parent) "$($sp.Base).updates.json")) {
                 $files += Join-MediaRelative $sp.Dir, "$($sp.Base).updates.json"
             }
+        }
+        if ($file) {
+            try { Assert-ImageCheckPassed -ImagePath $file.FullName }
+            catch { $problems += "Template $name : $($_.Exception.Message)" }
         }
     }
     $row = [pscustomobject]@{ Name = $name; Image = $image; Version = $a.ImageVersion; Size = $size }
@@ -213,10 +219,10 @@ function Get-MediaContent {
 
 function Get-MediaAnswerChoices {
     # One row per answer file for the Media tab's list: name, the image it deploys, and that image's size.
-    param([Parameter(Mandatory)][string]$ContentRoot)
+    param([Parameter(Mandatory)][string]$ContentRoot, [hashtable]$ReadCache)
     # Each answer file is read once (Read-MediaAnswer), without looking for the answer files and shared folders again.
     foreach ($name in Get-AnswerFileNames -ContentRoot $ContentRoot) {
-        $c = Read-MediaAnswer -ContentRoot $ContentRoot -Name $name
+        $c = Read-MediaAnswer -ContentRoot $ContentRoot -Name $name -ReadCache $ReadCache
         $r = $c.Row
         $image = if (-not $r) { '(unreadable)' } elseif (-not $r.Image) { '(no image)' } elseif ($r.Version) { "$($r.Image) version $($r.Version)" } else { $r.Image }
         $size = if ($r -and $r.Size) { " ($(Format-ByteSize $r.Size))" } else { '' }
@@ -342,6 +348,21 @@ function Test-NetworkStick {
     [IO.File]::Exists([IO.Path]::Combine($StickRoot, 'network-stick.json')) -and -not [IO.Directory]::Exists([IO.Path]::Combine($StickRoot, 'Images'))
 }
 
+function Get-ReimageSourceStamp {
+    # Pin the exact share template and the resolved image while WinPE or an agent is being prepared.
+    param([string]$Share, [string]$Name)
+    if (-not $Name -or [IO.Path]::GetFileName($Name) -ne $Name) { throw 'Invalid template name.' }
+    $path = [IO.Path]::Combine((Get-TemplateFolder -Root $Share), "$Name.xml")
+    $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash
+    $answer = Read-AnswerFile -Path $path
+    $image = Join-ContentPath $Share $answer.ImageFile
+    if ($answer.ImageVersion) { $image = Get-ImageVersionPath -ImagePath $image -Version $answer.ImageVersion }
+    $key = Get-ImageFileKey $image
+    if (-not $key) { throw "Cannot read the image for template $Name on $Share." }
+    Assert-ImageCheckPassed -ImagePath $image -Key $key
+    "$hash|$key"
+}
+
 function Get-NetworkStickProblems {
     <#
     .SYNOPSIS
@@ -359,45 +380,77 @@ function Get-NetworkStickProblems {
     }
 }
 
-function Set-MediaBootFiles {
+function Get-TemplatePasswordProblems {
     <#
     .SYNOPSIS
-        Which Microsoft certificate signs the stick's boot manager. 2011 (copype's files) boots every PC today;
-        Microsoft's 2011 boot certificate expired in October 2026 and a PC whose firmware revokes it (KB5025885) only
-        starts boot files signed with the Windows UEFI CA 2023. -Certificate 2023 copies those from the mounted
-        boot.wim (Windows\Boot\EFI_EX, Fonts_EX) over the media's boot files, the way Microsoft's
-        Make2023BootableMedia.ps1 does (KB5053484). Such a stick does not start on a PC whose firmware does not
-        trust the 2023 certificate yet. Throws, with nothing changed, when this WinPE has no 2023-signed files.
-        Returns one line for the build log.
+        One line per template password that WinPE could not use without asking: not saved in the template, saved
+        with another key, or not readable with this key. Key is the answer file key the build puts in boot.wim (the
+        console's content root, ContentRoot here). Folder holds the templates the stick deploys (the content root's,
+        or the share's for a WinPE-only stick); Names limits the check to those templates. A template that can't be
+        read is left to the other checks. Wrap the call in @().
     #>
-    param([Parameter(Mandatory)][string]$MountDir, [Parameter(Mandatory)][string]$MediaDir,
-          [ValidateSet('2011', '2023')][string]$Certificate = '2011')
-    if ($Certificate -eq '2011') { return "Boot files signed with Microsoft's 2011 certificate (copype's)" }
-    $exDir = [IO.Path]::Combine($MountDir, 'Windows', 'Boot', 'EFI_EX')
-    $pairs = @(
-        @([IO.Path]::Combine($exDir, 'bootmgfw_EX.efi'), [IO.Path]::Combine($MediaDir, 'EFI', 'Boot', 'bootx64.efi')),
-        @([IO.Path]::Combine($exDir, 'bootmgr_EX.efi'), [IO.Path]::Combine($MediaDir, 'bootmgr.efi'))
-    )
-    $missing = @($pairs | Where-Object { -not [IO.File]::Exists($_[0]) } | ForEach-Object { [IO.Path]::GetFileName($_[0]) })
-    if ($missing) {
-        throw "This WinPE has no boot files signed with Microsoft's 2023 certificate ($($missing -join ', ') missing in Windows\Boot\EFI_EX). Install the current Windows ADK WinPE add-on, or build with the 2011 boot files."
-    }
-    foreach ($p in $pairs) {
-        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($p[1]))
-        [IO.File]::Copy($p[0], $p[1], $true)
-    }
-    # The boot manager's fonts: the 2023 one reads the _EX fonts, copied under their usual names.
-    $fontsEx = [IO.Path]::Combine($MountDir, 'Windows', 'Boot', 'Fonts_EX')
-    $fonts = 0
-    if ([IO.Directory]::Exists($fontsEx)) {
-        $dest = [IO.Path]::Combine($MediaDir, 'EFI', 'Microsoft', 'Boot', 'Fonts')
-        [void][IO.Directory]::CreateDirectory($dest)
-        foreach ($f in [IO.Directory]::GetFiles($fontsEx, '*_EX.ttf')) {
-            [IO.File]::Copy($f, [IO.Path]::Combine($dest, ([IO.Path]::GetFileName($f) -replace '_EX\.ttf$', '.ttf')), $true)
-            $fonts++
+    # SharePath: the share whose own key the build also puts in boot.wim (Get-ShareAnswerKey), so its templates open.
+    param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Folder, [string[]]$Names, [string]$SharePath)
+    if (-not [IO.Directory]::Exists($Folder)) { return }
+    $keys = @(@((Get-AnswerKey -ContentRoot $ContentRoot), (Get-ShareAnswerKey -SharePath $SharePath)) | Where-Object { $_ })
+    $ids = @($keys | ForEach-Object { Get-AnswerKeyId $_ })
+    $id = if ($ids) { $ids -join ', ' } else { '' }
+    $files = if ($Names) { @($Names | ForEach-Object { [IO.Path]::Combine($Folder, "$_.xml") }) } else { @([IO.Directory]::GetFiles($Folder, '*.xml') | Sort-Object) }
+    foreach ($f in $files) {
+        $name = [IO.Path]::GetFileNameWithoutExtension($f)
+        $a = try { Read-AnswerFile -Path $f -SkipValidation } catch { $null }
+        if (-not $a) { "Cannot read template $name. Check the file and permissions."; continue }
+        foreach ($s in @(Get-AnswerSecrets -Answer $a)) {
+            $why = if (-not (Test-AnswerPasswordText $s.Encrypted)) { 'is not saved in it' }
+                elseif ($ids -notcontains ($s.Encrypted -split ':')[1]) { "was saved with another key ($(($s.Encrypted -split ':')[1]), this console has $(if ($id) { $id } else { 'none' }))" }
+                else { try { $null = Unprotect-AnswerPassword -Value $s.Encrypted -Key (Select-AnswerKey -Value $s.Encrypted -Keys $keys); $null } catch { "can't be read ($($_.Exception.Message))" } }
+            if ($why) { "Template ${name}: the $($s.Label) $why, so WinPE would ask for it at every deploy. Open the template in Templates, type the password again and Save." }
         }
     }
-    "Boot files signed with Microsoft's 2023 certificate (Windows UEFI CA 2023), $fonts font(s): only PCs whose firmware trusts it start this stick"
 }
 
-Export-ModuleMember -Function Set-MediaBootFiles, Get-MediaBuildMode, Get-MediaSecretExcludes, Get-MediaContent, Get-MediaAnswerChoices, Get-MediaDriverPacks, Get-StickContentChoice, Test-NetworkStick, Get-NetworkStickProblems
+function Test-MediaBootFile([string]$Path) {
+    # A partial ADK copy can have a valid file name and DOS header. Check that
+    # the PE section table and all nonempty raw sections fit in the file.
+    $reader = $null
+    try {
+        $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Path))
+        $stream = $reader.BaseStream
+        if ($reader.ReadUInt16() -ne 0x5a4d) { return $false }
+        $stream.Position = 60
+        $pe = $reader.ReadUInt32()
+        if ($pe -lt 64 -or $pe + 24 -gt $stream.Length) { return $false }
+        $stream.Position = $pe
+        if ($reader.ReadUInt32() -ne 0x4550) { return $false }
+        $stream.Position = $pe + 6
+        $count = $reader.ReadUInt16()
+        $stream.Position = $pe + 20
+        $sections = $pe + 24 + $reader.ReadUInt16()
+        if ($count -lt 1 -or $count -gt 96 -or $sections + 40 * $count -gt $stream.Length) { return $false }
+        $hasData = $false
+        for ($i = 0; $i -lt $count; $i++) {
+            $stream.Position = $sections + $i * 40 + 16
+            $size = $reader.ReadUInt32()
+            $offset = $reader.ReadUInt32()
+            if (-not $size) { continue }
+            if ($offset -lt $sections + 40 * $count -or [int64]$offset + $size -gt $stream.Length) { return $false }
+            $hasData = $true
+        }
+        $hasData
+    } catch { $false }
+    finally { if ($reader) { $reader.Dispose() } }
+}
+
+function Test-MediaBootFiles {
+    <#
+    .SYNOPSIS
+        Stops the build when copype's boot files are missing or cut short.
+    #>
+    param([Parameter(Mandatory)][string]$MediaDir)
+    foreach ($path in [IO.Path]::Combine($MediaDir, 'EFI', 'Boot', 'bootx64.efi'), [IO.Path]::Combine($MediaDir, 'bootmgr.efi')) {
+        if (-not (Test-MediaBootFile $path)) { throw "Missing or incomplete boot file $path. Check the Windows ADK WinPE add-on." }
+    }
+}
+
+Export-ModuleMember -Function Get-ReimageSourceStamp, Test-MediaBootFiles, Get-MediaBuildMode, Get-MediaSecretExcludes, Get-MediaContent, Get-MediaAnswerChoices, Get-MediaDriverPacks, Get-StickContentChoice, Test-NetworkStick, Get-NetworkStickProblems,
+    Get-TemplatePasswordProblems

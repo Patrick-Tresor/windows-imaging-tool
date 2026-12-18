@@ -19,13 +19,21 @@ function Get-UsbDiskFacts {
     $mediaType = try { "$((Get-CimInstance -ClassName Win32_DiskDrive -Filter "Index=$number" -ErrorAction Stop | Select-Object -First 1).MediaType)" } catch { '' }
     $physical = try { "$((Get-PhysicalDisk -ErrorAction Stop | Where-Object { "$($_.DeviceId)" -eq "$number" } | Select-Object -First 1).MediaType)" } catch { '' }
     # The small reserved partition Windows puts on an empty GPT disk holds no files. Partitions that can't be read
-    # count as one, so an unreadable drive is never taken for an empty one.
+    # count as one, so an unreadable drive is never taken for an empty one. On a disk with no partitions at all
+    # (a new stick, or right after Clear-Disk) Get-Partition -DiskNumber fails with ObjectNotFound: that disk is empty
+    # when Get-Disk also counts none.
     $parts = @()
     try {
-        $all = @(Get-Partition -DiskNumber $number -ErrorAction Stop)
+        $all = @(try { Get-Partition -DiskNumber $number -ErrorAction Stop } catch {
+            $none = "$($_.CategoryInfo.Category)" -eq 'ObjectNotFound' -and
+                $_.FullyQualifiedErrorId -like 'CmdletizationQuery_NotFound_DiskNumber*' -and
+                $Disk.PSObject.Properties['NumberOfPartitions'] -and "$($Disk.NumberOfPartitions)" -eq '0'
+            if (-not $none) { throw }
+        })
         $parts = @($all | Where-Object { $_.Type -ne 'Reserved' })
         $count = $parts.Count
-        if ($null -ne $Disk.NumberOfPartitions -and $Disk.NumberOfPartitions -ne $all.Count) { $count = -1 }
+        if (-not $all.Count -and "$($Disk.NumberOfPartitions)" -ne '0') { $count = -1 }
+        elseif ($null -ne $Disk.NumberOfPartitions -and $Disk.NumberOfPartitions -ne $all.Count) { $count = -1 }
     } catch { $count = -1 }
     $formatted = $true
     $labels = @(foreach ($p in $parts) {
@@ -62,6 +70,9 @@ function Get-UsbDiskProblem {
     if ($size -le 0) { return 'has no media in it' }
     if ($Disk.IsBoot -or $Disk.IsSystem) { return 'holds the running Windows or its boot partition' }
     if (-not "$($Disk.UniqueId)".Trim()) { return 'has no device ID to verify before writing' }
+    if ("$($Disk.UniqueId)".Trim() -match '^(?:[0\s{}-]+|[f\s{}-]{4,}|unknown|default|none|n/?a|1234567890)$') {
+        return 'reports a placeholder device ID'
+    }
     if (-not $Facts) { $Facts = Get-UsbDiskFacts -Disk $Disk }
     if ($Facts.Partitions -eq 0) { return '' }
     if ($Facts.Partitions -lt 0) { return 'is an external USB drive whose partitions could not be read' }
@@ -76,14 +87,65 @@ function Get-UsbDiskProblem {
     ''
 }
 
+function Get-UsbDiskFingerprint {
+    param([Parameter(Mandatory)]$Disk)
+    $values = foreach ($field in 'UniqueId','SerialNumber','FriendlyName','Model','BusType','Size') {
+        "$($Disk.$field)".Trim().ToUpperInvariant()
+    }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($values -join '|')))) }
+    finally { $sha.Dispose() }
+}
+
+function Assert-UsbInputPaths {
+    # Check the actual backing volume (including mount points) before reset.
+    param([int]$DiskNumber, [string[]]$Paths)
+    foreach ($path in $Paths) {
+        if (-not $path) { continue }
+        $unc = $path
+        if (-not $path.StartsWith('\\')) {
+            $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+            $unc = $item.FullName
+            if ("$($item.PSDrive.DisplayRoot)".StartsWith('\\')) {
+                $unc = $item.PSDrive.DisplayRoot.TrimEnd('\') + '\' + $item.FullName.Substring($item.PSDrive.Root.Length)
+            }
+        }
+        if ($unc.StartsWith('\\') -and $unc -notmatch '^\\\\[^\\]+\\[^\\]+') { throw "Invalid share path $path." }
+        if ($unc -match '^\\\\([^\\]+)\\([^\\]+)(\\.*)?$') {
+            $server = $Matches[1]; $share = $Matches[2]; $suffix = $Matches[3]
+            $local = @('localhost','127.0.0.1','::1',$env:COMPUTERNAME) + @([Net.Dns]::GetHostAddresses([Net.Dns]::GetHostName()) | ForEach-Object IPAddressToString)
+            if ($server.Split('.')[0] -ne $env:COMPUTERNAME -and $server -notin $local) {
+                $addresses = @([Net.Dns]::GetHostAddresses($server) | ForEach-Object IPAddressToString)
+                if (-not ($addresses | Where-Object { $_ -in $local })) { continue }
+            }
+            $shares = @(Get-SmbShare -Name $share -ErrorAction Stop | Where-Object Name -eq $share)
+            if ($shares.Count -ne 1 -or -not $shares[0].Path) { throw "Cannot verify the local share for $path." }
+            $item = Get-Item -LiteralPath ($shares[0].Path + $suffix) -Force -ErrorAction Stop
+        }
+        $volumes = @(Get-Volume -FilePath $item.FullName -ErrorAction Stop)
+        if ($volumes.Count -ne 1) { throw "Cannot verify the source volume for $path." }
+        $parts = @(Get-Partition -Volume $volumes[0] -ErrorAction Stop)
+        if (-not $parts -or $parts.DiskNumber -contains $DiskNumber -or @($parts | Where-Object { $null -eq $_.DiskNumber }).Count) {
+            throw "Disk $DiskNumber may contain build inputs ($path). Nothing was erased."
+        }
+    }
+}
+
 # Returns the disk if it is safe to erase (Get-UsbDiskProblem): a USB stick, not an external drive with files or the disk Windows runs from.
 # The refusal is one short line; the disk's details go to the build log.
 function Get-UsbTargetDisk {
-    param([Parameter(Mandatory)][int]$DiskNumber, [string]$ExpectedUniqueId)
+    param([Parameter(Mandatory)][int]$DiskNumber, [string]$ExpectedUniqueId, [string]$ExpectedFingerprint)
     $disk = Get-Disk -Number $DiskNumber -ErrorAction Stop
     if ($ExpectedUniqueId -and "$($disk.UniqueId)".Trim() -ne $ExpectedUniqueId) {
         throw "The USB device at disk $DiskNumber changed. Select the intended stick and start again."
     }
+    if ($ExpectedFingerprint -and (Get-UsbDiskFingerprint $disk) -ne $ExpectedFingerprint) {
+        throw "The USB device at disk $DiskNumber changed. Select the intended stick and start again."
+    }
+    $duplicates = @(Get-Disk -ErrorAction Stop | Where-Object {
+        $_.Number -ne $DiskNumber -and "$($_.UniqueId)".Trim() -eq "$($disk.UniqueId)".Trim()
+    })
+    if ($duplicates) { throw "USB disk $DiskNumber has a duplicate device ID. Disconnect the other device." }
     $facts = if ("$($disk.BusType)" -eq 'USB' -and [double]$disk.Size -gt 0) { Get-UsbDiskFacts -Disk $disk }
     $problem = Get-UsbDiskProblem -Disk $disk -Facts $facts
     if ($problem) {
@@ -97,14 +159,14 @@ function Get-UsbTargetDisk {
 # Clear-Disk keeps the partition style on most sticks, so Initialize-Disk only runs on a RAW disk;
 # a stick that was GPT is switched to MBR with Set-Disk instead.
 function Reset-UsbDisk {
-    param([Parameter(Mandatory)][int]$DiskNumber, [string]$ExpectedUniqueId)
-    $disk = Get-UsbTargetDisk -DiskNumber $DiskNumber -ExpectedUniqueId $ExpectedUniqueId
+    param([Parameter(Mandatory)][int]$DiskNumber, [string]$ExpectedUniqueId, [string]$ExpectedFingerprint)
+    $disk = Get-UsbTargetDisk -DiskNumber $DiskNumber -ExpectedUniqueId $ExpectedUniqueId -ExpectedFingerprint $ExpectedFingerprint
     $uniqueId = "$($disk.UniqueId)".Trim()
     # The storage object binds the operation to this device rather than looking up the disk number again.
     if ($disk.IsOffline) { Set-Disk -InputObject $disk -IsOffline $false -ErrorAction Stop }
     if ($disk.IsReadOnly) { Set-Disk -InputObject $disk -IsReadOnly $false -ErrorAction Stop }
     if ($disk.PartitionStyle -ne 'RAW') { Clear-Disk -InputObject $disk -RemoveData -RemoveOEM -Confirm:$false -ErrorAction Stop }
-    $disk = Get-UsbTargetDisk -DiskNumber $DiskNumber -ExpectedUniqueId $uniqueId
+    $disk = Get-UsbTargetDisk -DiskNumber $DiskNumber -ExpectedUniqueId $uniqueId -ExpectedFingerprint $ExpectedFingerprint
     if ($disk.PartitionStyle -eq 'RAW') { Initialize-Disk -InputObject $disk -PartitionStyle MBR -ErrorAction Stop }
     elseif ($disk.PartitionStyle -ne 'MBR') { Set-Disk -InputObject $disk -PartitionStyle MBR -ErrorAction Stop }
 }
@@ -115,8 +177,8 @@ function Get-UsbStickVolumes {
         The WINPE (FAT32) and DEPLOY (NTFS) partitions of a stick this tool built, with drive letters (one is
         assigned when Windows gave none), for updating it in place. Throws when the stick is not one of ours.
     #>
-    param([Parameter(Mandatory)][int]$DiskNumber, [string]$ExpectedUniqueId)
-    $disk = Get-UsbTargetDisk -DiskNumber $DiskNumber -ExpectedUniqueId $ExpectedUniqueId
+    param([Parameter(Mandatory)][int]$DiskNumber, [string]$ExpectedUniqueId, [string]$ExpectedFingerprint)
+    $disk = Get-UsbTargetDisk -DiskNumber $DiskNumber -ExpectedUniqueId $ExpectedUniqueId -ExpectedFingerprint $ExpectedFingerprint
     $found = @{}
     foreach ($p in @(Get-Partition -Disk $disk -ErrorAction SilentlyContinue)) {
         $v = $p | Get-Volume -ErrorAction SilentlyContinue
@@ -137,8 +199,8 @@ function Assert-UsbStickVolumes {
     # A device ID alone cannot tell us where a cached drive letter points now.
     # This check never assigns letters or makes changes to either volume.
     param([Parameter(Mandatory)][int]$DiskNumber, [Parameter(Mandatory)][string]$ExpectedUniqueId,
-          [Parameter(Mandatory)]$Volumes)
-    $null = Get-UsbTargetDisk -DiskNumber $DiskNumber -ExpectedUniqueId $ExpectedUniqueId
+          [Parameter(Mandatory)]$Volumes, [string]$ExpectedFingerprint)
+    $null = Get-UsbTargetDisk -DiskNumber $DiskNumber -ExpectedUniqueId $ExpectedUniqueId -ExpectedFingerprint $ExpectedFingerprint
     foreach ($role in 'Boot', 'Data') {
         $expected = $Volumes.$role
         $letter = $expected.Letter
@@ -181,10 +243,10 @@ function Get-UsbCopySpace {
         }
     }
     $usable = if ($UpdateOnly) { $DataCapacity - 64MB } else { $DataCapacity }
-    if ($inPlace -gt $usable -and ($inPlace -gt 0 -or -not $UpdateOnly)) {
+    if ($inPlace -gt $usable) {
         throw "The content and WinPE packs need $inPlace bytes on DEPLOY but only $usable bytes are available after overhead. Use a bigger stick or select fewer templates and drivers."
     }
     [pscustomobject]@{ StageFiles = $UpdateOnly -and $stage -le $usable; StagingBytes = $stage; InPlaceBytes = $inPlace }
 }
 
-Export-ModuleMember -Function Test-ToolStickLabels, Get-UsbDiskFacts, Get-UsbDiskProblem, Get-UsbTargetDisk, Reset-UsbDisk, Get-UsbStickVolumes, Assert-UsbStickVolumes, Get-UsbCopySpace
+Export-ModuleMember -Function Get-UsbDiskFingerprint, Assert-UsbInputPaths, Test-ToolStickLabels, Get-UsbDiskFacts, Get-UsbDiskProblem, Get-UsbTargetDisk, Reset-UsbDisk, Get-UsbStickVolumes, Assert-UsbStickVolumes, Get-UsbCopySpace

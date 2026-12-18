@@ -78,6 +78,22 @@ Assert-Equal (Test-WiredSignInEnabled ([pscustomobject]@{ network = [pscustomobj
 Assert-Equal (Test-WiredSignInEnabled ([pscustomobject]@{ share = $null })) $false 'off by default'
 Assert-Equal (Test-WiredSignInEnabled $null) $false 'no settings'
 
+# Deploy Settings reads the RADIUS check from this PC's own wired profile (netsh lan export, faked here).
+$gp = '<LANProfile xmlns="http://www.microsoft.com/networking/LAN/profile/v1"><x><ServerValidation xmlns="urn:peap"><ServerNames>radius1.example.org;radius2.example.org</ServerNames><TrustedRootCA>11 22 33 44 55 66 77 88 99 00 aa bb cc dd ee ff 11 22 33 44 </TrustedRootCA><TrustedRootCA>' + ('B' * 40) + '</TrustedRootCA></ServerValidation></x></LANProfile>'
+$local = Get-LocalWiredSignInTrust -Export { 'not xml', $gp } -IsTrustedRoot { param($t) $t -eq ('B' * 40) }
+Assert-Equal "$($local.Trust.ServerNames -join ';')|$($local.Trust.TrustedRootThumbprint)" "radius1.example.org;radius2.example.org|$('B' * 40)" 'local profile: names and the root CA this PC trusts'
+$other = $gp.Replace('radius1.', 'other.')
+foreach ($first in $true, $false) {
+    $choice = Get-LocalWiredSignInTrust -Export { if ($first) { $gp, $other } else { $other, $gp } } -IsTrustedRoot { param($t) $t -eq ('B' * 40) }
+    Assert-Equal ($choice.Ambiguous -and -not $choice.Trust) $true 'conflicting wired profiles never depend on enumeration order'
+}
+$local = Get-LocalWiredSignInTrust -Export { } -IsTrustedRoot { $true }
+Assert-Equal "$($null -eq $local.Trust)|$($local.Problem -like '*no wired 802.1X profile*')" 'True|True' 'no profile: no trust, says why'
+$local = Get-LocalWiredSignInTrust -Export { $gp } -IsTrustedRoot { $false }
+Assert-Equal ($local.Problem -like '*not in its Trusted Root*') $true 'root CA missing from this PC: says why'
+$wild = $gp.Replace('radius1.example.org;radius2.example.org', 'radius.*\.example\.org')
+Assert-Equal ((Get-LocalWiredSignInTrust -Export { $wild } -IsTrustedRoot { $true }).Problem -like '*exact DNS names*') $true 'pattern server names: says why'
+
 # Connect-WiredSignIn with netsh faked: the calls it makes, the account file deleted, success read from netsh.
 $work = Join-Path ([IO.Path]::GetTempPath()) "signin-$([guid]::NewGuid().ToString('N'))"
 [void](New-Item -ItemType Directory -Path $work)

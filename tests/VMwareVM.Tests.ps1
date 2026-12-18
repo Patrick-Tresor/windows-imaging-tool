@@ -1,4 +1,4 @@
-# Plain-PowerShell tests for the VMware disk file capture helpers: reading a .vmx for its disks, finding the current
+﻿# Plain-PowerShell tests for the VMware disk file capture helpers: reading a .vmx for its disks, finding the current
 # disk of a snapshot chain, and Workstation's VM list. VMware, the VM and qemu-img are not needed. Run: pwsh -File tests/VMwareVM.Tests.ps1
 
 $ErrorActionPreference = 'Stop'
@@ -123,8 +123,12 @@ try {
     Remove-Item -LiteralPath $otherVm, (Join-Path $chain 'Staff.vmx.lck'), (Join-Path $chain 'Staff-000002.vmdk.lck') -Recurse -Force
 
     $broken = Join-Path $chain 'Bad.vmdk'
-    Set-Content -LiteralPath $broken -Encoding ASCII -Value @('# Disk DescriptorFile', 'parentFileNameHint="Missing.vmdk"')
+    Set-Content -LiteralPath $broken -Encoding ASCII -Value @('# Disk DescriptorFile', 'parentCID=11111111', 'parentFileNameHint="Missing.vmdk"')
     Assert-Throws { Get-VmdkChainFiles -Path $broken } '*Missing snapshot disk*' 'a missing parent blocks capture'
+    Set-Content -LiteralPath $broken -Encoding ASCII -Value @('# Disk DescriptorFile', 'parentCID=garbage', 'parentFileNameHint="Staff.vmdk"')
+    Assert-Throws { Get-VmdkChainFiles -Path $broken } '*Invalid parentCID*' 'malformed parent ID cannot disable the chain check'
+    [IO.File]::WriteAllText($broken, (@('# Disk DescriptorFile','encoding="UTF-8"','RW 1 FLAT "café-flat.vmdk" 0') -join [char]10))
+    Assert-Equal ((Get-VmdkDescriptor -Path $broken) -match 'café-flat') $true 'honor the declared descriptor encoding'
     Set-Content -LiteralPath $broken -Encoding ASCII -Value @('# Disk DescriptorFile', 'parentCID=11223344', 'parentFileNameHint="Staff.vmdk"')
     Assert-Throws { Get-VmdkChainFiles -Path $broken } '*CID mismatch*' 'a mismatched parent blocks capture'
     Set-Content -LiteralPath (Join-Path $chain 'NoId.vmdk') -Encoding ASCII -Value '# Disk DescriptorFile'

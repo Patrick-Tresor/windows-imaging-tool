@@ -27,9 +27,9 @@ PowerShell.
 4. **Make a template.** On the **Templates** tab click **New template...**: pick the image, the computer name,
    the domain, the applications and tasks ([Templates tab](docs/console/templates.md),
    [Apps and Tasks tab](docs/console/apps-and-tasks.md)).
-5. **Build the stick.** On the **Media** tab pick the USB disk and the templates, type the WinPE password
+5. **Build the stick.** On the **Media** tab pick the USB disk and the templates
    and click **Build media** ([Media tab](docs/console/media.md)).
-6. **Deploy.** Boot the PC from the stick (Dell F12, HP F9, Lenovo F12), type the WinPE password, pick the
+6. **Deploy.** Boot the PC from the stick (Dell F12, HP F9, Lenovo F12), pick the
    template and click **Deploy** ([Deploying a PC](docs/console/deploying.md)). Follow it on the
    **Dashboard** tab when a network share is set on the **Deploy Settings** tab.
 

@@ -42,7 +42,7 @@ $tb = [pscustomobject]@{ Number = 0; FriendlyName = 'Samsung T9 NVMe'; Size = 1T
 $t = Resolve-TargetDisk -Disks $tb, $sata -External 0
 Assert-Equal "$($t.Disk.Number)|$($t.Reason)" '2|the first internal disk' 'an external NVMe drive is not picked over the internal SATA disk'
 $t = Resolve-TargetDisk -Disks $tb -External 0
-Assert-Equal "$($t.Disk.Number)|$($t.Reason)" '0|the only internal disk, though Windows reports it as external media' 'some internal NVMe report removable: alone, it is still the target'
+Assert-Equal $t.RequiresChoice $true 'external NVMe alone requires explicit selection'
 Assert-Equal ((Get-ExternalDiskNumbers -Drives { @([pscustomobject]@{ Index = 0; MediaType = 'External hard disk media' }, [pscustomobject]@{ Index = 1; MediaType = 'Fixed hard disk media' }, [pscustomobject]@{ Index = 3; MediaType = 'Removable Media' }) }) -join ',') '0,3' 'external and removable media types are found'
 Assert-Equal (@(Get-ExternalDiskNumbers -Drives { throw 'no WMI' }).Count) 0 'no WMI: nothing is treated as external'
 $none = Resolve-TargetDisk -Disks $stick
@@ -50,6 +50,9 @@ Assert-Equal "$($null -eq $none.Disk)" 'True' 'no internal disk gives no target'
 Assert-Equal "$($none.Reason -like '*no internal disk*WinPE sees: 0: SanDisk Ultra (58 GB, USB).*Intel RST/VMD*')" 'True' 'no internal disk says what WinPE sees and points at RST/VMD'
 Assert-Equal ($none.Short.Length -le 110) $true 'no internal disk: the wizard line is short (details go to the log)'
 
+$filtered = @{ DiskBox = @{ Items = [Collections.ArrayList]::new() }; DiskText = @{}; DiskLabel = @{}; EraseDisks = @{} }
+& (Get-Module DeployWizard) { param($w,$a,$b) Set-WizardDiskChoices -Wiz $w -Disks @($a,$b) -External @(0) } $filtered $tb $sata
+Assert-Equal ($filtered.EraseTargets.Number -join ',') '2' 'bulk erase excludes an external NVMe even when the bus is allowed'
 # A storage driver loaded while planning can change an empty disk page into a label or a picker.
 $wiz = @{ DiskBox = @{ Items = [Collections.ArrayList]::new() }; DiskText = @{}; DiskLabel = @{}; EraseDisks = @{} }
 $refresh = { param($w, $target) Set-WizardDiskChoices -Wiz $w -Disks $target.Choices -Requested $target.Disk.Number }
@@ -175,6 +178,16 @@ Assert-Equal (Format-WinPEDriverReport $report) 'No extra WinPE drivers in this 
 Assert-Equal ((Get-DeployWizardStepIndexes) -join ',') '0,2,4,5,6' 'WinPE: default route hides passwords and app customization'
 Assert-Equal ((Get-DeployWizardStepIndexes -NeedsPasswords) -join ',') '0,1,2,4,5,6' 'WinPE: passwords are shown when needed'
 Assert-Equal ((Get-DeployWizardStepIndexes -CustomizeApps) -join ',') '0,2,3,4,5,6' 'WinPE: app choices only appear after Customize'
+Assert-Equal ((Get-DeployWizardStepIndexes -TemplateOnly) -join ',') '0,5,6' 'WinPE: picking a template is the only question'
+# Several templates: the operator picks one and the deploy starts, no name, disk, applications or Confirm pages (Patrick, 2026-12-17).
+# A WinPE-only stick deploys like any stick; only a network boot with no request from the console waits in the wizard.
+$deployOnly = Get-DeployImageCode
+Assert-Equal ($deployOnly -match 'Show-DeployWizard [^\r\n]*-TemplateOnly') $true 'several templates: Deploy-Image asks only for the template'
+Assert-Equal ($deployOnly -match '\$confirmed = if \(\$pickedTemplate\) \{ \$true \}') $true 'a template picked by hand starts without a countdown'
+Assert-Equal ($deployOnly -match '-not \$NoPrompt -and -not \(Get-NetworkStickRoot\)') $true 'a WinPE-only stick does not force the wizard'
+Assert-Equal ($deployOnly -match '-not \$networkBoot -and -not \$needsPasswords') $false 'a network deploy no longer always opens the wizard'
+Assert-Equal ($deployOnly -match '\$answer\.Mode -eq') $false 'the template mode (Interactive/Unattended) no longer opens the wizard'
+Assert-Equal ((Get-Content -Raw (Join-Path $repo 'src/Console/AnswerEditor.xaml')) -match 'RbInteractive|RbUnattended') $false 'the template editor has no Mode choice'
 # Sidebar text fits its labels even when the font renders wider than Segoe UI (WinPE cut off "Deploy Win").
 if ($env:OS -eq 'Windows_NT') {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing

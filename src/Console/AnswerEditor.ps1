@@ -89,8 +89,6 @@ function Show-AnswerEditor {
     # --- Load ------------------------------------------------------------------------------------------------
     $e.TxtName.Text = $a.Name
     $e.TxtName.IsEnabled = $isNew
-    $e.RbInteractive.IsChecked = $a.Mode -ne 'Unattended'
-    $e.RbUnattended.IsChecked = $a.Mode -eq 'Unattended'
 
     $e.CmbImage.Text = $a.ImageFile
     & $updateVersions "$($a.ImageVersion)"
@@ -165,7 +163,7 @@ function Show-AnswerEditor {
         $e.ChkBlAD.IsEnabled = $on -and $dom
         if (-not $dom) { $e.ChkBlAD.IsChecked = $false }
     }
-    foreach ($c in 'RbInteractive', 'RbUnattended', 'RbNameWmi', 'RbNameCustom', 'RbNamePrompt', 'RbDomain', 'RbWorkgroup') { $e[$c].Add_Checked($syncEnabled) }
+    foreach ($c in 'RbNameWmi', 'RbNameCustom', 'RbNamePrompt', 'RbDomain', 'RbWorkgroup') { $e[$c].Add_Checked($syncEnabled) }
     foreach ($c in 'ChkAdmin', 'ChkBitLocker') { $e[$c].Add_Click($syncEnabled) }
     & $syncEnabled
 
@@ -211,7 +209,6 @@ function Show-AnswerEditor {
     $collect = {
         $e.GridTasks.CommitEdit('Row', $true) | Out-Null
         $a.Name          = $e.TxtName.Text.Trim()
-        $a.Mode          = if ($e.RbUnattended.IsChecked) { 'Unattended' } else { 'Interactive' }
         # The PC always restarts into Windows when the deploy is done (the result screen still has Shut down).
         $a.Reboot        = $true
         $a.Shutdown      = $false

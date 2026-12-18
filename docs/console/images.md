@@ -8,11 +8,30 @@ Updated; right-click a header to show Editions). Right-click in either view to
 [update an image](#updating-an-image), restore [earlier versions](#image-versions-and-rollback),
 or open the job log with **What happened**. Double-click an idle image for **Versions...**.
 
+## Checking an image for damage
+
+Every capture and every **Update image** reads the whole new image file before it is saved in `Images`: each chunk
+is compared with the checksums DISM stored, and each edition must open (step **Checking the image**). A damaged
+file is never published. The deploy does not read the image again before applying it, so copying starts right away.
+The card shows the last check: **Checked 2026-12-17, no damage**, **Check failed ...** (orange),
+**Not checked since it changed** or **Not checked yet**. To check an image again later, for example after it was
+copied to another server or disk, right-click it and choose **Check image** (it reads the whole file, so it takes a
+few minutes; the image can't be updated or rolled back meanwhile). Its log is `CHECK-<name>` under **What happened**.
+Without the console: `src\Test-GoldenImage.ps1 -ImagePath <image file>`.
+
 The update date tracks the latest Windows cumulative update recorded for every edition.
 When editions received the same update on different days, the oldest installation date counts.
 The date turns orange after 45 days or when the tool cannot confirm matching coverage.
 When coverage is unknown, the card shows the capture date if known. Installing only .NET,
 a servicing stack or an enablement package leaves the Windows update date unchanged.
+
+An image the tool never updated (a fresh capture) has no update history, so the console tells its monthly
+cumulative update from its Windows build: it looks the build (for example 26300.10253) up once in the Microsoft
+Update Catalog, whose update titles end with the build, and the card then shows, for example,
+**December 2026 update (KB5143899)** (hover for the build). The answer is kept in
+`%LOCALAPPDATA%\ImagingConsole\UpdateBuilds.json`, so the catalog is asked once per build. When the catalog can't
+be reached, or has no update titled with that build (Windows 10 titles have none), the tooltip says so and the
+console asks again the next time it starts.
 
 ## Build the reference and capture it
 
@@ -44,7 +63,7 @@ in the image: [docs/REFERENCE-PC.md](../REFERENCE-PC.md).
    or a server share (`\\server\share\Images`). An image saved outside the open content root
    shows on the Images tab when the console opens that folder's content root.
 5. Review and click Start. The capture shows on top of the Images list with its step (copy,
-   read, capture, save), its bar and the time left, until the image is there.
+   read, capture, check, save), its bar and the time left, until the image is there.
 Every capture leaves out files Windows makes again by itself: the page file, hibernation file,
 recycle bin, Windows Update downloads, Delivery Optimization cache, `Windows.old` and upgrade
 leftovers, and crash dumps (the list is `Get-CaptureExclusionList` in `src\ImageVersions.psm1`).
@@ -133,8 +152,45 @@ history is ever wrong, tick **Add updates again even if this image already has t
 Use the original filenames and one Windows cumulative update for the image's architecture.
 The console and PowerShell both install standalone servicing stack updates first,
 followed by Windows, enablement packages, .NET and other packages.
-An enablement package (for example KB5121794, which moves 24H2 and 25H2 to 26H2) is not a cumulative update: it is
-kept next to the catalog's update and added after it.
+Known enablement packages in the shared folder are skipped unless you explicitly select their target release.
+
+#### Upgrading the Windows release
+
+**Cumulative updates** shows the monthly patch status. **Upgrade Windows to** is a separate choice
+and starts unchecked. For example, Windows 11 25H2 build 26200.10253 meets the minimum for 26H2
+and can already have the latest monthly update. To change the release, check **Upgrade Windows to**,
+select **26H2 (KB5121794)** and review the packages before choosing **Start update**.
+
+- The available releases depend on the image's build and editions. Windows 11 24H2 and 25H2 require
+  [KB5124010 or later](https://support.microsoft.com/help/5121794) (revision 9546 or higher) for 26H2.
+  The job can apply a cumulative update first. If that update needs a restart to qualify, service it separately,
+  boot and restart a reference machine, then recapture the updated image.
+- The job first looks for the matching local package. Otherwise it checks the servicing PC's Windows Update
+  or WSUS service. Microsoft distributes KB5121794 there under Windows 11 **Upgrades**.
+  The public Update Catalog does not offer it. The service may offer a full upgrade or nothing for this PC.
+  Only a single matching standalone download with accepted license terms is eligible.
+- If automatic retrieval fails, place the original Microsoft-signed CAB or MSU from your approved update
+  source in `Updates`. Keep its original name, including the KB, architecture and any digest.
+  The job checks the signature, verifies any filename digest and preserves this file for reuse.
+  If no supported package is available, use a reference PC to upgrade through Windows Update and recapture.
+- The job services a copy of the existing image, checks each selected edition and saves the previous
+  image under **Versions**. An incompatible upgrade or unverifiable result stops publication.
+  If the new history cannot be written, the tool restores the previous image when it can still verify
+  ownership of the lock and the published file. You can also restore it from **Versions**.
+- **Pending first boot** means DISM recorded the enablement package while the image still reports the old
+  release. Deploy to a test PC, restart it and check `winver` before wider deployment. For 26H2 the expected
+  build is 26300. The image file on the share will not change when the deployed PC boots.
+
+To request the same upgrade from an elevated PowerShell prompt, run
+
+```powershell
+.\src\Update-OfflineImage.ps1 -ImagePath D:\DeployShare\Images\Win11-20261213.wim -LatestUpdate -UpgradeTo 26H2 -Cleanup
+```
+
+To supply a local package on the command line, pass its path with `-PackagePath` alongside
+`-UpgradeTo 26H2`. Omit `-LatestUpdate` for manual-only servicing. Leave `-ResetBase` off for upgrades.
+
+#### Checkpoints and saving the updated image
 
 For Windows 11 24H2, 25H2 and 26H2, include KB5043080 alongside the target update when
 required. The job stages the bundle in a private directory and passes only the target
@@ -159,7 +215,7 @@ no backup. A failure before publication preserves the original and the package f
 
 Before copying, the job checks the work drive for three times the image size plus 10 GB
 and space for the cumulative update and its checkpoints. Use `-WorkDir` to select another drive.
-Packages that do not apply are logged and skipped. The console
+Ordinary packages that do not apply are logged and skipped. The console
 never resets the base, so the updates can still be uninstalled on deployed PCs
 (`-ResetBase` from the command line does). Without the console:
 

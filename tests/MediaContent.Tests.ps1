@@ -5,6 +5,8 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 Import-Module (Join-Path $repo 'src/Console/ConsoleData.psm1') -Force
 Import-Module (Join-Path $repo 'src/MediaContent.psm1') -Force
+Import-Module (Join-Path $repo 'src/AnswerFile.psm1')
+Import-Module (Join-Path $repo 'src/SecretVault.psm1')
 
 Import-Module (Join-Path $repo 'src/UsbDisk.psm1') -Force
 . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
@@ -35,6 +37,15 @@ try {
     Assert-Equal ($c.Files -join ';') 'Templates\Default.xml;Images\Win11-Enterprise.wim;Images\Win11-Enterprise.updates.json' 'answer file, its image and history are copied'
     Assert-Equal ($c.Folders -join ';') 'config;Tools;Drivers;Applications;Tasks' 'config, tools, drivers, applications and tasks are copied'
     Assert-Equal ($c.AnswerFiles[0].Image) 'Images\Win11-Enterprise.wim' 'answer file row shows its image'
+
+    $stamp = Get-ReimageSourceStamp -Share $root -Name Default
+    $image = Join-Path $images 'Win11-Enterprise.wim'
+    & (Get-Module MediaContent) { param($file) Save-ImageCheckRecord $file $false 'bad checksum' } $image
+    Assert-Throws { Get-ReimageSourceStamp -Share $root -Name Default } '*failed its last full check*' 'reimage refuses failed image'
+    Assert-Equal ((Get-MediaContent -ContentRoot $root).Problems[0] -like '*failed its last full check*') $true 'USB build refuses failed image'
+    Set-Content $image 'new replacement'
+    Assert-Equal ((Get-ReimageSourceStamp -Share $root -Name Default) -ne $stamp) $true 'the reimage source stamp follows an image change'
+    Remove-Item -LiteralPath "$image.check.json"
 
     # Two answer files: only the checked one and its image go on the stick.
     Copy-Item (Join-Path $answers 'Default.xml') (Join-Path $answers 'Lab.xml')
@@ -182,34 +193,68 @@ try {
     Assert-Equal ($p[0] -like '*is not a \\SERVER\Share path*') $true 'a drive letter is not a share'
     $p = @(Get-NetworkStickProblems -Settings (& $set '\\IMAGER\Imager' 'DOM\svc' '') -ShareAnswerFiles @('Staff'))
     Assert-Equal ($p[0] -like '*DOM\svc has no saved password*') $true 'share account without its password'
-    $p = @(Get-NetworkStickProblems -Settings (& $set '\\IMAGER\Imager' 'DOM\svc' 'aes256:k:x') -ShareAnswerFiles @())
+    $p = @(Get-NetworkStickProblems -Settings (& $set '\\IMAGER\Imager' 'DOM\svc' 'aes256:12345678:AAAA') -ShareAnswerFiles @())
     Assert-Equal ($p[0] -like '\\IMAGER\Imager has no template*') $true 'a share without answer files has nothing to deploy'
-    $p = @(Get-NetworkStickProblems -Settings (& $set '\\IMAGER\Imager' 'DOM\svc' 'aes256:k:x') -ShareAnswerFiles @() -ShareUnreachable)
+    $p = @(Get-NetworkStickProblems -Settings (& $set '\\IMAGER\Imager' 'DOM\svc' 'aes256:12345678:AAAA') -ShareAnswerFiles @() -ShareUnreachable)
     Assert-Equal $p.Count 0 'a share this PC cannot read does not stop the build'
     $p = @(Get-NetworkStickProblems -Settings (& $set '\\IMAGER\Imager' '' '') -ShareAnswerFiles @('Staff', 'Lab'))
     Assert-Equal $p.Count 0 'share with answer files: ready'
+
+    $bad = & $set '\\IMAGER\Imager' 'DOM\svc' 'invalid'
+    Assert-Equal (@(Get-NetworkStickProblems -Settings $bad -ShareAnswerFiles @('Staff'))[0] -like '*invalid*') $true 'malformed saved password blocks the build'
+
+    # Template passwords the stick can't decrypt: WinPE would ask for them at every deploy, so the build stops
+    # before erasing (2026-12-17: a WinPE-only stick asked for both passwords on an HP).
+    $tpl = Join-Path $root 'pwcheck'; New-Item -ItemType Directory -Path $tpl -Force | Out-Null
+    Copy-Item (Join-Path $repo 'config/templates/Default.xml') (Join-Path $tpl 'Lab.xml')
+    $a = Read-AnswerFile -Path (Join-Path $tpl 'Lab.xml') -SkipValidation
+    $a.EnableAdministrator = $true
+    $a.Membership = 'Domain'; $a.JoinUser = 'CORP\svc-join'; $a.Domain = 'corp.example.com'
+    $a.JoinPasswordEncrypted = ''; $a.AdminPasswordEncrypted = ''
+    Export-AnswerFile -Answer $a -Path (Join-Path $tpl 'Lab.xml')
+    $p = @(Get-TemplatePasswordProblems -ContentRoot $root -Folder $tpl)
+    Assert-Equal $p.Count 2 'passwords not saved in the template: both listed'
+    Assert-Equal ($p[0] -like 'Template Lab: the Local Administrator password is not saved*') $true 'not saved: names the template and the password'
+    $key = Get-AnswerKey -ContentRoot $root -Create
+    $other = New-AnswerKey
+    $a | Add-Member -NotePropertyName AdminPasswordEncrypted -NotePropertyValue (Protect-AnswerPassword -Password 'Adm' -Key $key) -Force
+    $a | Add-Member -NotePropertyName JoinPasswordEncrypted -NotePropertyValue (Protect-AnswerPassword -Password 'Join' -Key $other) -Force
+    Export-AnswerFile -Answer $a -Path (Join-Path $tpl 'Lab.xml')
+    $p = @(Get-TemplatePasswordProblems -ContentRoot $root -Folder $tpl)
+    Assert-Equal $p.Count 1 'one password saved with this key, one with another'
+    Assert-Equal ($p[0] -like "Template Lab: the Join account password*saved with another key ($(Get-AnswerKeyId $other)*") $true 'another key: named'
+    # The share's own key goes into boot.wim too: its templates saved with it are fine.
+    $share = Join-Path $root 'sharekey'; New-Item -ItemType Directory -Path (Join-Path $share 'config/secrets') -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $share 'config/secrets/answer-key.txt'), $other)
+    Assert-Equal @(Get-TemplatePasswordProblems -ContentRoot $root -Folder $tpl -SharePath $share).Count 0 'saved with the share key: the stick carries it, no problem'
+    $a | Add-Member -NotePropertyName JoinPasswordEncrypted -NotePropertyValue (Protect-AnswerPassword -Password 'Join' -Key $key) -Force
+    Export-AnswerFile -Answer $a -Path (Join-Path $tpl 'Lab.xml')
+    Assert-Equal @(Get-TemplatePasswordProblems -ContentRoot $root -Folder $tpl).Count 0 'every password saved with this key: ready'
+    Assert-Equal @(Get-TemplatePasswordProblems -ContentRoot $root -Folder (Join-Path $root 'nowhere')).Count 0 'no template folder (share not readable): nothing'
 }
 finally { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
 
-# Secure Boot: the 2023-signed boot manager from the mounted boot.wim over copype's 2011 files (2026-12-15 list, item 5).
-$pe = Join-Path ([IO.Path]::GetTempPath()) "boot2023-$([guid]::NewGuid().ToString('N'))"
+# The build stops on missing or cut-short boot files.
+$pe = Join-Path ([IO.Path]::GetTempPath()) "bootfiles-$([guid]::NewGuid().ToString('N'))"
 try {
-    $mountDir = [IO.Path]::Combine($pe, 'mount'); $mediaDir = [IO.Path]::Combine($pe, 'media')
+    $mediaDir = [IO.Path]::Combine($pe, 'media')
     [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($mediaDir, 'EFI', 'Boot'))
-    [IO.File]::WriteAllText([IO.Path]::Combine($mediaDir, 'EFI', 'Boot', 'bootx64.efi'), 'pca2011')
-    Assert-Equal ((Set-MediaBootFiles -MountDir $mountDir -MediaDir $mediaDir) -match '2011') $true '2011 by default: copype files left as they are'
-    $e = try { Set-MediaBootFiles -MountDir $mountDir -MediaDir $mediaDir -Certificate 2023; '' } catch { $_.Exception.Message }
-    Assert-Equal ($e -match 'bootmgfw_EX\.efi' -and $e -match 'ADK') $true '2023 asked but WinPE has no EFI_EX files: a clear stop'
-    Assert-Equal ([IO.File]::ReadAllText([IO.Path]::Combine($mediaDir, 'EFI', 'Boot', 'bootx64.efi'))) 'pca2011' 'nothing changed when it stops'
-    $ex = [IO.Path]::Combine($mountDir, 'Windows', 'Boot', 'EFI_EX'); $fx = [IO.Path]::Combine($mountDir, 'Windows', 'Boot', 'Fonts_EX')
-    [void][IO.Directory]::CreateDirectory($ex); [void][IO.Directory]::CreateDirectory($fx)
-    [IO.File]::WriteAllText([IO.Path]::Combine($ex, 'bootmgfw_EX.efi'), 'ca2023fw'); [IO.File]::WriteAllText([IO.Path]::Combine($ex, 'bootmgr_EX.efi'), 'ca2023mgr')
-    [IO.File]::WriteAllText([IO.Path]::Combine($fx, 'segoe_slboot_EX.ttf'), 'font')
-    $line = Set-MediaBootFiles -MountDir $mountDir -MediaDir $mediaDir -Certificate 2023
-    Assert-Equal ([IO.File]::ReadAllText([IO.Path]::Combine($mediaDir, 'EFI', 'Boot', 'bootx64.efi'))) 'ca2023fw' 'the 2023 boot manager becomes bootx64.efi'
-    Assert-Equal ([IO.File]::ReadAllText([IO.Path]::Combine($mediaDir, 'bootmgr.efi'))) 'ca2023mgr' 'and bootmgr.efi'
-    Assert-Equal ([IO.File]::Exists([IO.Path]::Combine($mediaDir, 'EFI', 'Microsoft', 'Boot', 'Fonts', 'segoe_slboot.ttf'))) $true 'its fonts go in under their usual names'
-    Assert-Equal ($line -match '2023') $true 'the build log says which certificate'
+    # A PE fixture with a single raw section at 512..1023. The last byte identifies its source.
+    function Write-TestBootFile($Path, [byte]$Tag) {
+        $bytes = New-Object byte[] 1024
+        $bytes[0] = 0x4d; $bytes[1] = 0x5a; $bytes[60] = 128
+        $bytes[128] = 0x50; $bytes[129] = 0x45; $bytes[134] = 1; $bytes[148] = 240
+        $bytes[409] = 2; $bytes[413] = 2; $bytes[1023] = $Tag
+        [IO.File]::WriteAllBytes($Path, $bytes)
+    }
+    $boot = [IO.Path]::Combine($mediaDir, 'EFI', 'Boot', 'bootx64.efi')
+    $manager = [IO.Path]::Combine($mediaDir, 'bootmgr.efi')
+    Write-TestBootFile $boot 1
+    [IO.File]::WriteAllBytes($manager, @())
+    Assert-Throws { Test-MediaBootFiles -MediaDir $mediaDir } '*incomplete*' 'an empty boot manager is refused'
+    Write-TestBootFile $manager 2
+    Test-MediaBootFiles -MediaDir $mediaDir
+    Assert-Equal ([IO.File]::ReadAllBytes($manager)[-1]) 2 'complete boot files pass and stay as they are'
 }
 finally { Remove-Item -LiteralPath $pe -Recurse -Force -ErrorAction SilentlyContinue }
 

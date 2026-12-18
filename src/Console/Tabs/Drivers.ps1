@@ -3,18 +3,25 @@
 
 function Update-Drivers {
     Stop-ConsoleCall $script:driverCounts
+    $script:driverCounts = $null
     $script:driversEdited = $false
     $script:drivers.Clear()
     if (Test-ContentRoot $script:root) {
-        try { [void](Repair-DriverCatalogModels -ContentRoot $script:root) } catch { }
-        foreach ($r in Get-DriverCatalogRows -ContentRoot $script:root -DeferCount) {
-            $row = New-Object ImagingTool.DriverRow
+        $catalog = Get-DriverCatalog -ContentRoot $script:root
+        try { [void](Repair-DriverCatalogModels -ContentRoot $script:root -Catalog $catalog) } catch { }
+        # A pack counted before shows its last count at once (not Checking... each time the tab opens); the count
+        # running in the background puts the new one in place.
+        if ($script:driverCountRoot -ne $script:root) { $script:driverCountKnown = @{}; $script:driverCountRoot = $script:root }
+        $script:driverCountShown = @{}
+        foreach ($r in Get-DriverCatalogRows -ContentRoot $script:root -DeferCount -Catalog $catalog) {
+            $row = [ImagingTool.DriverRow]::new()
             foreach ($p in 'Maker', 'Model', 'Sku', 'MachineType', 'ModelPattern', 'Path', 'Status') { $row.$p = $r.$p }
+            if ($row.Status -eq 'Checking...' -and $script:driverCountKnown.ContainsKey("$($row.Path)")) {
+                $row.Status = $script:driverCountKnown["$($row.Path)"]
+                $script:driverCountShown[$row] = $row.Status
+            }
             $script:drivers.Add($row)
         }
-        # Models PCs were deployed with (or check in with) that have no pack: "Not in library" rows on top, before the
-        # downloads, so a download for one of them shows on its row (no Unknown models panel).
-        Add-UnknownModelRows
         Start-DriverCounts
     }
     # Packs downloading now show in their rows again (a new row on top for a model not in the library yet).
@@ -27,33 +34,45 @@ function Update-Drivers {
 
 function Start-DriverCounts {
     # Keep the editable rows in place. A completed scan may only fill an unchanged placeholder.
-    $script:driverCounts = Start-ConsoleCall -Context $script:root -TimeoutSeconds 120 -Arguments @($script:consoleDir, $script:root) -Work {
+    $script:driverCounts = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'driverCounts') -Context $script:root -TimeoutSeconds 120 -Arguments @($script:consoleDir, $script:root) -Work {
         param($dir, $root)
-        Import-Module (Join-Path $dir 'ConsoleData.psm1') -DisableNameChecking -ErrorAction Stop
-        Get-DriverCatalogRows -ContentRoot $root
+        if (-not (Get-Module ConsoleData)) { Import-Module (Join-Path $dir 'ConsoleData.psm1') -DisableNameChecking -ErrorAction Stop }
+        if (-not (Get-Module DriverReport)) { Import-Module (Join-Path $dir 'DriverReport.psm1') -DisableNameChecking -ErrorAction Stop }
+        $unknown = @(try { Get-UnknownModels -ContentRoot $root } catch { })
+        [pscustomobject]@{ Rows = @(Get-DriverCatalogRows -ContentRoot $root); Unknown = $unknown }
     } -Done {
         param($result, $root)
         $script:driverCounts = $null
         if ($root -ne $script:root) { return }
         $byPath = @{}
-        foreach ($r in $result.Output) { if ($r.Path) { $byPath[$r.Path] = $r.Status } }
+        $data = $result.Output | Select-Object -Last 1
+        foreach ($r in $data.Rows) { if ($r.Path) { $byPath[$r.Path] = $r.Status } }
+        if ($data -and -not $result.Error) { $script:driverCountKnown = $byPath }
         foreach ($row in $script:drivers) {
-            if ($row.Status -ne 'Checking...' -or $row.Busy) { continue }
+            # A row still waiting, or still showing the last count (or the newer pack note put over it).
+            $shown = $script:driverCountShown -and $script:driverCountShown.ContainsKey($row) -and -not $row.DownloadJob -and
+                ($row.Status -eq $script:driverCountShown[$row] -or "$($row.Status)" -like 'Newer pack*')
+            if (($row.Status -ne 'Checking...' -and -not $shown) -or $row.Busy -or ($shown -and ($result.Error -or -not $data))) { continue }
             $row.Status = if ($row.Path -and $byPath[$row.Path]) { $byPath[$row.Path] } else { 'Check failed' }
             if ($result.Error) { $row.StatusTip = $result.Error }
         }
+        if ($data.Unknown) {
+            Add-UnknownModelRows $data.Unknown
+            Update-DriverDownloadRows
+            if ($ui.TxtFilterDrivers.Text) { Set-ListFilter -Grid $ui.GridDrivers -Rows $script:rowsDrivers -Box $ui.TxtFilterDrivers }
+        }
         Show-DriverPackUpdates
-        if (-not $result.Error) { Start-DriverUpdateCheck -Rows @($result.Output) }
+        if ($data -and -not $result.Error) { Start-DriverUpdateCheck -Rows $data.Rows -Unknown $data.Unknown }
         if ($ui.Tabs.SelectedItem -eq $ui.TabHome) { Update-Home }
     }
 }
 
-function Add-UnknownModelRows {
+function Add-UnknownModelRows([object[]]$Unknown) {
     # One row per model deployed (or checking in through the agent) without its driver pack: Status "Not in library".
     # Not saved in the catalog (IsDownloadEntry); the background check finds each one's pack and downloads it once a
     # day at most (Start-MissingDriverDownloads), then the library refresh shows the real row. Right-click:
     # No pack needed, for a model that deploys fine with Windows inbox drivers.
-    $unknown = @(try { Get-UnknownModels -ContentRoot $script:root } catch { })
+    $downloads = @($script:drivers | Where-Object { $_.DownloadJob })
     foreach ($m in @($unknown | Where-Object { "$($_.Drivers)" -ne 'Folder missing' })) {
         $row = New-Object ImagingTool.DriverRow
         $row.Maker = "$($m.Maker)"; $row.Model = "$($m.Model)"; $row.Sku = "$($m.Sku)"; $row.MachineType = "$($m.MachineType)"
@@ -61,6 +80,16 @@ function Add-UnknownModelRows {
         $row.StatusTip = "Deployed without its driver pack ($($m.Drivers)): $($m.Computers). The console looks for its pack at the maker and downloads it by itself. Right-click: No pack needed, when Windows inbox drivers are enough."
         $row.IsDownloadEntry = $true
         $row.UnknownModel = $m
+        # Jobs can acquire a progress row while the worker reads check-ins.
+        # Keep the existing progress rather than duplicating a model.
+        $active = $false
+        foreach ($item in $downloads) {
+            if (Test-DriverRowForPack -Row $row -Pack $item.DownloadJob.Packs[$item.DownloadIndex]) {
+                $active = $true
+                break
+            }
+        }
+        if ($active) { continue }
         $script:drivers.Insert(0, $row)
     }
 }
@@ -122,7 +151,7 @@ $script:driverUpdates = @{}
 $script:driverUpdateCheck = $null
 $script:driverUpdateRoot = ''
 
-function Start-DriverUpdateCheck([object[]]$Rows) {
+function Start-DriverUpdateCheck([object[]]$Rows, [object[]]$Unknown) {
     if ($script:driverUpdateRoot -ne $script:root) {
         Stop-ConsoleCall $script:driverUpdateCheck
         $script:driverUpdateCheck = $null
@@ -130,13 +159,13 @@ function Start-DriverUpdateCheck([object[]]$Rows) {
         $script:driverUpdates = @{}
     }
     if ($script:driverUpdateCheck) { return }
-    $argsForCheck = @((Join-Path $script:consoleDir 'DriverPacks.psm1'), (Join-Path $script:consoleDir 'DriverReport.psm1'), $script:root, $Rows)
-    $script:driverUpdateCheck = Start-ConsoleCall -Context $script:root -TimeoutSeconds 180 -Arguments $argsForCheck -Work {
-        param($Module, $Report, $Root, $rows)
-        Import-Module $Module -DisableNameChecking -ErrorAction Stop
-        Import-Module $Report -DisableNameChecking -ErrorAction Stop
+    $argsForCheck = @((Join-Path $script:consoleDir 'DriverPacks.psm1'), (Join-Path $script:consoleDir 'DriverReport.psm1'), $script:root, $Rows, $Unknown)
+    # A runspace kept between checks (Get-ConsoleRunspace): its modules are imported once.
+    $script:driverUpdateCheck = Start-ConsoleCall -Runspace (Get-ConsoleRunspace 'driverUpdates') -Context $script:root -TimeoutSeconds 180 -Arguments $argsForCheck -Work {
+        param($Module, $Report, $Root, $rows, $unknown)
+        if (-not (Get-Module DriverPacks)) { Import-Module $Module -DisableNameChecking -ErrorAction Stop }
+        if (-not (Get-Module DriverReport)) { Import-Module $Report -DisableNameChecking -ErrorAction Stop }
         $u = Get-DriverPackUpdates -ContentRoot $Root
-        $unknown = @(try { Get-UnknownModels -ContentRoot $Root } catch { })
         $missing = try { Get-MissingDriverPacks -ContentRoot $Root -Rows $rows -UnknownModels $unknown } catch { [pscustomobject]@{ Packs = @(); NotFound = @(); Errors = @("$($_.Exception.Message)") } }
         [pscustomobject]@{ Updates = @($u.Updates); Missing = $missing }
     } -Done { param($result, $root) Complete-DriverUpdateCheck $result $root }
@@ -248,5 +277,7 @@ $ui.BtnDriverImport.Add_Click({ Invoke-Safely {
 } })
 
 # The search box: narrows the grid as you type (the full list stays in $script:rowsDrivers); Esc clears it, as on every tab.
-$ui.TxtFilterDrivers.Add_TextChanged({ Set-ListFilter -Grid $ui.GridDrivers -Rows $script:rowsDrivers -Box $ui.TxtFilterDrivers })
+$ui.TxtFilterDrivers.Add_TextChanged({
+    Request-ListFilter $ui.TxtFilterDrivers $script:rowsDrivers.Count { Set-ListFilter -Grid $ui.GridDrivers -Rows $script:rowsDrivers -Box $ui.TxtFilterDrivers }
+})
 Add-FilterBoxEscape $ui.TxtFilterDrivers

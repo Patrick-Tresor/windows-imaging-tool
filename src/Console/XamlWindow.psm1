@@ -3,6 +3,7 @@
 
 Import-Module (Join-Path $PSScriptRoot 'WheelScroll.psm1')
 Import-Module (Join-Path $PSScriptRoot 'GridFit.psm1')
+Import-Module (Join-Path $PSScriptRoot 'CompiledType.psm1')   # Add-CompiledType: compiled once, not at every start
 
 $script:XamlNs = 'http://schemas.microsoft.com/winfx/2006/xaml'
 
@@ -69,7 +70,7 @@ function Set-WindowAppIdentity {
     #>
     param([Parameter(Mandatory)][IntPtr]$Handle, [Parameter(Mandatory)][string]$AppId, [string]$IconPath, [string]$Command, [string]$DisplayName)
     if (-not ('ImagingTool.WindowAppId' -as [type])) {
-        Add-Type -TypeDefinition @'
+        Add-CompiledType -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 namespace ImagingTool {

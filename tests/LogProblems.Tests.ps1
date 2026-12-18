@@ -24,6 +24,50 @@ Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 Zoom FAILED (Failed): exit 16
 Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 Installed 3 apps, none failed').Severity $null 'lower-case "failed" in a normal sentence is not a problem'
 Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 AD backup attempt 1 failed: no DC').Severity 'Warning' 'a retried attempt is a warning'
 Assert-Equal (Get-LogLineKind '**********************') $null 'transcript header'
+Assert-Equal (Get-LogLineKind "WARNING: The names of some imported commands from the module 'ConsoleData' include unapproved verbs that might make them less discoverable.") $null 'PowerShell''s unapproved-verbs notice is noise'
+
+# A transcript header names WinRM (WSManStackVersion, PSRemotingProtocolVersion): it must not explain a problem
+# below it as 'remoting is off' (a network boot build log said so on 2026-12-17).
+$transcript = @(
+    '**********************'
+    'Windows PowerShell transcript start'
+    'BuildVersion: 10.0.26100.10248'
+    'CLRVersion: 4.0.30319.42000'
+    'WSManStackVersion: 3.0'
+    'PSRemotingProtocolVersion: 2.3'
+    'SerializationVersion: 1.1.0.1'
+    '**********************'
+    "WARNING: The names of some imported commands from the module 'ConsoleData' include unapproved verbs that might make them less discoverable."
+    'WARNING: No WinPE driver could be added'
+)
+$r = Get-LogProblems -Lines $transcript
+Assert-Equal $r.Problems.Count 1 'only the real warning is listed'
+Assert-Equal $r.Problems[0].Message 'No WinPE driver could be added' 'the real warning'
+Assert-Equal ($r.Problems[0].Title -eq "The console can't talk to that PC") $false 'the transcript header does not make it a remoting problem'
+Assert-Equal (@($r.Problems[0].Lines | Where-Object { $_ -match 'WSMan|PSRemoting' }).Count) 0 'header lines are not shown as the lines around it'
+
+# Every rule must be true for the line it explains (2026-12-17: check each warning is really what it says).
+function Get-RuleTitle([string]$Text, [string[]]$Context = @()) { $r = Find-KnownProblem -Text $Text -Context $Context; if ($r) { $r.Title } }
+Assert-Equal (Get-RuleTitle 'No Windows found on the disk. If BitLocker is on in the VM, turn it off there') $null 'a hint that names BitLocker is not "BitLocker was not turned on"'
+Assert-Equal (Get-RuleTitle 'BitLocker NOT enabled: TPM present False, ready False.') 'BitLocker was not turned on' 'BitLocker NOT enabled'
+Assert-Equal (Get-RuleTitle 'BitLocker FAILED: the TPM is locked out') 'BitLocker was not turned on' 'BitLocker FAILED'
+Assert-Equal (Get-RuleTitle 'DotNet-Desktop-Runtime-8 FAILED: .NET 8 download exit 1603') 'A program reported a failure' 'the .NET installer failing is not "an app needs .NET 8"'
+Assert-Equal (Get-RuleTitle 'Dell-CommandUpdate FAILED (Failed): exit 4') 'A program reported a failure' 'exit 4 alone is not .NET'
+Assert-Equal (Get-RuleTitle 'Dell Command Update FAILED: exit code 4') 'An app needs the .NET 8 Desktop Runtime' 'Dell Command Update exit 4 is .NET'
+Assert-Equal (Get-RuleTitle 'Copied 13264 MB, FAILED at the end') 'A program reported a failure' 'a size with 1326 in it is not a bad password'
+Assert-Equal (Get-RuleTitle 'Copied 21355 files, FAILED at the end') 'A program reported a failure' 'a count with 1355 in it is not a domain problem'
+Assert-Equal (Get-RuleTitle 'net use failed: System error 1326') 'The user name or password was refused' 'error 1326 is a bad password'
+Assert-Equal ((Get-RuleTitle 'Oscdimg exit 5: the ISO file is open in Explorer') -eq 'The Windows ADK is missing or incomplete') $false 'an Oscdimg error is not "ADK missing" by itself'
+Assert-Equal (Get-RuleTitle 'copype failed') 'The Windows ADK is missing or incomplete' 'copype failed'
+Assert-Equal (Get-RuleTitle 'The Windows PE add-on for the ADK is not installed.') 'The Windows ADK is missing or incomplete' 'WinPE add-on not installed'
+$r = Get-LogProblems -Lines @('2026-12-13 10:00:00 Trying PowerShell remoting (WinRM) on PC1', '2026-12-13 10:00:01 ERROR: Could not copy the agent: disk is full')
+Assert-Equal $r.Problems[0].Title 'A disk ran out of space' 'the message itself decides, not a WinRM step line above it'
+$r = Get-LogProblems -Lines @('2026-12-13 10:00:00 Checking WinRM on PC1', '2026-12-13 10:00:01 [ERROR] Step stopped')
+Assert-Equal $r.Problems[0].Cause '' 'a step line above an unexplained error gives it no reason'
+$r = Get-LogProblems -Lines @('2026-12-13 10:00:00 > dism.exe /Add-Package', '  Error: 0x800f081f', '2026-12-13 10:00:01 [ERROR] Adding the update stopped')
+Assert-Equal $r.Problems[0].Title 'Windows could not find the files it needed' 'the failed program''s own output (indented) still explains it'
+
+
 
 # A failed deploy: the error is explained by a known rule, and the lines before it are kept.
 $deploy = @(

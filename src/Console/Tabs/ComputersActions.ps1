@@ -28,6 +28,10 @@ function Start-PendingReimage {
     if (-not $p) { return }
     if ($script:bootBuilding -or $p.WaitingAgent) { return }
     $script:pendingReimage = $null
+    if ($script:root -ne $p.Root -or (Get-ConfiguredShare) -ne $p.Share -or (Get-DashboardFolder) -ne $p.Status) {
+        Show-Error 'Reimage cancelled. The content root, network share or status folder changed. Select the PCs again.'
+        return
+    }
     $why = Get-NetworkBootRebuild
     if ($why) { Show-Error "The reimage did not start: the network boot image build did not finish ($why). Its log is in the Progress window."; return }
     # Only the PCs whose agent checks in now (the ones that just got it included).
@@ -36,16 +40,23 @@ function Start-PendingReimage {
     $rows = @($p.Rows | Where-Object { $a = Find-AgentCheckIn -CheckIns $checkIns -ComputerName $_.Name; $a -and $a.Online })
     $left = @($p.Rows | Where-Object { $rows -notcontains $_ } | ForEach-Object Name)
     if (-not $rows) { Show-Error "The reimage did not start: no agent checks in from $($left -join ', ') (see their Agent column)."; return }
+    foreach ($row in $rows) {
+        $a = Find-AgentCheckIn -CheckIns $checkIns -ComputerName $row.Name
+        if (-not $row.Serial -or $row.Serial -ne $a.serial -or $row.Uuid -ne "$($a.uuid)" -or $a.AmbiguousName) {
+            Show-Error "Reimage cancelled. Verify the hardware identity of $($row.Name) and select the PCs again."
+            return
+        }
+    }
     $stamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
     $tag = [guid]::NewGuid().ToString('N').Substring(0, 8)
     $targetsFile = Join-Path $env:TEMP "reimage-$stamp-$tag-targets.json"
-    Save-JsonFile -Depth 10 -Path $targetsFile -InputObject @($rows | ForEach-Object { [ordered]@{ name = $_.Name; address = $_.Address; ou = $_.JoinOU } })
+    Save-JsonFile -Path $targetsFile -Depth 6 -InputObject @($rows | ForEach-Object { [ordered]@{ name = $_.Name; address = $_.Address; ou = $_.JoinOU; serial = $_.Serial; uuid = $_.Uuid } })
     $runArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', (ConvertTo-Arg "$srcDir\Start-RemoteReimage.ps1"),
         '-ContentRoot', (ConvertTo-Arg $p.Share), '-BootWim', (ConvertTo-Arg (Get-NetworkBootImage -ContentRoot $script:root).Path),
-        '-AnswerFile', (ConvertTo-Arg $p.Answer), '-TargetsFile', (ConvertTo-Arg $targetsFile))
+        '-SourceStamp', (ConvertTo-Arg $p.SourceStamp), '-AnswerFile', (ConvertTo-Arg $p.Answer), '-TargetsFile', (ConvertTo-Arg $targetsFile))
     # Each PC's agent takes the job: it checks in to the Dashboard's folder, and jobs are signed with this content
     # root's key.
-    $statusFolder = Get-DashboardFolder
+    $statusFolder = $p.Status
     if ($statusFolder) { $runArgs += @('-StatusFolder', (ConvertTo-Arg $statusFolder), '-KeyRoot', (ConvertTo-Arg $script:root)) }
     # Each PC is named by the answer file (e.g. its serial) and joins back into the OU it is in now:
     # Start-RemoteReimage.ps1 always does both.
@@ -71,7 +82,7 @@ function Start-AgentInstall {
     $stamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
     $tag = [guid]::NewGuid().ToString('N').Substring(0, 8)
     $targetsFile = Join-Path $env:TEMP "agent-$stamp-$tag-targets.json"
-    Save-JsonFile -Depth 10 -Path $targetsFile -InputObject @($Rows | ForEach-Object { [ordered]@{ name = $_.Name; address = $_.Address; ou = '' } })
+    Save-JsonFile -Path $targetsFile -Depth 6 -InputObject @($Rows | ForEach-Object { [ordered]@{ name = $_.Name; address = $_.Address; ou = '' } })
     $runArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', (ConvertTo-Arg "$srcDir\Install-RemoteAgent.ps1"),
         '-ContentRoot', (ConvertTo-Arg $script:root), '-StatusFolder', (ConvertTo-Arg $statusFolder), '-TargetsFile', (ConvertTo-Arg $targetsFile))
     $cred = Get-ConsoleShareCredential
@@ -129,7 +140,12 @@ function Start-ComputerReimage {
     if (-not $rows) { return }
     $self = @($rows | Where-Object { $_.Name -eq "$env:COMPUTERNAME".ToUpperInvariant() })
     if ($self) { Show-Error "$($self[0].Name) is this PC, the one running the console: reimage it from the USB stick."; return }
-    $problems = @(Get-RemoteReimageProblems -Settings (Get-DeploySettings -ContentRoot $script:root))
+    $settings = Get-DeploySettings -ContentRoot $script:root
+    $problems = @(Get-RemoteReimageProblems -Settings $settings)
+    if (-not $problems -and $settings.share.user -and -not (Get-SharePassword -ContentRoot $script:root -ExpectedShare $settings.share.path -ExpectedUser $settings.share.user)) {
+        Show-Error 'Save the share password again in Deploy Settings before reimaging.'
+        return
+    }
     if ($problems) { Show-Error $problems[0]; return }
     if ($script:bootBuilding -or $script:pendingReimage) { Show-Error 'A reimage is already waiting (network boot image build or agent install). Try again when it has started.'; return }
     $rebuild = Get-NetworkBootRebuild
@@ -150,17 +166,21 @@ function Start-ComputerReimage {
     }
     if ($off) { $notes += "Not reimaged, its agent is not checking in now (turn it on first): $(@($off | Select-Object -First 5) -join ', ')$(if ($off.Count -gt 5) { ', ...' })." }
     if ($rebuild) { $notes += "The network boot image is built first ($rebuild), which takes a few minutes." }
-    $answers = @(Get-AnswerFileNames -ContentRoot $script:root)
+    $confirmedRoot = $script:root
+    $status = Get-DashboardFolder
+    $targets = @($rows | Select-Object Name, Address, JoinOU, Serial, Uuid)
+    $answers = @(Get-AnswerFileNames -ContentRoot $share)
+    if (-not $answers) { Show-Error "Cannot find any templates on $share."; return }
     $pick = Show-ReimageDialog -Owner $window -Names @($rows | ForEach-Object { "$($_.Name)" }) -Answers $answers -Answer "$script:reimageLastAnswer" `
         -When $(if ($script:reimageLastWhen) { $script:reimageLastWhen } else { 'Now' }) -Notes $notes
     if (-not $pick) { return }
     $script:reimageLastAnswer = $pick.Answer; $script:reimageLastWhen = $pick.When
     $answer = $pick.Answer; $startAt = $pick.StartAt
-    if (-not (Test-Path -LiteralPath ([IO.Path]::Combine((Get-TemplateFolder -Root $share), "$answer.xml")))) {
-        Show-Error "Template $answer is not on $share, where the PCs read it. Use the share as the content root, or copy the template and its image there."; return
-    }
-
-    $script:pendingReimage = [pscustomobject]@{ Rows = $rows; Answer = "$answer"; Share = $share; WaitingAgent = [bool]$noAgent; StartAt = $startAt }
+    $sourceStamp = Get-ReimageSourceStamp -Share $share -Name $answer
+    $issues = @(Get-TemplatePasswordProblems -ContentRoot $confirmedRoot -Folder (Get-TemplateFolder -Root $share) -Names @($answer) -SharePath $share)
+    if ($issues) { Show-Error ($issues -join [Environment]::NewLine); return }
+    $script:pendingReimage = [pscustomobject]@{ Rows = $targets; Answer = "$answer"; Share = $share; WaitingAgent = [bool]$noAgent
+        StartAt = $startAt; Root = $confirmedRoot; Status = $status; SourceStamp = $sourceStamp }
     if ($rebuild -and -not (Start-NetworkBootBuild)) { $script:pendingReimage = $null; return }
     if ($noAgent) {
         $started = Start-AgentInstall -Rows $noAgent -OnFinished {
@@ -183,16 +203,19 @@ function Stop-ComputerReimage {
     if (-not $rows) { return }
     $share = Get-ConfiguredShare
     if (-not $share) { return }
-    $n = 0
+    $problems = @()
     $index = Get-ReimageJobIndex -ContentRoot $share -Cache $script:reimageFileCache
     foreach ($r in $rows) {
         $job = Find-ReimageJobByName -ContentRoot $share -ComputerName $r.Name -Index $index
-        if ($job) {
-            Remove-ReimageJob -ContentRoot $share -Serial $job.serial; $n++
+        if (-not $job) { continue }
+        try {
+            Remove-ReimageJob -ContentRoot $share -Serial $job.serial -RequestId $job.id -RequestedAt $job.requestedAt
             $statusFolder = Get-DashboardFolder
-            if ($statusFolder) { try { Remove-AgentJob -StatusFolder $statusFolder -Serial $job.serial } catch { } }
-        }
+            if (-not $statusFolder) { throw 'The agent status folder is unavailable.' }
+            Remove-AgentJob -StatusFolder $statusFolder -Serial $job.serial -RequestId $job.id
+        } catch { $problems += "$($r.Name) may still restart. Check the PC. $($_.Exception.Message)" }
     }
+    if ($problems) { Show-Error ($problems -join [Environment]::NewLine) }
     Show-ComputerRows
 }
 

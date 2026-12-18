@@ -38,7 +38,7 @@ $script:Requirements = @(
     New-Requirement 'expand.exe'    Tool    Console 'Windows' 'open vendor driver catalogs (.cab)'
     New-Requirement 'takeown.exe'   Tool    Console 'Windows' 'put the logo wallpaper in WinPE'
     New-Requirement 'fsutil.exe'    Tool    Console 'Windows' 'make a VM disk copy mountable, turn off short names on the stick'
-    New-Requirement 'mountvol.exe'  Tool    Console 'Windows' 'take off a partition an earlier capture left mounted'
+    New-Requirement 'mountvol.exe'  Tool    Console 'Windows' 'take off a partition an earlier capture left mounted (the deploy also asks it which volume S: is, if it can)'
     New-Requirement 'compact.exe'   Tool    Console 'Windows' 'make a compressed VM disk copy mountable'
     New-Requirement 'taskkill.exe'  Tool    Console, Windows 'Windows' 'stop an installer that timed out, or a capture the operator cancelled'
     New-Requirement 'notepad.exe'   Tool    Console 'Windows' 'Open full log in the What happened windows'

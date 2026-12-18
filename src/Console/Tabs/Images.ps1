@@ -1,15 +1,42 @@
 # Images tab of the admin console. Dot-sourced by ImagingConsole.ps1 at script scope, after the shared
 # helpers and loaders, so it uses $ui, $window, $script:root and every function defined there.
 
-function Update-Images {
-    if (-not (Test-ContentRoot $script:root)) { $script:rowsImages = @(); $ui.GridImages.ItemsSource = $null; return }
-    $usage = Get-ImageUsage -ContentRoot $script:root
-    $script:rowsImages = @(Get-ImageList -ContentRoot $script:root | ForEach-Object {
-        $_ | Add-Member -NotePropertyName UsedBy -NotePropertyValue ($(if ($usage.ContainsKey($_.Name)) { $usage[$_.Name] -join ', ' } else { '' })) -PassThru
-    })
+function Update-Images { Start-InventoryRefresh -Pages Images }
+
+function Show-ImageRows([object[]]$Rows) {
+    $keep = $ui.GridImages.SelectedItem.FullName
+    $script:rowsImages = $Rows
     $ui.GridImages.ItemsSource = $script:rowsImages
     # A capture, update or rollback running now shows in its image's Status (a captured image not here yet: a row on top).
     Update-ImageRowJobs
+    if ($keep) { $ui.GridImages.SelectedItem = $Rows | Where-Object FullName -eq $keep | Select-Object -First 1 }
+    Start-ImageBuildLookup
+}
+
+function Start-ImageBuildLookup {
+    # Images whose cumulative update is not known yet (a fresh capture has no update history): look their build up in
+    # the Microsoft Update Catalog in the background, then show the list again. A build is asked once (it is kept, or
+    # remembered as not found until the console closes), so this never loops.
+    if ($script:buildLookup) { return }
+    $builds = @($script:rowsImages | ForEach-Object { "$($_.LookupBuild)" } | Where-Object { $_ } | Select-Object -Unique)
+    if (-not $builds) { return }
+    $script:buildLookup = Start-ConsoleCall -Context $builds -TimeoutSeconds 180 -Arguments @((Join-Path $srcDir 'UpdateCatalog.psm1'), $builds) -Work {
+        param($module, $builds)
+        Import-Module $module
+        foreach ($b in $builds) {
+            try { [pscustomobject]@{ Build = $b; Update = (Find-CumulativeUpdateForBuild -Build $b); Problem = '' } }
+            catch { [pscustomobject]@{ Build = $b; Update = $null; Problem = $_.Exception.Message } }
+        }
+    } -Done {
+        param($result, $builds)
+        $script:buildLookup = $null
+        foreach ($b in $builds) {
+            $r = @($result.Output | Where-Object { $_.Build -eq $b }) | Select-Object -First 1
+            $problem = if ($r) { "$($r.Problem)" } elseif ($result.Error) { "$($result.Error)" } else { 'no answer' }
+            $script:inventoryBuilds[$b] = @{ Update = $r.Update; Problem = $problem }
+        }
+        Update-Images
+    }
 }
 
 $ui.BtnCapture.Add_Click({ Invoke-Safely {
@@ -44,6 +71,20 @@ function Start-ImageUpdate {
     if (-not $image) { return }
     [void](Show-UpdateImageDialog -Owner $window -ContentRoot $script:root -SrcDir $srcDir -Image $image)
 }
+function Start-ImageCheck {
+    # Reads the whole image and compares every chunk with its checksums (Test-GoldenImage.ps1), hidden, the step on
+    # the card. Capture and Update image already do this before they publish; this is for later, e.g. after a copy.
+    if (-not (Test-RootReady)) { return }
+    $image = Get-SelectedImage
+    if (-not $image) { return }
+    $getArgs = {
+        param($ProgressFile, $LogPath)
+        Get-ImageCheckArguments -ScriptPath (Join-Path $srcDir 'Test-GoldenImage.ps1') -ImagePath $image.FullName -ProgressFile $ProgressFile -LogPath $LogPath
+    }
+    $job = Start-ConsoleJob -Name 'image-check' -ArgumentList $getArgs
+    $null = Start-RowJob -Job $job -Title "Checking $($image.Name)" -Grid 'images' -Keys @($image.Name) -FailedWord 'Image damaged or unreadable' `
+        -Noun 'check' -Owner $window -OnFinished { try { Update-Images } catch { } }
+}
 function Remove-SelectedImageLock {
     # A lock left by a console that crashed or was closed mid-job (Images\<name>.lock): removed after the operator
     # confirms that job no longer runs. Otherwise it would block the image for 24 hours (Get-ImageLock).
@@ -69,6 +110,7 @@ Add-RowJobMenu -DataGrid $ui.GridImages -Grid 'images' -FallbackLog {
 } -Items @(
     @{ Header = 'Update image...'; Click = { Start-ImageUpdate }; When = $imageReady }
     @{ Header = 'Versions...'; Click = { Show-ImageVersions }; When = $imageReady }
+    @{ Header = 'Check image'; Click = { Start-ImageCheck }; When = $imageReady }
     # Only for a lock this console's own jobs don't hold (their row is busy then).
     @{ Header = 'Remove lock...'; Click = { Remove-SelectedImageLock }; When = { param($row) [bool]"$($row.LockText)" -and (Test-ImageActionReady $row) } }
 )

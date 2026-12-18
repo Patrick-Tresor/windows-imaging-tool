@@ -3,6 +3,7 @@
 # Used by Deploy-Image.ps1 in WinPE and by the admin console. PowerShell 5.1 compatible.
 
 $script:Phases = 'POSTIMAGE', 'FIRSTBOOT', 'FIRSTLOGON'
+Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'AppPack.psm1')
 
 function Get-XmlText {
@@ -70,9 +71,11 @@ function Read-AnswerFile {
     .SYNOPSIS
         Parses an answer file into a flat object and validates it. Throws one error listing every problem.
     #>
-    param([Parameter(Mandatory)][string]$Path, [switch]$SkipValidation)
+    param([Parameter(Mandatory)][string]$Path, [switch]$SkipValidation, [hashtable]$ReadCache)
 
-    [xml]$xml = Get-Content -Raw -Path $Path
+    # Share parsed templates only within one console refresh. Validated reads always open the file.
+    if ($SkipValidation -and $null -ne $ReadCache -and $ReadCache.ContainsKey($Path)) { return $ReadCache[$Path] }
+    [xml]$xml = Get-Content -Raw -LiteralPath $Path
     $d = $xml.SelectSingleNode('/deployment')
     if (-not $d) { throw "$Path is not a template (no <deployment> root)." }
 
@@ -133,7 +136,10 @@ function Read-AnswerFile {
     # Extra network shares (<shares>) were removed: everything comes from the content share. An older answer file's
     # <shares> section is ignored, and dropped the next time it is saved.
 
-    if ($SkipValidation) { return $a }
+    if ($SkipValidation) {
+        if ($null -ne $ReadCache) { $ReadCache[$Path] = $a }
+        return $a
+    }
     $problems = @(Test-AnswerFile $a)
     if ($problems) { throw "Template $($a.Name) has problems:`n - " + ($problems -join "`n - ") }
     $a
@@ -186,17 +192,9 @@ function Test-AnswerFile {
     }
 }
 
-# Serials some makers leave in the BIOS of boards they did not fill in: many PCs share them, so a reimage job keyed by
-# one could be taken by the wrong PC, and a computer name made from one would be the same on every PC (HP Pavilion
-# laptops answer 'Chassis Serial Number' for Win32_SystemEnclosure).
-$script:GenericSerials = @('', '0', '00000000', '0123456789', '1234567890', 'NONE', 'N/A', 'NA', 'DEFAULT STRING', 'DEFAULT',
-    'TO BE FILLED BY O.E.M.', 'TO BE FILLED BY OEM', 'SYSTEM SERIAL NUMBER', 'SERIAL NUMBER', 'INVALID', 'NOT APPLICABLE',
-    'NOT SPECIFIED', 'CHASSIS SERIAL NUMBER', 'XXXXXXXX')
-
 function Test-UsableSerial {
     param([AllowEmptyString()][AllowNull()][string]$Serial)
-    $s = "$Serial".Trim().ToUpperInvariant()
-    -not ($s -in $script:GenericSerials -or $s -match '^(.)\1+$')
+    Test-HardwareSerial $Serial
 }
 
 function Select-UsableSerial {
@@ -786,16 +784,17 @@ function Protect-SecretFolder {
         Limits <content root>\config\secrets (the answer file key and the agent signing key) to Administrators, SYSTEM
         and the account running this, with nothing inherited. The content root is usually the deploy share, and a
         folder there inherits the drive's rights (often Users or Authenticated Users): anyone who could read the keys
-        could decrypt every template password or sign jobs for every agent. Once per folder per session; a failure only
-        warns. Off Windows (tests) it does nothing.
+        could decrypt every template password or sign jobs for every agent. Once per folder per session, also when it
+        fails: a failure only warns, once (on a share that refuses icacls, every template check ran it again, twice
+        per template, at every refresh). Off Windows (tests) it does nothing.
     #>
     param([Parameter(Mandatory)][string]$Path, [scriptblock]$Icacls = { param([string[]]$IcaclsArgs) $o = & icacls.exe @IcaclsArgs 2>&1; [pscustomobject]@{ Code = $LASTEXITCODE; Output = (@($o) -join ' ') } })
     if (-not $PSBoundParameters.ContainsKey('Icacls') -and [Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { return }
     if (-not [IO.Directory]::Exists($Path) -or $script:ProtectedSecretFolders.Contains($Path)) { return }
     $me = try { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } catch { '' }
     $r = & $Icacls (@($Path, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F') + @(if ($me) { "*${me}:(OI)(CI)F" }))
-    if ($r.Code -eq 0) { [void]$script:ProtectedSecretFolders.Add($Path) }
-    else { Write-Warning "Could not limit $Path to administrators (icacls exit $($r.Code)): $($r.Output)" }
+    [void]$script:ProtectedSecretFolders.Add($Path)
+    if ($r.Code -ne 0) { Write-Warning "Could not limit $Path to administrators (icacls exit $($r.Code)): $($r.Output)" }
 }
 
 function Join-ContentPath {
@@ -876,11 +875,19 @@ function Get-AnswerFileUsage {
     param(
         [Parameter(Mandatory)][string]$ContentRoot,
         [Parameter(Mandatory)][scriptblock]$Keys,
-        [scriptblock]$Label = { param($Answer, $File) $File.BaseName }
+        [scriptblock]$Label = { param($Answer, $File) $File.BaseName },
+        [switch]$RequireComplete,
+        [hashtable]$ReadCache
     )
+    if ($RequireComplete) { $ReadCache = $null }
     $usage = @{}
-    foreach ($f in Get-ChildItem -LiteralPath (Get-TemplateFolder -Root $ContentRoot) -Filter *.xml -File -ErrorAction SilentlyContinue) {
-        try { $a = Read-AnswerFile -Path $f.FullName -SkipValidation } catch { continue }
+    $onError = if ($RequireComplete) { 'Stop' } else { 'SilentlyContinue' }
+    foreach ($f in Get-ChildItem -LiteralPath (Get-TemplateFolder -Root $ContentRoot) -Filter *.xml -File -Force -ErrorAction $onError) {
+        try { $a = Read-AnswerFile -Path $f.FullName -SkipValidation -ReadCache $ReadCache -ErrorAction Stop }
+        catch {
+            if ($RequireComplete) { throw "Could not check template $($f.Name). No versions deleted. $($_.Exception.Message)" }
+            continue
+        }
         $text = & $Label $a $f
         foreach ($k in @(& $Keys $a)) {
             if (-not $usage.ContainsKey($k)) { $usage[$k] = @() }
@@ -904,6 +911,8 @@ function Get-DeployShareProblems {
     $user = "$($Settings.share.user)".Trim()
     if ($user -and -not ($Settings.share.PSObject.Properties['encryptedPassword'] -and "$($Settings.share.encryptedPassword)")) {
         "The share account $user has no saved password: type it on the Deploy Settings tab and click Save."
+    } elseif ($user -and "$($Settings.share.encryptedPassword)" -notmatch '^aes256:[0-9a-f]{8}:[A-Za-z0-9+/=]+$') {
+        "The saved password for $user is invalid. Save it again on the Deploy Settings tab."
     }
 }
 

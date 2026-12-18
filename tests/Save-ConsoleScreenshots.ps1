@@ -25,6 +25,12 @@ $win.Width = $Width; $win.Height = $Height
 
 $c['TxtToolVersion'].Text = 'v1.71 (2026-12-04)'
 $c['TxtRoot'].Text = '\\SERVER01\Deploy'
+$c['TxtSharePath'].Text = '\\SERVER01\Deploy'
+$c['TxtShareUser'].Text = 'CORP\svc-deploy'
+$c['TxtSharePwState'].Text = 'Password saved.'
+$c['TxtShareTest'].Text = 'Connected as CORP\svc-deploy. Status is writable.'
+$c['TxtShareWarning'].Text = 'Could not verify Change on the share for Domain Computers.'
+$c['ChkNetworkSignIn'].IsChecked = $true
 $c['GridImages'].ItemsSource = @(
     [pscustomobject]@{ Name = 'Win11-24H2-Base.wim'; UsedBy = 'Windows 11 Finance, Windows 11 Lab'; SizeGB = 21.5; Versions = 2; Updated = 'November 2026 update (KB5140001)'; UpdatedDateText = 'November 2026 update'; InstalledKBs = 'KB5140001'; UpdatedWarn = $false; Indexes = '1: Windows 11 Enterprise'; Status = '' }
     [pscustomobject]@{ Name = 'Win10-22H2.wim'; UsedBy = 'Windows 10 Shop floor'; SizeGB = 17.2; Versions = 0; Updated = '2 months old'; UpdatedDateText = '2 months old'; InstalledKBs = ''; UpdatedWarn = $true; Indexes = '1: Windows 10 Pro'; Status = '' })
@@ -175,7 +181,7 @@ try {
     # Deploy Settings scrolled to the end: the wired sign-in.
     $c['Tabs'].SelectedItem = $c['TabSettings']
     $win.UpdateLayout(); $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
-    $c['TxtRadiusRootThumbprint'].BringIntoView()
+    $c['ChkNetworkSignIn'].BringIntoView()
     Start-Sleep -Milliseconds 400
     $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle); $win.UpdateLayout()
     $w = [int]($win.Content.ActualWidth); $h = [int]($win.Content.ActualHeight)
@@ -219,38 +225,79 @@ foreach ($shot in @(@{ File = '97-New-item.png'; Online = $false }, @{ File = '9
     } catch { $global:shotErrors.Add("$($shot.File): $($_.Exception.Message)") } finally { $nw.Close() }
 }
 
-# The WinPE deploy wizard (WinForms), first page, as it opens full screen: drawn once it is idle, then closed.
+# The WinPE deploy wizard (WinForms) as it opens full screen: the template page, then Next to the name page and
+# Next to the Confirm page, each drawn once it is idle, then closed.
 try {
+    Import-Module (Join-Path (Split-Path $console -Parent) 'AnswerFile.psm1') -Force
     Import-Module (Join-Path (Split-Path $console -Parent) 'DeployWizard.psm1') -Force
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $global:wizShotDir = $OutDir
     $timer = New-Object Windows.Forms.Timer -Property @{ Interval = 1500 }
     $timer.add_Tick({
         $this.Stop()
-        foreach ($f in @([Windows.Forms.Application]::OpenForms)) {
+        $f = @([Windows.Forms.Application]::OpenForms)[0]
+        $save = {
+            param($Form, $Name)
             # A picture of the screen: DrawToBitmap paints sibling panels in the wrong order (the card's edge
             # came out on top of the page). DrawToBitmap stays as the fallback when the screen can't be read.
-            $bmp = New-Object Drawing.Bitmap($f.Width, $f.Height)
+            [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 300; [Windows.Forms.Application]::DoEvents()
+            $bmp = New-Object Drawing.Bitmap($Form.Width, $Form.Height)
             try {
-                $f.Activate(); $f.Refresh()
+                $Form.Activate(); $Form.Refresh()
                 $g = [Drawing.Graphics]::FromImage($bmp)
-                try { $g.CopyFromScreen($f.Location, [Drawing.Point]::Empty, $f.Size) } finally { $g.Dispose() }
-            } catch { $f.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $f.Width, $f.Height))) }
-            $file = [IO.Path]::Combine($global:wizShotDir, '98-WinPE-wizard.png')
+                try { $g.CopyFromScreen($Form.Location, [Drawing.Point]::Empty, $Form.Size) } finally { $g.Dispose() }
+            } catch { $Form.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $Form.Width, $Form.Height))) }
+            $file = [IO.Path]::Combine($global:wizShotDir, $Name)
             $bmp.Save($file, [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
             Write-Host "Saved $file"
-            $f.Close()
         }
+        try {
+            & $save $f '98-WinPE-wizard.png'
+            $next = @($f.Controls | Where-Object { $_ -is [Windows.Forms.Button] -and $_.Text -eq 'Next' })[0]
+            $next.PerformClick(); & $save $f '98b-WinPE-wizard-name.png'
+            $next.PerformClick(); & $save $f '98c-WinPE-wizard-confirm.png'
+        } catch { $global:shotErrors.Add("98-WinPE-wizard pages: $($_.Exception.Message)") }
+        $f.Close()
     })
     $timer.Start()
     $hw = [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5521'; Serial = 'GWHZLG3'; Sku = '0A67' }
     $disk = [pscustomobject]@{ Number = 0; FriendlyName = 'NVMe PC SN730 512GB'; Size = 512GB; BusType = 'NVMe' }
     [void](Show-DeployWizard -Hardware $hw -AnswerFiles @('Windows 11 Finance', 'Windows 11 Lab') -Default 'Windows 11 Finance' -Disks @($disk) `
-        -ReadAnswer { param($Name) [pscustomobject]@{ ImageFile = 'Win11-24H2-Base.wim'; ImageIndex = 1; NamingMode = 'WMI'; Prefix = ''; Membership = 'Domain'; Domain = 'corp.local'
+        -ReadAnswer { param($Name) [pscustomobject]@{ Name = $Name; ImageFile = 'Win11-24H2-Base.wim'; ImageIndex = 1; NamingMode = 'WMI'; Prefix = ''; Membership = 'Domain'; Domain = 'corp.local'
+            Workgroup = ''; OrganizationalUnit = 'OU=Laptops,DC=corp,DC=local'; DiskNumber = 0
             Applications = @('7-Zip', 'Chrome', 'Teams', 'VPN client'); Tasks = @('Set power plan'); UILanguage = 'fr-CA'; TimeZone = 'Eastern Standard Time'; Shutdown = $false; Reboot = $true } } `
-        -PreparePlan { param($Answer) })
+        -PreparePlan { param($Answer) [pscustomobject]@{ ImagePath = 'E:\Images\Win11-24H2-Base.wim'; DriverPack = 'Dell\Latitude 5521'; AvailableApps = @('7-Zip', 'Chrome', 'Teams', 'VPN client')
+            DefaultName = 'GWHZLG3'; TargetDisks = @($disk); ExternalDisks = @(); TargetDisk = $null } })
     $timer.Dispose()
 } catch { $global:shotErrors.Add("98-WinPE-wizard.png: $($_.Exception.Message)") }
+
+# The WinPE progress window while the image is applied, at the wizard's picture size (1024 x 768).
+try {
+    Import-Module (Join-Path (Split-Path $console -Parent) 'DeployProgress.psm1') -Force
+    $ui = New-DeployProgressForm
+    $ui.Form.FormBorderStyle = 'None'; $ui.Form.StartPosition = 'Manual'; $ui.Form.Bounds = New-Object Drawing.Rectangle(0, 0, 1024, 768)
+    Update-DeployProgressLayout -Ui $ui
+    $record = [pscustomobject]@{
+        state = 'Running'; step = 'Applying the image: 20 %'; percent = 22; maker = 'Lenovo'; model = 'ThinkPad X1 Yoga 1st'; serial = 'R90N2PJE'
+        computerName = 'R90N2PJE'; answerFile = 'Default'; image = 'Images\Test.wim'; driverPack = 'Lenovo\ThinkPad X1 Yoga Type 20FQ'
+        started = (Get-Date).AddMinutes(-12).AddSeconds(-11).ToString('o'); warnings = @()
+    }
+    $lines = '02:42:21 Warning: Join account Boreal\image not checked', '02:42:21 Driver catalog match: Lenovo\ThinkPad X1 Yoga Type 20FQ',
+        '02:42:29 Template: Default, name R90N2PJE', '02:42:29 Applications: Mozilla-Firefox, VideoLAN-VLC, Zoom', '02:42:29 BitLocker: TPM, XtsAes256, at first boot',
+        '02:42:29 ERASE disk: 0: TOSHIBA KSG60ZMV256G M.2 2280 256GB', '02:42:31 Partitioning disk 0', '02:42:40 Applying the image'
+    $ui.Form.Show()
+    Update-DeployProgressForm -Ui $ui -View (Get-ProgressView -Record $record) -LogLines $lines
+    [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 500; $ui.Form.Activate(); $ui.Form.Refresh(); [Windows.Forms.Application]::DoEvents()
+    $bmp = New-Object Drawing.Bitmap($ui.Form.Width, $ui.Form.Height)
+    try {
+        $g = [Drawing.Graphics]::FromImage($bmp)
+        try { $g.CopyFromScreen($ui.Form.Location, [Drawing.Point]::Empty, $ui.Form.Size) } finally { $g.Dispose() }
+    } catch { $ui.Form.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $ui.Form.Width, $ui.Form.Height))) }
+    $file = [IO.Path]::Combine($OutDir, '99-WinPE-progress.png')
+    $bmp.Save($file, [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+    Write-Host "Saved $file"
+    $ui.Form.Close(); $ui.Form.Dispose()
+} catch { $global:shotErrors.Add("99-WinPE-progress.png: $($_.Exception.Message)") }
 
 foreach ($m in $global:shotErrors) { Write-Host "ERROR $m" }
 if ($global:shotErrors.Count) { Write-Host "$($global:shotErrors.Count) page error(s) while taking the pictures"; exit 1 }

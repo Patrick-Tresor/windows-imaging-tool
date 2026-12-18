@@ -93,6 +93,11 @@ try {
     Assert-Equal ($rows | Where-Object Version -eq '20261015-1430').UsedBy 'Default' 'a version row lists answer files pinned to it'
     Assert-Equal ((Get-ImageList -ContentRoot $root | Where-Object Name -eq 'Win11.wim').Versions) 4 'the image list counts earlier versions'
 
+    $lockedTemplate = [IO.File]::Open($answerPath, 'Open', 'Read', 'None')
+    try {
+        Assert-Equal @(Invoke-ImageVersionRetention -ContentRoot $root -ImagePath $wim -Keep 1 -WarningAction SilentlyContinue).Count 0 'a locked template stops the entire retention pass'
+        Assert-Equal @(Get-ImageVersions -ImagePath $wim).Count 4 'no version removed after a partial pin scan'
+    } finally { $lockedTemplate.Dispose() }
     # Deleting and pruning never touch a pinned version.
     Assert-Throws { Remove-ImageVersions -ContentRoot $root -ImageName 'Win11.wim' -Version '20261015-1430' } 'a pinned version cannot be deleted'
     $prune = @(Get-ImageVersionsToPrune -ImagePath $wim -Keep 1 -Pinned @((Get-ImageVersionUsage -ContentRoot $root -ImageName 'Win11.wim').Keys))
@@ -153,6 +158,31 @@ try {
     $decoded = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($cmd[-1]))
     Assert-Equal ($cmd -contains '-EncodedCommand' -and $decoded -like "& 'C:\Tool\src\Invoke-ImageVersion.ps1' -ImagePath '*Win11.wim' -Version '20261015-1430'") $true 'rollback command names the version, built like the others'
     Assert-Throws { Get-ImageVersionArguments -ScriptPath 'x' -ContentRoot $root -ImageName 'Win11.wim' } 'rollback needs a version'
+    $cmd = Get-ImageCheckArguments -ScriptPath 'C:\Tool\src\Test-GoldenImage.ps1' -ImagePath "\\srv\Deploy\Images\O'Brien.wim" -ProgressFile 'p.json'
+    $decoded = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($cmd[-1]))
+    Assert-Equal $decoded "& 'C:\Tool\src\Test-GoldenImage.ps1' -ImagePath '\\srv\Deploy\Images\O''Brien.wim' -ProgressFile 'p.json'" 'Check image command quotes the path'
+
+    # The full check's record (Images\<name>.check.json) and the card's line.
+    $checked = Join-Path $root 'Checked.wim'
+    [IO.File]::WriteAllText($checked, 'captured image')
+    Assert-Equal (Get-ImageCheckText -ImagePath $checked) 'Not checked yet' 'card: an image never checked'
+    Save-ImageCheckRecord -ImagePath $checked -Ok $true -Detail 'checksums of 4 of 4 chunks match' -Now ([datetime]'2026-12-17 10:00')
+    Assert-Equal (Get-ImageCheckText -ImagePath $checked) 'Checked 2026-12-17, no damage' 'card: the last check and its date'
+    Save-ImageCheckRecord -ImagePath $checked -Ok $false -Detail 'The image is damaged: chunk 3 of 4' -Now ([datetime]'2026-12-17 11:00')
+    Assert-Equal (Get-ImageCheckText -ImagePath $checked) 'Check failed 2026-12-17: The image is damaged: chunk 3 of 4' 'card: a failed check says why'
+    Assert-Throws { Assert-ImageCheckPassed $checked } '*failed its last full check*' 'failed check blocks reusing this image'
+    $esd = [IO.Path]::ChangeExtension($checked, 'esd')
+    [IO.File]::WriteAllText($esd, 'compressed')
+    Save-ImageCheckRecord $esd $true 'read through (no checksums in this image)'
+    Assert-Equal ((Get-ImageCheckText $esd) -like '*readable only*') $true 'readability is distinct from integrity'
+    Assert-Throws { Assert-ImageCheckPassed $checked } '*failed its last full check*' 'ESD record cannot replace WIM failure'
+    [IO.File]::WriteAllText($checked, 'updated image, longer')
+    Assert-ImageCheckPassed $checked
+    Assert-Equal (Get-ImageCheckText -ImagePath $checked) 'Not checked since it changed' 'card: a record for an earlier file does not count'
+    foreach ($f in 'Capture-VMImage.ps1', 'Update-OfflineImage.ps1') {
+        $code = Get-Content -Raw (Join-Path $repo "src/$f")
+        Assert-Equal ($code -match '(?s)Test-ImageIntegrity.*Save-ImageCheckRecord') $true "$f checks the whole image before publishing it and records it"
+    }
 
     # A new capture replaces the image: the old one becomes a version and the new one moves in from staging.
     function global:Write-DeployLog { param($Message, $Level) }
@@ -219,6 +249,8 @@ try {
     Assert-Equal "$($held.Operation)|$($held.Pid)|$($held.Stale)" "Update image|$PID|False" 'the lock names the job and its process, and is live while that process runs'
     Assert-Throws { Lock-Image -ImagePath $img -Operation 'Rollback' } 'Win11 is being changed: Update image on *since*Wait for it to finish, then try again. If that job no longer runs, right-click the image and choose Remove lock.' 'a second job on the same image is refused and told who holds it'
     Assert-Throws { Lock-Image -ImagePath (Join-Path $lockDir 'Win11.esd') -Operation 'Capture' } '*being changed*' 'a capture over the same name is refused too'
+    Assert-Equal (Remove-ImageLock -ImagePath $img -Token $first.Token) $false 'manual lock removal cannot evict a live writer'
+    Assert-Throws { Lock-Image -ImagePath $img -Operation 'Long update' -Now (Get-Date).AddHours(26) -ProcessAlive { $false } } '*being changed*' 'an active writer keeps its lock across a stale decision'
     $other = Lock-Image -ImagePath (Join-Path $lockDir 'Win10.wim') -Operation 'Update image'
     Assert-Equal ([IO.File]::Exists((Join-Path $lockDir 'Win10.lock'))) $true 'another image can be changed at the same time'
     Unlock-Image $other
@@ -280,6 +312,8 @@ try {
     $src = Join-Path $logRoot 'job.log'; Set-Content -LiteralPath $src 'log'
     Save-ImageJobLog -LogPath $src -Folder (Join-Path $logRoot 'Logs') -Kind 'SERVICE' -Name 'W11' -Status 'OK' -Now ([datetime]'2026-12-14 09:05')
     Assert-Equal (Test-Path -LiteralPath (Join-Path $logRoot 'Logs/SERVICE-W11_20261214-0905_OK.log')) $true 'job log: copied as <kind>-<name>_<time>_<status>.log'
+    Save-ImageJobLog -LogPath $src -Folder (Join-Path $logRoot 'Logs') -Kind 'SERVICE' -Name 'W11' -Status 'OK' -Now ([datetime]'2026-12-14 09:05')
+    Assert-Equal @(Get-ChildItem (Join-Path $logRoot 'Logs') -Filter '*.log').Count 2 'second attempt in the same minute keeps both logs'
     Save-ImageJobLog -LogPath (Join-Path $logRoot 'missing.log') -Folder (Join-Path $logRoot 'Logs') -Kind 'VERSION' -Name 'W11' -Status 'FAILED'
 } finally { Remove-Item -LiteralPath $logRoot -Recurse -Force -ErrorAction SilentlyContinue }
 foreach ($f in 'Update-OfflineImage.ps1', 'Capture-VMImage.ps1', 'Invoke-ImageVersion.ps1') {

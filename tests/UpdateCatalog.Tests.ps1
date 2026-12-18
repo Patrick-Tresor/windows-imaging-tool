@@ -62,6 +62,8 @@ $fake = { param($Url, $Body) $requests.Add("$Url|$Body"); if ($Url -like '*Searc
 $found = Find-LatestCumulativeUpdate -Build '10.0.26100.1' -Request $fake
 Assert-Equal "$($found.Kb)|$($found.Urls.Count)" 'KB5066835|2' 'finds the update and its files'
 Assert-Equal ($requests[1] -like "*DownloadDialog.aspx|updateIDs=*$($ids[1])*") $true 'asks the download dialog for that update'
+$metadata = Find-LatestCumulativeUpdate -Build '10.0.26100.1' -MetadataOnly -Request $fake
+Assert-Equal "$($metadata.Kb)|$($requests.Count)" 'KB5066835|3' 'opening the update dialog only reads the search page'
 # 26H2 (26300) shares 25H2's update: when no row says 26H2, the 25H2 row is used.
 $html25 = $html -replace 'Version 24H2', 'Version 25H2' -replace 'version 24H2', 'version 25H2'
 $searches = [Collections.Generic.List[string]]::new()
@@ -72,6 +74,28 @@ Assert-Throws { Find-LatestCumulativeUpdate -Build '10.0.99999.1' -Request $fake
 Assert-Throws { Find-LatestCumulativeUpdate -Build '10.0.26100.1' -Request { throw 'offline' } } '*Could not reach the Microsoft Update Catalog*' 'catalog unreachable: short message'
 Assert-Throws { Find-LatestCumulativeUpdate -Build '10.0.26100.1' -Request { param($u, $b) '<html><body>new layout</body></html>' } } '*could not be read (its layout may have changed)*' 'catalog page not understood: says so, not "no update"'
 Assert-Throws { Find-LatestCumulativeUpdate -Build '10.0.26100.1' -Request { param($Url, $Body) if ($Url -like '*Search*') { $html } else { 'nothing' } }.GetNewClosure() } '*no download link*' 'no link: short message'
+
+# Which cumulative update a build holds: the catalog writes the build at the end of the title (checked live 2026-12-16).
+$bIds = 1..4 | ForEach-Object { [guid]::NewGuid().ToString() }
+$buildHtml = '<table>' + (New-Row $bIds[0] '2026-12 Cumulative Update for Windows 11, version 26H2 for arm64-based Systems (KB5143899) (26300.10253)' '12/9/2026' 1) +
+    (New-Row $bIds[1] '2026-12 Dynamic Cumulative Update for Windows 11, version 26H2 for x64-based Systems (KB5143899) (26300.10253)' '12/9/2026' 2) +
+    (New-Row $bIds[2] '2026-12 Cumulative Update for Windows 11, version 26H2 for x64-based Systems (KB5143899) (26300.10253)' '12/9/2026' 3) +
+    (New-Row $bIds[3] '2026-11 Cumulative Update Preview for Windows 11, version 26H2 for x64-based Systems (KB5132057) (26300.10075)' '11/20/2026' 4) + '</table>'
+$asked = [Collections.Generic.List[string]]::new()
+$fakeBuild = { param($Url, $Body) $asked.Add($Url); $buildHtml }.GetNewClosure()
+$cu = Find-CumulativeUpdateForBuild -Build '10.0.26300.10253' -Request $fakeBuild
+Assert-Equal "$($cu.Kb)|$($cu.Month)|$($cu.Preview)|$($cu.Build)" 'KB5143899|2026-12|False|26300.10253' 'build lookup: x64 regular update for that exact build'
+Assert-Equal ($asked[0] -like '*Search.aspx?q=26300.10253') $true 'build lookup: searches the catalog for the build'
+$pv = Find-CumulativeUpdateForBuild -Build '10.0.26300.10075' -Request $fakeBuild
+Assert-Equal "$($pv.Kb)|$($pv.Month)|$($pv.Preview)" 'KB5132057|2026-11|True' 'build lookup: a preview update is found and marked'
+# 24H2/25H2/26H2 share the revision: a 26H2 build whose rows are titled 25H2 is found under 26200.
+$html25b = $buildHtml -replace '26H2', '25H2' -replace '\(26300\.', '(26200.'
+$asked25 = [Collections.Generic.List[string]]::new()
+$cu25 = Find-CumulativeUpdateForBuild -Build '10.0.26300.10253' -Request { param($Url, $Body) $asked25.Add($Url); if ($Url -like '*q=26200.*') { $html25b } else { '<table></table>' } }.GetNewClosure()
+Assert-Equal "$($cu25.Kb)|$($cu25.Build)|$($asked25.Count)" 'KB5143899|26300.10253|2' 'build lookup: falls back to the same revision of 25H2'
+Assert-Equal (Find-CumulativeUpdateForBuild -Build '10.0.19045.6456' -Request { param($u, $b) '<table></table>' }) $null 'build lookup: a build with no titled update gives nothing'
+Assert-Equal (Find-CumulativeUpdateForBuild -Build '10.0.26300' -Request $fakeBuild) $null 'build lookup: no revision, no lookup'
+Assert-Throws { Find-CumulativeUpdateForBuild -Build '10.0.26300.10253' -Request { throw 'offline' } } '*Could not reach the Microsoft Update Catalog*' 'build lookup: catalog unreachable is said'
 
 # Download into Updates: in apply order, a file already there is not downloaded again.
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('UpdateCatalog-' + [guid]::NewGuid().ToString('N'))
@@ -142,6 +166,10 @@ $upd = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'Updates'); $other = [IO.Pat
 $cp = [IO.Path]::Combine($upd, 'windows11.0-kb5043080-x64_953449672073f8fb99badb4cc6d5d7849b9c83e8.msu')
 $lcu = [IO.Path]::Combine($upd, 'windows11.0-kb5143899-x64_d866c29a70d6675bcaee067dc5e21d20e05c889e.msu')
 $net = [IO.Path]::Combine($upd, 'windows11.0-kb5049622-x64-ndp481_abc.msu')
+$blocked = try { $null = Get-CheckpointPlan -Paths @($lcu, 'copy-kb5112000-x64.msu'); $false } catch { $true }
+Assert-Equal $blocked $true 'reject unclassified MSUs alongside a cumulative update'
+$link = 'https://example.invalid/windows11.0-kb5043080-x64.msu?token=test'
+Assert-Equal (@(ConvertFrom-CatalogDownloadDialog "files[0].url = '$link';")[0]) $link 'preserve query strings on dependencies'
 $plan = Get-CheckpointPlan -Paths @($cp, $lcu, $net)
 Assert-Equal "$((@($plan.Apply) | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ',')|$([IO.Path]::GetFileName(@($plan.Checkpoints)[0]))|$($plan.Together)" "$([IO.Path]::GetFileName($lcu)),$([IO.Path]::GetFileName($net))|$([IO.Path]::GetFileName($cp))|True" 'checkpoint: DISM gets the newest cumulative update and .NET, not KB5043080 on its own'
 $plan = Get-CheckpointPlan -Paths @([IO.Path]::Combine($other, [IO.Path]::GetFileName($cp)), $lcu)

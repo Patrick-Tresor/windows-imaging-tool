@@ -127,7 +127,7 @@ if ($plan.PSObject.Properties['status'] -and $plan.status.folder) {
     Import-Module (Join-Path $deployDir 'DeployStatus.psm1') -Force
     # The network can take a moment after setup; retry for about a minute before giving up on reporting.
     for ($i = 0; $i -lt 6 -and -not $reporting; $i++) {
-        $reporting = Resume-DeployStatus -Folder $plan.status.folder -Id $plan.status.id -LogPath @("$env:WINDIR\Temp\Deploy.log", $log) 3>$null
+        $reporting = Resume-DeployStatus -Deploy $plan.deploy -Folder $plan.status.folder -Id $plan.status.id -LogPath @("$env:WINDIR\Temp\Deploy.log", $log) 3>$null
         if (-not $reporting) { Start-Sleep -Seconds 10 }
     }
     Write-Log $(if ($reporting) { "Reporting status to $($plan.status.folder)" } else { "Status folder $($plan.status.folder) unreachable; not reporting" })
@@ -142,7 +142,7 @@ function Set-Progress([string]$Step, [int]$Percent, [string]$Warning) {
     # way): try again every 2 minutes, so the dashboard picks the PC up instead of leaving it Stalled.
     if (-not $script:reporting -and $plan.PSObject.Properties['status'] -and $plan.status.folder -and (Get-Date) -ge $script:nextStatusTry) {
         $script:nextStatusTry = (Get-Date).AddMinutes(2)
-        $script:reporting = Resume-DeployStatus -Folder $plan.status.folder -Id $plan.status.id -LogPath @("$env:WINDIR\Temp\Deploy.log", $log) 3>$null
+        $script:reporting = Resume-DeployStatus -Deploy $plan.deploy -Folder $plan.status.folder -Id $plan.status.id -LogPath @("$env:WINDIR\Temp\Deploy.log", $log) 3>$null
         if ($script:reporting) { Write-Log "Reporting status to $($plan.status.folder)" }
     }
     if ($script:reporting) { Set-DeployStatus -Step $Step -Percent $progress.percent -Phase 'FirstBoot' -Warning $Warning -Fields @{ computerName = $env:COMPUTERNAME } }
@@ -189,20 +189,30 @@ foreach ($plain in $plan.applications) {
     }
 }
 
+$adminFailure = $null
 if (-not $giveUp -and (Get-FirstBootStepState -Progress $progress -Step 'options') -ne 'Done') {
     Start-FirstBootStep -Progress $progress -Step 'options'; Save-Progress
     if ($plan.enableAdministrator) {
         # By SID (RID 500): the account is "Administrateur" on French Windows, and net user Administrator failed there.
-        $admin = Get-CimInstance Win32_UserAccount -Filter 'LocalAccount=True' | Where-Object { $_.SID -like 'S-1-5-21-*-500' } | Select-Object -First 1
-        if ($admin) {
+        try {
+            $admin = Get-CimInstance Win32_UserAccount -Filter 'LocalAccount=True' -ErrorAction Stop | Where-Object { $_.SID -like 'S-1-5-21-*-500' } | Select-Object -First 1
+            if (-not $admin) { throw 'Built-in Administrator account not found.' }
             & net.exe user $admin.Name /active:yes | Out-Null
-            Write-Log "Built-in Administrator ($($admin.Name)) enabled: exit $LASTEXITCODE"
-        } else { Write-Log 'WARNING: built-in Administrator account not found; not enabled' }
+            if ($LASTEXITCODE -ne 0) { throw "net user failed with exit code $LASTEXITCODE." }
+            $verified = Get-CimInstance Win32_UserAccount -Filter "SID='$($admin.SID)'" -ErrorAction Stop
+            if ($verified.Disabled -ne $false) { throw 'Could not verify that the built-in Administrator is enabled.' }
+            Write-Log "Built-in Administrator ($($admin.Name)) enabled."
+        } catch {
+            $adminFailure = [pscustomobject]@{ name = 'Enable local Administrator'; result = 'Failed'; detail = $_.Exception.Message }
+            Write-Log "Administrator activation failed: $($adminFailure.detail)"
+        }
     }
-    Complete-FirstBootStep -Progress $progress -Step 'options'; Save-Progress
+    if (-not $adminFailure) { Complete-FirstBootStep -Progress $progress -Step 'options'; Save-Progress }
 }
 
 function Enable-DeployBitLocker($cfg) {
+    $ErrorActionPreference = 'Stop'
+    $script:protectorChangeStarted = $false
     # Recovery password first and backed up before anything is encrypted, then the TPM protector.
     $mount = $env:SystemDrive
     $vol = Get-BitLockerVolume -MountPoint $mount
@@ -214,9 +224,9 @@ function Enable-DeployBitLocker($cfg) {
     if ($takeOver) { Write-Log "BitLocker: Windows already started encrypting $mount ($($vol.VolumeStatus), $($vol.EncryptionMethod)) with no protector: adding the recovery key and the TPM" }
     $tpm = Get-Tpm
     if (-not $tpm.TpmPresent -or -not $tpm.TpmReady) {
-        Write-Log "BitLocker NOT enabled: TPM present $($tpm.TpmPresent), ready $($tpm.TpmReady). Turn the TPM on (BIOS settings) and redeploy."
-        return
+        throw "BitLocker NOT enabled: TPM present $($tpm.TpmPresent), ready $($tpm.TpmReady). Turn the TPM on (BIOS settings) and redeploy."
     }
+    $script:protectorChangeStarted = $true
     $vol = Add-BitLockerKeyProtector -MountPoint $mount -RecoveryPasswordProtector -WarningAction SilentlyContinue
     $rp = $vol.KeyProtector | Where-Object KeyProtectorType -eq 'RecoveryPassword' | Select-Object -Last 1
     $saved = @()
@@ -243,16 +253,16 @@ function Enable-DeployBitLocker($cfg) {
     Write-Log "BitLocker recovery key $($rp.KeyProtectorId) saved to: $(if ($saved) { $saved -join ', ' } else { 'nowhere' })"
     if (-not $saved -and $cfg.requireBackup) {
         Remove-BitLockerKeyProtector -MountPoint $mount -KeyProtectorId $rp.KeyProtectorId | Out-Null
-        Write-Log 'BitLocker NOT enabled: the recovery key could not be backed up (bitlocker/requireBackup).'
-        return
+        throw 'BitLocker NOT enabled: the recovery key could not be backed up (bitlocker/requireBackup).'
     }
 
     if ($takeOver) {
         # Already encrypting: the TPM protector replaces the clear key and turns protection on. The encryption
         # method stays the one Windows picked (changing it would mean decrypting the drive first).
         Add-BitLockerKeyProtector -MountPoint $mount -TpmProtector -WarningAction SilentlyContinue | Out-Null
-        Resume-BitLocker -MountPoint $mount -ErrorAction SilentlyContinue | Out-Null
+        Resume-BitLocker -MountPoint $mount -ErrorAction Stop | Out-Null
         $now = Get-BitLockerVolume -MountPoint $mount
+        if ("$($now.ProtectionStatus)" -ne 'On') { throw 'BitLocker protection is still off.' }
         Write-Log "BitLocker on $mount taken over from Windows' device encryption: protection $($now.ProtectionStatus), $($now.EncryptionMethod)"
         return
     }
@@ -300,9 +310,19 @@ foreach ($t in @($plan.tasks)) {
 # Run again when a restart cut it short: it leaves a drive that is already encrypting as it is.
 if ($plan.bitlocker -and -not $giveUp -and (Get-FirstBootStepState -Progress $progress -Step 'bitlocker') -ne 'Done') {
     Start-FirstBootStep -Progress $progress -Step 'bitlocker'; Save-Progress
-    try { Enable-DeployBitLocker $plan.bitlocker }
-    catch { Write-Log "BitLocker FAILED: $($_.Exception.Message)" }
-    Complete-FirstBootStep -Progress $progress -Step 'bitlocker'; Save-Progress
+    # Retry a transient read failure once. Never repeat a partially applied protector change.
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+        try {
+            Enable-DeployBitLocker $plan.bitlocker
+            Complete-FirstBootStep -Progress $progress -Step 'bitlocker'
+            break
+        } catch {
+            Write-Log "BitLocker FAILED: $($_.Exception.Message)"
+            if ($script:protectorChangeStarted -or $attempt -eq 2) { break }
+            Start-Sleep -Seconds 2
+        }
+    }
+    Save-Progress
 }
 if ($plan.bitlocker -and $giveUp -and (Get-FirstBootStepState -Progress $progress -Step 'bitlocker') -ne 'Done') { Write-Log 'BitLocker NOT enabled: first boot gave up after too many restarts' }
 
@@ -320,8 +340,12 @@ if ($plan.PSObject.Properties['checks'] -and $plan.checks) {
         New-Item -ItemType Directory -Path $toolDir -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path $deployDir 'PostDeployChecks.psm1'), (Join-Path $deployDir 'DeployStatus.psm1'), (Join-Path $deployDir 'JsonFile.psm1') $toolDir -Force -ErrorAction Stop
         Import-Module (Join-Path $toolDir 'PostDeployChecks.psm1') -Force -ErrorAction Stop
-        $run = Start-PostDeployCheck -Plan $plan.checks -AppResults $appResults -TaskResults $taskResults
+        $run = Start-PostDeployCheck -InitialInstall -Plan $plan.checks -AppResults $appResults -TaskResults $taskResults
         if (-not $run.Results) { throw 'No verification results returned' }
+        if ($adminFailure) {
+            $run.Results = @($run.Results) + $adminFailure
+            $run.Summary = Get-PostDeployCheckSummary -Results $run.Results
+        }
         foreach ($r in $run.Results) { Write-Log ("  check {0,-8} {1}: {2}" -f $r.result, $r.name, $r.detail) }
         Write-Log "Post-deploy checks: $($run.Summary.Text)"
         $script:nextStatusTry = Get-Date; Set-Progress 'Post-deploy checks done' 99   # one more try at the status share first
@@ -373,6 +397,7 @@ try {
         @(@($appResults) | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ name = "App: $($_.name)"; result = $(if (-not $_.ok) { 'Failed' } elseif ($_.rebootNeeded) { 'Warning' } else { 'Passed' }); detail = "$($_.status): $($_.message)" } }) +
         @(@($taskResults) | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ name = "Task: $($_.name)"; result = $(if ($_.ok) { 'Passed' } else { 'Failed' }); detail = "$($_.message)" } })
         if ($verificationFailure) { $verificationFailure }
+        if ($adminFailure) { $adminFailure }
     })
     if ($giveUp) {
         $unfinished = @(

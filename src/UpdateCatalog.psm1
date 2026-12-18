@@ -9,15 +9,12 @@ Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 
 $script:CatalogUrl = 'https://www.catalog.update.microsoft.com'
 
-# Feature updates by enablement package: a small .msu that switches on the next release of the same build family
-# (Windows 10 21H2 and 22H2, Windows 11 23H2, 25H2 and 26H2). It is not a cumulative update: it goes after the
-# cumulative update it needs, never in place of it.
-$script:EnablementKbs = @('KB5003791', 'KB5015684', 'KB5027397', 'KB5054156', 'KB5121794')
+. (Join-Path $PSScriptRoot 'UpdateCatalog.Upgrade.ps1')
 
 function Test-EnablementPackage {
     # True for the file of a known enablement package (windows11.0-kb5121794-x64.msu and so on).
     param([AllowEmptyString()][string]$Name)
-    $Name -match '(?i)kb(\d{6,8})' -and "KB$($Matches[1])" -in $script:EnablementKbs
+    $Name -match '(?i)kb(\d{6,8})' -and "KB$($Matches[1])" -in $script:UpgradeRules.KB
 }
 
 function Get-WindowsReleaseName {
@@ -84,12 +81,56 @@ function Select-LatestCumulativeUpdate {
         Select-Object -First 1
 }
 
+function Select-CumulativeUpdateForBuild {
+    # The x64 cumulative update whose title ends with that build, e.g. "2026-12 Cumulative Update for Windows 11,
+    # version 26H2 for x64-based Systems (KB5143899) (26300.10253)". Previews count: an image can hold one.
+    param([AllowEmptyCollection()][object[]]$Rows, [Parameter(Mandatory)][string]$Build)
+    $pattern = '\(' + [regex]::Escape($Build) + '\)$'
+    @($Rows | Where-Object { $_.Title -match $pattern -and $_.Title -match 'Cumulative Update' -and $_.Title -match 'x64' -and
+        $_.Title -notmatch 'Dynamic|\.NET|Server|arm64' }) | Select-Object -First 1
+}
+
+function Find-CumulativeUpdateForBuild {
+    <#
+    .SYNOPSIS
+        Which monthly cumulative update an image holds, from its build (10.0.26300.10253): Build, Kb, Month ('2026-12'),
+        Preview and Title, or $null when the catalog has no update titled with that build (Windows 10 titles have none).
+    .DESCRIPTION
+        24H2, 25H2 and 26H2 share one update with the same revision (26100.x, 26200.x, 26300.x), so the other two
+        names are tried when the image's own has no row. Throws a short message when the catalog cannot be reached.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Build,
+        [scriptblock]$Request = { param($Url, $Body) Invoke-CatalogRequest -Url $Url }
+    )
+    if ($Build -notmatch '^(?:\d+\.\d+\.)?(\d+)\.(\d+)$') { return $null }
+    $major = [int]$Matches[1]; $revision = $Matches[2]
+    $family = @(26300, 26200, 26100)
+    $majors = if ($major -in $family) { @($major) + @($family | Where-Object { $_ -ne $major }) } else { @($major) }
+    foreach ($m in $majors) {
+        $query = "$m.$revision"
+        try { $html = & $Request "$script:CatalogUrl/Search.aspx?q=$([Uri]::EscapeDataString($query))" $null }
+        catch { throw "Could not reach the Microsoft Update Catalog: $($_.Exception.Message)" }
+        $row = Select-CumulativeUpdateForBuild -Rows @(ConvertFrom-CatalogSearch -Html "$html") -Build $query
+        if ($row) {
+            return [pscustomobject]@{
+                Build   = "$major.$revision"
+                Kb      = $row.Kb
+                Month   = $(if ($row.Title -match '^(\d{4}-\d{2})') { $Matches[1] } else { '' })
+                Preview = [bool]($row.Title -match 'Preview')
+                Title   = $row.Title
+            }
+        }
+    }
+    $null
+}
+
 function ConvertFrom-CatalogDownloadDialog {
     # The file addresses in the catalog's download dialog. A Windows 11 24H2 and later update can have two .msu files
     # (the checkpoint update and the latest one); both are needed, in the same folder.
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Html)
     @([regex]::Matches($Html, "files\[\d+\]\.url\s*=\s*'([^']+)'") | ForEach-Object { $_.Groups[1].Value } |
-        Where-Object { $_ -match '\.(msu|cab)$' } | Select-Object -Unique)
+        Where-Object { $uri = $_ -as [uri]; $uri -and $uri.IsAbsoluteUri -and $uri.AbsolutePath -match '\.(msu|cab)$' } | Select-Object -Unique)
 }
 
 function Get-UpdatePackageInfo {
@@ -134,6 +175,9 @@ function Get-CheckpointPlan {
         if ($name -match '^windows(10|11)\.0-') {
             if ($family -and $family -ne $Matches[1]) { throw "Package $name does not match Windows $family." }
             $family = $Matches[1]
+        }
+        if ($name -match '\.msu$' -and -not $item.Cumulative -and $item.Kind -in 'Other','Windows') {
+            throw "Cannot identify $name. Use the original catalog filename to verify the update type."
         }
         if ($item.Cumulative) {
             $item
@@ -261,6 +305,7 @@ function Find-LatestCumulativeUpdate {
     #>
     param(
         [Parameter(Mandatory)][string]$Build,
+        [switch]$MetadataOnly,
         [scriptblock]$Request = { param($Url, $Body) if ($null -ne $Body) { Invoke-CatalogRequest -Url $Url -Body $Body } else { Invoke-CatalogRequest -Url $Url } }
     )
     $release = Get-WindowsReleaseName -Build $Build
@@ -279,6 +324,7 @@ function Find-LatestCumulativeUpdate {
     if (-not $best -and -not $rowCount) { throw 'The Microsoft Update Catalog page could not be read (its layout may have changed).' }
     if (-not $best) { throw "No cumulative update for $release found in the Microsoft Update Catalog." }
 
+    if ($MetadataOnly) { return $best }
     $ids = '[{"size":0,"languages":"","uidInfo":"' + $best.Id + '","updateID":"' + $best.Id + '"}]'
     try { $dialog = & $Request "$script:CatalogUrl/DownloadDialog.aspx" ('updateIDs=' + [Uri]::EscapeDataString($ids)) }
     catch { throw "Could not read the download links of $($best.Kb): $($_.Exception.Message)" }
@@ -438,5 +484,6 @@ function Remove-AppliedUpdateFiles {
     [pscustomobject]@{ Deleted = $deleted; Failed = $failed }
 }
 
-Export-ModuleMember -Function Get-WindowsReleaseName, Test-EnablementPackage, Get-UpdatePackageInfo, Get-CheckpointPlan, Select-ManualUpdatePackages, Get-FileSha256, Test-SameFileContent, ConvertFrom-CatalogSearch, Select-LatestCumulativeUpdate, ConvertFrom-CatalogDownloadDialog,
-    Get-UpdateFileOrder, Find-LatestCumulativeUpdate, Save-LatestCumulativeUpdate, Get-SavedCumulativeUpdate, Remove-AppliedUpdateFiles
+Export-ModuleMember -Function Get-ImageUpgradeOptions, Save-EnablementPackage, Assert-EnablementFile, Assert-UpgradePrerequisite, Get-UpgradeOutcome,
+    Get-WindowsReleaseName, Test-EnablementPackage, Get-UpdatePackageInfo, Get-CheckpointPlan, Select-ManualUpdatePackages, Get-FileSha256, Test-SameFileContent, ConvertFrom-CatalogSearch, Select-LatestCumulativeUpdate, ConvertFrom-CatalogDownloadDialog,
+    Get-UpdateFileOrder, Find-LatestCumulativeUpdate, Select-CumulativeUpdateForBuild, Find-CumulativeUpdateForBuild, Save-LatestCumulativeUpdate, Get-SavedCumulativeUpdate, Remove-AppliedUpdateFiles

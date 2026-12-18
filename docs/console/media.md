@@ -21,9 +21,7 @@ and command line both check the disk identity and partition layout. An existing 
 stick needs exactly two data partitions, **WINPE** (FAT32) and **DEPLOY** (NTFS).
 If a stick has both labels plus another data partition, the tool refuses it.
 An empty fixed USB disk may also be selected. Check the **Driver packs** you need (the packs for the
-models you have, from the Dashboard and the agents' check-ins, start checked), type the
-**WinPE password** (twice the first time; the console remembers it for your Windows
-account on this PC, encrypted). The title band says in a few words what happens to the selected disk (**Disk 2 will be erased**, or **will be updated**; point at it for the stick's name) and holds **Update USB** or **Erase and build...** at its right. The ADK line shows only when the ADK or its WinPE add-on is missing or needs a look.
+models you have, from the Dashboard and the agents' check-ins, start checked). WinPE starts without asking for a password. The title band says in a few words what happens to the selected disk (**Disk 2 will be erased**, or **will be updated**; point at it for the stick's name) and holds **Update USB** or **Erase and build...** at its right. The ADK line shows only when the ADK or its WinPE add-on is missing or needs a look.
 Choose **Offline USB** to copy images, drivers, and apps. **Network USB** contains WinPE and loads deployment content from the share. At deploy
 WinPE maps the share from Deploy Settings and shows every template there, like the network boot
 image, so the PC needs a network cable. To build sticks on another PC from your server, run the console
@@ -33,11 +31,6 @@ what changed to a stick this tool built and deletes what is no longer needed.
 When the selected stick was built with an older version of the tool or before the last change to a setting WinPE
 reads (share, account, password, wired sign-in), the title band says why. **Update the stick** on Home updates it
 with the templates and driver packs already on it.
-
-**Secure Boot: Boot files signed with Microsoft's 2023 certificate** (off by default) puts the stick's boot
-files signed with the 2023 certificate in place of the 2011 ones. Tick it only for PCs that refuse the stick
-with a Secure Boot error: their firmware no longer trusts the 2011 certificate. A PC whose firmware does not
-have the 2023 certificate yet will refuse a stick built with it. Command line: `-BootCertificate 2023`.
 
 ## Building from the command line
 

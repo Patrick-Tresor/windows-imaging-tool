@@ -74,6 +74,11 @@ $script:agentQuery = {
     $keyId = $script:keyId
     $problems = @(& {
         if (-not $code -or -not $keyId) { return }
+        # An agent can restart before its acknowledgement reaches the share.
+        # After the cooldown the reported code and pending job decide whether to resend.
+        foreach ($serial in @($script:agentUpdatesSent.Keys)) {
+            if ($script:agentUpdateRetryAt[$serial] -le (Get-Date)) { $script:agentUpdatesSent.Remove($serial) }
+        }
         $todo = @(Select-AgentsToUpdate -CheckIns @($CheckIns) -CurrentCode $script:agentCode -Sent $script:agentUpdatesSent | Where-Object { -not (Test-AgentKeyMismatch -Agent $_ -KeyId $keyId) })
         if (-not $todo) { return }
         $key = Get-AgentSigningKey -ContentRoot $script:root
@@ -86,7 +91,8 @@ $script:agentQuery = {
             try {
                 $null = New-AgentJob -StatusFolder $folder -PrivateKey $key -CheckIn $a -Action update -SourceDir $srcDir -Message 'Agent update'
                 $script:agentUpdatesSent[$serial] = $script:agentCode
-                $script:agentUpdateRetryAt.Remove($serial)
+                # Allow time for a check-in before attempting another failed install.
+                $script:agentUpdateRetryAt[$serial] = (Get-Date).AddMinutes(5)
             } catch {
                 $script:agentUpdateRetryAt[$serial] = (Get-Date).AddSeconds(30)
                 "Could not send $($a.computerName) the new agent: $($_.Exception.Message)"

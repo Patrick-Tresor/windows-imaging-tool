@@ -127,8 +127,14 @@ if ($env:OS -eq 'Windows_NT') {
         Update-DeployProgressForm -Ui $ui -View (Get-ProgressView -Record (New-Record @{ countdown = 5 })) -LogLines 'a', 'b'
         Assert-Equal "$($ui.Title.Text)|$($ui.Change.Visible)|$($ui.Restart.Visible)|$($ui.Log.Text)" "Starting in 5 s|True|False|a`r`nb" 'window: countdown'
         Update-DeployProgressForm -Ui $ui -View (Get-ProgressView -Record (New-Record @{}))
-        Assert-Equal "$($ui.Bar.Value)|$($ui.Change.Visible)|$($ui.Sidebar[5].Font.Bold)|$($ui.Sidebar[0].Font.Bold)" '40|False|True|False' 'window: installing'
+        Assert-Equal "$($ui.Bar.Tag.Value)|$($ui.Change.Visible)|$($ui.Sidebar[5].Font.Bold)|$($ui.Sidebar[0].Font.Bold)" '40|False|True|False' 'window: installing'
+        $facts = Get-ProgressView -Record (New-Record @{ computerName = 'LAB-01'; answerFile = 'W11'; image = 'Images\W11.wim'; driverPack = 'Dell\Latitude 7440' })
+        Update-DeployProgressForm -Ui $ui -View $facts
+        Assert-Equal (@($ui.FactTiles | ForEach-Object { "$($_.Key.Text)=$($_.Value.Text)" }) -join '|') 'Computer name=LAB-01|Template=W11|Image=Images\W11.wim|Drivers=Dell\Latitude 7440' 'window: each fact in its own tile, name over value'
+        Assert-Equal ($ui.FactTiles[1].Key.Left -gt $ui.FactTiles[0].Value.Right) $true 'window: fact tiles side by side'
+        Assert-Equal "$($ui.Bar -is [Windows.Forms.ProgressBar])|$($ui.Log.Font.FontFamily.Name -eq 'Segoe UI' -or $ui.Log.Font.FontFamily.Name -ne [Drawing.FontFamily]::GenericMonospace.Name)" 'False|True' 'window: own bar (WinPE draws ProgressBar green), no typewriter font'
         Update-DeployProgressForm -Ui $ui -View (Get-ProgressView -Record (New-Record @{ state = 'Failed'; message = 'boom' }))
+        Assert-Equal $ui.Bar.Tag.Color 'Bad' 'window: a failed deploy turns the bar red'
         Assert-Equal "$($ui.Title.Text)|$($ui.Message.Text)|$($ui.Restart.Visible)|$($ui.Shutdown.Visible)|$($ui.Sidebar[6].Font.Bold)" 'Deployment failed|boom|True|True|True' 'window: failed'
         # Every control fits inside the window, right of the sidebar.
         foreach ($c in $ui.Form.Controls | Where-Object { $_ -isnot [Windows.Forms.Panel] }) {

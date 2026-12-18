@@ -41,37 +41,57 @@ $script:PublicKeyFile = 'config\agent-public-key.xml'
 
 function Get-AgentFileNames { $script:AgentFiles }
 
+function Restore-AgentFiles {
+    # A failed or interrupted update leaves this journal until all the old files
+    # are back. Repeating recovery is safe even after a second interruption.
+    param([Parameter(Mandatory)][string]$Destination)
+    $journal = [IO.Path]::Combine($Destination, 'update.pending.json')
+    if (-not [IO.File]::Exists($journal)) { return $false }
+    $pending = [IO.File]::ReadAllText($journal) | ConvertFrom-Json -ErrorAction Stop
+    if (-not $pending.files) { throw 'The agent update journal is incomplete.' }
+    foreach ($n in $pending.files) {
+        if ($n -notmatch '^[\w.-]+\.ps(m)?1$') { throw "Unexpected file in agent update: $n" }
+        $target = [IO.Path]::Combine($Destination, $n)
+        if ($n -in $pending.added) { [IO.File]::Delete($target) }
+        elseif ([IO.File]::Exists("$target.old")) {
+            if ([IO.File]::Exists($target)) { [IO.File]::Replace("$target.old", $target, [NullString]::Value) }
+            else { [IO.File]::Move("$target.old", $target) }
+        }
+        [IO.File]::Delete("$target.new")
+    }
+    [IO.File]::Delete($journal)
+    $true
+}
+
 function Install-AgentFiles {
-    <#
-    .SYNOPSIS
-        Puts a new agent's files (-Names, from -Source) in place of the ones in -Destination, all or none: each is
-        first copied next to its old file as <name>.new, then the old ones are set aside as <name>.old and the new
-        ones moved in. If any step fails, every file already swapped gets its old copy back and the error is thrown,
-        so the agent never runs half old and half new.
-    #>
+    # Stage every file, record which did not exist, then swap each file atomically.
+    # In particular, the scheduled task must always have a runnable ImagingAgent.ps1.
     param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Destination, [Parameter(Mandatory)][string[]]$Names)
-    $swapped = [Collections.Generic.List[string]]::new()
+    $journal = [IO.Path]::Combine($Destination, 'update.pending.json')
+    if ([IO.File]::Exists($journal)) { throw 'Restart the agent to recover the interrupted update first.' }
+    foreach ($n in $Names) {
+        if ($n -notmatch '^[\w.-]+\.ps(m)?1$') { throw "Unexpected file in agent update: $n" }
+    }
+    $added = @()
     try {
-        foreach ($n in $Names) { [IO.File]::Copy([IO.Path]::Combine($Source, $n), [IO.Path]::Combine($Destination, "$n.new"), $true) }
         foreach ($n in $Names) {
             $target = [IO.Path]::Combine($Destination, $n)
+            [IO.File]::Copy([IO.Path]::Combine($Source, $n), "$target.new", $true)
             if ([IO.File]::Exists("$target.old")) { [IO.File]::Delete("$target.old") }
-            if ([IO.File]::Exists($target)) { [IO.File]::Move($target, "$target.old") }
-            $swapped.Add($n)
-            [IO.File]::Move("$target.new", $target)
+            if (-not [IO.File]::Exists($target)) { $added += $n }
         }
+        Save-JsonFile -Path $journal -Depth 6 -InputObject @{ files = $Names; added = $added } -ErrorAction Stop
+        foreach ($n in $Names) {
+            $target = [IO.Path]::Combine($Destination, $n)
+            if ($n -in $added) { [IO.File]::Move("$target.new", $target) }
+            else { [IO.File]::Replace("$target.new", $target, "$target.old") }
+        }
+        [IO.File]::Delete($journal)
     } catch {
         $failure = $_
-        foreach ($n in $swapped) {
-            $target = [IO.Path]::Combine($Destination, $n)
-            try {
-                if ([IO.File]::Exists("$target.old")) {
-                    if ([IO.File]::Exists($target)) { [IO.File]::Delete($target) }
-                    [IO.File]::Move("$target.old", $target)
-                }
-            } catch { }
+        if (-not (Restore-AgentFiles -Destination $Destination)) {
+            foreach ($n in $Names) { try { [IO.File]::Delete([IO.Path]::Combine($Destination, "$n.new")) } catch { } }
         }
-        foreach ($n in $Names) { try { [IO.File]::Delete([IO.Path]::Combine($Destination, "$n.new")) } catch { } }
         throw $failure
     }
     foreach ($n in $Names) { try { [IO.File]::Delete([IO.Path]::Combine($Destination, "$n.old")) } catch { } }
@@ -306,6 +326,7 @@ function New-AgentJob {
         [string]$BootWimSha256,                          # when known already (several PCs, one image)
         [int]$DelaySeconds = 60,
         [string]$Message = 'IT is reinstalling Windows on this PC. Save your work: it restarts shortly.',
+        [string]$RequestId = [guid]::NewGuid().ToString('N'),
         [int]$ExpiresMinutes = 60,
         # A reimage at a later time: the agent keeps the job (state Scheduled) until then. It expires ExpiresMinutes after it.
         [Nullable[datetime]]$StartAt,
@@ -314,15 +335,15 @@ function New-AgentJob {
     )
     $serial = "$($CheckIn.serial)"
     if (-not $CheckIn.agentId) { throw "The agent on $($CheckIn.computerName) has no id: it can't take jobs." }
-    $dir = Get-AgentJobFolder -StatusFolder $StatusFolder -Serial $serial
-    # Fresh every time: a folder some other PC made beforehand (anyone can write in Status) is never reused.
-    if ([IO.Directory]::Exists($dir)) { [IO.Directory]::Delete($dir, $true) }
-    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dir))
+    $target = Get-AgentJobFolder -StatusFolder $StatusFolder -Serial $serial
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+    # Build and sign a complete, private payload before publishing the folder.
+    $dir = "$target.$([guid]::NewGuid().ToString('N')).new"
     New-Item -ItemType Directory -Path $dir -ErrorAction Stop | Out-Null
-    $account = if ($CheckIn.PSObject.Properties['accountSid'] -and $CheckIn.accountSid) { "*$($CheckIn.accountSid)" } else { "$($CheckIn.account)" }
-    & $SetFolderAccess $dir $account $CheckIn
-    if (@([IO.Directory]::GetFileSystemEntries($dir)).Count) { [IO.Directory]::Delete($dir, $true); throw "Something wrote into $dir while it was made; not used." }
     try {
+        $account = if ($CheckIn.PSObject.Properties['accountSid'] -and $CheckIn.accountSid) { "*$($CheckIn.accountSid)" } else { "$($CheckIn.account)" }
+        & $SetFolderAccess $dir $account $CheckIn
+        if (@([IO.Directory]::GetFileSystemEntries($dir)).Count) { throw "Something wrote into $dir while it was made. Aborted." }
         $hash = ''
         $payload = ''
         if ($Action -eq 'reimage') {
@@ -339,7 +360,7 @@ function New-AgentJob {
         }
         $job = [pscustomobject][ordered]@{
             version       = 1
-            id            = [guid]::NewGuid().ToString()
+            id            = $RequestId
             action        = $Action
             serial        = $serial.Trim()
             uuid          = "$($CheckIn.uuid)".Trim()
@@ -362,6 +383,14 @@ function New-AgentJob {
         # Which console key signed it (outside the signature, only for the PC's refusal message).
         $job | Add-Member -NotePropertyName keyId -NotePropertyValue (Get-AgentKeyId (ConvertTo-AgentPublicKey $PrivateKey)) -Force
         Save-JsonFile -Path (Join-ContentPath $dir 'job.json') -InputObject $job
+        $guard = [IO.File]::Open("$target.guard", 'OpenOrCreate', 'ReadWrite', 'None')
+        try {
+            if ([IO.File]::Exists((Join-ContentPath $target 'job.json'))) {
+                throw "Another job is pending or running for $serial."
+            }
+            if ([IO.Directory]::Exists($target)) { [IO.Directory]::Delete($target, $true) }
+            [IO.Directory]::Move($dir, $target)
+        } finally { $guard.Dispose() }
         $job
     } catch {
         try { [IO.Directory]::Delete($dir, $true) } catch { }
@@ -430,13 +459,23 @@ function Get-AgentJob {
 }
 
 function Remove-AgentJob {
-    # Console: the job and its boot image (cancelled, timed out, or done). PC: the job file once taken.
-    param([Parameter(Mandatory)][string]$StatusFolder, [Parameter(Mandatory)][string]$Serial, [switch]$JobFileOnly)
+    # A running agent keeps job.json visible until its final boot or update decision.
+    param([Parameter(Mandatory)][string]$StatusFolder, [Parameter(Mandatory)][string]$Serial,
+          [switch]$JobFileOnly, [string]$RequestId)
     $dir = Get-AgentJobFolder -StatusFolder $StatusFolder -Serial $Serial
+    if (-not [IO.Directory]::Exists($dir)) { return }
+    $guard = [IO.File]::Open("$dir.guard", 'OpenOrCreate', 'ReadWrite', 'None')
     try {
+        $current = Get-AgentJob -StatusFolder $StatusFolder -Serial $Serial
+        if ($current -and $current.serial -and $current.serial -ne $Serial.Trim()) { return }
+        if ($RequestId -and $current.id -ne $RequestId) { return }
         if ($JobFileOnly) { [IO.File]::Delete((Join-ContentPath $dir 'job.json')) }
-        elseif ([IO.Directory]::Exists($dir)) { [IO.Directory]::Delete($dir, $true) }
-    } catch { }
+        elseif ([IO.Directory]::Exists($dir)) {
+            # Revoke authorization before attempting payload cleanup (a copy may still be open).
+            [IO.File]::Delete((Join-ContentPath $dir 'job.json'))
+            try { [IO.Directory]::Delete($dir, $true) } catch { Write-Warning "Payload still in use for $Serial." }
+        }
+    } finally { $guard.Dispose() }
 }
 
 function Test-AgentJob {
@@ -502,7 +541,9 @@ function Save-AgentCheckResults {
     # result remains eligible for the next daily check.
     param([string]$StatusFolder, [string]$Serial, [object[]]$Results, [datetime]$Now, [string]$DataPath, [string]$ResultPath)
     if ($StatusFolder -and $Serial) {
-        $null = Update-DeployCheckResults -StatusFolder $StatusFolder -Id (Get-StatusId -Serial $Serial) -Results $Results -By 'the agent' -Now $Now `
+        $current = Read-LocalDeployResult -Path $DataPath
+        $id = if ($current.status.id) { $current.status.id } else { Get-StatusId -Serial $Serial }
+        $null = Update-DeployCheckResults -Deploy $current.deploy -StatusFolder $StatusFolder -Id $id -Results $Results -By 'the agent' -Now $Now `
             -CheckWarning { param($all) ConvertTo-CheckWarning (Get-PostDeployCheckSummary -Results @($all)) }
     }
     $null = Update-LocalDeployResult -Results $Results -DataPath $DataPath -ResultPath $ResultPath
@@ -541,7 +582,10 @@ function Sync-AgentFirstBootReport {
     if ("$($r.state)" -ne 'Running') { return 'Done' }
     # A row started after first boot finished is a new deploy of this PC: not this result.
     $started = if ($r.PSObject.Properties['started']) { ConvertFrom-IsoTime $r.started }
-    if ($started -and $started.ToUniversalTime() -gt $finished.ToUniversalTime()) { return 'Done' }
+    $expected = ConvertFrom-IsoTime $deploy.started
+    if ($expected -and $started) {
+        if ($started.ToUniversalTime() -ne $expected.ToUniversalTime()) { return 'Done' }
+    } elseif ($started -and $started.ToUniversalTime() -gt $finished.ToUniversalTime()) { return 'Done' }
 
     $checks = @(@(if ($data.PSObject.Properties['checks']) { $data.checks }) | Where-Object { $_ })
     $summary = Get-PostDeployCheckSummary -Results $checks
@@ -594,6 +638,11 @@ function Sync-AgentDeployChecks {
     )
     $dataPath = [IO.Path]::Combine($ToolDir, 'deploy-result.json')
     $data = Read-LocalDeployResult -Path $dataPath
+    if ($data.pendingAppResults -and $StatusFolder) {
+        $id = if ($data.status.id) { $data.status.id } else { Get-StatusId -Serial $Serial }
+        $sent = Update-DeployAppResults -StatusFolder $StatusFolder -Id $id -Results @($data.pendingAppResults) -By 'the agent' -Deploy $data.deploy
+        if ($sent) { Save-LocalDeployResult -Path $dataPath -Fields @{ pendingAppResults = @() } }
+    }
     if (-not $data -or -not $data.PSObject.Properties['plan'] -or -not $data.plan) { return @() }
     $old = @(if ($data.PSObject.Properties['checks']) { @($data.checks) | Where-Object { $_ } })
     if (-not @($old | Where-Object { "$($_.result)" -in 'Failed', 'Warning' })) { return @() }
@@ -731,18 +780,22 @@ function Get-AgentCheckIns {
         if (-not $seen) { continue }
         $seen = $seen.ToLocalTime()
         $received = $entry.File.LastWriteTimeUtc.ToLocalTime()
-        # A fast client clock cannot extend the online period or outrank a newer report.
-        if ($seen -gt $received -or $seen -gt $Now) { $seen = $received }
+        # Prefer receipt time for either direction of client clock skew.
+        if ($received -le $Now.AddSeconds(30)) { $seen = $received }
+        elseif ($seen -gt $Now) { continue }
         if ($seen -gt $Now.AddSeconds(30)) { continue }
         # A check-in with a missing or broken interval is skipped, so it can't hide every other PC's row.
         $interval = 0
         if (-not [int]::TryParse("$($r.checkInSeconds)", [ref]$interval)) { continue }
         $every = [Math]::Max(10, $interval)
-        $r | Add-Member -NotePropertyName LastSeen -NotePropertyValue $seen -Force
-        $r | Add-Member -NotePropertyName ReceivedAt -NotePropertyValue $entry.File.LastWriteTimeUtc -Force
-        $r | Add-Member -NotePropertyName CheckInSeconds -NotePropertyValue $every -Force
-        $r | Add-Member -NotePropertyName Online -NotePropertyValue (($Now - $seen).TotalSeconds -le (3 * $every + 30)) -Force
-        $r | Add-Member -NotePropertyName LastSeenText -NotePropertyValue (Format-AgentLastSeen -LastSeen $seen -Now $Now) -Force
+        # Update only the copied record. Avoid a separate cmdlet pipeline for
+        # every display field on every computer at each three-second poll.
+        $props = $r.PSObject.Properties
+        $props.Add([Management.Automation.PSNoteProperty]::new('LastSeen', $seen))
+        $props.Add([Management.Automation.PSNoteProperty]::new('ReceivedAt', $entry.File.LastWriteTimeUtc))
+        $props.Add([Management.Automation.PSNoteProperty]::new('CheckInSeconds', $every))
+        $props.Add([Management.Automation.PSNoteProperty]::new('Online', (($Now - $seen).TotalSeconds -le (3 * $every + 30))))
+        $props.Add([Management.Automation.PSNoteProperty]::new('LastSeenText', (Format-AgentLastSeen -LastSeen $seen -Now $Now)))
         $r
     })
     $names = @{}
@@ -754,7 +807,7 @@ function Get-AgentCheckIns {
             }
             continue
         }
-        $r | Add-Member -NotePropertyName AmbiguousName -NotePropertyValue $false -Force
+        $r.PSObject.Properties.Add([Management.Automation.PSNoteProperty]::new('AmbiguousName', $false))
         $names[$n] = $r
     }
     $names.Values | Sort-Object LastSeen -Descending
@@ -897,7 +950,8 @@ function Select-AgentsToUpdate {
     param([object[]]$CheckIns = @(), [Parameter(Mandatory)][string]$CurrentCode, [hashtable]$Sent = @{})
     @($CheckIns | Where-Object {
         $_ -and $_.Online -and "$($_.agentCode)" -ne $CurrentCode -and
-        $_.agentId -and $Sent["$($_.serial)"] -ne $CurrentCode
+        $_.agentId -and -not $_.AmbiguousName -and $_.job.state -notin 'Scheduled','Running','Restarting' -and
+        ($Sent["$($_.serial)"] -ne $CurrentCode -or ($_.job.action -eq 'update' -and $_.job.state -in 'Failed','Refused'))
     })
 }
 
@@ -952,7 +1006,7 @@ function Grant-StatusFolderAccess {
     $lines = [Collections.Generic.List[string]]::new()
     $changed = $false
     $shares = @{}
-    try { foreach ($s in @(Get-SmbShare -ErrorAction Stop)) { $shares[$s.Name] = $s.Path } } catch { }
+    try { foreach ($s in @(Get-SmbShare -ErrorAction Stop)) { $shares[$s.Name] = $s.Path } } catch { Write-Verbose "Cannot enumerate local shares. $($_.Exception.Message)" }
     $local = Resolve-LocalSharePath -Unc $StatusFolder -Shares $shares -ThisPC @($env:COMPUTERNAME)
     if (-not $local) {
         $lines.Add("$StatusFolder is not a share on this PC: on its server, give Domain Computers modify rights on that folder and Change on the share.")
@@ -964,7 +1018,13 @@ function Grant-StatusFolderAccess {
     [void][IO.Directory]::CreateDirectory($local.Path)
     # The folder: an allow rule for Domain Computers with at least Modify, passed on to what is in it.
     $modify = [Security.AccessControl.FileSystemRights]::Modify
-    $hasNtfs = @((Get-Acl -LiteralPath $local.Path).Access | Where-Object {
+    $folderRules = @((Get-Acl -LiteralPath $local.Path -ErrorAction Stop).Access)
+    $shareRules = @(Get-SmbShareAccess -Name $local.Share -ErrorAction Stop)
+    if (@(($folderRules + $shareRules) | Where-Object AccessControlType -eq 'Deny').Count) {
+        throw 'Status permissions include deny rules. Review effective access before granting permissions.'
+    }
+    $hasNtfs = @($folderRules | Where-Object {
+        ([int]$_.InheritanceFlags -band 3) -eq 3 -and ([int]$_.PropagationFlags -eq 0) -and
         $_.AccessControlType -eq 'Allow' -and (($_.FileSystemRights -band $modify) -eq $modify) -and
         $(try { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -in $dc, 'S-1-1-0', 'S-1-5-11' } catch { $false })
     }).Count -gt 0
@@ -975,7 +1035,7 @@ function Grant-StatusFolderAccess {
         $lines.Add("$($local.Path): gave $dcName modify rights."); $changed = $true
     }
     # The share: Change or Full for Domain Computers, Everyone or Authenticated Users.
-    $hasShare = @(Get-SmbShareAccess -Name $local.Share -ErrorAction Stop | Where-Object {
+    $hasShare = @($shareRules | Where-Object {
         $_.AccessControlType -eq 'Allow' -and "$($_.AccessRight)" -in 'Change', 'Full' -and
         $(try { ([Security.Principal.NTAccount]"$($_.AccountName)").Translate([Security.Principal.SecurityIdentifier]).Value -in $dc, 'S-1-1-0', 'S-1-5-11' } catch { $false })
     }).Count -gt 0
@@ -1131,7 +1191,7 @@ function Publish-AgentInstaller {
 
 #endregion
 
-Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Install-AgentFiles, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
+Export-ModuleMember -Function Get-AgentStateScript, Get-AgentLocalState, Get-AgentFileNames, Install-AgentFiles, Restore-AgentFiles, Get-AgentFolder, Get-AgentStatusFolder, Get-AgentJobFolder,
     New-AgentKeyPair, Get-AgentSigningKey, ConvertTo-AgentPublicKey, Get-AgentPublicKey, Get-AgentKeyId, Get-AgentKeyIds, Test-AgentKeyMismatch,
     Get-AgentJobText, Get-AgentPayloadHash, Get-AgentCodeHash, Get-AgentVersionText, Select-AgentsToUpdate, Get-SilentAgents, Copy-AgentFolder, Sync-AgentFirstBootReport, Sync-AgentDeployChecks, Set-AgentJobSignature, Test-AgentJobSignature, New-AgentJob, Resolve-AgentJobAccount, Set-AgentJobFolderAccess, Get-AgentJob, Remove-AgentJob, Test-AgentJob, Get-AgentJobStartTime, Test-AgentFeature,
     New-AgentCheckIn, Save-AgentCheckIn, Get-AgentCheckIns, Test-AgentCopyTimeout, Get-AgentCheckInIndex, Find-AgentCheckIn, ConvertTo-ComputerOU, Get-AgentComputerOU, Test-AgentInstallCheckIn, Get-LocalAgentCheckIn, Format-AgentLastSeen, ConvertTo-AgentTargetInfo, ConvertTo-ShortOsName, Get-AgentRowView,

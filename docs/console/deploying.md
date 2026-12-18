@@ -12,21 +12,22 @@ is unknown, the summary says that capacity was not checked.
 When you pick the template, the wizard checks the WIM or ESD header, edition and resource bounds.
 It samples the first, middle and last chunks when checksums are available.
 
-Before erasing, the tool checks every available chunk checksum while holding the image open
-for reading through DISM application. This may take several minutes over USB or a network.
-For images without an integrity table, the tool reads the entire file to detect read failures.
-Without checksums it cannot detect every change to the contents.
+The whole image is not read again before erasing: capture and Update image already checked every chunk before
+they saved it (see [Checking an image for damage](images.md#checking-an-image-for-damage)), so the deploy just
+applies it. The image is held open for reading until DISM is done, so nothing can replace it meanwhile.
+An image without checksums needs your confirmation in the wizard.
 
 Tick the erase confirmation and click **Deploy**. Immediately before erasing, the tool
 requires a verified image size and enough disk capacity. It rechecks the model, bus, size and
 available identifiers. The tool excludes removable storage, iSCSI, Fibre Channel and unknown
 bus types from deployment and bulk erase. It ignores placeholder IDs such as 0000. When
 disks share identifiers or lack IDs and have the same model, bus and size, the wizard
-preselects none of them and asks you to pick (an `Unattended` template opens the wizard instead of counting down,
+preselects none of them and asks you to pick (the deploy opens the wizard instead of counting down,
 and a reimage from the console waits in the wizard too: its status on the Dashboard says "Waiting for the operator: disks 0 and 1 look the same, pick the disk at this PC", and nothing is erased until someone there picks). A missing or replaced target, an unverifiable index or insufficient space
 stops deployment. If S: or W: is in use, it must belong to the target disk.
 After partitioning, the tool verifies that both letters point to separate partitions on that disk.
-DISM applies the image with `/CheckIntegrity /Verify`. The tool checks for the Windows kernel,
+The image itself gets a quick check (its header and a few chunk checksums), then DISM applies it with `/Verify`:
+the whole image is never read just to check it, so copying starts right after partitioning. The tool checks for the Windows kernel,
 UEFI loader and the SYSTEM and SOFTWARE registry hives before injecting drivers and rebooting. Windows Recovery
 (`Winre.wim` from the image) goes on the Recovery partition; an image without it only gives a warning.
 BitLocker, if set, starts at first boot.
@@ -41,7 +42,7 @@ To retire a PC instead, click **Erase this PC...** in the wizard (in red, apart 
 whole list before starting, then verifies each disk again immediately before erasing it.
 If a disk changes, disappears or holds deployment content, the tool skips it and all remaining
 disks. The report keeps the results of completed erases. A disk added after confirmation is left alone.
-`Unattended` templates skip the wizard after their
-countdown (the progress window's **Change settings** button, or any key on the
-console, opens it instead), and `Deploy-Image.ps1 -AnswerFile <name> -NoPrompt` skips it
+With one template the deploy skips the wizard after a 10 second
+countdown; with several, the wizard asks only which template and then deploys. During the countdown the progress window's **Change settings** button, or any key on the
+console, opens the full wizard instead, and `Deploy-Image.ps1 -AnswerFile <name> -NoPrompt` skips it
 entirely.

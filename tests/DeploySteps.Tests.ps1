@@ -97,6 +97,34 @@ try {
         Assert-Equal (Get-ContentDiskNumber 'C:\Images' -Verify) 0 'apply: disk zero is a valid source exclusion'
     }
     function Get-ContentDiskNumber { }
+    & {
+        $disk = [pscustomobject]@{ Number = 0; FriendlyName = 'SSD'; UniqueId = 'abc123'; BusType = 'NVMe'; Size = 256GB }
+        function Get-Disk { $disk }
+        function Get-ExternalDiskNumbers { 0 }
+        function Get-ImageAppliedSize { 20GB }
+        $testAnswer = [pscustomobject]@{ DiskNumber = 0; ImageIndex = 1 }
+        $path = Join-Path $root 'Images\Lab.wim'
+        $testPlan = [pscustomobject]@{ TargetDisk = $disk; ImagePath = $path; ImageKey = (Assert-ImageFile $path 1); ExternalDisks = @(0) }
+        Assert-Throws { Assert-DeployTarget $testAnswer $testPlan $root } '*external media*Nothing was erased*' 'an external NVMe cannot receive Windows automatically'
+        Assert-Throws { Assert-EraseTargets @($disk) $root } '*Nothing was erased*' 'bulk erase excludes an external NVMe'
+        function Get-ExternalDiskNumbers { }
+        Assert-Throws { Assert-DeployTarget $testAnswer $testPlan $root } '*external media*Nothing was erased*' 'losing WMI after confirmation cannot clear the external-disk warning'
+        $testPlan.ExternalDisks = @()
+        function Test-ImageFile { [pscustomobject]@{ Ok = $true; MissingIntegrity = $true } }
+        $script:ImageChecks = @{}   # checked afresh (a changed file): the result is not in the wizard's cache
+        # Images are checked at capture and update on the console PC; a missing integrity table no longer stops a deploy
+        # or opens the wizard (Patrick, 2026-12-17).
+        $msg = try { Assert-DeployTarget $testAnswer $testPlan $root; '' } catch { $_.Exception.Message }
+        Assert-Equal ($msg -like '*integrity*') $false 'an image with no integrity table deploys without the wizard'
+        $disk | Add-Member -NotePropertyName IsReadOnly -NotePropertyValue $true
+        Assert-Throws { Assert-EraseTargets @($disk) $root } '*Nothing was erased*' 'bulk erase cannot clear read-only protection'
+        $packs = Join-Path $root 'payload'
+        $null = New-Item -ItemType Directory -Path (Join-Path $packs 'app'), (Join-Path $packs 'task') -Force
+        [IO.File]::WriteAllBytes((Join-Path $packs 'app\installer.bin'), (New-Object byte[] 4097))
+        [IO.File]::WriteAllBytes((Join-Path $packs 'task\script.bin'), (New-Object byte[] 20))
+        $staged = @{ Apps = @(@{ name = 'app' }); Tasks = @(@{ Phase = 'FIRSTBOOT'; Folder = (Join-Path $packs 'task') }) }
+        Assert-Equal (Get-DeployStagingBytes $staged $packs) 12288 'staged apps and tasks both reserve allocation units before erase'
+    }
     # Only the boot stick is visible when the wizard opens. A storage driver reveals two disks and the image source.
     & {
         $probe = @{ Loaded = $false }
@@ -273,7 +301,9 @@ try {
     $applyPlan.ImageKey = $goodKey
     # A damaged or incomplete image file stops before diskpart (2026-12-13 list, item 9).
     $script:imageCheck = [pscustomobject]@{ Ok = $false; Problem = 'the image file is damaged: chunk 2 of 4 does not match its checksum'; Checked = '' }
-    # Keep the successful wizard cache to prove it is bypassed before partitioning.
+    # The final check reuses the wizard's quick check for the same file (no full read, Patrick 2026-12-17); a file
+    # checked afresh (changed since, so not in the cache) still stops before partitioning.
+    $script:ImageChecks = @{}
     Reset-Records
     Assert-Throws { Install-DeployImage @install } "The image can't be used: the image file is damaged*Nothing was erased*" 'apply: a damaged image stops before the erase'
     Assert-Equal @(Get-LoggedAt 'ERROR' | Where-Object { $_ -like '*Image check*damaged*' }).Count 1 'apply: the image check is logged'
@@ -281,12 +311,63 @@ try {
     $script:ImageChecks = @{}
     Assert-Equal $script:native.Count 0 'apply: no diskpart or DISM for any rejected target'
     & {
+        function Start-Sleep { }
+        function Update-HostStorageCache { $script:cacheRefreshes++ }
+        function Get-DriveVolumePath { }
+        # Right after DiskPart the Storage cache can miss the new letters; a refresh and a second ask must find them.
+        $script:cacheRefreshes = 0
+        $script:partitionAsks = @{}
+        $script:volumeAsks = 0
+        function Get-Volume { param($DriveLetter)
+            $script:volumeAsks++
+            if ($script:volumeAsks -eq 1) { return [pscustomobject]@{ FileSystem = 'RAW' } }
+            [pscustomobject]@{ FileSystem = $(if ($DriveLetter -eq 'S') { 'FAT32' } else { 'NTFS' }) } }
+        function Get-Partition {
+            param($DriveLetter, $DiskNumber)
+            if (-not $DriveLetter) { return }
+            $script:partitionAsks[$DriveLetter] = 1 + [int]$script:partitionAsks[$DriveLetter]
+            if ($script:partitionAsks[$DriveLetter] -lt 2) { throw 'No MSFT_Partition objects found' }
+            if ($DriveLetter -eq 'S') { [pscustomobject]@{ DiskNumber=0; PartitionNumber=1; GptType='{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}' } }
+            else { [pscustomobject]@{ DiskNumber=0; PartitionNumber=3; GptType='{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}' } }
+        }
+        Assert-DeployLetters -DiskNumber 0 -AfterPartition
+        Assert-Equal ($script:partitionAsks.S -ge 3) $true 'apply: retry when the partition appears before the filesystem'
+        Assert-Equal ($script:cacheRefreshes -ge 2) $true 'apply: the Storage cache is refreshed after partitioning'
+        # Found by disk when the letter query still misses it.
+        function Get-Partition {
+            param($DriveLetter, $DiskNumber)
+            if ($DriveLetter) { throw 'No MSFT_Partition objects found' }
+            [pscustomobject]@{ DiskNumber=0; PartitionNumber=1; DriveLetter='S'; GptType='{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}' }
+            [pscustomobject]@{ DiskNumber=0; PartitionNumber=3; DriveLetter='W'; GptType='{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}' }
+        }
+        Assert-DeployLetters -DiskNumber 0 -AfterPartition
+        # WinPE lists the EFI partition with no letter although DiskPart gave it S: (HP, 2026-12-17): the volume behind
+        # S: must be that partition.
+        function Get-DriveVolumePath { param($Letter) if ($Letter -eq 'S') { '\\?\Volume{11111111-0000-0000-0000-000000000001}\' } }
+        function Get-Partition {
+            param($DriveLetter, $DiskNumber)
+            if ($DriveLetter -eq 'S') { throw 'No MSFT_Partition objects found' }
+            if ($DriveLetter -eq 'W') { return [pscustomobject]@{ DiskNumber=0; PartitionNumber=3; DriveLetter='W'; GptType='{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}' } }
+            [pscustomobject]@{ DiskNumber=0; PartitionNumber=1; DriveLetter=[char]0; GptType='{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
+                AccessPaths=@($script:efiPath) }
+            [pscustomobject]@{ DiskNumber=0; PartitionNumber=3; DriveLetter='W'; GptType='{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'; AccessPaths=@('W:\') }
+        }
+        $script:efiPath = '\\?\Volume{11111111-0000-0000-0000-000000000001}\'
+        Assert-DeployLetters -DiskNumber 0 -AfterPartition
+        $script:efiPath = '\\?\Volume{22222222-0000-0000-0000-000000000002}\'
+        Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*Cannot verify S:*' 'apply: S: on another volume than the EFI partition is refused'
+        function Get-DriveVolumePath { }
         function Get-Partition { throw 'unknown' }
         Assert-Throws { Assert-DeployLetters -DiskNumber 0 -Drives @('S:\') } '*owner is unknown*Nothing was erased*' 'apply: refuse unidentifiable S before partitioning'
         function Get-Partition { [pscustomobject]@{ DiskNumber=1; PartitionNumber=1 } }
         Assert-Throws { Assert-DeployLetters -DiskNumber 0 -Drives @('W:\') } '*Drive W:*Nothing was erased*' 'apply: refuse another disk on W before partitioning'
         Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*Cannot verify S:*' 'apply: never write to another disk'
-        function Get-Partition { [pscustomobject]@{ DiskNumber=0; PartitionNumber=1 } }
+        function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; PartitionNumber=$(if ($DriveLetter -eq 'S') {3} else {1}) } }
+        Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*Unexpected partition*' 'apply: refuse reversed EFI and Windows'
+        function Get-Volume { [pscustomobject]@{ FileSystem='FAT32' } }
+        function Get-Partition { [pscustomobject]@{ DiskNumber=0; PartitionNumber=1; GptType='ebd0a0a2-b9e5-4433-87c0-68b6b72699c7' } }
+        Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*Unexpected partition*' 'apply: the EFI volume must have the EFI system partition type'
+        function Get-Partition { [pscustomobject]@{ DiskNumber=0; PartitionNumber=1; GptType='c12a7328-f81f-11d2-ba4b-00a0c93ec93b' } }
         Assert-Throws { Assert-DeployLetters -DiskNumber 0 -AfterPartition } '*separate*' 'apply: separate EFI and OS partitions required'
     }
     $offline = Join-Path $tmp 'offline'
@@ -300,14 +381,18 @@ try {
     [IO.File]::WriteAllText($part,'')
     Assert-Throws { Assert-AppliedWindows $offline } '*winload.efi*' 'apply: empty boot loader cannot proceed'
     function Assert-AppliedWindows { }
-    function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; PartitionNumber=$(if ($DriveLetter -eq 'S') {1} else {3}) } }
+    function Update-HostStorageCache { }
+    function Get-DriveVolumePath { }
+    function Get-Volume { param($DriveLetter) [pscustomobject]@{ FileSystem=$(if ($DriveLetter -eq 'S') {'FAT32'} else {'NTFS'}) } }
+    function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; PartitionNumber=$(if ($DriveLetter -eq 'S') {1} else {3})
+        GptType=$(if ($DriveLetter -eq 'S') {'{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'} else {'{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'}) } }
     Assert-Throws { Install-DeployImage @install } '*exited with code 2*' 'apply: a DISM error stops the deploy'
     [IO.File]::Open($applyPlan.ImagePath, 'Open', 'ReadWrite', 'None').Dispose()
     function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress) $script:native.Add("$FilePath $($ArgumentList -join ' ')") }
     Reset-Records; $script:native.Clear()
     Install-DeployImage @install
     Assert-Equal @($script:native | Where-Object { $_ -like 'diskpart.exe*' }).Count 1 'apply: the confirmed disk is partitioned once'
-    Assert-Equal @($script:native | Where-Object { $_ -like 'dism.exe /Apply-Image*/CheckIntegrity*/Verify*' }).Count 1 'apply: the image is applied once'
+    Assert-Equal @($script:native | Where-Object { $_ -like 'dism.exe /Apply-Image*/Verify*' -and $_ -notlike '*/CheckIntegrity*' }).Count 1 'apply: the image is applied once, without a second integrity pass (checked before diskpart)'
     $script:targetNow = $blank.PSObject.Copy()
     $blankInstall.DeployPlan.TargetDisk = $blank
     Reset-Records; $script:native.Clear()

@@ -22,9 +22,9 @@ A template (`Templates\<name>.xml`) is one deployment profile (it used to be cal
 the console; the format is documented in the commented
 [config/templates/Default.xml](../../config/templates/Default.xml). It sets:
 
-- **mode**: `Interactive` (the deploy wizard opens on the PC) or `Unattended`
-  (start after a 10 second countdown; a key pressed during it opens the wizard
-  instead).
+- **mode**: no longer used (old templates keep it). Every template starts by
+  itself: a 10 second countdown (a key pressed during it opens the wizard), or
+  only the template choice when there are several.
 - **image** and index (the first internal disk is always erased and partitioned again; drivers come from `Drivers`).
 - **applications** installed in order at first boot (see below).
 - **product key**, **user information**, **regional** settings (time zone and
@@ -123,26 +123,31 @@ running it (nothing inherited from the share's folder) the first time it reads o
 makes a key there.
 
 How far that protects them, honestly: the templates on the stick, or a copy
-mailed or left on a share, give nothing away without the key. Every USB stick
-the console builds needs a **WinPE password** (Media tab, 8 characters or
-more; the console remembers it for your Windows account on this PC, encrypted
-with DPAPI in `%LOCALAPPDATA%\ImagingConsole\winpe-password.dat`): the key goes
-inside the boot image encrypted with it (AES-256, key from PBKDF2-SHA256); WinPE
-asks for that one password before it does anything and shuts down after 5 wrong
-tries or **Shut down**. (The network boot image has no WinPE password, since
-nobody is at the PC to type it; its key sits in `Boot\boot.wim` on the share, so
-keep that folder readable only by the share account.)
+mailed or left on a share, give nothing away without the key. The key goes
+inside the boot image as it is, so a stick starts and deploys without anyone
+typing a password; someone with the whole stick could take the key out of
+`boot.wim`, so keep sticks safe. When the share in Deploy Settings has its own
+key (`<share>\config\secrets\answer-key.txt`, templates saved by a console that
+used the share as its content root), the build puts that key in too, so the
+share's templates open on a WinPE-only stick. (`New-DeploymentMedia.ps1
+-WinPEPasswordFile` from the command line still locks the keys with a WinPE
+password that WinPE asks for at start.) The network boot image's key sits in
+`Boot\boot.wim` on the share, so keep that folder readable only by the share
+account.
 
 If a password can't be found or decrypted (a template copied from another
 content root with another key), the deploy wizard shows a **Passwords** page
-right after the template, with one box for each missing password. An
-unattended template that needs one opens the wizard instead of counting
+right after the template, with one box for each missing password. A
+template that needs one opens the wizard instead of counting
 down, and a reimage from the console stops with the name of the missing
 password. That page is the only place a password is typed. Nothing under
 `config\secrets` is ever copied to the stick.
 
 The Templates tab marks such a template **Problem** ("saved with another
-console's key"), and building or updating a stick warns about it. Open the answer
+console's key"). The Media tab refuses to build or update a stick, before
+anything is erased, while a template the stick will deploy has a password that is
+not saved or was saved with a key the stick doesn't carry (for a WinPE-only
+stick: the templates on the share). Open the answer
 file, type those passwords again and **Save**: they are then encrypted with this
 content root's key, and the stick reads them again.
 

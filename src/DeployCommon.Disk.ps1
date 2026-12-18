@@ -10,15 +10,15 @@ function Get-DeployHardwareCheck {
         room or the PC has less than 4 GB of memory. A size that is 0 or unknown is not checked. No TPM or other
         Windows 11 check: Windows goes on any PC.
     #>
-    param([int64]$DiskBytes, [int64]$ImageBytes, [int64]$RamBytes)
+    param([int64]$DiskBytes, [int64]$ImageBytes, [int64]$RamBytes, [int64]$StagingBytes = 0)
     $gb = { param([int64]$b) '{0:N0} GB' -f [Math]::Ceiling($b / 1GB) }
     $partitions = [int64]1.5GB   # EFI 260 MB, MSR 16 MB, Recovery 1 GB, rounded up
     $stop = $null; $warnings = @(); $needed = 0
     if ($DiskBytes -gt 0 -and $ImageBytes -gt 0) {
-        $needed = $ImageBytes + $partitions + [int64]4GB
+        $needed = $ImageBytes + $partitions + [int64]4GB + $StagingBytes
         if ($DiskBytes -lt $needed) {
             $stop = "The disk is $(& $gb $DiskBytes) but this image needs at least $(& $gb $needed). Nothing was erased: use a bigger disk or a smaller image."
-        } elseif ($DiskBytes -lt $ImageBytes + $partitions + [int64]20GB) {
+        } elseif ($DiskBytes -lt $ImageBytes + $StagingBytes + $partitions + [int64]20GB) {
             $warnings += "The disk ($(& $gb $DiskBytes)) leaves less than 20 GB free after the image ($(& $gb $ImageBytes)): updates and apps may fill it."
         }
     }
@@ -51,8 +51,9 @@ function Get-ImageAppliedSize {
 function Test-ImageFile {
     <#
     .SYNOPSIS
-        Validate the header and resource bounds. Sample for the wizard. Before partitioning,
-        -Full checks every chunk and reads the whole file if there is no integrity table.
+        Validate the header and resource bounds and a sample of chunk checksums (the deploy: quick at any size).
+        -Full checks every chunk, or reads the whole file if there is no integrity table: run on the console PC after a
+        capture or an update and by Check image (Test-ImageIntegrity), never by the deploy (Patrick, 2026-12-17).
     .OUTPUTS
         Ok, Problem (one short line), Checked (what was checked, for the log).
     #>
@@ -101,7 +102,7 @@ function Test-ImageFile {
                     }
                 }
             }
-            return [pscustomobject]@{ Ok = $true; Problem = ''; Checked = "$checked; no integrity table, chunk hashes not checked" }
+            return [pscustomobject]@{ Ok = $true; MissingIntegrity = $true; Problem = ''; Checked = "$checked; no integrity table, chunk hashes not checked" }
         }
         if ($table.Size -lt 12 -or $table.Size -gt 64MB) { return & $fail 'the image integrity table has an invalid size' }
         [void]$stream.Seek($table.Offset, [IO.SeekOrigin]::Begin)
@@ -241,7 +242,7 @@ function Get-OfflineImageState {
 function Get-EraseScript {
     # diskpart: clean all writes zeros over every sector of the disk (partitions, data, old BitLocker volumes).
     param([Parameter(Mandatory)][int]$DiskNumber)
-    "select disk $DiskNumber`r`nonline disk noerr`r`nattributes disk clear readonly noerr`r`nclean all`r`n"
+    "select disk $DiskNumber`r`nclean all`r`n"
 }
 
 function Invoke-DiskErase {

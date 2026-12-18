@@ -48,9 +48,9 @@ param(
     [string]$ProgressFile,           # JSON file the console's Build progress window reads: each step, its percent and time
     [string]$LogPath,                # transcript of the build (the Progress window's What happened button)
     [switch]$Force,                  # skip the USB erase prompt (the console confirms before calling)
+    [string]$UsbDiskFingerprint,
     [string]$UsbDiskUniqueId,         # device ID selected by the console, or read at the start of a command-line build
-    [switch]$VerifyContent,          # verify unchanged candidates by checksum on an offline USB update
-    [ValidateSet('2011', '2023')][string]$BootCertificate = '2011'   # -Target Usb: who signs the stick's boot manager (Set-MediaBootFiles)
+    [switch]$VerifyContent           # verify unchanged candidates by checksum on an offline USB update
 )
 
 $ErrorActionPreference = 'Stop'
@@ -126,7 +126,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaCopy.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Format.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'DeployStatus.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'DriverPackFile.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot 'Console\DriverPacks.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'Console\DriverPacks.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'DeployCommon.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'DeployWizard.psm1') -Function New-WinPEWallpaper -Force
 Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1') -Force
@@ -193,17 +193,17 @@ if ($content) {
     Write-Host ('Content to copy: {0} files, {1}' -f $copyPlan.FileCount, (Format-ByteSize $copyPlan.TotalBytes))
     $scanErrors = @($copyPlan.ScanErrors | Where-Object { $_ })
     if ($scanErrors.Count) {
-        # Those files are not copied, and an update deletes nothing from the stick (Get-MediaUpdatePlan).
-        Write-Warning ('{0} folder(s) or file(s) in the content root could not be read and are not on the stick. An update deletes nothing this time.' -f $scanErrors.Count)
         foreach ($e in @($scanErrors | Select-Object -First 10)) { Write-Warning "  $e" }
+        throw "Cannot read $($scanErrors.Count) source items. The stick was not changed."
     }
 }
 if ($Target -eq 'Usb') {
     # Keep the selected device's identity through the long build, even if Windows reuses the disk number.
     if ($UsbDiskNumber -lt 0) { throw 'Pass -UsbDiskNumber (see Get-Disk).' }
-    $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+    $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint
     $UsbDiskUniqueId = "$($disk.UniqueId)".Trim()
-    if ($UpdateOnly) { $null = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId }
+    $UsbDiskFingerprint = Get-UsbDiskFingerprint $disk
+    if ($UpdateOnly) { $null = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint }
 }
 
 Complete-BuildStep 'check' -Detail $(if ($copyPlan) { '{0} files, {1} to copy' -f $copyPlan.FileCount, (Format-ByteSize $copyPlan.TotalBytes) } else { '' })
@@ -445,15 +445,27 @@ try {
     # The content root that holds config\secrets: its answer file key decrypts the passwords in the answer files.
     $secretRoot = if ($ContentSource) { $ContentSource } else { Split-Path (Split-Path $SettingsPath -Parent) -Parent }
     $answerKey = Get-AnswerKey -ContentRoot $secretRoot
-    # Answer files whose passwords were saved with another key (copied from another content root): WinPE cannot
-    # decrypt them and asks for them, so an Unattended answer file opens the wizard instead of counting down.
-    foreach ($f in @(Get-ChildItem -LiteralPath (Get-TemplateFolder -Root $secretRoot) -Filter *.xml -File -ErrorAction SilentlyContinue)) {
-        try {
-            foreach ($m in @(Get-AnswerKeyMismatch -Answer (Read-AnswerFile -Path $f.FullName -SkipValidation) -Key $answerKey)) {
-                Write-Warning "Template $($f.BaseName): the $($m.Label) was saved with another console's key ($($m.KeyId)), so WinPE cannot read it and asks for it. Open the template, type it again and Save, then update the stick."
-            }
-        } catch { }
+    # The share's own key too, when its templates were saved by a console that used the share as its content root:
+    # WinPE then opens them without asking (a WinPE-only stick or a network boot deploys the share's templates).
+    $shareKey = if ($ContentFromShare -or $Target -eq 'Wim') { Get-ShareAnswerKey -SharePath "$($stagedSettings.share.path)" }
+    if ($shareKey -eq $answerKey) { $shareKey = '' }
+    $useShare = $ContentFromShare -or ($Target -eq 'Wim' -and $stagedSettings.share.path)
+    if ($useShare -or (Test-WiredSignInEnabled $stagedSettings)) {
+        $issues = @(Get-DeployShareProblems -Settings $stagedSettings)
+        if ($issues) { throw $issues[0] }
+        if ($stagedSettings.share.user) {
+            $encrypted = "$($stagedSettings.share.encryptedPassword)"
+            $key = Select-AnswerKey -Value $encrypted -Keys @($answerKey, $shareKey)
+            try { $valid = $key -and [bool](Unprotect-AnswerPassword -Value $encrypted -Key $key) }
+            catch { $valid = $false }
+            if (-not $valid) { throw 'This boot image cannot read the share password. Save it again in Deploy Settings.' }
+        }
     }
+    $templateRoot = if ($useShare) { "$($stagedSettings.share.path)" } else { $secretRoot }
+    $templateNames = if ($useShare) { @() } else { @($AnswerFiles) }
+    $keyShare = if ($useShare) { $templateRoot } else { '' }
+    $issues = @(Get-TemplatePasswordProblems -ContentRoot $secretRoot -Folder (Get-TemplateFolder -Root $templateRoot) -Names $templateNames -SharePath $keyShare)
+    if ($issues) { throw ($issues -join [Environment]::NewLine) }
     # The console's public key: the agent on each PC this WinPE deploys takes only the jobs signed with the console's
     # private key (config\secrets\agent-key.xml, made here the first time; it never goes on a stick).
     try {
@@ -461,11 +473,13 @@ try {
         [IO.File]::WriteAllText("$deployDir\config\agent-public-key.xml", $agentKey, [Text.Encoding]::ASCII)
         Write-Host "Agent key $(Get-AgentKeyId $agentKey) is in boot.wim: the PCs it deploys take reimage jobs from this console." -ForegroundColor Green
     } catch { Write-Warning "No agent key in boot.wim, so the PCs it deploys take no jobs from the console: $($_.Exception.Message)" }
-    if ($winPEPassword) {
+    $locked = [bool]$winPEPassword
+    if ($locked) {
         # The answer file key, encrypted with the WinPE password, inside boot.wim. WinPE asks for it at start; the key
         # then decrypts the passwords in the answer files and the share password in the settings.
         $secrets = @{}
         if ($answerKey) { $secrets['config\secrets\answer-key.txt'] = $answerKey }
+        if ($shareKey) { $secrets['config\secrets\answer-key-share.txt'] = $shareKey }
         New-SecretVault -Password $winPEPassword -Secrets $secrets | ConvertTo-Json | Set-Content -LiteralPath "$deployDir\config\vault.json" -Encoding ascii
         Write-Host "WinPE password set: WinPE asks for it at start. $(if ($answerKey) { 'The template key is' } else { 'Nothing is' }) inside boot.wim, encrypted with it." -ForegroundColor Green
         $winPEPassword = $null
@@ -479,22 +493,21 @@ try {
         # the whole stick can take the key out of boot.wim.
         [IO.File]::WriteAllText("$deployDir\config\answer-key.txt", $answerKey, [Text.Encoding]::ASCII)
         Write-Host "Template key $(Get-AnswerKeyId $answerKey) is in boot.wim: the passwords encrypted in the templates are used without typing." -ForegroundColor Green
-        if ($Target -eq 'Usb' -and $ContentSource) {
-            Write-Warning 'No WinPE password: anyone with the stick can boot it, and could take the template key out of boot.wim to decrypt the passwords. Set a WinPE password to lock it.'
-        }
-    } elseif ($Target -eq 'Usb' -and $ContentSource) {
+    }
+    if ($shareKey -and -not $locked) {
+        [IO.File]::WriteAllText("$deployDir\config\answer-key-share.txt", $shareKey, [Text.Encoding]::ASCII)
+        Write-Host "The share's template key $(Get-AnswerKeyId $shareKey) is in boot.wim too: the share's templates saved with it open without typing." -ForegroundColor Green
+    }
+    if (-not $answerKey -and -not $locked -and $Target -eq 'Usb' -and $ContentSource) {
         Write-Warning 'No template key in config\secrets: no template has an encrypted password, so the deploy wizard asks for the passwords on its Passwords page.'
     }
-    $answerKey = $null
+    $answerKey = $null; $shareKey = $null
     # What WinPE drivers went in, so Deploy-Image can log it: "no internal disk" is then easy to explain.
     Save-JsonFile -Path "$deployDir\config\winpe-drivers.json" -Depth 4 -InputObject ([ordered]@{
         built = (Get-Date).ToString('yyyy-MM-dd HH:mm'); sources = @($peReport); vmd = $vmdAdded; problem = $peProblem })
     Copy-Item -LiteralPath "$repo\winpe\startnet.cmd" "$mount\Windows\System32\startnet.cmd" -Force
     if ($Target -eq 'Usb') {
-        # Microsoft's 2011 boot certificate expired in October 2026: a stick can use the 2023-signed boot manager.
-        $bootFiles = Set-MediaBootFiles -MountDir $mount -MediaDir (Join-Path $WorkDir 'media') -Certificate $BootCertificate
-        Write-Host $bootFiles
-        $versionRecord['bootCertificate'] = $BootCertificate
+        Test-MediaBootFiles -MediaDir (Join-Path $WorkDir 'media')
         Save-JsonFile -Path "$deployDir\config\tool-version.json" -InputObject $versionRecord
     }
     Complete-BuildStep 'configure' -Detail $(if ($vmdAdded) { 'Intel RST/VMD storage driver in' } else { 'No Intel RST/VMD storage driver (What happened says why)' })
@@ -525,7 +538,7 @@ switch ($Target) {
             # slow stick. Nothing here uses them. A failure only costs that speed.
             try { & fsutil.exe 8dot3name set "${Letter}:" 1 2>&1 | Out-Null } catch { Write-Verbose "fsutil 8dot3name: $_" }
         }
-        $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+        $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint
         $update = $null
         $payload = $copyPlan
         $onCopy = {
@@ -539,14 +552,18 @@ switch ($Target) {
         foreach ($file in Get-ChildItem -LiteralPath "$WorkDir\media" -Force -Recurse -File -ErrorAction Stop) { $bootBytes += $file.Length }
         if ($ContentFromShare) { $vendorPacks = @() }
         $packPlans = @(foreach ($pack in $vendorPacks) { Get-WinPEPackCopyPlan -PackPath $pack.Path })
+        if (@($packPlans | ForEach-Object { $_.ScanErrors } | Where-Object { $_ }).Count) {
+            throw 'A WinPE driver pack could not be read. The stick was not changed.'
+        }
+        $inputs = @($ContentSource, $WorkDir, $PSScriptRoot, $SettingsPath, $secretRoot, $stickShare) + @($vendorPacks | ForEach-Object { $_.Path })
         $stageUpdate = $false
         if ($UpdateOnly) {
             # Plan the differential copy before changing the stick.
             Start-BuildStep 'stick'
-            $sticks = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+            $sticks = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint
             $bootLetter = $sticks.Boot.Letter
             $dataLetter = $sticks.Data.Letter
-            Assert-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -Volumes $sticks
+            Assert-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint -Volumes $sticks
             $stickDetail = ''
             if ($copyPlan) {
                 $update = Get-MediaUpdatePlan -Plan $copyPlan -Destination "${dataLetter}:\" -VerifyChecksum:$VerifyContent
@@ -581,22 +598,33 @@ switch ($Target) {
             }
             Write-Host "Erasing and partitioning USB disk $UsbDiskNumber..."
             Start-BuildStep 'stick' -Detail "$($disk.FriendlyName): WINPE (FAT32) and DEPLOY (NTFS)"
-            Reset-UsbDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
-            $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+            Assert-UsbInputPaths -DiskNumber $UsbDiskNumber -Paths $inputs
+            Reset-UsbDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint
+            $disk = Get-UsbTargetDisk -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint
             $boot = New-Partition -InputObject $disk -Size 2GB -IsActive -AssignDriveLetter
             Format-Volume -Partition $boot -FileSystem FAT32 -NewFileSystemLabel 'WINPE' -Confirm:$false | Out-Null
             $data = New-Partition -InputObject $disk -UseMaximumSize -AssignDriveLetter
             Format-Volume -Partition $data -FileSystem NTFS -NewFileSystemLabel 'DEPLOY' -Confirm:$false | Out-Null
 
-            $sticks = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId
+            $sticks = Get-UsbStickVolumes -DiskNumber $UsbDiskNumber -ExpectedUniqueId $UsbDiskUniqueId -ExpectedFingerprint $UsbDiskFingerprint
             $bootLetter = $sticks.Boot.Letter
             $dataLetter = $sticks.Data.Letter
             Complete-BuildStep 'stick' -Detail "WINPE on ${bootLetter}:, DEPLOY on ${dataLetter}:"
         }
 
-        $binding = @{ DiskNumber = $UsbDiskNumber; ExpectedUniqueId = $UsbDiskUniqueId; Volumes = $sticks }
+        $binding = @{ DiskNumber = $UsbDiskNumber; ExpectedUniqueId = $UsbDiskUniqueId; ExpectedFingerprint = $UsbDiskFingerprint; Volumes = $sticks }
         Assert-UsbStickVolumes @binding
         $destination = "${dataLetter}:\"
+        if ($UpdateOnly) {
+            Assert-UsbInputPaths -DiskNumber $UsbDiskNumber -Paths $inputs
+            Assert-UsbStickVolumes @binding
+            # An interrupted refresh must not advertise the previous successful build.
+            $oldVersion = Join-Path $destination 'tool-version.json'
+            if (Test-Path -LiteralPath $oldVersion) { Remove-Item -LiteralPath $oldVersion -Force -ErrorAction Stop }
+        }
+        # WinPE must never deploy a mixture of old and new content after a failed copy.
+        $incomplete = Join-Path $destination 'media-build.incomplete'
+        Set-Content -LiteralPath $incomplete -Value 'Run the USB build again.' -Encoding ASCII -ErrorAction Stop
         if (-not $UpdateOnly -or $update) { Disable-ShortNames $dataLetter }
         # An Images folder identifies offline media to Find-ContentRoot.
         if (-not $ContentFromShare -and (-not $UpdateOnly -or $payload)) {
@@ -644,10 +672,12 @@ switch ($Target) {
         Assert-UsbStickVolumes @binding
         # Write the mode and version at the end, so the console sees a finished build.
         $marker = Join-Path $destination 'network-stick.json'
-        if ($ContentFromShare) { Save-JsonFile -Depth 10 -Path $marker -InputObject ([ordered]@{ share = $stickShare; built = (Get-Date).ToString('yyyy-MM-dd HH:mm') }) }
+        if ($ContentFromShare) { Save-JsonFile -Path $marker -Depth 6 -InputObject ([ordered]@{ share = $stickShare; built = (Get-Date).ToString('yyyy-MM-dd HH:mm') }) }
         elseif (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
         Assert-UsbStickVolumes @binding
         Save-JsonFile -Path (Join-Path $destination 'tool-version.json') -InputObject $versionRecord
+        Assert-UsbStickVolumes @binding
+        Remove-Item -LiteralPath $incomplete -Force -ErrorAction Stop
         Write-Host ''
         Write-Host '==============================================' -ForegroundColor Green
         Write-Host ' USB media ready' -ForegroundColor Green

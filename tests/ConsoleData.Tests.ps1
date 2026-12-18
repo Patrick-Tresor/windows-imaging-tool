@@ -119,7 +119,7 @@ try {
             if (-not $Index) {
                 [pscustomobject]@{ ImageIndex = 1; ImageName = 'Home; English' }
                 [pscustomobject]@{ ImageIndex = 2; ImageName = 'Pro' }
-            } else { [pscustomobject]@{ Version = '10.0.26200.3' } }
+            } else { [pscustomobject]@{ Version = '10.0.26200.3'; Architecture = $(if ($ImagePath -like '*.esd') { 12 } else { 9 }) } }
         }
         Get-ImageList -ContentRoot $dir
         Add-Content -LiteralPath (Join-Path $dir 'Images/Win11.wim') -Value 'updated'
@@ -128,6 +128,9 @@ try {
     Assert-Equal $refreshed[0].Release 'Windows 11 25H2, build 26200.3' 'a failed build lookup is retried and identical versions are combined'
     Assert-Equal $refreshed[1].Release $mixed.Release 'an unchanged image reuses its complete release label'
     Assert-Equal $refreshed[3].Release 'Windows 11 25H2, build 26200.3' 'a changed image refreshes the build metadata'
+    Assert-Equal "$($refreshed[0].SupportsCatalog)|$($refreshed[3].SupportsCatalog)" 'False|True' 'automatic x64 lookup disabled for ARM64 images'
+    Assert-Equal $refreshed[3].UpgradeOptions[0].Target '26H2' 'the update dialog offers the supported upgrade for a 25H2 WIM'
+    Assert-Equal $mixed.UpgradeOptions.Count 0 'the console excludes mixed editions from release selection'
     $none = & (Get-Module ConsoleData) {
         param($dir)
         Add-Content -LiteralPath (Join-Path $dir 'Images/Small.esd') -Value 'replaced'
@@ -135,6 +138,95 @@ try {
         Get-ImageList -ContentRoot $dir
     } $root
     Assert-Equal "$($none[0].EditionChoices.Count)|$($none[0].Indexes)" '0|' 'a failed edition query gives no selectable placeholder'
+
+    $build = & (Get-Module ConsoleData) {
+        param($dir)
+        $path = Join-Path $dir 'swap.wim'
+        [IO.File]::WriteAllText($path, 'first')
+        $stamp = [IO.File]::GetLastWriteTimeUtc($path)
+        $null = Get-ImageEditionDetails (Get-Item $path) @([pscustomobject]@{ ImageIndex=1; Version='10.0.26200.1' })
+        [IO.File]::WriteAllText($path, 'other')
+        [IO.File]::SetLastWriteTimeUtc($path, $stamp)
+        (Get-ImageEditionDetails (Get-Item $path) @([pscustomobject]@{ ImageIndex=1; Version='10.0.26300.1' })).Version
+    } $root
+    Assert-Equal "$build" '10.0.26300.1' 'replacing a header invalidates the build even with equal size and time'
+
+    # What DISM said is kept in %LOCALAPPDATA%\ImagingConsole\image-info.json: the next console start shows the
+    # editions and builds without asking DISM again, until the image changes.
+    $savedLocal = $env:LOCALAPPDATA
+    $env:LOCALAPPDATA = Join-Path $root 'LocalAppData'
+    try {
+        $kept = & (Get-Module ConsoleData) {
+            param($dir)
+            $script:dismCalls = 0
+            $script:editionCache = @{}; $script:VersionCache = @{}; $script:imageInfoLoaded = $false
+            function Get-WindowsImage {
+                param($ImagePath, $Index)
+                $script:dismCalls++
+                if (-not $Index) { [pscustomobject]@{ ImageIndex = 1; ImageName = 'Enterprise' } }
+                else { [pscustomobject]@{ Version = '10.0.26200.4'; Architecture = 9; EditionId = 'Enterprise'; InstallationType = 'Client' } }
+            }
+            $first = Get-ImageList -ContentRoot $dir
+            $asked = $script:dismCalls
+            # A new console: nothing in memory, DISM refuses every call.
+            $script:editionCache = @{}; $script:VersionCache = @{}; $script:imageInfoLoaded = $false
+            function Get-WindowsImage { $script:dismCalls++; throw 'DISM should not be asked' }
+            $script:dismCalls = 0
+            $second = Get-ImageList -ContentRoot $dir
+            $again = $script:dismCalls
+            Add-Content -LiteralPath (Join-Path $dir 'Images/Win11.wim') -Value 'changed'
+            $third = Get-ImageList -ContentRoot $dir
+            @{ First = $first; Second = $second; Third = $third; Asked = $asked; Again = $again; Changed = $script:dismCalls }
+        } $root
+        $w = $kept.Second | Where-Object Name -eq 'Win11.wim'
+        Assert-Equal ($kept.Asked -gt 0) $true 'image info: DISM asked the first time'
+        Assert-Equal $kept.Again 0 'image info: the next console start does not ask DISM for unchanged images'
+        Assert-Equal "$($w.Indexes)|$($w.Release)|$($w.SupportsCatalog)" '1: Enterprise|Windows 11 25H2, build 26200.4|True' 'image info: editions, build and architecture come back from the file'
+        Assert-Equal ($kept.Changed -gt 0) $true 'image info: a changed image is asked again'
+        Assert-Equal (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'ImagingConsole/image-info.json')) $true 'image info: kept in the console settings folder'
+    } finally {
+        $env:LOCALAPPDATA = $savedLocal
+        & (Get-Module ConsoleData) { $script:editionCache = @{}; $script:VersionCache = @{}; $script:imageInfoLoaded = $false }
+    }
+
+    # A fresh capture has no update history: its build tells which cumulative update it holds (looked up once in the
+    # catalog by the Images tab, kept in UpdateBuilds.json).
+    $buildCache = Join-Path $root 'UpdateBuilds.json'
+    $byBuild = & (Get-Module ConsoleData) {
+        param($dir, $cachePath)
+        $script:BuildUpdateCachePath = $cachePath; $script:BuildUpdates = $null; $script:BuildUpdateMissing = @{}
+        function Get-WindowsImage {
+            param($ImagePath, $Index)
+            if (-not $Index) { [pscustomobject]@{ ImageIndex = 1; ImageName = 'Pro' }; [pscustomobject]@{ ImageIndex = 2; ImageName = 'Enterprise' } }
+            elseif ($ImagePath -like '*.esd') { [pscustomobject]@{ Version = '10.0.19045.6456' } }
+            else { [pscustomobject]@{ Version = '10.0.26300.10253' } }
+        }
+        Add-Content -LiteralPath (Join-Path $dir 'Images/Win11.wim') -Value 'recaptured'
+        $first = Get-ImageList -ContentRoot $dir -Now (Get-Date)
+        Set-BuildUpdateResult -Build '26300.10253' -Update ([pscustomobject]@{ Kb = 'KB5143899'; Month = '2026-12'; Preview = $false })
+        Set-BuildUpdateResult -Build '19045.6456' -Update $null
+        $second = Get-ImageList -ContentRoot $dir -Now (Get-Date)
+        $script:BuildUpdates = $null   # the next console start reads the file
+        $third = Get-ImageList -ContentRoot $dir -Now (Get-Date)
+        Set-BuildUpdateResult -Build '19045.6456' -Update $null -Problem 'offline'
+        $fourth = Get-ImageList -ContentRoot $dir -Now (Get-Date)
+        # Leave no build answers for the tests below.
+        $script:BuildUpdates = @{}; $script:BuildUpdateMissing = @{}
+        @{ First = $first; Second = $second; Third = $third; Fourth = $fourth }
+    } $root $buildCache
+    $w1 = $byBuild.First | Where-Object Name -eq 'Win11.wim'
+    Assert-Equal "$($w1.LookupBuild)|$($w1.UpdatedWarn)|$($w1.UpdatedDetail -like '*Build 26300.10253: looking up its cumulative update in the Microsoft Update Catalog.*')" '26300.10253|True|True' 'build lookup: a fresh capture asks for its build to be looked up'
+    $w2 = $byBuild.Second | Where-Object Name -eq 'Win11.wim'
+    Assert-Equal "$($w2.LookupBuild)|$($w2.InstalledKBs)|$($w2.UpdatedWarn)" '|December 2026 update (KB5143899)|False' 'build lookup: the card shows the month and KB the image holds'
+    Assert-Equal ($w2.UpdatedDetail -like '*Build 26300.10253 has the December 2026 cumulative update (KB5143899).*') $true 'build lookup: the tooltip says which update the build has'
+    Assert-Equal ($w2.UpdatedDetail -like '*could not be verified*') $false 'build lookup: no "could not be verified" once the build is known'
+    Assert-Equal ($w2.Updated -like 'Captured 20??-??-?? (KB5143899)*') $true 'build lookup: the list column shows the KB'
+    $e2 = $byBuild.Second | Where-Object Name -eq 'Small.esd'
+    Assert-Equal "$($e2.LookupBuild)|$($e2.InstalledKBs)|$($e2.UpdatedDetail -like '*Build 19045.6456: no cumulative update with this build in the Microsoft Update Catalog.*')" '||True' 'build lookup: a build the catalog does not know is said, and not asked again'
+    $w3 = $byBuild.Third | Where-Object Name -eq 'Win11.wim'
+    Assert-Equal "$($w3.InstalledKBs)|$((Get-Content -Raw $buildCache | ConvertFrom-Json).'26300.10253'.month)" 'December 2026 update (KB5143899)|2026-12' 'build lookup: the answer is kept in the file'
+    $e4 = $byBuild.Fourth | Where-Object Name -eq 'Small.esd'
+    Assert-Equal ($e4.UpdatedDetail -like '*could not be reached*') $true 'build lookup: an unreachable catalog is said'
 
     # Logs: name parsing.
     Set-Content (Join-Path $root 'Logs/ABC123_20261022-1530_OK.log') 'done'
@@ -273,6 +365,18 @@ try {
     Assert-Equal ((Get-ImageInstalledKBs -ImagePath $keyed) -join ',') 'KB5044284' 'history counts for the file it was written for'
     Set-Content -LiteralPath $keyed -Value 'a different, replaced image'
     Assert-Equal "$(@(Get-ImageServicingHistory -ImagePath $keyed).Count)|$((Get-ImageInstalledKBs -ImagePath $keyed) -join ',')" '0|' 'history written for another file is ignored'
+    # Make the replacement indistinguishable by length, timestamp and even the first 4 KiB.
+    $fixture = New-Object byte[] 8192
+    [IO.File]::WriteAllBytes($keyed, $fixture)
+    $written = [IO.File]::GetLastWriteTimeUtc($keyed)
+    Add-ImageServicingRecord -ImagePath $keyed -Results @($res[0])
+    Assert-Equal @(Get-ImageServicingHistory -ImagePath $keyed -VerifyContent).Count 1 'verified history belongs to these exact bytes'
+    $fixture[-1] = 1
+    [IO.File]::WriteAllBytes($keyed, $fixture)
+    [IO.File]::SetLastWriteTimeUtc($keyed, $written)
+    Assert-Equal @(Get-ImageServicingHistory -ImagePath $keyed -VerifyContent).Count 0 'servicing cannot skip a KB after an equal-metadata image substitution'
+    Set-Content -LiteralPath (Join-Path $root 'Images/Keyed.updates.json') -Value '{broken'
+    Assert-Equal @(Get-ImageServicingHistory -ImagePath $keyed -WarningAction SilentlyContinue).Count 0 'one corrupt history is isolated from other images'
     $kept = @(Get-ImageServicingHistory -ImagePath $wimPath)
     Set-Content -LiteralPath $keyed -Value 'serviced'
     Add-ImageServicingRecord -ImagePath $keyed -Results @($res[0]) -Date ([datetime]'2026-12-14') -History $kept
@@ -334,6 +438,8 @@ try {
     Assert-Equal ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($ua[-1]))) "& 'x.ps1' -ImagePath 'y.wim' -LatestUpdate" 'latest update alone: no package list'
     $ua = Get-ImageUpdateArguments -ScriptPath 'x.ps1' -ImagePath 'y.wim' -Packages @() -LatestUpdate -Reinstall
     Assert-Equal ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($ua[-1]))) "& 'x.ps1' -ImagePath 'y.wim' -LatestUpdate -Reinstall" 'Reinstall anyway is passed on'
+    $ua = Get-ImageUpdateArguments -ScriptPath 'x.ps1' -ImagePath 'y.wim' -Packages @() -UpgradeTo 26H2
+    Assert-Equal ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($ua[-1]))) "& 'x.ps1' -ImagePath 'y.wim' -UpgradeTo '26H2'" 'explicit upgrade without a cumulative update'
     Assert-Throws { Get-ImageUpdateArguments -ScriptPath 'x.ps1' -ImagePath 'y.wim' -Packages @() } '*latest cumulative update*' 'nothing to apply is rejected'
     $threw = $false
     try { Get-ImageUpdateArguments -ScriptPath 'x.ps1' -ImagePath 'y.wim' -Packages @('a.msu') -ResetBase | Out-Null } catch { $threw = $true }
@@ -419,15 +525,6 @@ try {
 } finally { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
 
 # Faster builds: the folders the console adds to Defender's exclusions itself; the Media tab lists them only on failure.
-# The WinPE password is remembered for this account (DPAPI on Windows) and reads back; a bad file gives ''.
-$pwPath = [IO.Path]::Combine([IO.Path]::GetTempPath(), "winpe-pw-$([guid]::NewGuid().ToString('N'))", 'winpe-password.dat')
-Assert-Equal (Read-WinPEPassword -Path $pwPath) '' 'WinPE password: none remembered yet'
-Save-WinPEPassword -Password 'Str0ng pass!' -Path $pwPath
-Assert-Equal (Read-WinPEPassword -Path $pwPath) 'Str0ng pass!' 'WinPE password: remembered and read back'
-Assert-Equal ([IO.File]::ReadAllText($pwPath) -match 'Str0ng') $false 'WinPE password: not saved as plain text'
-[IO.File]::WriteAllText($pwPath, 'not-a-secure-string')
-Assert-Equal (Read-WinPEPassword -Path $pwPath) '' 'WinPE password: an unreadable file is ignored'
-Remove-Item ([IO.Path]::GetDirectoryName($pwPath)) -Recurse -Force
 
 # Deploy Settings: message when a deploy ends.
 

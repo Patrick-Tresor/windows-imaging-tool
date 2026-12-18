@@ -4,16 +4,16 @@
 # Tests: tests/DeploySteps.Tests.ps1 dot-sources this file on its own.
 
 $script:Vault = @{}
-$script:AnswerKey = $null
+$script:AnswerKeys = $null   # every template key in the boot image (Find-AnswerKey -All), read once
 $script:TypedSecrets = @{}
 $script:CanAskSecrets = $false
 # The share account's password the build encrypted in X:\Deploy\config\deploy-settings.json, decrypted with the
 # answer file key in the boot image (or in the vault).
 $script:DecryptShare = {
     param([string]$Value)
-    if (-not $script:AnswerKey) { $script:AnswerKey = Find-AnswerKey -Vault $script:Vault -ScriptRoot $PSScriptRoot }
-    if (-not $script:AnswerKey) { throw 'this boot image has no template key' }
-    Unprotect-AnswerPassword -Value $Value -Key $script:AnswerKey
+    if (-not $script:AnswerKeys) { $script:AnswerKeys = @(Find-AnswerKey -All -Vault $script:Vault -ScriptRoot $PSScriptRoot) }
+    if (-not $script:AnswerKeys) { throw 'this boot image has no template key' }
+    Unprotect-AnswerPassword -Value $Value -Key (Select-AnswerKey -Value $Value -Keys $script:AnswerKeys)
 }
 
 function Add-AnswerPasswords([string]$Root, $Answer) {
@@ -24,13 +24,13 @@ function Add-AnswerPasswords([string]$Root, $Answer) {
     $Answer | Add-Member -NotePropertyName Passwords -NotePropertyValue $map -Force
     $encrypted = @(Get-AnswerSecrets -Answer $Answer | Where-Object Encrypted)
     if (-not $encrypted) { return }
-    if (-not $script:AnswerKey) { $script:AnswerKey = Find-AnswerKey -Vault $script:Vault -ScriptRoot $PSScriptRoot -ContentRoot $Root }
-    if (-not $script:AnswerKey) {
+    if (-not $script:AnswerKeys) { $script:AnswerKeys = @(Find-AnswerKey -All -Vault $script:Vault -ScriptRoot $PSScriptRoot -ContentRoot $Root) }
+    if (-not $script:AnswerKeys) {
         Write-DeployLog "Template $($Answer.Name) has encrypted passwords but this media has no template key: rebuild the stick or boot image from the console" -Level WARN
         return
     }
     foreach ($s in $encrypted) {
-        try { $map[$s.Key] = Unprotect-AnswerPassword -Value $s.Encrypted -Key $script:AnswerKey }
+        try { $map[$s.Key] = Unprotect-AnswerPassword -Value $s.Encrypted -Key (Select-AnswerKey -Value $s.Encrypted -Keys $script:AnswerKeys) }
         catch { Write-DeployLog "$($s.Label) in template $($Answer.Name) not usable: $($_.Exception.Message)" -Level WARN }
     }
     if ($map.Count) { Write-DeployLog "Template $($Answer.Name): $($map.Count) encrypted password(s) decrypted" }
