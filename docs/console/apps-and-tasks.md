@@ -55,7 +55,9 @@ instead of after its whole timeout, so the PC does not stay on "Please wait". Re
 `C:\Windows\Temp\FirstBoot.log` and `C:\Windows\Temp\DeployResult.txt`, and
 each installer's own output to `C:\Windows\Temp\App-<name>.log`, as a task's does.
 Windows Setup runs first boot from `SetupComplete.cmd` and waits for it, so the logon
-screen appears only once the applications and FIRSTBOOT tasks are installed.
+screen appears only once the applications and FIRSTBOOT tasks are installed. After 45 minutes on
+"Just a moment" no new app is started there: the logon screen comes up and the startup task installs the
+rest, so a slow app list doesn't make the PC look frozen.
 The `ImagingTool\FirstBoot` startup task (five minutes after start) resumes after a
 restart and also handles editions that skip `SetupComplete.cmd` with OEM keys. If someone signs in while first
 boot is still running, First sign-in tasks wait for it to finish, for at most 2 hours. They depend on first boot,
@@ -92,7 +94,7 @@ the publisher's download address, the silent switches and the file's SHA256
 from the catalog; nothing big is downloaded when you add it. A PC maker's own
 update tool (Dell Command Update, Lenovo System Update or Vantage, HP Image
 Assistant) gets that maker in its **Makers** box, so it only installs on that
-maker's PCs; packs added before this change keep an empty box until you fill it. The PC downloads
+maker's PCs; a pack added before that, with an empty box, is treated the same way (its winget ID is in the notes or the pack name). The PC downloads
 the installer at first boot and checks its SHA256. A "latest" link whose file
 the publisher has since replaced (Chrome's MSI) gives
 another SHA256: the file is still kept when it has a valid signature from the

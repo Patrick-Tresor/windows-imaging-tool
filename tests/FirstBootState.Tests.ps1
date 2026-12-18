@@ -51,6 +51,9 @@ try {
     $again.runs = 6
     Assert-Equal (Test-FirstBootRunsLeft -Progress $again) $false 'a sixth start gives up (something restarts the PC every time)'
 
+    # Before the logon screen (SetupComplete.cmd) first boot has 45 minutes; the startup task has no limit.
+    Assert-Equal "$(Test-BeforeLogonTimeUp -Elapsed ([timespan]::FromMinutes(44)))|$(Test-BeforeLogonTimeUp -Elapsed ([timespan]::FromMinutes(45)))|$(Test-BeforeLogonTimeUp -Elapsed ([timespan]::FromHours(3)) -FromTask)" 'False|True|False' 'before the logon screen: apps after 45 minutes go to the startup task'
+
     # Interrupted steps are not run again; an app's detection rule says whether it got installed.
     $r = Get-InterruptedAppResult -Detection ([pscustomobject]@{ HasRules = $true; Detected = $true })
     Assert-Equal $r.Status 'Installed' 'an app found installed after the restart counts as installed'

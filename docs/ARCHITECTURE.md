@@ -154,7 +154,8 @@ Media boot in UEFI mode only; the deploy stops on a PC that started WinPE in leg
    model requirements don't match this PC), plus `FirstBoot.ps1`, `AppPack.psm1`,
    `TaskPack.psm1`, `LibraryPack.psm1`, `ScriptLog.psm1` and `firstboot.json`. Specialize creates the task
    `ImagingTool\FirstBoot` (`FirstBoot.ps1 -FromTask`). `SetupComplete.cmd` runs `FirstBoot.ps1` itself and
-   waits for it, so the logon screen appears only once the applications and FIRSTBOOT tasks are installed. The
+   waits for it, so the logon screen appears only once the applications and FIRSTBOOT tasks are installed (after
+   45 minutes there, the next app and the rest go to the startup task after the logon screen). The
    task's five-minute startup trigger handles restarts and Windows editions that skip `SetupComplete.cmd` with
    OEM keys; it waits for Windows Setup and OOBE to finish before running installers. A run holds
    `C:\Temp\firstboot.lock`. A restart resumes from the checkpoint. First boot publishes the result,

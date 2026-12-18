@@ -187,6 +187,12 @@ ManifestVersion: 1.9.0
     $lenovoPC = [pscustomobject]@{ Maker = 'Lenovo'; Model = 'ThinkPad T14'; MachineType = '21HD' }
     $dellPC = [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5521'; MachineType = $null }
     Assert-Equal "$(Test-PackRequirement -Definition (ConvertTo-AppDefinition -Name x -Json ($lsu | ConvertTo-Json -Depth 8 | ConvertFrom-Json)) -Identity $dellPC)|$(Test-PackRequirement -Definition $lsu -Identity $lenovoPC)" 'False|True' 'winget app: Lenovo System Update is skipped on a Dell, kept on a Lenovo'
+    $oldLsu = ConvertTo-AppDefinition -Name 'Lenovo-SystemUpdate' -Json @{ installer = 'x.exe'; notes = 'From the winget catalog (Lenovo.SystemUpdate 5.08.03.59). The PC downloads it.'; requirements = @{ makers = @(); models = @() } }
+    $oldDcu = ConvertTo-AppDefinition -Name 'Dell-CommandUpdate' -Json @{ installer = 'x.exe'; requirements = @{ makers = @(); models = @() } }
+    $setByHand = ConvertTo-AppDefinition -Name 'Lenovo-SystemUpdate' -Json @{ installer = 'x.exe'; requirements = @{ makers = @('LENOVO*'); models = @() } }
+    $chrome = ConvertTo-AppDefinition -Name 'Google-Chrome' -Json @{ installer = 'x.exe'; notes = 'From the winget catalog (Google.Chrome 1).' }
+    Assert-Equal "$(@($oldLsu.requirements.makers) -join ',')|$(@($oldDcu.requirements.makers) -join ',')|$(@($setByHand.requirements.makers) -join ',')|$(@($chrome.requirements.makers).Count)" 'Lenovo|Dell|LENOVO*|0' 'old winget pack: a maker''s update tool with an empty Makers box gets its maker when read'
+    Assert-Equal (Test-PackRequirement -Definition $oldLsu -Identity $dellPC) $false 'old winget pack: Lenovo System Update with an empty Makers box is skipped on a Dell'
 
     $msiYaml = @"
 PackageIdentifier: Contoso.Tool

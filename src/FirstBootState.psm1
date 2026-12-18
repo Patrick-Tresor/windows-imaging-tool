@@ -7,6 +7,7 @@
 Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 
 $script:MaxRuns = 5   # the first run and 4 restarts; an installer that restarts the PC every time gives up there
+$script:BeforeLogonMinutes = 45   # apps installed from SetupComplete.cmd before the logon screen; the rest after it
 
 # What Deploy-Image stages in <Windows>\Temp for first boot. One list for the copy, the admins-only lock and
 # FirstBoot.ps1's cleanup, so a file added here is copied, locked and deleted alike.
@@ -152,6 +153,14 @@ function Get-RecoveryKeyFileName {
     if ($s) { "{0}_{1}.txt" -f $name, $s } else { "$name.txt" }
 }
 
+function Test-BeforeLogonTimeUp {
+    # True when first boot, run by SetupComplete.cmd while Windows shows "Just a moment", has used its time before the
+    # logon screen: the apps left go to the startup task after the logon screen, so nobody powers off a PC that looks
+    # stuck. Checked between apps only; the startup task's runs ($FromTask) have no limit.
+    param([Parameter(Mandatory)][timespan]$Elapsed, [switch]$FromTask, [int]$Minutes = $script:BeforeLogonMinutes)
+    -not $FromTask -and $Elapsed.TotalMinutes -ge $Minutes
+}
+
 Export-ModuleMember -Function Get-RecoveryKeyFileName, Get-FirstBootFileNames, New-AppRetryPlan, New-FirstBootProgress, Read-FirstBootProgress, Save-FirstBootProgress, Get-FirstBootStepState,
     Start-FirstBootStep, Complete-FirstBootStep, Test-FirstBootRunsLeft, Get-InterruptedAppResult, Get-InterruptedTaskResult,
-    Get-FirstBootLock, Get-AdminOnlyAclArgs
+    Get-FirstBootLock, Get-AdminOnlyAclArgs, Test-BeforeLogonTimeUp
