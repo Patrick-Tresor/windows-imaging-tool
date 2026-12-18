@@ -21,7 +21,7 @@ param(
 $ErrorActionPreference = 'Continue'
 $log = "$env:WINDIR\Temp\FirstBoot.log"
 Import-Module (Join-Path $PSScriptRoot 'ScriptLog.psm1') -Force
-function Write-Log([string]$Message) { Write-ScriptLog -Path $log -Message $Message }
+function Write-RunLog([string]$Message) { Write-ScriptLog -Path $log -Message $Message }
 
 $deployDir = $PSScriptRoot
 # Only one run goes at a time (firstboot.lock). The task stays until first boot has finished so it can recover after
@@ -50,12 +50,12 @@ function Complete-FirstBootCleanup {
         [IO.File]::Delete($planPath)
     }
     catch {
-        Write-Log "Could not clear first-boot markers; the startup task will retry: $($_.Exception.Message)"
+        Write-RunLog "Could not clear first-boot markers; the startup task will retry: $($_.Exception.Message)"
         exit 1
     }
     & schtasks.exe /Delete /TN $taskName /F 2>&1 | Out-Null
     $taskDeleted = $LASTEXITCODE -eq 0
-    Write-Log "Startup task $taskName removed: $taskDeleted"
+    Write-RunLog "Startup task $taskName removed: $taskDeleted"
     # Wait for this process to release its lock before deleting the staged files in the shared Temp directory.
     Start-Process -FilePath cmd.exe -ArgumentList "/c timeout /t 5 >nul & $(Get-FirstBootCleanupCommand $deployDir -KeepScript:(-not $taskDeleted))" -WindowStyle Hidden
 }
@@ -67,9 +67,9 @@ if ($FromTask) {
     while ($true) {
         $setup = Get-ItemProperty 'HKLM:\SYSTEM\Setup' -ErrorAction SilentlyContinue
         if ($setup -and -not $setup.SystemSetupInProgress -and -not $setup.OOBEInProgress) { break }
-        if (-not $setupLogged) { Write-Log 'Windows setup (OOBE) is still running; first boot waits for it to finish'; $setupLogged = $true }
+        if (-not $setupLogged) { Write-RunLog 'Windows setup (OOBE) is still running; first boot waits for it to finish'; $setupLogged = $true }
         if ($setupWait.Elapsed.TotalHours -ge 8) {
-            Write-Log 'Windows setup (OOBE) is still running after 8 hours; this run stops and first boot starts again at the next start'
+            Write-RunLog 'Windows setup (OOBE) is still running after 8 hours; this run stops and first boot starts again at the next start'
             exit 0
         }
         Start-Sleep -Seconds 30
@@ -79,21 +79,21 @@ $runTime = [Diagnostics.Stopwatch]::StartNew()
 $who = if ($FromTask) { 'first-boot task' } else { 'SetupComplete.cmd, before the logon screen' }
 # Held until this process ends (a restart ends it too).
 $script:FirstBootLock = Get-FirstBootLock -Path ([IO.Path]::Combine($deployDir, 'firstboot.lock'))
-if (-not $script:FirstBootLock) { Write-Log "First boot is running already; this run ($who) stops"; exit 0 }
+if (-not $script:FirstBootLock) { Write-RunLog "First boot is running already; this run ($who) stops"; exit 0 }
 try { $progress = Read-FirstBootProgress -Path $progressPath }
 catch {
-    Write-Log "Could not read first boot progress at $progressPath. The deployment plan and startup task are still in place. $($_.Exception.Message)"
+    Write-RunLog "Could not read first boot progress at $progressPath. The deployment plan and startup task are still in place. $($_.Exception.Message)"
     exit 1
 }
 if ((Get-FirstBootStepState -Progress $progress -Step 'finished') -eq 'Done') {
-    Write-Log "First boot finished earlier; resuming cleanup ($who)"
+    Write-RunLog "First boot finished earlier; resuming cleanup ($who)"
     Complete-FirstBootCleanup
     exit 0
 }
 function Save-Progress {
     try { Save-FirstBootProgress -Progress $progress -Path $progressPath -StagingDirectory $checkpointStage }
     catch {
-        Write-Log "Could not save first boot progress; the startup task will retry: $($_.Exception.Message)"
+        Write-RunLog "Could not save first boot progress; the startup task will retry: $($_.Exception.Message)"
         exit 1
     }
 }
@@ -101,17 +101,17 @@ $progress.runs = [int]$progress.runs + 1
 Save-Progress
 $giveUp = -not (Test-FirstBootRunsLeft -Progress $progress)
 if ($progress.runs -gt 1) {
-    Write-Log "Started again by the $who after a restart (start $($progress.runs)); carrying on after the last finished step"
+    Write-RunLog "Started again by the $who after a restart (start $($progress.runs)); carrying on after the last finished step"
 } else {
-    Write-Log "Started by the $who"
+    Write-RunLog "Started by the $who"
 }
-if ($giveUp) { Write-Log "WARNING: the PC restarted during first boot $($progress.runs - 1) times; the steps left are skipped (see the lines above for the last one that ran)" }
+if ($giveUp) { Write-RunLog "WARNING: the PC restarted during first boot $($progress.runs - 1) times; the steps left are skipped (see the lines above for the last one that ran)" }
 $plan = Read-JsonFile -Path $planPath
 if (-not $plan -or -not $plan.answerFile) {
-    Write-Log 'Could not read the deployment plan; the startup task will retry.'
+    Write-RunLog 'Could not read the deployment plan; the startup task will retry.'
     exit 1
 }
-Write-Log "First boot for template $($plan.answerFile)"
+Write-RunLog "First boot for template $($plan.answerFile)"
 # A PC that ran sysprep at its first start (image captured without sysprep): its scripts are done. The answer file
 # copy in there is normally gone already; the log stays in C:\Windows\Temp\SysprepAtDeploy.log.
 Remove-Item -LiteralPath (Join-Path $env:ProgramData 'ImagingTool\Sysprep') -Recurse -Force -ErrorAction SilentlyContinue
@@ -121,7 +121,7 @@ $noticeKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 if ((Get-ItemProperty -Path $noticeKey -Name legalnoticecaption -ErrorAction SilentlyContinue).legalnoticecaption -eq 'Deployment not finished: sysprep failed') {
     Set-ItemProperty -Path $noticeKey -Name legalnoticecaption -Value '' -ErrorAction SilentlyContinue
     Set-ItemProperty -Path $noticeKey -Name legalnoticetext -Value '' -ErrorAction SilentlyContinue
-    Write-Log 'Removed the sysprep failure notice from the logon screen: sysprep finished after all.'
+    Write-RunLog 'Removed the sysprep failure notice from the logon screen: sysprep finished after all.'
 }
 
 # Setup has finished. Apply the template's account choice before waiting for
@@ -140,10 +140,10 @@ if (-not $giveUp -and (Get-FirstBootStepState -Progress $progress -Step 'options
             if ($LASTEXITCODE -ne 0) { throw "net user failed with exit code $LASTEXITCODE." }
             $verified = Get-LocalUser -SID $admin.SID -ErrorAction Stop
             if (-not $verified.Enabled) { throw 'Could not verify that the built-in Administrator is enabled.' }
-            Write-Log "Built-in Administrator ($($admin.Name)) enabled."
+            Write-RunLog "Built-in Administrator ($($admin.Name)) enabled."
         } catch {
             $adminFailure = [pscustomobject]@{ name = 'Enable local Administrator'; result = 'Failed'; detail = $_.Exception.Message }
-            Write-Log "Administrator activation failed: $($adminFailure.detail)"
+            Write-RunLog "Administrator activation failed: $($adminFailure.detail)"
             # Kept, so a run after a restart still reports it, and not tried again at every restart (the restart
             # limit would then be given as the reason).
             Complete-FirstBootStep -Progress $progress -Step 'options-failed'
@@ -163,7 +163,7 @@ if ($plan.PSObject.Properties['status'] -and $plan.status.folder) {
         $reporting = Resume-DeployStatus -Deploy $plan.deploy -Folder $plan.status.folder -Id $plan.status.id -LogPath @("$env:WINDIR\Temp\Deploy.log", $log) 3>$null
         if (-not $reporting) { Start-Sleep -Seconds 10 }
     }
-    Write-Log $(if ($reporting) { "Reporting status to $($plan.status.folder)" } else { "Status folder $($plan.status.folder) unreachable; not reporting" })
+    Write-RunLog $(if ($reporting) { "Reporting status to $($plan.status.folder)" } else { "Status folder $($plan.status.folder) unreachable; not reporting" })
 }
 $script:nextStatusTry = (Get-Date).AddMinutes(2)
 function Set-Progress([string]$Step, [int]$Percent, [string]$Warning) {
@@ -176,7 +176,7 @@ function Set-Progress([string]$Step, [int]$Percent, [string]$Warning) {
     if (-not $script:reporting -and $plan.PSObject.Properties['status'] -and $plan.status.folder -and (Get-Date) -ge $script:nextStatusTry) {
         $script:nextStatusTry = (Get-Date).AddMinutes(2)
         $script:reporting = Resume-DeployStatus -Deploy $plan.deploy -Folder $plan.status.folder -Id $plan.status.id -LogPath @("$env:WINDIR\Temp\Deploy.log", $log) 3>$null
-        if ($script:reporting) { Write-Log "Reporting status to $($plan.status.folder)" }
+        if ($script:reporting) { Write-RunLog "Reporting status to $($plan.status.folder)" }
     }
     if ($script:reporting) { Set-DeployStatus -Step $Step -Percent $progress.percent -Phase 'FirstBoot' -Warning $Warning -Fields @{ computerName = $env:COMPUTERNAME } }
 }
@@ -201,29 +201,29 @@ foreach ($plain in $plan.applications) {
     if ($giveUp) {
         $r = [pscustomobject]@{ Status = 'Skipped'; ExitCode = $null; RebootNeeded = $false; Message = 'First boot exhausted its restart limit' }
     } elseif ($state -eq 'Interrupted') {
-        Write-Log "$($app.name): the PC restarted during its install; not run again"
+        Write-RunLog "$($app.name): the PC restarted during its install; not run again"
         $r = try { Get-InterruptedAppResult -Detection (Test-AppDetection -Definition $app -AppFolder $dir) }
              catch { Get-InterruptedAppResult -Detection ([pscustomobject]@{ HasRules = $false; Detected = $false }) }
     } else {
         if (Test-BeforeLogonTimeUp -Elapsed $runTime.Elapsed -FromTask:$FromTask) {
             # Windows has shown "Just a moment" for 45 minutes: let the logon screen come up. The startup task waits for
             # Setup to finish (this run to end), then carries on from this app.
-            Write-Log "First boot has run for $([int]$runTime.Elapsed.TotalMinutes) minutes before the logon screen; $($app.name) and the steps after it run from the startup task after the logon screen"
+            Write-RunLog "First boot has run for $([int]$runTime.Elapsed.TotalMinutes) minutes before the logon screen; $($app.name) and the steps after it run from the startup task after the logon screen"
             # Lock released first, so the task that starts now is not turned away as "running already".
             $script:FirstBootLock.Dispose()
             & schtasks.exe /Run /TN $taskName 2>&1 | Out-Null
-            if ($LASTEXITCODE -ne 0) { Write-Log "Could not start $taskName now (exit $LASTEXITCODE); it runs at the next start" }
+            if ($LASTEXITCODE -ne 0) { Write-RunLog "Could not start $taskName now (exit $LASTEXITCODE); it runs at the next start" }
             exit 0
         }
         Start-FirstBootStep -Progress $progress -Step $step; Save-Progress
-        Write-Log "Installing $($app.name)"
+        Write-RunLog "Installing $($app.name)"
         Set-Progress "Installing $($app.name) ($n of $total)" (91 + [int](7 * ($n - 1) / [Math]::Max(1, $total)))
-        $r = try { Invoke-AppInstall -Definition $app -AppFolder $dir -LogPath "$env:WINDIR\Temp\App-$($app.name).log" -Log { param($m) Write-Log $m } }
+        $r = try { Invoke-AppInstall -Definition $app -AppFolder $dir -LogPath "$env:WINDIR\Temp\App-$($app.name).log" -Log { param($m) Write-RunLog $m } }
              catch { [pscustomobject]@{ Status = 'Failed'; ExitCode = $null; RebootNeeded = $false; Message = $_.Exception.Message } }
     }
     $result = ConvertTo-AppInstallOutcome -Name $app.name -Result $r -IncludeExitDetails
     if ($r.RebootNeeded) { $result | Add-Member -NotePropertyName detection -NotePropertyValue $app.detection }
-    Write-Log "  $($app.name) $(if ($result.ok) { 'OK' } else { 'FAILED' }) ($($result.status)): $($result.message)"
+    Write-RunLog "  $($app.name) $(if ($result.ok) { 'OK' } else { 'FAILED' }) ($($result.status)): $($result.message)"
     $appResults += $result
     $progress.appResults = @($appResults)
     Complete-FirstBootStep -Progress $progress -Step $step; Save-Progress
@@ -242,8 +242,8 @@ function Enable-DeployBitLocker($cfg) {
     # protection ("waiting for activation"), and its recovery key is saved nowhere. That one is taken over below:
     # recovery password backed up, then the TPM protector, which turns protection on.
     $takeOver = $vol.VolumeStatus -ne 'FullyDecrypted' -and "$($vol.ProtectionStatus)" -ne 'On'
-    if ($vol.VolumeStatus -ne 'FullyDecrypted' -and -not $takeOver) { Write-Log "BitLocker: $mount is already $($vol.VolumeStatus) with protection on; left as is"; return }
-    if ($takeOver) { Write-Log "BitLocker: Windows already started encrypting $mount ($($vol.VolumeStatus), $($vol.EncryptionMethod)) with no protector: adding the recovery key and the TPM" }
+    if ($vol.VolumeStatus -ne 'FullyDecrypted' -and -not $takeOver) { Write-RunLog "BitLocker: $mount is already $($vol.VolumeStatus) with protection on; left as is"; return }
+    if ($takeOver) { Write-RunLog "BitLocker: Windows already started encrypting $mount ($($vol.VolumeStatus), $($vol.EncryptionMethod)) with no protector: adding the recovery key and the TPM" }
     $tpm = Get-Tpm
     if (-not $tpm.TpmPresent -or -not $tpm.TpmReady) {
         throw "BitLocker NOT enabled: TPM present $($tpm.TpmPresent), ready $($tpm.TpmReady). Turn the TPM on (BIOS settings) and redeploy."
@@ -256,7 +256,7 @@ function Enable-DeployBitLocker($cfg) {
         # The network and domain controller may not be up yet this early; try for about a minute.
         for ($i = 1; $i -le 4 -and 'AD' -notin $saved; $i++) {
             try { Backup-BitLockerKeyProtector -MountPoint $mount -KeyProtectorId $rp.KeyProtectorId -ErrorAction Stop | Out-Null; $saved += 'AD' }
-            catch { Write-Log "  AD backup attempt $i failed: $($_.Exception.Message)"; Start-Sleep -Seconds 15 }
+            catch { Write-RunLog "  AD backup attempt $i failed: $($_.Exception.Message)"; Start-Sleep -Seconds 15 }
         }
     }
     if ($cfg.recoveryKeyFolder) {
@@ -270,9 +270,9 @@ function Enable-DeployBitLocker($cfg) {
               "Recovery key ID: $($rp.KeyProtectorId)", "Recovery password: $($rp.RecoveryPassword)") |
                 Set-Content -LiteralPath $file -ErrorAction Stop
             $saved += 'folder'
-        } catch { Write-Log "  Could not write the recovery key to $($cfg.recoveryKeyFolder): $($_.Exception.Message)" }
+        } catch { Write-RunLog "  Could not write the recovery key to $($cfg.recoveryKeyFolder): $($_.Exception.Message)" }
     }
-    Write-Log "BitLocker recovery key $($rp.KeyProtectorId) saved to: $(if ($saved) { $saved -join ', ' } else { 'nowhere' })"
+    Write-RunLog "BitLocker recovery key $($rp.KeyProtectorId) saved to: $(if ($saved) { $saved -join ', ' } else { 'nowhere' })"
     if (-not $saved -and $cfg.requireBackup) {
         Remove-BitLockerKeyProtector -MountPoint $mount -KeyProtectorId $rp.KeyProtectorId | Out-Null
         throw 'BitLocker NOT enabled: the recovery key could not be backed up (bitlocker/requireBackup).'
@@ -285,11 +285,11 @@ function Enable-DeployBitLocker($cfg) {
         Resume-BitLocker -MountPoint $mount -ErrorAction Stop | Out-Null
         $now = Get-BitLockerVolume -MountPoint $mount
         if ("$($now.ProtectionStatus)" -ne 'On') { throw 'BitLocker protection is still off.' }
-        Write-Log "BitLocker on $mount taken over from Windows' device encryption: protection $($now.ProtectionStatus), $($now.EncryptionMethod)"
+        Write-RunLog "BitLocker on $mount taken over from Windows' device encryption: protection $($now.ProtectionStatus), $($now.EncryptionMethod)"
         return
     }
     Enable-BitLocker -MountPoint $mount -EncryptionMethod XtsAes256 -UsedSpaceOnly:([bool]$cfg.usedSpaceOnly) -SkipHardwareTest -TpmProtector | Out-Null
-    Write-Log "BitLocker enabled on $mount (TPM, XtsAes256); encryption continues in the background"
+    Write-RunLog "BitLocker enabled on $mount (TPM, XtsAes256); encryption continues in the background"
 }
 
 # FIRSTBOOT tasks in the answer file's order, all through Invoke-TaskPack: library tasks (Tasks tab) from
@@ -309,19 +309,19 @@ foreach ($t in @($plan.tasks)) {
     if ($giveUp) {
         $taskResults += [pscustomobject]@{ name = $label; status = 'Skipped'; ok = $false; exitCode = $null; message = 'First boot exhausted its restart limit' }
     } elseif ($state -eq 'Interrupted') {
-        Write-Log "FIRSTBOOT task ${label}: the PC restarted while it ran; not run again"
+        Write-RunLog "FIRSTBOOT task ${label}: the PC restarted while it ran; not run again"
         $r = Get-InterruptedTaskResult
         $taskResults += [pscustomobject]@{ name = $label; status = $r.Status; ok = $false; exitCode = $null; message = $r.Message }
     } else {
         Start-FirstBootStep -Progress $progress -Step $step; Save-Progress
-        Write-Log "FIRSTBOOT task $label"
+        Write-RunLog "FIRSTBOOT task $label"
         Set-Progress "Running task $label" 98
         $folder = Join-Path $deployDir "Tasks\$label"
         $r = try { Invoke-TaskPack -Definition $def -Folder $folder -ExtraArguments $t.arguments `
-                       -LogPath "$env:WINDIR\Temp\$(Get-TaskLogName $label)" -Log { param($m) Write-Log $m } }
+                       -LogPath "$env:WINDIR\Temp\$(Get-TaskLogName $label)" -Log { param($m) Write-RunLog $m } }
              catch { [pscustomobject]@{ Status = 'Failed'; ExitCode = $null; Message = $_.Exception.Message } }
         $ok = $r.Status -eq 'Succeeded'
-        Write-Log "  $label $(if ($ok) { 'OK' } else { 'FAILED' }) ($($r.Status)): $($r.Message)"
+        Write-RunLog "  $label $(if ($ok) { 'OK' } else { 'FAILED' }) ($($r.Status)): $($r.Message)"
         $taskResults += [pscustomobject]@{ name = $label; status = $r.Status; ok = $ok; exitCode = $r.ExitCode; message = $r.Message }
         if (-not $ok) { Set-Progress "Ran task $label" 98 "Task $label failed ($($r.Status))" }
     }
@@ -339,14 +339,14 @@ if ($plan.bitlocker -and -not $giveUp -and (Get-FirstBootStepState -Progress $pr
             Complete-FirstBootStep -Progress $progress -Step 'bitlocker'
             break
         } catch {
-            Write-Log "BitLocker FAILED: $($_.Exception.Message)"
+            Write-RunLog "BitLocker FAILED: $($_.Exception.Message)"
             if ($script:protectorChangeStarted -or $attempt -eq 2) { break }
             Start-Sleep -Seconds 2
         }
     }
     Save-Progress
 }
-if ($plan.bitlocker -and $giveUp -and (Get-FirstBootStepState -Progress $progress -Step 'bitlocker') -ne 'Done') { Write-Log 'BitLocker NOT enabled: first boot gave up after too many restarts' }
+if ($plan.bitlocker -and $giveUp -and (Get-FirstBootStepState -Progress $progress -Step 'bitlocker') -ne 'Done') { Write-RunLog 'BitLocker NOT enabled: first boot gave up after too many restarts' }
 
 # Post-deploy checks. Their result stays in C:\ProgramData\ImagingTool (deploy-result.json) after C:\Temp is cleared:
 # the agent runs them again from it once a day while one did not pass (a missing driver added later, say).
@@ -368,12 +368,12 @@ if ($plan.PSObject.Properties['checks'] -and $plan.checks) {
             $run.Results = @($run.Results) + $adminFailure
             $run.Summary = Get-PostDeployCheckSummary -Results $run.Results
         }
-        foreach ($r in $run.Results) { Write-Log ("  check {0,-8} {1}: {2}" -f $r.result, $r.name, $r.detail) }
-        Write-Log "Post-deploy checks: $($run.Summary.Text)"
+        foreach ($r in $run.Results) { Write-RunLog ("  check {0,-8} {1}: {2}" -f $r.result, $r.name, $r.detail) }
+        Write-RunLog "Post-deploy checks: $($run.Summary.Text)"
         $script:nextStatusTry = Get-Date; Set-Progress 'Post-deploy checks done' 99   # one more try at the status share first
         if ($reporting) { Set-DeployCheckResult -Results $run.Results -Summary $run.Summary -Warning (ConvertTo-CheckWarning $run.Summary) }
     } catch {
-        Write-Log "Post-deploy checks could not finish: $($_.Exception.Message)"
+        Write-RunLog "Post-deploy checks could not finish: $($_.Exception.Message)"
         if (-not $run.Results) {
             $verificationFailure = [pscustomobject]@{ name = 'Deployment verification'; result = 'Failed'; detail = 'Checks incomplete. See FirstBoot.log' }
         }
@@ -386,21 +386,21 @@ if ($plan.PSObject.Properties['checks'] -and $plan.checks) {
 $clearScript = "$env:ProgramData\ImagingTool\Clear-UnattendPasswords.ps1"
 if (Test-Path -LiteralPath $clearScript) {
     & schtasks.exe /Create /F /TN 'ImagingTool\ClearUnattend' /SC ONLOGON /RU SYSTEM /RL HIGHEST /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$clearScript`"" 2>&1 | Out-Null
-    Write-Log "Logon task ImagingTool\ClearUnattend (removes the passwords from unattend.xml after OOBE) created: exit $LASTEXITCODE"
+    Write-RunLog "Logon task ImagingTool\ClearUnattend (removes the passwords from unattend.xml after OOBE) created: exit $LASTEXITCODE"
     # Started by the startup task after OOBE: nobody may log on for a while, so clean now (the task stays if this fails).
     $setupNow = Get-ItemProperty 'HKLM:\SYSTEM\Setup' -ErrorAction SilentlyContinue
     if ($setupNow -and -not $setupNow.SystemSetupInProgress -and -not $setupNow.OOBEInProgress) {
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $clearScript -LogPath $log
     }
-} else { Write-Log "No ${clearScript}: the passwords in unattend.xml are left to Windows Setup" }
+} else { Write-RunLog "No ${clearScript}: the passwords in unattend.xml are left to Windows Setup" }
 $unattend = "$env:WINDIR\Panther\unattend.xml"
 if (Test-Path -LiteralPath $unattend) {
     try {
         # The same remover Clear-UnattendPasswords.ps1 uses (ScriptLog.psm1), so the copy never keeps a password it would clear.
         (Remove-UnattendPasswordText (Get-Content -Raw $unattend)).Text |
             Set-Content -LiteralPath "$env:WINDIR\Temp\unattend-deployed.xml" -Encoding utf8
-        Write-Log 'Copy of unattend.xml without passwords kept in C:\Windows\Temp\unattend-deployed.xml'
-    } catch { Write-Log "Could not keep a copy of unattend.xml: $($_.Exception.Message)" }
+        Write-RunLog 'Copy of unattend.xml without passwords kept in C:\Windows\Temp\unattend-deployed.xml'
+    } catch { Write-RunLog "Could not keep a copy of unattend.xml: $($_.Exception.Message)" }
 }
 # One clear result for this PC: ready or not, drivers, applications, tasks, join, BitLocker and total time.
 # Kept in C:\Windows\Temp\DeployResult.txt next to FirstBoot.log; the Dashboard shows the same lines.
@@ -431,11 +431,11 @@ try {
     }
     $summary = Get-DeployResultSummary -Deploy $deployInfo -Checks $checkResults
     Save-AtomicTextFile -Path "$env:WINDIR\Temp\DeployResult.txt" -Text ($summary.Text + [Environment]::NewLine) -StagingDirectory $checkpointStage
-    Write-Log ('Deployment result:' + [Environment]::NewLine + $summary.Text)
+    Write-RunLog ('Deployment result:' + [Environment]::NewLine + $summary.Text)
     # What it was made from: an app installed again later (by the agent) or BitLocker turned on makes it again whole.
     Save-LocalDeployResult -Deploy $deployInfo -Checks $checkResults -Fields $retryFields
 } catch {
-    Write-Log "Could not write the deployment result; the startup task will retry: $($_.Exception.Message)"
+    Write-RunLog "Could not write the deployment result; the startup task will retry: $($_.Exception.Message)"
     exit 1
 }
 
@@ -446,7 +446,7 @@ try {
     $retry = New-AppRetryPlan -Applications @($plan.applications) -AppResults @($appResults) -Deploy $deployInfo -Checks @($checkResults) `
         -Status $(if ($plan.PSObject.Properties['status']) { $plan.status } else { $null })
     $agentHere = Test-Path -LiteralPath "$env:ProgramData\ImagingTool\Agent\ImagingAgent.ps1"
-    if ($retry -and -not $agentHere) { Write-Log "$(@($retry.apps | ForEach-Object name) -join ', ') failed: no agent on this PC to install them again" }
+    if ($retry -and -not $agentHere) { Write-RunLog "$(@($retry.apps | ForEach-Object name) -join ', ') failed: no agent on this PC to install them again" }
     elseif ($retry -and (Get-FirstBootStepState -Progress $progress -Step 'retry-staged') -ne 'Done') {
         $retryDir = "$env:ProgramData\ImagingTool\RetryApps"
         if (Test-Path -LiteralPath $retryDir) { Remove-Item -LiteralPath $retryDir -Recurse -Force -ErrorAction Stop }
@@ -461,10 +461,10 @@ try {
         Save-JsonFile -Path (Join-Path $retryDir 'retry.json') -InputObject $retry -Depth 8
         Complete-FirstBootStep -Progress $progress -Step 'retry-staged'
         Save-FirstBootProgress -Progress $progress -Path $progressPath -StagingDirectory $checkpointStage
-        Write-Log "$(@($retry.apps | ForEach-Object name) -join ', ') failed: the agent installs them again (in an hour, then hourly, up to $($retry.maxAttempts) tries)"
+        Write-RunLog "$(@($retry.apps | ForEach-Object name) -join ', ') failed: the agent installs them again (in an hour, then hourly, up to $($retry.maxAttempts) tries)"
     }
 } catch {
-    Write-Log "Could not set up application retries; the startup task will retry: $($_.Exception.Message)"
+    Write-RunLog "Could not set up application retries; the startup task will retry: $($_.Exception.Message)"
     exit 1
 }
 if (-not $reporting) { $script:nextStatusTry = Get-Date; Set-Progress 'Finishing first boot' 99 }   # a last try at the status share
@@ -479,15 +479,15 @@ if ($reporting) {
 $agentScript = "$env:ProgramData\ImagingTool\Agent\ImagingAgent.ps1"
 if (Test-Path -LiteralPath $agentScript) {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $agentScript -Register
-    Write-Log "Agent task ImagingTool\Agent made and started: exit $LASTEXITCODE"
+    Write-RunLog "Agent task ImagingTool\Agent made and started: exit $LASTEXITCODE"
 }
 # Keep the recovery task and staged files until the completion checkpoint is durable.
 try {
     Complete-FirstBootStep -Progress $progress -Step 'finished'
     Save-FirstBootProgress -Progress $progress -Path $progressPath -StagingDirectory $checkpointStage
 } catch {
-    Write-Log "Could not save the completion checkpoint; the startup task will retry: $($_.Exception.Message)"
+    Write-RunLog "Could not save the completion checkpoint; the startup task will retry: $($_.Exception.Message)"
     exit 1
 }
-Write-Log "First boot finished; removing what deploy staged in $deployDir"
+Write-RunLog "First boot finished; removing what deploy staged in $deployDir"
 Complete-FirstBootCleanup

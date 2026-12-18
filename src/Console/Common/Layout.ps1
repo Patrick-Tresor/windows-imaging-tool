@@ -114,9 +114,9 @@ function Set-RowDetailsColumns($Grid, [bool]$Open) {
         foreach ($c in $t.Hidden) { $c.Visibility = 'Visible' }
         $t.Hidden = $null
         # A column given back that has nothing in it hides again.
-        try { Update-EmptyColumns $Grid } catch { }
+        try { Update-EmptyColumns $Grid } catch { Write-ConsoleNote $_ }
     } else { return }
-    try { Update-DataGridFit $Grid } catch { }
+    try { Update-DataGridFit $Grid } catch { Write-ConsoleNote $_ }
 }
 
 function Show-RowDetails($Grid) {
@@ -203,7 +203,7 @@ function Show-RowDetails($Grid) {
 
     # The page's own sections (Images: its versions).
     if ($t.Extra) {
-        foreach ($x in @(try { & $t.Extra $row } catch { })) {
+        foreach ($x in @(try { & $t.Extra $row } catch { Write-ConsoleNote $_ })) {
             if (-not $x -or -not $x.Lines) { continue }
             $sec = New-DetailsSection "$($x.Title)"
             foreach ($line in @($x.Lines)) {

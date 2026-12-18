@@ -121,6 +121,25 @@ function Set-WindowsBootNext { param([string]$SystemDrive) Add-E2ECall "bootnext
 
     $env:E2E_ROOT = $root; $env:E2E_SERIAL = $serial; $env:E2E_CALLS = $calls
     $deployArgs = @('-SettingsPath', 'X:\Deploy\config\deploy-settings.json', '-ComputerName', 'E2E-PC01', '-NoPrompt')
+    # A check that fails before the erase (here: the template's image is missing) stops the deploy with nothing erased:
+    # the disk tools are never called.
+    $wim = Join-Path $root 'Images\E2E.wim'
+    Rename-Item -LiteralPath $wim -NewName 'E2E.wim.away'
+    $out = & $shell -NoProfile -ExecutionPolicy Bypass -File $deployScript @deployArgs 2>&1
+    $exit = $LASTEXITCODE
+    Rename-Item -LiteralPath "$wim.away" -NewName 'E2E.wim'
+    $failedCalls = if (Test-Path $calls) { @(Get-Content $calls) } else { @() }
+    if ($exit -ne 1) { Write-Host ($out | Out-String) }
+    Assert-Equal $exit 1 'a missing image: the deploy fails (exit 1)'
+    Assert-Equal ($failedCalls -join ' | ') '' 'a missing image: no diskpart, DISM or bcdboot, nothing is erased'
+    $failLog = if (Test-Path 'X:\Windows\Temp\Deploy.log') { Get-Content -Raw 'X:\Windows\Temp\Deploy.log' } else { '' }
+    Assert-Equal ($failLog -match 'Image not found') $true 'a missing image: Deploy.log says why'
+    # Start the next runs from a clean share.
+    Get-ChildItem -LiteralPath $statusFolder -File -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
+    Get-ChildItem -LiteralPath (Join-Path $root 'Logs') -File -ErrorAction SilentlyContinue | Remove-Item -Force
+    Remove-Item -LiteralPath 'X:\Windows\Temp\Deploy.log' -Force -ErrorAction SilentlyContinue
+    if (Test-Path $calls) { Clear-Content -LiteralPath $calls }
+
     $env:E2E_INTERRUPT_WINPE = '1'
     $out = & $shell -NoProfile -ExecutionPolicy Bypass -File $deployScript @deployArgs 2>&1
     $exit = $LASTEXITCODE
@@ -210,6 +229,14 @@ exit $LASTEXITCODE
     Assert-Equal (Test-Path (Join-Path $base 'FirstBootProgramData\ImagingTool\deploy-result.json')) $true 'first boot saved its result to the deployed PC data folder'
     $checkpoint = Get-Content -Raw 'W:\Temp\firstboot-progress.json' | ConvertFrom-Json
     Assert-Equal ('finished' -in $checkpoint.done) $true 'first boot persisted its completion checkpoint'
+    # The order first boot really ran its steps in (each is added to done when it ends).
+    $done = @($checkpoint.done)
+    Assert-Equal ($done.IndexOf('options') -ge 0 -and $done.IndexOf('options') -lt $done.IndexOf('app:1')) $true "first boot: the built-in Administrator is set before the first application ($($done -join ', '))"
+    Assert-Equal $done[-1] 'finished' "first boot: finished is the last step ($($done -join ', '))"
+    $fbLines = @(Get-Content 'W:\Windows\Temp\FirstBoot.log')
+    $installAt = @(0..($fbLines.Count - 1) | Where-Object { $fbLines[$_] -match 'Installing E2E-App' })[0]
+    $completeAt = @(0..($fbLines.Count - 1) | Where-Object { $fbLines[$_] -match 'Deployment result:' })[0]
+    Assert-Equal ($null -ne $installAt -and $null -ne $completeAt -and $installAt -lt $completeAt) $true 'first boot log: the application is installed before the deployment result is written'
     Assert-Equal (Test-Path 'W:\Temp\firstboot.json') $false 'first boot removed its deployment plan'
 
     $row = @(Get-DeploymentStatus -Folder $statusFolder)[0]

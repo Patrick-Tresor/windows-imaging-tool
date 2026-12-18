@@ -312,7 +312,7 @@ function Invoke-BuildFinished {
     param($Ctx)
     if ($Ctx.FinishedRan -or -not $Ctx.OnFinished) { return }
     $Ctx.FinishedRan = $true
-    try { & $Ctx.OnFinished } catch { }
+    try { & $Ctx.OnFinished } catch { Write-ConsoleNote $_ }
 }
 
 function Stop-ProgressJob {
@@ -366,6 +366,6 @@ function Update-BuildProgressWindow {
         }
     } catch { $v.Summary = "Can't read the progress: $($_.Exception.Message)" }
     finally {
-        if ($Ctx.OnUpdate) { try { & $Ctx.OnUpdate $Ctx } catch { } }
+        if ($Ctx.OnUpdate) { try { & $Ctx.OnUpdate $Ctx } catch { Write-ConsoleNote $_ } }
     }
 }

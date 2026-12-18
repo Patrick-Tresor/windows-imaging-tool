@@ -435,7 +435,7 @@ function Add-ColumnChooser {
                     $off = @($t.Grid.Columns | Where-Object { $_.Visibility -ne 'Visible' -and -not ($auto -and $auto.Contains($_)) } | ForEach-Object { "$($_.Header)" })
                     Set-HiddenColumns -Key $script:ColumnChooserKeys[$t.Grid.Name] -Config $cfg -Headers $off
                     Save-ConsoleConfig $cfg
-                    try { Update-DataGridFit $t.Grid } catch { }
+                    try { Update-DataGridFit $t.Grid } catch { Write-ConsoleNote $_ }
                 }
             })
             [void]$menu.Items.Add($m)

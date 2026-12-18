@@ -83,7 +83,7 @@ function Start-ImageCheck {
     }
     $job = Start-ConsoleJob -Name 'image-check' -ArgumentList $getArgs
     $null = Start-RowJob -Job $job -Title "Checking $($image.Name)" -Grid 'images' -Keys @($image.Name) -FailedWord 'Image damaged or unreadable' `
-        -Noun 'check' -Owner $window -OnFinished { try { Update-Images } catch { } }
+        -Noun 'check' -Owner $window -OnFinished { try { Update-Images } catch { Write-ConsoleNote $_ } }
 }
 function Remove-SelectedImageLock {
     # A lock left by a console that crashed or was closed mid-job (Images\<name>.lock): removed after the operator

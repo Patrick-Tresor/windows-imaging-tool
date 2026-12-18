@@ -618,4 +618,19 @@ try {
     Assert-Equal (Restore-AgentFiles -Destination $liveDir) $false 'a completed recovery is not repeated'
 } finally { Remove-Item -LiteralPath $upd -Recurse -Force -ErrorAction SilentlyContinue }
 
+# Check-ins every 30 s read the Windows name and start time once an hour, not every time (Get-OsInfo in ImagingAgent.ps1).
+$agentText = [IO.File]::ReadAllText((Join-Path $repo 'src/ImagingAgent.ps1'))
+$at = $agentText.IndexOf('$script:osInfo = $null'); $end = $agentText.IndexOf('function Send-CheckIn', $at)
+$script:osReads = 0
+function Get-CimInstance { param([string]$ClassName) $script:osReads++; [pscustomobject]@{ Caption = 'Windows 11 Pro'; Version = '10.0.26200'; LastBootUpTime = [datetime]'2026-12-18 08:00' } }
+. ([scriptblock]::Create($agentText.Substring($at, $end - $at)))
+$first = Get-OsInfo; $null = Get-OsInfo; $null = Get-OsInfo
+Assert-Equal "$($first.Name)|$script:osReads" 'Windows 11 Pro 10.0.26200|1' 'agent: Windows info read once for several check-ins'
+$script:osInfoRead = (Get-Date).AddMinutes(-61)
+$null = Get-OsInfo
+Assert-Equal $script:osReads 2 'agent: read again after an hour'
+Remove-Item Function:\Get-CimInstance
+$send = $agentText.Substring($end, $agentText.IndexOf("`n}", $end) - $end)
+Assert-Equal ($send -match 'Win32_OperatingSystem|Win32_LogicalDisk') $false 'agent: no OS or disk WMI query at each check-in'
+
 Complete-Tests 'All agent tests passed.'

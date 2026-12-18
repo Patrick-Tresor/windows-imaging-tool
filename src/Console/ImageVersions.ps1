@@ -32,7 +32,7 @@ function Show-ImageVersionsDialog {
         # This window closes so the console can be used (a dialog blocks the others while it is open).
         $job = Start-ConsoleJob -Name 'image-version' -ArgumentList $args2
         $null = Start-RowJob -Job $job -Title "Rolling $($Image.Name) back to $Version" -Grid 'images' -Keys @($Image.Name) -FailedWord 'Rollback failed' `
-            -Noun 'copy' -Owner $Owner -OnFinished { try { Update-Images; Update-Answers } catch { } }
+            -Noun 'copy' -Owner $Owner -OnFinished { try { Update-Images; Update-Answers } catch { Write-ConsoleNote $_ } }
         $state.Changed = $true
         $win.Close()
     }

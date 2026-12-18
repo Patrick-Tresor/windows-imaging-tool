@@ -28,6 +28,23 @@ $emptyCatchLimits = @{
     'ImagingAgent.psm1' = 6
     'PostDeployChecks.psm1' = 3
     'RemoteReimage.psm1' = 10
+    # The console: what is left drops an error on purpose (closing a window, an animation, a list refresh while a row
+    # is edited, a log that can't be written). Anything else writes a line with Write-ConsoleNote.
+    'Console\BackgroundWork.ps1' = 3
+    'Console\BuildProgress.ps1' = 4
+    'Console\CaptureWizard.ps1' = 4
+    'Console\CompiledType.psm1' = 1
+    'Console\Tabs\Computers.ps1' = 1
+    'Console\ConsoleData.psm1' = 3
+    'Console\Tabs\Dashboard.ps1' = 3
+    'Console\DriverPacks.psm1' = 3
+    'Console\GridFit.psm1' = 3
+    'Console\ImagingConsole.ps1' = 6
+    'Console\Common\Layout.ps1' = 2
+    'Console\Tabs\Media.ps1' = 1
+    'Console\RowProgress.ps1' = 3
+    'Console\WheelScroll.psm1' = 1
+    'Console\XamlWindow.psm1' = 1
 }
 
 foreach ($file in Get-ChildItem -LiteralPath $SourcePath -Recurse -File | Where-Object Extension -in '.ps1', '.psm1') {
@@ -35,8 +52,8 @@ foreach ($file in Get-ChildItem -LiteralPath $SourcePath -Recurse -File | Where-
     $parseErrors = $null
     $tree = [Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors) { throw "Cannot check references in $($file.FullName): $($parseErrors[0].Message)" }
-    $path = $file.FullName.Substring($sourceRoot.Length)
-    if ($file.Name -match '^(Deploy-Image|DeployCommon|FirstBoot|ImagingAgent|PostDeployChecks|SecretVault|DeployStatus|RemoteReimage|SysprepAtDeploy)') {
+    $path = $file.FullName.Substring($sourceRoot.Length).Replace('/', '\')
+    if ($file.Name -match '^(Deploy-Image|DeployCommon|FirstBoot|ImagingAgent|PostDeployChecks|SecretVault|DeployStatus|RemoteReimage|SysprepAtDeploy)' -or $path -like 'Console\*') {
         $empty = $tree.FindAll({
             param($n)
             $n -is [Management.Automation.Language.CatchClauseAst] -and -not $n.Body.Statements.Count

@@ -172,7 +172,7 @@ function Get-BuildUpdateCache {
             $data = [IO.File]::ReadAllText($script:BuildUpdateCachePath) | ConvertFrom-Json
             foreach ($p in @($data.PSObject.Properties)) { if ($p.Value.kb) { $script:BuildUpdates[$p.Name] = $p.Value } }
         }
-    } catch { }
+    } catch { Write-ConsoleNote $_ }
     $script:BuildUpdates
 }
 
@@ -198,7 +198,7 @@ function Set-BuildUpdateResult {
             $out = [ordered]@{}
             foreach ($k in @($cache.Keys | Sort-Object)) { $out[$k] = $cache[$k] }
             Save-JsonFile -Path $script:BuildUpdateCachePath -InputObject ([pscustomobject]$out) -Depth 3
-        } catch { }
+        } catch { Write-ConsoleNote $_ }
         $script:BuildUpdateMissing.Remove($key)
     } else {
         $script:BuildUpdateMissing[$key] = if ($Problem) { 'the Microsoft Update Catalog could not be reached to tell which cumulative update it has' }

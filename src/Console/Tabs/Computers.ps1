@@ -154,7 +154,7 @@ function Update-AgentInstaller {
             $agentItem.ToolTip = "Puts the agent on the selected PCs over PowerShell remoting or file sharing, for PCs imaged before the agent existed. " +
                 "For a PC the console cannot reach: on that PC, right-click $folder\Install-Agent.cmd and pick Run as administrator."
         }
-    } catch { }
+    } catch { Write-ConsoleNote $_ }
 }
 
 function Select-ComputerRow([string]$Name) {

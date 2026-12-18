@@ -235,6 +235,14 @@ try {
     Export-AnswerFile -Answer $a -Path (Join-Path $tpl 'Lab.xml')
     Assert-Equal @(Get-TemplatePasswordProblems -ContentRoot $root -Folder $tpl).Count 0 'every password saved with this key: ready'
     Assert-Equal @(Get-TemplatePasswordProblems -ContentRoot $root -Folder (Join-Path $root 'nowhere')).Count 0 'no template folder (share not readable): nothing'
+    # What the stick build does with them: the stick's own templates stop it, share templates only warn.
+    $two = @('Template A: the Join account password is not saved.', 'Template B: the Local Administrator password is not saved.')
+    Assert-Throws { Assert-TemplatePasswords -Problems $two } '*Template A*Template B*' 'stick templates: the build stops and names every problem'
+    $warned = @(Assert-TemplatePasswords -Problems $two -FromShare 3>&1)
+    Assert-Equal $warned.Count 2 'share templates: one warning each, the build goes on'
+    Assert-Equal ("$($warned[0])" -like 'Template A*Then deploy again; no rebuild needed.') $true 'share templates: the warning says what to do'
+    Assert-Equal @(Assert-TemplatePasswords -Problems @() 3>&1).Count 0 'no problems: nothing said'
+    Assert-Equal @(Assert-TemplatePasswords -Problems @('', $null) 3>&1).Count 0 'empty lines are not problems'
 }
 finally { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
 

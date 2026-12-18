@@ -88,3 +88,11 @@ function New-BusyContentRoot([string]$Path) {
     })
     [IO.File]::WriteAllText($catalogPath, ($catalog | ConvertTo-Json -Depth 5))
 }
+
+function Get-ModuleSource([string]$Path) {
+    # A module's text with its parts (DeployWizard.Look.ps1 next to DeployWizard.psm1), which it dot-sources.
+    $dir = Split-Path $Path -Parent
+    $base = [IO.Path]::GetFileNameWithoutExtension($Path)
+    $files = @($Path) + @(Get-ChildItem -LiteralPath $dir -Filter "$base.*.ps1" -File | Sort-Object Name | ForEach-Object FullName)
+    ($files | ForEach-Object { [IO.File]::ReadAllText($_) }) -join [Environment]::NewLine
+}

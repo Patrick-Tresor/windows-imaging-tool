@@ -15,7 +15,7 @@ function Update-Settings {
     $ui.ChkNetworkSignIn.IsChecked = Test-WiredSignInEnabled $s
     $script:savedWiredTrust = $null
     if (Test-WiredSignInEnabled $s) {
-        try { $script:savedWiredTrust = Get-WiredSignInTrust -ServerNames @($s.network.serverNames) -TrustedRootThumbprint "$($s.network.trustedRootThumbprint)" } catch { }
+        try { $script:savedWiredTrust = Get-WiredSignInTrust -ServerNames @($s.network.serverNames) -TrustedRootThumbprint "$($s.network.trustedRootThumbprint)" } catch { Write-ConsoleNote $_ }
     }
     Update-SettingsState
     Update-WiredTrustText

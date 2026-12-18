@@ -155,7 +155,7 @@ foreach ($n in 'TxtMaxAtOnce', 'TxtCheckIgnore', 'TxtVersionsToKeep', 'CmbNotify
 }
 
 Assert-Equal ($code -match "Show-Error '(Select |Choose the )") $false 'no pop-up only to say to select something first: the status line says it'
-$wizSrc = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/DeployWizard.psm1')
+$wizSrc = Get-ModuleSource (Join-Path $repo 'src/DeployWizard.psm1')
 Assert-Equal ($wizSrc -match "\bTroubleshooting\b" -and $wizSrc -match '\$maintenance\.DropDownItems\.Add\(\$eraseItem\)' -and $wizSrc -match '\$w\.EraseConfirm\.Checked') $true 'WinPE: Erase this PC is behind Troubleshooting and Maintenance and still requires confirmation'
 
 # No plain Visual Basic input box.
