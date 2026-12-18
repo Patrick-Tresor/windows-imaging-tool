@@ -255,6 +255,7 @@ function Enable-DeployBitLocker($cfg) {
     $saved = @()
     if ($cfg.backupToAD) {
         # The network and domain controller may not be up yet this early; try for about a minute.
+        $policyRefreshed = $false
         for ($i = 1; $i -le 4 -and 'AD' -notin $saved; $i++) {
             try { Backup-BitLockerKeyProtector -MountPoint $mount -KeyProtectorId $rp.KeyProtectorId -ErrorAction Stop | Out-Null; $saved += 'AD' }
             catch {
@@ -262,6 +263,15 @@ function Enable-DeployBitLocker($cfg) {
                 Write-RunLog "  AD backup attempt $i failed: $message"
                 # A policy refusal never attempted a network operation. Unknown errors still get retries.
                 if ($message -match 'Group Policy does not (permit|allow) (the )?storage of recovery information (to|in) Active Directory|strat\u00e9gie de groupe ne permet pas le stockage des informations de r\u00e9cup\u00e9ration dans Active Directory') {
+                    # Right after the domain join (first boot runs before the logon screen) the computer has not
+                    # received its Group Policy yet, so the domain's BitLocker policy is not there. Fetch it once.
+                    if (-not $policyRefreshed) {
+                        $policyRefreshed = $true
+                        Write-RunLog '  Fetching the computer Group Policy (gpupdate), then trying again'
+                        $gp = & gpupdate.exe /target:computer /force /wait:180 2>&1
+                        Write-RunLog "  gpupdate exit $LASTEXITCODE$(if ($LASTEXITCODE -ne 0) { ": $(@($gp | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ' ')" })"
+                        continue
+                    }
                     Write-RunLog 'Check OS drive recovery policy: enable saving BitLocker recovery information to AD DS.'
                     break
                 }

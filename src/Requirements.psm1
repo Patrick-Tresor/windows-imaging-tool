@@ -50,6 +50,7 @@ $script:Requirements = @(
     # The deployed Windows (first boot, the agent, sysprep at deploy) and the reference PC.
     New-Requirement 'schtasks.exe'  Tool    Console, Windows 'Windows' 'run first boot, the agent and sysprep at deploy as SYSTEM'
     New-Requirement 'sc.exe'        Tool    Console 'Windows' 'start a reimage through a PC''s admin share when WinRM is off'
+    New-Requirement 'gpupdate.exe'  Tool    Windows 'Windows' 'fetch the domain''s BitLocker policy before saving the recovery key to AD at first boot' $false
     New-Requirement 'shutdown.exe'  Tool    Windows, Reference 'Windows' 'restart after first boot, sysprep and reimage jobs'
     New-Requirement 'sysprep.exe'   Tool    Windows, Reference 'Windows (System32\Sysprep)' 'generalize the reference PC, or the PC at its first start'
     New-Requirement 'reagentc.exe'  Tool    WinPE, Reference 'Windows (the image''s own)' 'keep Windows Recovery in the capture and put it on the Recovery partition' $false
