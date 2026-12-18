@@ -83,7 +83,7 @@ with every check listed under the PC's details):
 | Domain join | The PC is in the template's domain and a domain controller answers (secure channel). Workgroup templates check the PC stayed in a workgroup. |
 | Device drivers | No device in Device Manager has an error (no driver, cannot start). Disabled devices are ignored. |
 | App: *name* | The app pack installed (or was already there): a success exit code and, when the pack has detection rules, the app is really there. |
-| BitLocker | The Windows drive is encrypted with protection on (or encrypting with a protector in place). |
+| BitLocker | The Windows drive is encrypted with protection on, or still encrypting with protection already on (TPM and recovery key in place). |
 
 Any failed check turns the deployment into Warning, with the failed checks
 named. BitLocker and device driver problems are warnings only. The checks always
@@ -96,9 +96,10 @@ installers that exit 0 without installing anything: first boot checks them after
 each install, and the check reports what it found.
 
 The checks stay on the PC in `C:\ProgramData\ImagingTool`. While one did not pass, the
-PC's agent runs them all again once a day (the first time an hour after it starts),
-so after fixing something (adding a missing driver, re-joining the domain, BitLocker
-turned on by a first-logon task) the Dashboard row updates by itself within a day, and
+PC's agent runs them all again once a day (the first time an hour after it starts), and
+every hour while BitLocker has not passed, so BitLocker turned on by a first-logon task
+shows within the hour. After fixing something else (adding a missing driver, re-joining
+the domain) the Dashboard row updates by itself within a day, and
 the warning clears when everything passes. A PC that ended
 **Not ready** keeps that verdict; its checks still update.
 
