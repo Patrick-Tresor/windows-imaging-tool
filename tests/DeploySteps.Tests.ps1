@@ -267,6 +267,7 @@ try {
     Push-Location $tmp
     try { & {
         function Test-NetworkDriverCache { $true }
+        function New-DriverStagingFolder { [IO.Directory]::CreateDirectory((Join-Path $tmp ('_ImagingDrivers_' + [guid]::NewGuid().ToString('N')))).FullName }
         function Get-PCDeviceIds { ,[Collections.Generic.HashSet[string]]::new() }
         function Remove-OtherHardwareInfs { param($Root, $DeviceIds) $script:trimmed.Add($Root); @{ Total = 2; Removed = 1 } }
         function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress) $script:native.Add("$FilePath $($ArgumentList -join ' ')") }
@@ -279,8 +280,8 @@ try {
         function Copy-NetworkDriverPack { param($Source, $Destination) }
         $script:native.Clear()
         Add-DeployDrivers -DriverPack '\\srv\Content\Drivers\Dell\Latitude 5521' -DriverMatch ([pscustomobject]@{ Status = 'Matched' }) -DriverPackName 'Dell\Latitude 5521' -Hardware $hw
-        Assert-Equal "$($script:trimmed.Count)|$($script:trimmed[0] -like 'W:\_ImagingDrivers_*')" '1|True' 'drivers: the copy on the new disk is trimmed'
-        Assert-Equal (@($script:native | Where-Object { $_ -like '*Add-Driver*' -and $_ -like '*W:\_ImagingDrivers_*' }).Count) 1 'drivers: added from the copy'
+        Assert-Equal "$($script:trimmed.Count)|$($script:trimmed[0] -like '*_ImagingDrivers_*')" '1|True' 'drivers: the copy on the new disk is trimmed'
+        Assert-Equal (@($script:native | Where-Object { $_ -like '*Add-Driver*' -and $_ -like '*_ImagingDrivers_*' }).Count) 1 'drivers: added from the copy'
     } } finally { Pop-Location; $script:native.Clear() }
 
     # Windows Recovery: an image without winre.wim only warns, and nothing runs (2026-12-15 list, item 8).

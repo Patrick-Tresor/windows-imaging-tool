@@ -195,6 +195,13 @@ function Copy-NetworkDriverPack([string]$Source, [string]$Destination) {
     if ("$code" -ne '1') { throw "Unexpected robocopy exit code $code" }
 }
 
+function New-DriverStagingFolder {
+    # A new folder on the new Windows partition for this run's copy of the drivers (deleted after DISM adds them).
+    $path = 'W:\_ImagingDrivers_' + [guid]::NewGuid().ToString('N')
+    [void][IO.Directory]::CreateDirectory($path)
+    $path
+}
+
 function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPackName, $Hardware) {
     # 3. The OEM driver pack, injected offline. Sets $script:DriversInjected for the end-of-deploy summary.
     if (-not $DriverPack) { return }
@@ -207,8 +214,7 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
             if ($driverPack -like '*.wim') {
                 # The stick carries the pack as one file (fast to copy): unpack it onto the new Windows
                 # partition, add the drivers from there, then delete the copy.
-                $unpacked = 'W:\_ImagingDrivers_' + [guid]::NewGuid().ToString('N')
-                [void][IO.Directory]::CreateDirectory($unpacked)
+                $unpacked = New-DriverStagingFolder
                 Set-DeployStatus -Step 'Unpacking drivers' -Percent 72
                 Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList @('/Apply-Image', "/ImageFile:$driverPack", '/Index:1', "/ApplyDir:$unpacked") -OnProgress {
                     param($pct)
@@ -221,8 +227,7 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
                 # DISM reopens many small files. Copy once over SMB and let it work locally.
                 try {
                     if (Test-NetworkDriverCache -Source $driverPack) {
-                        $unpacked = 'W:\_ImagingDrivers_' + [guid]::NewGuid().ToString('N')
-                        [void][IO.Directory]::CreateDirectory($unpacked)
+                        $unpacked = New-DriverStagingFolder
                         Copy-NetworkDriverPack -Source $driverPack -Destination $unpacked
                         $driverSource = $unpacked
                     }
