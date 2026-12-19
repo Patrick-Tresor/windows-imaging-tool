@@ -236,6 +236,7 @@ if ([Environment]::OSVersion.Platform -ne 'Win32NT') {
         $timer.Stop()
         $shown.Page = & $module { $script:wiz.Page }
         $shown.Template = & $module { "$($script:wiz.Answer.Name)" }
+        $shown.Error = & $module { "$($script:wiz.Error.Text)" }
         foreach ($f in @([Windows.Forms.Application]::OpenForms)) { $f.Close() }
     })
     $timer.Start()
@@ -246,7 +247,7 @@ if ([Environment]::OSVersion.Platform -ne 'Win32NT') {
     $prep = { param($Answer) [pscustomobject]@{ ImagePath = 'E:\Images\W.wim'; DriverPack = ''; AvailableApps = @(); DefaultName = 'PC1'; TargetDisks = @($one); ExternalDisks = @(); TargetDisk = $one } }
     [void](Show-DeployWizard -Hardware $pc -AnswerFiles @('A', 'B') -Default 'B' -Disks @($one) -ReadAnswer $read -PreparePlan $prep -TemplatePicked)
     $timer.Dispose()
-    Assert-Equal "$($shown.Template)|$($shown.Page -gt 0)" 'B|True' "picked template: the wizard opens past the template page (page $($shown.Page))"
+    Assert-Equal "$($shown.Template)|$($shown.Page -gt 0)" 'B|True' "picked template: the wizard opens past the template page (page $($shown.Page) $($shown.Error))"
 }
 
 Complete-Tests 'All tests passed'

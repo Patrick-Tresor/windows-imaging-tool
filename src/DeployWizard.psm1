@@ -331,7 +331,8 @@ function Show-DeployWizard {
         & $w.Show
     })
 
-    $next.add_Click({
+    # Kept in $w.GoNext too: -TemplatePicked runs it when the window opens.
+    $w.GoNext = {
         $w = $script:wiz
         $w.Error.Text = ''
         $w.Form.Cursor = [Windows.Forms.Cursors]::WaitCursor
@@ -391,7 +392,8 @@ function Show-DeployWizard {
             & $w.Layout
         }
         finally { $w.Form.Cursor = [Windows.Forms.Cursors]::Default }
-    })
+    }
+    $next.add_Click({ & $script:wiz.GoNext })
 
     $start = [Array]::IndexOf($AnswerFiles, $Default)
     $w.List.SelectedIndex = if ($start -ge 0) { $start } else { 0 }
@@ -405,7 +407,7 @@ function Show-DeployWizard {
         # runs as if clicked (passwords, then the shares and image); a problem leaves the template page shown with it.
         $form.Add_Shown({
             $w = $script:wiz
-            $w.Next.PerformClick()
+            & $w.GoNext
             if ($w.Page -ne 0 -and $w.Notice -and -not $w.Error.Text) { $w.Error.Text = $w.Notice; Set-FittedHeight -Control $w.Error -MinLines 2 -MaxLines 2 }
         })
     }
