@@ -71,6 +71,19 @@ Intel = "Intel"
     Assert-Equal (Test-InfForOtherHardware -Inf (Get-InfHardwareIds $audio) -DeviceIds $devices) $false 'child device (audio codec): kept'
     Assert-Equal (Test-InfForOtherHardware -Inf (Get-InfHardwareIds $mixed) -DeviceIds $devices) $false 'any non-PCI/ACPI ID: kept'
 
+    # Hardware WinPE may not see although the PC has it: a card turned off in the BIOS, a Thunderbolt controller that
+    # shows up only with something plugged in. Those drivers stay.
+    $netOff = New-Inf 'keep\wwan.inf' "[Version]`r`nClass = Net`r`n[Manufacturer]`r`n%M% = M, NTamd64`r`n[M.NTamd64]`r`n%A% = A, PCI\VEN_1EAC&DEV_1001`r`n"
+    $tbt = New-Inf 'keep\tbt.inf' "[Version]`r`nClass=System`r`n[Manufacturer]`r`n%M% = M, NTamd64`r`n[M.NTamd64]`r`n%A% = A, PCI\VEN_8086&DEV_9A1B`r`n[Strings]`r`nA = `"Intel(R) Thunderbolt(TM) Controller`"`r`n"
+    $usb = New-Inf 'keep\usb4.inf' "[Version]`r`nClass=`"USB`"`r`n[Manufacturer]`r`n%M% = M, NTamd64`r`n[M.NTamd64]`r`n%A% = A, PCI\VEN_8086&DEV_9A13`r`n"
+    $r = Get-InfHardwareIds -Path $tbt
+    Assert-Equal "$($r.Class)|$($r.Thunderbolt)" 'System|True' 'inf: class and Thunderbolt read'
+    Assert-Equal (Get-InfHardwareIds -Path $usb).Class 'USB' 'inf: quoted class read'
+    Assert-Equal (Test-InfForOtherHardware -Inf (Get-InfHardwareIds $netOff) -DeviceIds $devices) $false 'network card not seen (BIOS off): kept'
+    Assert-Equal (Test-InfForOtherHardware -Inf $r -DeviceIds $devices) $false 'Thunderbolt controller not seen: kept'
+    Assert-Equal (Test-InfForOtherHardware -Inf (Get-InfHardwareIds $usb) -DeviceIds $devices) $false 'USB controller not seen: kept'
+    Remove-Item -LiteralPath (Join-Path $tmp 'keep') -Recurse -Force
+
     $kept = Remove-OtherHardwareInfs -Root $tmp -DeviceIds $none
     Assert-Equal "$($kept.Total)|$($kept.Removed)|$([IO.File]::Exists($chipsetOther))" '6|0|True' 'no devices from WMI: nothing removed'
 
