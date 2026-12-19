@@ -213,7 +213,7 @@ try {
     if (-not $confirmed) {
         Set-DeployStatus -Step $waitStep -Percent 5
         $choice = Show-DeployWizard -Hardware $hw -AnswerFiles $names -Default $AnswerFile -ComputerName $ComputerName `
-            -ReadAnswer $readAnswer -PreparePlan $preparePlan -MissingSecrets $missingSecrets -SaveSecrets $saveSecrets -Disks @(& $targetDisks) -Notice $wizardNotice
+            -ReadAnswer $readAnswer -PreparePlan $preparePlan -MissingSecrets $missingSecrets -SaveSecrets $saveSecrets -Disks @(& $targetDisks) -Notice $wizardNotice -TemplatePicked:$pickedTemplate
         # Not "return" here: that would also skip the end of this script (the window's result, the console coming back,
         # the exit code startnet.cmd reads).
         if (-not $choice) { Write-DeployLog 'Cancelled by operator' -Level WARN; $status = 'CANCELLED' }
