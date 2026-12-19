@@ -223,4 +223,31 @@ Assert-Equal ($wizSrc -match 'Win11|Install Windows 11 anyway') $false 'the wiza
 Assert-Equal ($deploySrc -match 'Win11Readiness|Invoke-Windows11Check|IgnoreWindows11Check') $false 'Deploy-Image does not check Windows 11 requirements'
 Assert-Equal (Test-Path (Join-Path $repo 'src/Win11Readiness.psm1')) $false 'the Windows 11 readiness module is gone'
 
+
+# A template just picked on the template page (-TemplateOnly) is not asked again: the full wizard opens past it.
+if ([Environment]::OSVersion.Platform -ne 'Win32NT') {
+    Write-Host 'SKIP wizard window: WinForms runs on Windows' -ForegroundColor Yellow
+} else {
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $module = Get-Module DeployWizard
+    $shown = @{}
+    $timer = New-Object Windows.Forms.Timer -Property @{ Interval = 500 }
+    $timer.Add_Tick({
+        $timer.Stop()
+        $shown.Page = & $module { $script:wiz.Page }
+        $shown.Template = & $module { "$($script:wiz.Answer.Name)" }
+        $shown.Error = & $module { "$($script:wiz.Error.Text)" }
+        foreach ($f in @([Windows.Forms.Application]::OpenForms)) { $f.Close() }
+    })
+    $timer.Start()
+    $pc = [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5521'; Serial = 'GWHZLG3'; Sku = '0A67' }
+    $one = [pscustomobject]@{ Number = 0; FriendlyName = 'NVMe SSD'; Size = 512GB; BusType = 'NVMe' }
+    $read = { param($Name) [pscustomobject]@{ Name = $Name; ImageFile = 'W.wim'; ImageIndex = 1; NamingMode = 'Prompt'; Prefix = ''; Membership = 'Workgroup'
+        Domain = ''; Workgroup = 'WORKGROUP'; OrganizationalUnit = ''; DiskNumber = 0; Applications = @(); Tasks = @(); Shutdown = $false; Reboot = $true } }
+    $prep = { param($Answer) [pscustomobject]@{ ImagePath = 'E:\Images\W.wim'; DriverPack = ''; AvailableApps = @(); DefaultName = 'PC1'; TargetDisks = @($one); ExternalDisks = @(); TargetDisk = $one } }
+    [void](Show-DeployWizard -Hardware $pc -AnswerFiles @('A', 'B') -Default 'B' -Disks @($one) -ReadAnswer $read -PreparePlan $prep -TemplatePicked)
+    $timer.Dispose()
+    Assert-Equal "$($shown.Template)|$($shown.Page -gt 0)" 'B|True' "picked template: the wizard opens past the template page (page $($shown.Page) $($shown.Error))"
+}
+
 Complete-Tests 'All tests passed'

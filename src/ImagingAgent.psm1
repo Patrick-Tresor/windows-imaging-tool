@@ -620,11 +620,14 @@ function Sync-AgentFirstBootReport {
 
 function Get-AgentRecheckHours {
     # Hours until the agent runs the post-deploy checks again: 1 while BitLocker has not passed (a FIRSTLOGON task
-    # or Windows turns it on, and encryption ends, within hours, not a day later), else 24.
-    param([string]$ToolDir = "$env:ProgramData\ImagingTool")
+    # or Windows turns it on, and encryption ends, within hours, not a day later), else 24. Hourly only for the first
+    # day after the deploy: on a PC where BitLocker can't pass (no TPM), not every hour for ever.
+    param([string]$ToolDir = "$env:ProgramData\ImagingTool", [datetime]$Now = (Get-Date))
     $data = Read-LocalDeployResult -Path ([IO.Path]::Combine($ToolDir, 'deploy-result.json'))
     $checks = @(if ($data -and $data.PSObject.Properties['checks']) { @($data.checks) | Where-Object { $_ } })
-    if (@($checks | Where-Object { "$($_.name)" -eq 'BitLocker' -and "$($_.result)" -ne 'Passed' }).Count) { 1 } else { 24 }
+    if (-not @($checks | Where-Object { "$($_.name)" -eq 'BitLocker' -and "$($_.result)" -ne 'Passed' }).Count) { return 24 }
+    $started = try { [datetime]::Parse("$($data.deploy.started)", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind) } catch { $null }
+    if ($started -and ($Now.ToUniversalTime() - $started.ToUniversalTime()).TotalHours -lt 24) { 1 } else { 24 }
 }
 
 function Sync-AgentDeployChecks {
