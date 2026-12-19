@@ -262,6 +262,27 @@ try {
     Add-DeployDrivers -DriverPack '' -DriverMatch $null -DriverPackName 'inbox only' -Hardware $hw
     Assert-Equal $script:native.Count 0 'drivers: no pack, no DISM'
 
+    # A pack on the share is copied onto the new disk and trimmed to this PC's drivers; after a failed copy the drivers
+    # come from the share's pack, which is never trimmed.
+    Push-Location $tmp
+    try { & {
+        function Test-NetworkDriverCache { $true }
+        function Get-PCDeviceIds { ,[Collections.Generic.HashSet[string]]::new() }
+        function Remove-OtherHardwareInfs { param($Root, $DeviceIds) $script:trimmed.Add($Root); @{ Total = 2; Removed = 1 } }
+        function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress) $script:native.Add("$FilePath $($ArgumentList -join ' ')") }
+        $script:trimmed = [Collections.Generic.List[string]]::new()
+        function Copy-NetworkDriverPack { param($Source, $Destination) throw 'Unexpected robocopy exit code 8' }
+        $script:native.Clear(); Reset-Records
+        Add-DeployDrivers -DriverPack '\\srv\Content\Drivers\Dell\Latitude 5521' -DriverMatch ([pscustomobject]@{ Status = 'Matched' }) -DriverPackName 'Dell\Latitude 5521' -Hardware $hw
+        Assert-Equal $script:trimmed.Count 0 'drivers: a failed copy is not trimmed'
+        Assert-Equal (@($script:native | Where-Object { $_ -like '*Add-Driver*' -and $_ -like '*\\srv\Content\Drivers\Dell\Latitude 5521*' }).Count) 1 'drivers: after a failed copy, added from the share''s pack'
+        function Copy-NetworkDriverPack { param($Source, $Destination) }
+        $script:native.Clear()
+        Add-DeployDrivers -DriverPack '\\srv\Content\Drivers\Dell\Latitude 5521' -DriverMatch ([pscustomobject]@{ Status = 'Matched' }) -DriverPackName 'Dell\Latitude 5521' -Hardware $hw
+        Assert-Equal "$($script:trimmed.Count)|$($script:trimmed[0] -like 'W:\_ImagingDrivers_*')" '1|True' 'drivers: the copy on the new disk is trimmed'
+        Assert-Equal (@($script:native | Where-Object { $_ -like '*Add-Driver*' -and $_ -like '*W:\_ImagingDrivers_*' }).Count) 1 'drivers: added from the copy'
+    } } finally { Pop-Location; $script:native.Clear() }
+
     # Windows Recovery: an image without winre.wim only warns, and nothing runs (2026-12-15 list, item 8).
     Reset-Records
     Set-DeployRecovery -DiskNumber 0

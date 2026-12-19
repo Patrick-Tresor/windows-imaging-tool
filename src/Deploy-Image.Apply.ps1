@@ -173,10 +173,17 @@ function Test-DriverCacheSpace([string]$Source, [long]$FreeBytes) {
     return $budget -gt 0
 }
 
+$script:DriverCacheRoomyBytes = 60GB
+
 function Test-NetworkDriverCache([string]$Source) {
     if (-not [IO.File]::Exists("$env:SystemRoot\System32\robocopy.exe")) { return $false }
     if (-not $Source.StartsWith('\\') -and [IO.DriveInfo]::new([IO.Path]::GetPathRoot($Source)).DriveType -ne 'Network') { return $false }
-    return Test-DriverCacheSpace -Source $Source -FreeBytes ([IO.DriveInfo]::new('W:\').AvailableFreeSpace)
+    $free = [IO.DriveInfo]::new('W:\').AvailableFreeSpace
+    # With room for far more than any driver pack, the pack is not listed a first time just to add up its size (a
+    # few thousand files over the network): robocopy lists it anyway, and /XJ leaves out links. Only a small disk
+    # has each file counted first.
+    if ($free -ge $script:DriverCacheRoomyBytes) { return $true }
+    return Test-DriverCacheSpace -Source $Source -FreeBytes $free
 }
 
 function Copy-NetworkDriverPack([string]$Source, [string]$Destination) {
@@ -224,7 +231,8 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
                 }
                 if ($unpacked) { Set-DeployStatus -Step 'Injecting drivers' -Percent 72 }
             }
-            if ($unpacked -and -not $fallback) {
+            # Not after a failed copy: the drivers then come from the pack itself, and the half copy is only deleted.
+            if ($unpacked -and $driverSource -eq $unpacked -and -not $fallback) {
                 # Only this PC's drivers (Patrick 2026-12-18): the whole 5521 pack took 5.7 min to add.
                 try {
                     $trim = Remove-OtherHardwareInfs -Root $unpacked -DeviceIds (Get-PCDeviceIds)
