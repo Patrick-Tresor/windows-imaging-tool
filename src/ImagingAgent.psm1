@@ -654,7 +654,10 @@ function Sync-AgentDeployChecks {
     }
     if (-not $data -or -not $data.PSObject.Properties['plan'] -or -not $data.plan) { return @() }
     $old = @(if ($data.PSObject.Properties['checks']) { @($data.checks) | Where-Object { $_ } })
-    if (-not @($old | Where-Object { "$($_.result)" -in 'Failed', 'Warning' })) { return @() }
+    # Results only first boot writes (the recovery key backup, the local Administrator, the restart limit, its task
+    # runs) come out the same from every run here: alone, they kept the agent running every check once a day for ever.
+    $firstBootOnly = { param($c) "$($c.name)" -in 'BitLocker backup', 'Enable local Administrator', 'First boot' -or "$($c.name)" -like 'Task: *' }
+    if (-not @($old | Where-Object { "$($_.result)" -in 'Failed', 'Warning' -and -not (& $firstBootOnly $_) })) { return @() }
     if (-not $PSBoundParameters.ContainsKey('Run')) {
         $Run = Start-PostDeployCheck -Plan $data.plan -AppResults @(if ($data.PSObject.Properties['appResults']) { $data.appResults }) `
             -TaskResults @(if ($data.PSObject.Properties['taskResults']) { $data.taskResults })
