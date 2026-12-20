@@ -82,7 +82,8 @@ function Clear-CaptureMountFolder {
     if (-not [IO.Directory]::Exists($Folder)) { [void][IO.Directory]::CreateDirectory($Folder); return }
     if (([IO.File]::GetAttributes($Folder) -band [IO.FileAttributes]::ReparsePoint) -or @([IO.Directory]::EnumerateFileSystemEntries($Folder)).Count) {
         Write-DeployLog "Taking an old partition off $Folder (left by an earlier capture)."
-        & mountvol.exe ($Folder.TrimEnd('\') + '\') /D 2>&1 | Out-Null
+        # Continue: under Stop, Windows PowerShell 5.1 turns mountvol's error line into an exception; the check below says what is wrong.
+        & { $ErrorActionPreference = 'Continue'; & mountvol.exe ($Folder.TrimEnd('\') + '\') /D 2>&1 | Out-Null }
         if (@([IO.Directory]::EnumerateFileSystemEntries($Folder)).Count) { throw "$Folder is still in use by an earlier capture. Restart the PC and try again." }
     }
 }
@@ -179,8 +180,9 @@ function Get-OfflineWindowsInfo {
         if ($LASTEXITCODE -eq 0) {
             try { $values = ConvertFrom-RegQuery -Lines @(& reg.exe query "$key\Microsoft\Windows NT\CurrentVersion" 2>$null) }
             finally {
+                # Continue: under Stop, reg.exe's "access is denied" line threw at the first try and the hive stayed loaded.
                 for ($i = 0; $i -lt 5; $i++) {
-                    & reg.exe unload $key 2>&1 | Out-Null
+                    & { $ErrorActionPreference = 'Continue'; & reg.exe unload $key 2>&1 | Out-Null }
                     if ($LASTEXITCODE -eq 0) { break }
                     Start-Sleep -Milliseconds 500
                 }

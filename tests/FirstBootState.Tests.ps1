@@ -251,7 +251,11 @@ if ($env:CI -or $env:IMAGING_E2E) {
     function Remove-BitLockerKeyProtector { $trial.removed++ }
     function Enable-BitLocker { $trial.enabled++ }
     function Start-Sleep { $trial.sleeps++ }
-    function gpupdate.exe { $trial.gp++; $global:LASTEXITCODE = 0 }
+    function gpupdate.exe {
+        $trial.gp++; $global:LASTEXITCODE = $trial.gpExit
+        # What Windows PowerShell 5.1 makes of a native tool's stderr line under 2>&1: an error record.
+        if ($trial.gpExit) { Write-Error 'Computer policy could not be updated successfully.' }
+    }
     function Backup-BitLockerKeyProtector {
         $trial.calls++
         if ($trial.calls -le $trial.failures) { throw $trial.message }
@@ -259,7 +263,7 @@ if ($env:CI -or $env:IMAGING_E2E) {
     $cfg = @{ backupToAD = $true; requireBackup = $true }
     foreach ($message in 'controller unavailable', 'Group Policy does not permit the storage of recovery information to Active Directory.',
         ('La strat{0}gie de groupe ne permet pas le stockage des informations de r{0}cup{0}ration dans Active Directory.' -f [char]233)) {
-        $trial = @{ calls = 0; sleeps = 0; removed = 0; enabled = 0; failures = 4; message = $message; gp = 0 }
+        $trial = @{ calls = 0; sleeps = 0; removed = 0; enabled = 0; failures = 4; message = $message; gp = 0; gpExit = 0 }
         $script:backupFailure = $null
         Assert-Throws { Enable-DeployBitLocker $cfg } '*could not be backed up*' 'required escrow fails closed'
         $expected = if ($message -like 'controller*') { '4|3|0' } else { '2|0|1' }
@@ -268,11 +272,16 @@ if ($env:CI -or $env:IMAGING_E2E) {
     }
     # Just joined: the domain's BitLocker policy arrives with gpupdate, and the backup then works.
     $script:backupFailure = $null
-    $trial = @{ calls = 0; sleeps = 0; removed = 0; enabled = 0; failures = 1; message = 'Group Policy does not permit the storage of recovery information to Active Directory.'; gp = 0 }
+    $trial = @{ calls = 0; sleeps = 0; removed = 0; enabled = 0; failures = 1; message = 'Group Policy does not permit the storage of recovery information to Active Directory.'; gp = 0; gpExit = 0 }
     Enable-DeployBitLocker $cfg
     Assert-Equal "$($trial.calls)|$($trial.gp)|$($trial.enabled)|$($trial.removed)" '2|1|1|0' 'policy not there yet: gpupdate, backup succeeds, BitLocker enabled'
+    # gpupdate warns on stderr and fails: logged, the backup is still tried again (it used to end the BitLocker step).
     $script:backupFailure = $null
-    $trial = @{ calls = 0; sleeps = 0; removed = 0; enabled = 0; failures = 1; message = 'network down'; gp = 0 }
+    $trial = @{ calls = 0; sleeps = 0; removed = 0; enabled = 0; failures = 1; message = 'Group Policy does not permit the storage of recovery information to Active Directory.'; gp = 0; gpExit = 1 }
+    Enable-DeployBitLocker $cfg
+    Assert-Equal "$($trial.calls)|$($trial.gp)|$($trial.enabled)|$($trial.removed)" '2|1|1|0' 'a gpupdate error on stderr does not stop the BitLocker step'
+    $script:backupFailure = $null
+    $trial = @{ calls = 0; sleeps = 0; removed = 0; enabled = 0; failures = 1; message = 'network down'; gp = 0; gpExit = 0 }
     Enable-DeployBitLocker $cfg
     Assert-Equal "$($trial.calls)|$($trial.sleeps)|$($trial.enabled)" '2|1|1' 'transient failure recovers before enabling'
 }

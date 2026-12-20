@@ -268,7 +268,9 @@ function Enable-DeployBitLocker($cfg) {
                     if (-not $policyRefreshed) {
                         $policyRefreshed = $true
                         Write-RunLog '  Fetching the computer Group Policy (gpupdate), then trying again'
-                        $gp = & gpupdate.exe /target:computer /force /wait:180 2>&1
+                        # Continue here: this function runs with Stop, and Windows PowerShell 5.1 turns a native tool's
+                        # stderr line (a gpupdate warning) into an error that would end the whole BitLocker step.
+                        $gp = & { $ErrorActionPreference = 'Continue'; & gpupdate.exe /target:computer /force /wait:180 2>&1 }
                         Write-RunLog "  gpupdate exit $LASTEXITCODE$(if ($LASTEXITCODE -ne 0) { ": $(@($gp | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ' ')" })"
                         continue
                     }
