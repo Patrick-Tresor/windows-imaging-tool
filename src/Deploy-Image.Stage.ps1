@@ -8,6 +8,9 @@ function Protect-StagedItem([string]$Path, [switch]$Folder, [switch]$UsersRead) 
     # FIRSTLOGON tasks run as the user who logs on) but not change it. A failure only warns.
     $aclArgs = @(Get-AdminOnlyAclArgs -Path $Path -Folder:$Folder)
     if ($UsersRead) { $aclArgs += "*S-1-5-32-545:$(if ($Folder) { '(OI)(CI)RX' } else { 'RX' })" }
+    # Continue: Deploy-Image runs with Stop, and Windows PowerShell 5.1 turns icacls' error line into an exception
+    # that would stop the deploy after the wipe, instead of the warning below.
+    $ErrorActionPreference = 'Continue'
     $out = & icacls.exe @aclArgs 2>&1
     if ($LASTEXITCODE -ne 0) { Write-DeployLog "Could not limit $Path to administrators (icacls exit $LASTEXITCODE): $(@($out) -join ' ')" -Level WARN }
 }
