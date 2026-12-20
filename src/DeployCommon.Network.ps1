@@ -241,6 +241,13 @@ function Mount-NetworkShare {
     # 53 has occurred.") into an exception of its own, without NetUseCode, so Connect-DeployShare gave up at once
     # instead of retrying and trying the server's full name and IP (seen on an HP Pavilion).
     $ErrorActionPreference = 'Continue'
+    # A deploy started again from the command prompt after a failed or cancelled one finds its own mapping from the
+    # first run still there: net use then fails with error 85 (letter in use) and the deploy could not start again.
+    $driveType = try { "$([IO.DriveInfo]::new($LocalName).DriveType)" } catch { '' }
+    if ($driveType -eq 'Network') {
+        Write-DeployLog "$LocalName is still mapped from an earlier run: mapping it again"
+        & net.exe use $LocalName /delete /y 2>&1 | Out-Null
+    }
     $out = @(& net.exe @netArgs 2>&1)
     if ($LASTEXITCODE -ne 0) {
         # The Windows error (System error 53 ...) in the message and in Data, for Connect-DeployShare's retries.
