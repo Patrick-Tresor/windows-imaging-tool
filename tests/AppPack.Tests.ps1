@@ -245,6 +245,9 @@ ManifestType: installer
     # Installed as SYSTEM it was only registered for the accounts already there: a later domain user got a blank
     # shortcut (2026-12-21). The command provisions the app HP unpacked, for every new user.
     Assert-Equal ($hd.command -like 'sp174448.exe /s /a /s && powershell.exe *C:\SWSetup\sp*\HPSA9x*Add-AppxProvisionedPackage -Online*_License1.xml*Dependencies\x64\*.appx*') $true 'HP Support Assistant: HP''s install, then provisioned for every user'
+    Assert-Equal ($hd.command -like '*Public\Desktop\HP Support Assistant*.lnk*Remove-Item*Add-AppxProvisionedPackage*') $true 'HP Support Assistant: the desktop shortcut is removed, before provisioning (whose result is the exit code)'
+    $earlier = 'sp174448.exe /s /a /s && powershell.exe -NoProfile -Command "$d=(Get-ChildItem C:\SWSetup\sp*\HPSA9x -Directory).FullName; Add-AppxProvisionedPackage -Online"'
+    Assert-Equal ((ConvertTo-AppDefinition -Name 'HP-SupportAssistant' -Json @{ installer = 'sp174448.exe'; command = $earlier; notes = 'From the winget catalog (HP.SupportAssistant 9.55.10.0).' }).command -like '*Remove-Item*') $true 'HP Support Assistant: a command the tool wrote earlier is brought up to date'
     Assert-Equal $hd.command.StartsWith('"') $false 'HP Support Assistant: the command does not start with a quote (cmd /c would strip the outer quotes)'
     Assert-Equal ($hd.command -split '"').Count 3 'HP Support Assistant: the PowerShell part is one quoted argument'
     $oldHpsa = ConvertTo-AppDefinition -Name 'HP-SupportAssistant' -Json @{ installer = 'sp174448.exe'; notes = 'From the winget catalog (HP.SupportAssistant 9.55.10.0). The PC downloads it.'; detection = @{ match = 'all'; rules = @(@{ type = 'uninstall'; target = 'HP Support Assistant*' }) } }
