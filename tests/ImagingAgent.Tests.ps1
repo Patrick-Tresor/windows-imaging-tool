@@ -400,6 +400,12 @@ try {
     Assert-Equal "$($saved.state)|$(@($saved.warnings).Count)" 'Succeeded|0' 'the Dashboard row is Ready again'
     Assert-Equal ((Get-Content -Raw $txt3) -like 'GWHZLG3 (Dell Inc. Latitude 5521) - Ready*') $true 'DeployResult.txt says Ready'
     Assert-Equal @(Sync-AgentDeployChecks @re -Run $fixed).Count 0 'everything passes: not run again'
+    # Results only first boot writes never change here: alone, they don't make the agent run the checks again.
+    $fbOnly = @($drvChecks[0], @{ name = 'BitLocker backup'; result = 'Failed'; detail = 'Required recovery key backup failed' },
+        @{ name = 'Enable local Administrator'; result = 'Failed'; detail = 'net user failed' }, @{ name = 'Task: Rename'; result = 'Failed'; detail = 'exit 1' })
+    Save-LocalDeployResult -Checks $fbOnly -Path (Join-Path $tool3 'deploy-result.json')
+    Assert-Equal @(Sync-AgentDeployChecks @re -Run ([pscustomobject]@{ Results = @([pscustomobject]@{ name = 'Domain join'; result = 'Failed'; detail = 'should not run' }) })).Count 0 'only first-boot results failed: the checks are not run again'
+    Save-LocalDeployResult -Checks @($drvChecks) -Path (Join-Path $tool3 'deploy-result.json')
     $incomplete = [pscustomobject]@{ name = 'Deployment verification'; result = 'Failed'; detail = 'Incomplete' }
     Assert-Equal (Get-DeployResultSummary -Deploy $dep2 -Checks @($incomplete)).Result 'NotReady' 'failed verification alone prevents Ready'
     $saved.checks = @($incomplete)

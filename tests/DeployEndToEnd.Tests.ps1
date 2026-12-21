@@ -81,6 +81,9 @@ function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; Pa
         GptType=$(if ($DriveLetter -eq 'S') {'{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'} else {'{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'}) } }
 function Get-ContentDiskNumber { }   # a network share: no disk (no output, as the real one)
 function Connect-StatusFolder {
+    param([string]$Root, $Settings, [string]$SettingsPath)
+    # The share password is read from the settings file: a call without it never reached the share (2026-12-10 split).
+    if (-not $SettingsPath) { throw 'Connect-StatusFolder was called without -SettingsPath' }
     $folder = Join-Path $env:E2E_ROOT 'Status'
     [pscustomobject]@{ Local = $folder; Unc = $folder }
 }
