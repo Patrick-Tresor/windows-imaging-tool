@@ -60,7 +60,10 @@ Directory needs a domain join and permission to write recovery information on
 the computer object. Check the effective computer policy under **Windows Components >
 BitLocker Drive Encryption > Operating System Drives > Choose how BitLocker-protected
 operating system drives can be recovered**. Enable saving recovery information to
-AD DS. Verify that the policy applies at first boot. Use one task to manage encryption
+AD DS. When the domain sets nothing there (the PC still gets "Group Policy does not
+permit the storage of recovery information" after fetching its policy), first boot
+allows the AD backup in the PC's own policy and tries again; a domain policy that
+says no is left alone. Use one task to manage encryption
 and confirm the matching recovery key ID in AD before handing over the PC.
 A required backup failure stays in the deployment record even if a later task
 turns on protection. A recovery key folder (`\\server\share\BitLocker`)
