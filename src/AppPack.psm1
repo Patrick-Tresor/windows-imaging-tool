@@ -47,6 +47,13 @@ function ConvertTo-AppDefinition {
     if ($wingetId -like 'HP.SupportAssistant*' -and $rules.Count -eq 1 -and $rules[0].type -eq 'uninstall' -and $rules[0].target -like 'HP Support Assistant*') {
         $rules = @(ConvertTo-DetectionRule ([pscustomobject]@{ type = 'appx'; target = 'AD2F1837.HPSupportAssistant' }))
     }
+    $command = & $get 'command' ''
+    $installer = & $get 'installer' ''
+    if ($wingetId -like 'HP.SupportAssistant*' -and $command -notmatch 'Add-AppxProvisionedPackage' -and $installer -match '^[\w.-]+\.exe$') {
+        # HP's installer, run as SYSTEM at first boot, registers the app only for the accounts already on the PC, so
+        # anyone who signs in later gets a blank shortcut (5CD5486G4X, 2026-12-21). Provisioned, every new user gets it.
+        $command = Get-HPSupportAssistantCommand -Installer $installer
+    }
     [pscustomobject][ordered]@{
         name             = $Name
         displayName      = & $get 'displayName' $Name
@@ -58,7 +65,7 @@ function ConvertTo-AppDefinition {
         # SHA256 of the download (from the winget catalog); a different file is refused.
         downloadSha256   = & $get 'downloadSha256' ''
         installerType    = & $get 'installerType' ''
-        command          = & $get 'command' ''
+        command          = $command
         # Lists are wrapped in @() so an empty one stays []: Windows PowerShell 5.1 writes an if statement's
         # empty output as {} in JSON, and {} reads back as one blank maker or model.
         successCodes     = @(if ($Json.PSObject.Properties['successCodes'] -and @($Json.successCodes).Count) { & $ints $Json.successCodes } else { 0, 3010, 1641 })
@@ -75,6 +82,17 @@ function ConvertTo-AppDefinition {
         skipIfDetected   = [bool](& $get 'skipIfDetected' $true)
         notes            = & $get 'notes' ''
     }
+}
+
+function Get-HPSupportAssistantCommand {
+    # HP Support Assistant 9: HP's silent install, then the app it unpacked to C:\SWSetup\sp<n>\HPSA9x provisioned for
+    # every user who signs in later. The first word is not in quotes: cmd /c would strip the outer quotes of the line.
+    param([Parameter(Mandatory)][string]$Installer)
+    $provision = '$d=(Get-ChildItem C:\SWSetup\sp*\HPSA9x -Directory | Sort-Object LastWriteTime | Select-Object -Last 1).FullName; ' +
+        '$b=Get-ChildItem $d\*.appxbundle | Select-Object -First 1; ' +
+        "Add-AppxProvisionedPackage -Online -PackagePath `$b.FullName -LicensePath (`$b.FullName -replace '\.appxbundle$','_License1.xml') " +
+        '-DependencyPackagePath (Get-ChildItem $d\Dependencies\x64\*.appx).FullName | Out-Null'
+    "$Installer /s /a /s && powershell.exe -NoProfile -ExecutionPolicy Bypass -Command `"$provision`""
 }
 
 function ConvertTo-DetectionRule {
