@@ -293,6 +293,8 @@ function Get-DeploymentStatus {
         [datetime]$Now = (Get-Date),
         [hashtable]$Cache
     )
+    # Temporary files a deploy left when it lost the share mid-write (at most once an hour).
+    [void](Remove-StaleTempFiles -Folder $Folder -Now $Now)
     $rows = foreach ($entry in Get-JsonFileSnapshot -Folder $Folder -Cache $Cache) {
         $file = $entry.File
         $s = $entry.Record

@@ -383,7 +383,7 @@ function New-AgentJob {
         # Which console key signed it (outside the signature, only for the PC's refusal message).
         $job | Add-Member -NotePropertyName keyId -NotePropertyValue (Get-AgentKeyId (ConvertTo-AgentPublicKey $PrivateKey)) -Force
         Save-JsonFile -Path (Join-ContentPath $dir 'job.json') -InputObject $job
-        $guard = [IO.File]::Open("$target.guard", 'OpenOrCreate', 'ReadWrite', 'None')
+        $guard = Open-GuardFile "$target.guard"
         try {
             if ([IO.File]::Exists((Join-ContentPath $target 'job.json'))) {
                 throw "Another job is pending or running for $serial."
@@ -464,7 +464,7 @@ function Remove-AgentJob {
           [switch]$JobFileOnly, [string]$RequestId)
     $dir = Get-AgentJobFolder -StatusFolder $StatusFolder -Serial $Serial
     if (-not [IO.Directory]::Exists($dir)) { return }
-    $guard = [IO.File]::Open("$dir.guard", 'OpenOrCreate', 'ReadWrite', 'None')
+    $guard = Open-GuardFile "$dir.guard"
     try {
         $current = Get-AgentJob -StatusFolder $StatusFolder -Serial $Serial
         if ($current -and $current.serial -and $current.serial -ne $Serial.Trim()) { return }
@@ -784,6 +784,8 @@ function Get-AgentCheckIns {
     #>
     param([Parameter(Mandatory)][string]$StatusFolder, [datetime]$Now = (Get-Date), [hashtable]$Cache)
     $dir = Get-AgentFolder $StatusFolder
+    # Temporary files check-ins left when a PC slept or lost the share mid-write (at most once an hour).
+    [void](Remove-StaleTempFiles -Folder $dir -Now $Now)
     $rows = @(foreach ($entry in Get-JsonFileSnapshot -Folder $dir -Cache $Cache) {
         $r = $entry.Record.PSObject.Copy()
         if (-not $r) { continue }

@@ -187,7 +187,7 @@ function Get-ImageSidecarFiles {
     $dir = Split-Path $ImagePath -Parent
     $base = [IO.Path]::GetFileNameWithoutExtension($ImagePath)
     $checkName = [IO.Path]::GetFileName((Get-ImageCheckPath $ImagePath))
-    # -Force: the check record is hidden (Set-ImageHelperFileHidden).
+    # -Force: the check record is hidden (Set-HiddenFile).
     @(Get-ChildItem -LiteralPath $dir -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -in "$base.updates.json", $checkName })
 }
 
@@ -488,18 +488,6 @@ function Publish-CapturedImage {
 # since when. A lock is stale, and taken over, when its job is gone: on the same PC its process no longer runs; from
 # another PC (whose processes can't be seen) it is older than -StaleHours (24: no job here takes that long).
 
-function Set-ImageHelperFileHidden {
-    # The helper files next to an image (<name>.lock, <name>.lock.guard, <name>.wim.check.json) are hidden in
-    # Explorer, so the Images folder shows only images (Patrick, 2026-12-21). Writes still work: the lock is created
-    # new, the guard opened with OpenOrCreate, the check record swapped in with File.Replace or deleted and moved;
-    # none of them opens a hidden file with FileMode.Create, which Windows refuses. A file that is gone is skipped.
-    param([Parameter(Mandatory)][string]$Path)
-    try {
-        $attributes = [IO.File]::GetAttributes($Path)
-        if (-not ($attributes -band [IO.FileAttributes]::Hidden)) { [IO.File]::SetAttributes($Path, $attributes -bor [IO.FileAttributes]::Hidden) }
-    } catch { }
-}
-
 function Get-ImageLockPath {
     # Images\<name>.lock, for <name>.wim and <name>.esd alike (a capture can change the extension).
     param([Parameter(Mandatory)][string]$ImagePath)
@@ -528,7 +516,7 @@ function Get-ImageLock {
     )
     $path = Get-ImageLockPath -ImagePath $ImagePath
     # A guard left visible by an older console is hidden when the Images tab looks at the image.
-    if ([IO.File]::Exists("$path.guard")) { Set-ImageHelperFileHidden "$path.guard" }
+    if ([IO.File]::Exists("$path.guard")) { Set-HiddenFile "$path.guard" }
     if (-not [IO.File]::Exists($path)) { return $null }
     $data = try { [IO.File]::ReadAllText($path) | ConvertFrom-Json } catch { $null }
     $written = try { [IO.File]::GetLastWriteTime($path) } catch { $Now }
@@ -580,12 +568,11 @@ function Lock-Image {
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
     # The server releases this exclusive handle if the process dies. Keep the guard
     # file in place so a waiter never opens a different inode during replacement.
-    try { $guard = [IO.File]::Open("$path.guard", 'OpenOrCreate', 'ReadWrite', 'None') }
+    try { $guard = Open-GuardFile "$path.guard" }
     catch {
         $busy = Get-ImageLock -ImagePath $ImagePath
         throw "$name is being changed: $($busy.Text). Wait for it to finish, then try again. If that job no longer runs, right-click the image and choose Remove lock."
     }
-    Set-ImageHelperFileHidden "$path.guard"
     $acquired = $false
     try {
         for ($try = 0; $try -lt 2; $try++) {
@@ -593,7 +580,7 @@ function Lock-Image {
                 # CreateNew is atomic, on a share too: of two consoles only one creates the file.
                 $fs = [IO.File]::Open($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
                 try { $fs.Write($bytes, 0, $bytes.Length) } finally { $fs.Dispose() }
-                Set-ImageHelperFileHidden $path
+                Set-HiddenFile $path
                 $acquired = $true
                 return [pscustomobject]@{ Path = $path; Token = $record.token; Operation = $Operation; Guard = $guard }
             } catch [IO.IOException] {
@@ -624,7 +611,7 @@ function Remove-ImageLock {
     param([Parameter(Mandatory)][string]$ImagePath, [Parameter(Mandatory)][AllowEmptyString()][string]$Token)
     $path = Get-ImageLockPath -ImagePath $ImagePath
     if (-not [IO.File]::Exists($path)) { return $false }
-    try { $guard = [IO.File]::Open("$path.guard", 'OpenOrCreate', 'ReadWrite', 'None') } catch { return $false }
+    try { $guard = Open-GuardFile "$path.guard" } catch { return $false }
     try {
         $data = try { [IO.File]::ReadAllText($path) | ConvertFrom-Json } catch { $null }
         # An unreadable lock has no token: the operator saw it as unreadable (empty token) and may remove it.
@@ -670,7 +657,7 @@ function Get-ImageCheckRecord([string]$ImagePath) {
         if (-not [IO.File]::Exists($path)) { return }
     }
     # A record written by an older console is hidden when the Images card reads it.
-    Set-ImageHelperFileHidden $path
+    Set-HiddenFile $path
     $record = Read-JsonFile -Path $path
     if (-not $record -or $record.ok -isnot [bool] -or -not $record.image -or -not $record.key) {
         throw "Invalid image check record at $path. Run Check image again."
@@ -714,7 +701,7 @@ function Save-ImageCheckRecord {
     Save-JsonFile -Path $path -Depth 6 -InputObject ([pscustomobject]@{
         image = $leaf; checked = $Now.ToString('o'); ok = $Ok; detail = "$Detail"
         key = (Get-ImageFileKey -ImagePath $ImagePath) })
-    Set-ImageHelperFileHidden $path
+    Set-HiddenFile $path
     # The older name (<name>.check.json) for this same image is replaced by this one. A record there for the other
     # file of that name (<name>.esd next to <name>.wim) is still that file's record and stays.
     $old = [IO.Path]::ChangeExtension($ImagePath, 'check.json')
