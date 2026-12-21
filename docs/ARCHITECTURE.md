@@ -124,6 +124,7 @@ All three use the same WinPE image and the same `Deploy-Image.ps1`. Only the
    installing the verified profile. It then renews DHCP. The temporary account and profile files are deleted
    after use. The media build always stages the root CA in the boot image (`config/wired-root.cer`, else the
    build PC's Trusted Root store; `Resolve-WiredRootCertificate`).
+   A port that does not ask for a sign-in ("Network does not support authentication") is logged as not needed, not as a warning.
 
 Media boot in UEFI mode only; the deploy stops on a PC that started WinPE in legacy BIOS mode.
 
@@ -141,7 +142,9 @@ Media boot in UEFI mode only; the deploy stops on a PC that started WinPE in leg
    "Getting ready" stops the deploy before the erase. Show a summary, then a 10 second
    countdown (none after the operator picked the template).
 3. `diskpart` (script from `New-DiskpartScript`): wipe the disk and create the GPT layout (see below).
-4. `DISM /Apply-Image` the WIM to `W:`.
+4. `DISM /Apply-Image` the WIM to `W:`. When the image is on the share and DISM stops with a network error (53, 64,
+   1231...: the share went away), `Restore-ContentShare` waits for the network, signs in again and maps `Z:` again; the
+   disk is checked and partitioned again and the image applied again, up to 3 tries in all.
 5. `DISM /Image:W:\ /Add-Driver /Driver:<pack> /Recurse` for the matched pack.
 6. Write `W:\Windows\Panther\unattend.xml`, built from the template in step 2: computer name,
    time zone, owner, product key, domain or workgroup join, locales, OOBE pages,

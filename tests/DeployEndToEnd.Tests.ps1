@@ -97,7 +97,7 @@ function Get-Disk { param([int]$Number = -1)
     $d }
 function Add-E2ECall([string]$Text) { Add-Content -Path $env:E2E_CALLS -Value $Text }
 function Invoke-Native { param([string]$FilePath, [string[]]$ArgumentList, [switch]$NoThrow) Add-E2ECall ("$([IO.Path]::GetFileName($FilePath)) $($ArgumentList -join ' ')"); 0 }
-function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress)
+function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress, [switch]$NoThrow)
     Add-E2ECall ("$([IO.Path]::GetFileName($FilePath)) $($ArgumentList -join ' ')")
     if ($ArgumentList -contains '/Apply-Image' -and ($ArgumentList -match '^/ApplyDir:W:\\$')) {
         & $OnProgress 50
