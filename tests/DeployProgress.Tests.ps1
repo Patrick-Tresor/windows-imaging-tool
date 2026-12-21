@@ -115,6 +115,13 @@ Assert-Equal "$($v.State)|$($v.Title)|$($v.Finished)" 'Stopped|Deployment stoppe
 $v = Get-ProgressView -Record (New-Record @{ state = 'Cancelled' })
 Assert-Equal "$($v.Title)|$($v.ShowPower)" 'Deployment cancelled|True' 'cancelled'
 
+# Start over (Patrick 2026-12-21): after a problem the wizard opens again in this WinPE; never after a success.
+$startOver = foreach ($r in @(@{ state = 'Failed' }, @{ state = 'Cancelled' }, @{ state = 'Succeeded'; whenDone = 'stay' }, @{ state = 'Warning'; whenDone = 'stay' }, @{ countdown = 5 }, @{})) {
+    "$((Get-ProgressView -Record (New-Record $r)).ShowStartOver)"
+}
+Assert-Equal ($startOver -join '|') 'True|True|False|False|False|False' 'Start over only after a failure or a cancel'
+Assert-Equal "$((Get-ProgressView -Record (New-Record @{}) -DeployRunning $false).ShowStartOver)" 'True' 'Start over after a deploy script that stopped'
+
 # The window itself (WinForms, Windows only), shown off-screen.
 if ($env:OS -eq 'Windows_NT') {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -136,6 +143,7 @@ if ($env:OS -eq 'Windows_NT') {
         Update-DeployProgressForm -Ui $ui -View (Get-ProgressView -Record (New-Record @{ state = 'Failed'; message = 'boom' }))
         Assert-Equal $ui.Bar.Tag.Color 'Bad' 'window: a failed deploy turns the bar red'
         Assert-Equal "$($ui.Title.Text)|$($ui.Message.Text)|$($ui.Restart.Visible)|$($ui.Shutdown.Visible)|$($ui.Sidebar[6].Font.Bold)" 'Deployment failed|boom|True|True|True' 'window: failed'
+        Assert-Equal "$($ui.StartOver.Visible)|$($ui.StartOver.Right -le $ui.Shutdown.Left)" 'True|True' 'window: Start over beside Shut down after a failure'
         # Every control fits inside the window, right of the sidebar.
         foreach ($c in $ui.Form.Controls | Where-Object { $_ -isnot [Windows.Forms.Panel] }) {
             $fits = $c.Left -ge 200 -and $c.Right -le $ui.Form.ClientSize.Width -and $c.Bottom -le $ui.Form.ClientSize.Height

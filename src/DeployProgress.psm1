@@ -1,10 +1,11 @@
 # The window WinPE shows while Deploy-Image.ps1 works: hardware, what is being deployed, the current step and a
 # progress bar, the end of the log, then the result with Restart, Shut down, What happened and Command prompt
-# buttons. A failed deploy shows what went wrong in plain words (src\LogProblems.psm1) in place of the log's end.
+# buttons (and Start over after a problem). A failed deploy shows what went wrong in plain words (src\LogProblems.psm1) in place of the log's end.
 # It runs in its own process (DeployProgressWindow.ps1) so it stays responsive while DISM runs, and reads the
 # progress file that DeployStatus.psm1 writes (Start-LocalProgress). WinForms, because WinPE-NetFX has no WPF.
 # Get-ProgressView and Get-LogTail have no UI code, so they are tested anywhere.
 
+$script:ModuleDir = $PSScriptRoot   # X:\Deploy in WinPE, next to Deploy-Image.ps1 (Start over)
 Import-Module (Join-Path $PSScriptRoot 'DeployWizard.psm1')
 Import-Module (Join-Path $PSScriptRoot 'DeployStatus.psm1')
 Import-Module (Join-Path $PSScriptRoot 'LogProblems.psm1')
@@ -95,7 +96,7 @@ function Get-ProgressView {
         }
         'Cancelled' {
             $title = 'Deployment cancelled'
-            $detail = 'Nothing was erased. Restart to start again.'
+            $detail = 'Nothing was erased. Click Start over to begin again.'
         }
         'Failed' {
             $title = 'Deployment failed'; $color = 'Bad'
@@ -137,6 +138,9 @@ function Get-ProgressView {
         SidebarStep  = if ($finished) { [Array]::IndexOf(@(Get-DeploySteps), 'Finish') } elseif ($step -like 'Waiting for the operator*' -or $countdown -gt 0) { 0 } else { [Array]::IndexOf(@(Get-DeploySteps), 'Install Windows') }
         ShowChange   = $state -eq 'Running' -and $countdown -gt 0
         ShowPower    = $finished -and $whenDone -notin 'restart', 'shutdown'
+        # Patrick (2026-12-21, X1 Yoga stopped at 91 %): after a problem, the wizard again in this WinPE, no restart.
+        # Never after a success: that would offer to erase a PC that was just deployed.
+        ShowStartOver = $state -in 'Failed', 'Stopped', 'Cancelled'
         Busy         = -not $finished -and $countdown -le 0 -and $step -notlike 'Waiting for the operator*'
         # While the wizard (or the console prompt) waits for the operator, this window hides: it has the same
         # title and sidebar, so two 'Deploy Windows' windows looked like the deployment had started twice.
@@ -194,6 +198,7 @@ function New-DeployProgressForm {
     $ui.Cmd      = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(330, 496)); Size = (New-Object Drawing.Size(150, 32)); Text = 'Command prompt' }
     $ui.CopyLogs = New-Object Windows.Forms.Button -Property @{ Text = 'Copy logs' }
     $ui.Change   = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(646, 496)); Size = (New-Object Drawing.Size(250, 32)); Text = 'Change settings' }
+    $ui.StartOver = New-Object Windows.Forms.Button -Property @{ Size = (New-Object Drawing.Size(100, 32)); Text = 'Start over' }
     $ui.Shutdown = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(690, 496)); Size = (New-Object Drawing.Size(100, 32)); Text = 'Shut down' }
     $ui.Restart  = New-Object Windows.Forms.Button -Property @{ Location = (New-Object Drawing.Point(796, 496)); Size = (New-Object Drawing.Size(100, 32)); Text = 'Restart' }
     # Cards and footer: plain panels behind the controls (a 1-pixel edge panel under a white one), as in the wizard.
@@ -201,7 +206,7 @@ function New-DeployProgressForm {
     foreach ($n in 'StatusCard', 'LogCard') { $ui[$n] = New-Object Windows.Forms.Panel -Property @{ BackColor = $white } }
     $ui.Footer = New-Object Windows.Forms.Panel -Property @{ BackColor = (Get-ThemeColor 'Subtle') }
     $ui.Form.Controls.AddRange(@($ui.Title, $ui.Hardware, $ui.Facts, $ui.Detail, $ui.Bar, $ui.Percent, $ui.Message, $ui.LogTitle, $ui.Log,
-        $ui.ViewLog, $ui.Cmd, $ui.CopyLogs, $ui.Change, $ui.Shutdown, $ui.Restart,
+        $ui.ViewLog, $ui.Cmd, $ui.CopyLogs, $ui.Change, $ui.StartOver, $ui.Shutdown, $ui.Restart,
         $ui.FooterLine, $ui.Footer, $ui.StatusCard, $ui.StatusEdge, $ui.LogCard, $ui.LogEdge))
     foreach ($c in $ui.FooterLine, $ui.Footer, $ui.StatusCard, $ui.StatusEdge, $ui.LogCard, $ui.LogEdge) { $c.SendToBack() }
     $ui.Sidebar = New-DeploySidebar -Form $ui.Form
@@ -251,7 +256,7 @@ function Update-DeployProgressLayout {
     # Footer band and its buttons.
     $bottom = $client.Height - 12
     $buttonsTop = Set-ButtonRow -Buttons @($Ui.ViewLog, $Ui.Cmd, $Ui.CopyLogs) -Right $left -Bottom $bottom -FromLeft
-    [void](Set-ButtonRow -Buttons @($Ui.Shutdown, $Ui.Restart) -Right ($client.Width - 24) -Bottom $bottom)
+    [void](Set-ButtonRow -Buttons @($Ui.StartOver, $Ui.Shutdown, $Ui.Restart) -Right ($client.Width - 24) -Bottom $bottom)
     [void](Set-ButtonRow -Buttons @($Ui.Change) -Right ($client.Width - 24) -Bottom $bottom)
     $sideWidth = [Math]::Max(0, $left - 24)
     $footTop = $buttonsTop - 12
@@ -340,6 +345,7 @@ function Update-DeployProgressForm {
     $Ui.Change.Visible = $View.ShowChange
     $Ui.Shutdown.Visible = $View.ShowPower
     $Ui.Restart.Visible = $View.ShowPower
+    $Ui.StartOver.Visible = [bool]$View.ShowStartOver
     $Ui.Form.Cursor = if ($View.Busy) { [Windows.Forms.Cursors]::AppStarting } else { [Windows.Forms.Cursors]::Default }
     Set-DeploySidebarStep -Labels $Ui.Sidebar -Current $View.SidebarStep
 }
@@ -412,8 +418,11 @@ function Show-DeployProgressWindow {
     param(
         [Parameter(Mandatory)][string]$ProgressPath,
         [string]$LogPath = 'X:\Windows\Temp\Deploy.log',
-        [int]$DeployProcessId
+        [int]$DeployProcessId,
+        # What Start over runs: the deploy script next to this module (X:\Deploy).
+        [string]$DeployScript
     )
+    if (-not $DeployScript) { $DeployScript = [IO.Path]::Combine($script:ModuleDir, 'Deploy-Image.ps1') }
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     [Windows.Forms.Application]::EnableVisualStyles()
     $ui = New-DeployProgressForm
@@ -421,7 +430,8 @@ function Show-DeployProgressWindow {
     Set-FullScreen -Form $ui.Form
     Update-DeployProgressLayout -Ui $ui
     # Event handlers run outside this function's scope, so everything they share lives here.
-    $script:progress = @{ Ui = $ui; Path = $ProgressPath; Log = $LogPath; Pid = $DeployProcessId; View = $null; ProblemLines = $null }
+    $script:progress = @{ Ui = $ui; Path = $ProgressPath; Log = $LogPath; Pid = $DeployProcessId; View = $null; ProblemLines = $null
+        DeployScript = $DeployScript }
 
     $refresh = {
         $p = $script:progress
@@ -460,6 +470,20 @@ function Show-DeployProgressWindow {
         # Deploy-Image.ps1 sees the file at the next tick of its countdown and opens the wizard instead.
         Set-Content -LiteralPath (Get-ProgressCancelPath $script:progress.Path) -Value 'change' -Encoding ascii
         $script:progress.Ui.Change.Enabled = $false
+    })
+    $ui.StartOver.add_Click({
+        # A new Deploy-Image.ps1 opens the wizard again (template, name, disk); it erases nothing before its own Confirm.
+        # It starts its own progress window, so this one closes.
+        $p = $script:progress
+        $p.Ui.StartOver.Enabled = $false
+        try {
+            Add-Content -LiteralPath $p.Log -Value ('{0:yyyy-MM-dd HH:mm:ss} [INFO] ---- Start over: the deployment starts again ----' -f (Get-Date)) -ErrorAction SilentlyContinue
+            Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$($p.DeployScript)`"") -ErrorAction Stop
+            $p.Ui.Form.Close()
+        } catch {
+            $p.Ui.StartOver.Enabled = $true
+            [void][Windows.Forms.MessageBox]::Show("Could not start the deployment again: $($_.Exception.Message) Restart the PC instead.", 'Start over')
+        }
     })
     $ui.Restart.add_Click({ Start-Process -FilePath 'wpeutil.exe' -ArgumentList 'reboot' -WindowStyle Hidden })
     $ui.Shutdown.add_Click({ Start-Process -FilePath 'wpeutil.exe' -ArgumentList 'shutdown' -WindowStyle Hidden })
