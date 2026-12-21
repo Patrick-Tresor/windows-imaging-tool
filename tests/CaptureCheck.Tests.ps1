@@ -215,9 +215,17 @@ try {
     $expected = [IO.Path]::Combine($win, 'Windows', 'System32', 'Recovery', 'Winre.wim')
     Assert-Equal "$copied|$([IO.File]::ReadAllText($expected))" "$expected|winre" 'recovery: Winre.wim copied into Windows\System32\Recovery'
 } finally { Remove-Item -LiteralPath $re -Recurse -Force -ErrorAction SilentlyContinue }
-# Only the tool's own temporary copy is mounted writable; the VM's own VHD/VHDX stays read-only.
+# Only the tool's own files are mounted writable: the temporary VHD of a VMDK, or a differencing disk on top of the
+# VM's own VHD/VHDX (deleted afterwards), never the VM's file itself.
 Assert-Equal ($captureText -match '\$ownCopy = \$disk\.Path -ne \$DiskPath' -and $captureText -match 'Mount-VMDisks -Paths \$paths -Writable:\$ownCopy' -and
-    $captureText -match 'if \(\$ownCopy\) \{\s+try \{ \$from = Add-WinreFromRecoveryPartition') $true 'recovery: taken from the Recovery partition only on the tool''s own copy'
+    $captureText -match '\$overlay = New-OverlayDisk -ParentPath \$disk\.Path\s+\$paths = @\(\$overlay\)' -and
+    $captureText -match 'if \(\$overlay\) \{ Remove-Item -LiteralPath \$overlay' -and
+    $captureText -match 'if \(\$ownCopy\) \{\s+try \{ \$from = Add-WinreFromRecoveryPartition') $true 'recovery: writes only go to the tool''s own copy or layer'
+$plan = Get-OverlayDiskPlan -ParentPath 'D:\VMs\Ref\Ref.vhdx' -Folder 'C:\Temp'
+Assert-Equal ($plan.Path -match '^C:\\Temp[\\/]capture-overlay-[0-9a-f]{32}\.vhdx$') $true 'overlay: a .vhdx child in the temp folder'
+Assert-Equal $plan.Script "create vdisk file=`"$($plan.Path)`" parent=`"D:\VMs\Ref\Ref.vhdx`"" 'overlay: diskpart makes a differencing disk on the VM''s disk'
+Assert-Equal ([IO.Path]::GetExtension((Get-OverlayDiskPlan -ParentPath 'D:\VMs\Ref.vhd').Path)) '.vhd' 'overlay: a .vhd parent gets a .vhd child'
+Assert-Equal ([IO.Path]::GetExtension((Get-OverlayDiskPlan -ParentPath 'D:\VMs\Ref_1234.avhdx').Path)) '.vhdx' 'overlay: a Hyper-V checkpoint gets a .vhdx child'
 
 # Nothing in the tool changes Microsoft Defender's settings. The build and the capture used to add temporary
 # exclusions inside CaptureCheck.psm1; on 2026-11-13 Defender blocked that module as malicious and the console could

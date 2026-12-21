@@ -318,6 +318,17 @@ function Copy-WinreIntoWindows {
     $target
 }
 
-Export-ModuleMember -Function Lock-CaptureMount, New-ConversionPath, Test-SlowImageTarget, Copy-WinreIntoWindows, Get-DiskSourceFiles, Get-DiskSourceSignature, Save-ConvertedDiskSource,
+function Get-OverlayDiskPlan {
+    # A VM's own VHD or VHDX is never written to. To change what the capture reads (Windows Recovery, see
+    # Copy-WinreIntoWindows) the capture mounts a temporary differencing disk on top of it instead: every write goes
+    # to that small file, which is deleted afterwards. Returns the child's path (same format as the parent: .vhd for
+    # a .vhd, .vhdx for a .vhdx or a Hyper-V checkpoint .avhdx) and the diskpart script that creates it.
+    param([Parameter(Mandatory)][string]$ParentPath, [string]$Folder = [IO.Path]::GetTempPath())
+    $ext = if ([IO.Path]::GetExtension($ParentPath) -ieq '.vhd') { '.vhd' } else { '.vhdx' }
+    $child = [IO.Path]::Combine($Folder, "capture-overlay-$([guid]::NewGuid().ToString('N'))$ext")
+    [pscustomobject]@{ Path = $child; Script = "create vdisk file=`"$child`" parent=`"$ParentPath`"" }
+}
+
+Export-ModuleMember -Function Lock-CaptureMount, New-ConversionPath, Test-SlowImageTarget, Copy-WinreIntoWindows, Get-OverlayDiskPlan, Get-DiskSourceFiles, Get-DiskSourceSignature, Save-ConvertedDiskSource,
     Test-ConvertedDiskReusable, Remove-ConvertedDisk, Get-CaptureDiskChecklist, ConvertFrom-RegQuery, Get-WindowsDisplayName,
     Write-CaptureCheckResult, Read-CaptureCheckResult, Get-CaptureCheckView

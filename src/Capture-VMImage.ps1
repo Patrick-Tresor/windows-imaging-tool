@@ -149,6 +149,28 @@ function Add-WinreFromRecoveryPartition {
     $null
 }
 
+function New-OverlayDisk {
+    # A temporary differencing disk on top of the VM's own VHD/VHDX (Get-OverlayDiskPlan), so the capture can write
+    # to what it reads while the VM's file stays unchanged. Returns the child's path; the caller deletes it.
+    param([Parameter(Mandatory)][string]$ParentPath)
+    $plan = Get-OverlayDiskPlan -ParentPath $ParentPath
+    $script = "$($plan.Path).txt"
+    try {
+        [IO.File]::WriteAllText($script, $plan.Script)
+        Write-DeployLog "> diskpart: $($plan.Script)"
+        # Continue: under Stop, Windows PowerShell 5.1 turns a native tool's error line into an exception.
+        $out = & { $ErrorActionPreference = 'Continue'; & diskpart.exe /s $script 2>&1 }
+        $code = $LASTEXITCODE
+        if ($code -ne 0 -or -not [IO.File]::Exists($plan.Path)) {
+            Remove-Item -LiteralPath $plan.Path -Force -ErrorAction SilentlyContinue
+            throw "diskpart exited with code $code. $((@($out | Where-Object { "$_".Trim() }) | Select-Object -Last 1))"
+        }
+        try { Clear-MountBlockingAttributes -Path $plan.Path }
+        catch { Remove-Item -LiteralPath $plan.Path -Force -ErrorAction SilentlyContinue; throw }
+    } finally { Remove-Item -LiteralPath $script -Force -ErrorAction SilentlyContinue }
+    $plan.Path
+}
+
 function Dismount-VMDisks {
     # Takes the partition off the capture folder first, since a disk with a partition in use cannot be dismounted.
     param([Parameter(Mandatory)]$Mount)
@@ -344,6 +366,7 @@ $reuseSource = $null
 $tempDisk = $null     # a converted VHD made by this run; deleted in finally
 $captureConfig = $null # the capture's exclusion list; deleted in finally
 $mount = $null        # the mounted virtual disks; dismounted in finally
+$overlay = $null      # a temporary differencing disk on top of a VHD/VHDX; deleted in finally
 
 $captureSteps = @(
     , @('convert', 'Copying the VM''s disk')
@@ -402,10 +425,27 @@ try {
 
     # The capture reads the disk with the VM off.
     Start-BuildStep 'read'
-    # A VMDK is read from the tool's own temporary VHD, deleted after the capture: that copy is mounted writable, so
-    # Windows Recovery can be put back into Windows on it (below). The VM's own VHD or VHDX is only ever read.
+    # The capture reads a disk it may write to, so Windows Recovery can be put back into Windows (below). A VMDK is
+    # read from the tool's own temporary VHD, deleted after the capture. The VM's own VHD or VHDX is never written
+    # to: a temporary differencing disk on top of it takes the writes, and is deleted after the capture.
     $ownCopy = $disk.Path -ne $DiskPath
-    $mount = Mount-VMDisks -Paths $paths -Writable:$ownCopy
+    if (-not $ownCopy) {
+        try {
+            $overlay = New-OverlayDisk -ParentPath $disk.Path
+            $paths = @($overlay)
+            $ownCopy = $true
+            Write-DeployLog "Reading the disk through $overlay, a temporary layer on top of it (the VM's disk is not changed)."
+        }
+        catch { Write-DeployLog "Could not put a temporary layer on the disk, so it is only read: $($_.Exception.Message)" -Level WARN }
+    }
+    try { $mount = Mount-VMDisks -Paths $paths -Writable:$ownCopy }
+    catch {
+        if (-not $overlay) { throw }
+        Write-DeployLog "Could not open the disk through the temporary layer, so it is only read: $($_.Exception.Message)" -Level WARN
+        Remove-Item -LiteralPath $overlay -Force -ErrorAction SilentlyContinue
+        $overlay = $null; $ownCopy = $false; $paths = @($disk.Path)
+        $mount = Mount-VMDisks -Paths $paths
+    }
     if (-not $mount.Root) { throw 'No Windows install found on the disk. If BitLocker is on in the VM, turn it off there (manage-bde -off C:), wait until it is decrypted, and capture again.' }
     $windowsRoot = $mount.Root
     $state = Get-OfflineImageState -Root $windowsRoot
@@ -429,7 +469,7 @@ try {
         }
         if ($from) { Write-DeployLog "Windows Recovery (Winre.wim) copied into the image from the disk's $from." }
         elseif ($ownCopy) { Write-DeployLog 'No Windows Recovery (Winre.wim) in Windows or on the Recovery partition: the deployed PCs will have none. Copy Winre.wim from a Windows ISO into the VM''s C:\Windows\System32\Recovery and capture again.' -Level WARN }
-        else { Write-DeployLog 'No Windows Recovery (Winre.wim) in Windows: the VM''s own disk is only read, so it is not taken from the Recovery partition. Run reagentc /disable in the VM before sysprep, then capture again.' -Level WARN }
+        else { Write-DeployLog 'No Windows Recovery (Winre.wim) in Windows, and the disk could only be read, so it is not taken from the Recovery partition. Run reagentc /disable in the VM before sysprep, then capture again.' -Level WARN }
     }
     $windowsInfo = try { Get-OfflineWindowsInfo -Root $windowsRoot } catch { $null }
     Complete-BuildStep 'read' -Detail $(if ($windowsInfo) { $windowsInfo.Name } else { '' })
@@ -517,6 +557,7 @@ finally {
     Unlock-Image $imageLock
     # Release the disk before the temporary copy's deletion, which needs it free.
     if ($mount) { Dismount-VMDisks $mount }
+    if ($overlay) { Remove-Item -LiteralPath $overlay -Force -ErrorAction SilentlyContinue }
     if ($tempDisk) { Remove-ConvertedDisk $tempDisk -Unfinished -SourcePath $DiskPath }
     if ($captureConfig) { Remove-Item -LiteralPath $captureConfig -Force -ErrorAction SilentlyContinue }
     if ($reuseSource) { Remove-ConvertedDisk $ReuseConvertedDisk -SourcePath $reuseSource }
