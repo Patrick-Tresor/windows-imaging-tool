@@ -303,6 +303,21 @@ function Test-SlowImageTarget {
     ($DriveType -in 'Removable', 'Network') -or ($BusType -in 'USB', 'SD', 'MMC', 'iSCSI')
 }
 
-Export-ModuleMember -Function Lock-CaptureMount, New-ConversionPath, Test-SlowImageTarget, Get-DiskSourceFiles, Get-DiskSourceSignature, Save-ConvertedDiskSource,
+function Copy-WinreIntoWindows {
+    # Windows Recovery (Winre.wim) sits on the Recovery partition while it is turned on, so a capture of the Windows
+    # partition leaves it out. This copies it from a Recovery partition opened at $PartitionRoot into
+    # Windows\System32\Recovery under $WindowsRoot, where 'reagentc /disable' would have put it, so the image carries
+    # it and each deploy can set it up again. Returns the copied file's path, or $null when the partition has none.
+    param([Parameter(Mandatory)][string]$PartitionRoot, [Parameter(Mandatory)][string]$WindowsRoot)
+    $source = [IO.Path]::Combine($PartitionRoot, 'Recovery', 'WindowsRE', 'Winre.wim')
+    if (-not [IO.File]::Exists($source)) { return $null }
+    $folder = [IO.Path]::Combine($WindowsRoot, 'Windows', 'System32', 'Recovery')
+    [void][IO.Directory]::CreateDirectory($folder)
+    $target = [IO.Path]::Combine($folder, 'Winre.wim')
+    [IO.File]::Copy($source, $target, $true)
+    $target
+}
+
+Export-ModuleMember -Function Lock-CaptureMount, New-ConversionPath, Test-SlowImageTarget, Copy-WinreIntoWindows, Get-DiskSourceFiles, Get-DiskSourceSignature, Save-ConvertedDiskSource,
     Test-ConvertedDiskReusable, Remove-ConvertedDisk, Get-CaptureDiskChecklist, ConvertFrom-RegQuery, Get-WindowsDisplayName,
     Write-CaptureCheckResult, Read-CaptureCheckResult, Get-CaptureCheckView

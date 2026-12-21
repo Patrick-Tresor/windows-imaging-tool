@@ -202,6 +202,23 @@ Assert-Equal (Test-SlowImageTarget -DriveType Network) $true 'slow target: netwo
 $captureText = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/Capture-VMImage.ps1')
 Assert-Equal ($captureText -match "'/Verify'") $false 'capture does not read the whole image back with /Verify'
 
+# Windows Recovery still turned on in the VM: Winre.wim is on the Recovery partition, and the capture copies it to
+# where 'reagentc /disable' would have put it, so the image carries it (2026-12-21, "No Windows Recovery in the image").
+$re = Join-Path ([IO.Path]::GetTempPath()) "winre-test-$([guid]::NewGuid().ToString('N'))"
+try {
+    $part = Join-Path $re 'recovery'; $win = Join-Path $re 'windows'
+    [void][IO.Directory]::CreateDirectory($win)
+    Assert-Equal "$(Copy-WinreIntoWindows -PartitionRoot $part -WindowsRoot $win)" '' 'recovery: a partition without Winre.wim copies nothing'
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($part, 'Recovery', 'WindowsRE'))
+    [IO.File]::WriteAllText([IO.Path]::Combine($part, 'Recovery', 'WindowsRE', 'Winre.wim'), 'winre')
+    $copied = Copy-WinreIntoWindows -PartitionRoot $part -WindowsRoot $win
+    $expected = [IO.Path]::Combine($win, 'Windows', 'System32', 'Recovery', 'Winre.wim')
+    Assert-Equal "$copied|$([IO.File]::ReadAllText($expected))" "$expected|winre" 'recovery: Winre.wim copied into Windows\System32\Recovery'
+} finally { Remove-Item -LiteralPath $re -Recurse -Force -ErrorAction SilentlyContinue }
+# Only the tool's own temporary copy is mounted writable; the VM's own VHD/VHDX stays read-only.
+Assert-Equal ($captureText -match '\$ownCopy = \$disk\.Path -ne \$DiskPath' -and $captureText -match 'Mount-VMDisks -Paths \$paths -Writable:\$ownCopy' -and
+    $captureText -match 'if \(\$ownCopy\) \{\s+try \{ \$from = Add-WinreFromRecoveryPartition') $true 'recovery: taken from the Recovery partition only on the tool''s own copy'
+
 # Nothing in the tool changes Microsoft Defender's settings. The build and the capture used to add temporary
 # exclusions inside CaptureCheck.psm1; on 2026-11-13 Defender blocked that module as malicious and the console could
 # not start (Add-ScanExclusions.ps1 removed 2026-12-11).

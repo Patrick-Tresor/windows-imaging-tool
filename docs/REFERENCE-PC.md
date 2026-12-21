@@ -82,7 +82,10 @@ Optimization cache, the temp folders and the recycle bin, then runs DISM compone
 `/ResetBase` (10-30 minutes; updates already installed can no longer be uninstalled, which an image
 doesn't need). It prints how much it freed. It runs `reagentc /disable` so the Windows Recovery image
 (`Winre.wim`) is inside Windows for the capture; each deploy puts it on the PC's Recovery partition and
-turns Windows Recovery on again. Then sysprep
+turns Windows Recovery on again. If it was not run (or Windows Recovery was turned back on), a VMDK
+capture copies `Winre.wim` from the VM's Recovery partition into the image by itself (into the
+temporary copy of the disk; the VM is not changed). A VHD or VHDX is only read, so there run
+`reagentc /disable` first. Then sysprep
 runs and the VM **shuts down by itself**. Don't start it again: it would run OOBE and the disk would
 no longer be generalized.
 
