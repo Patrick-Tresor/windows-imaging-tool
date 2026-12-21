@@ -241,9 +241,19 @@ ManifestType: installer
 "@
     $hi = Select-WingetInstaller -Installers @(ConvertFrom-WingetInstallerYaml -Text $hpsaYaml)
     $hd = New-AppDefinitionFromWinget -Installer $hi -Id 'HP.SupportAssistant' -Version '9.55.10.0' -DisplayName 'HP Support Assistant'
-    Assert-Equal "$($hd.command)|$($hd.detection.rules[0].type)|$($hd.detection.rules[0].target)|$(@($hd.requirements.makers) -join ',')" '"sp174448.exe" /s /a /s|appx|AD2F1837.HPSupportAssistant|HP' 'winget MSIX app: detected by its package name, not a Programs and Features entry'
+    Assert-Equal "$($hd.detection.rules[0].type)|$($hd.detection.rules[0].target)|$(@($hd.requirements.makers) -join ',')" 'appx|AD2F1837.HPSupportAssistant|HP' 'winget MSIX app: detected by its package name, not a Programs and Features entry'
+    # Installed as SYSTEM it was only registered for the accounts already there: a later domain user got a blank
+    # shortcut (2026-12-21). The command provisions the app HP unpacked, for every new user.
+    Assert-Equal ($hd.command -like 'sp174448.exe /s /a /s && powershell.exe *C:\SWSetup\sp*\HPSA9x*Add-AppxProvisionedPackage -Online*_License1.xml*Dependencies\x64\*.appx*') $true 'HP Support Assistant: HP''s install, then provisioned for every user'
+    Assert-Equal $hd.command.StartsWith('"') $false 'HP Support Assistant: the command does not start with a quote (cmd /c would strip the outer quotes)'
+    Assert-Equal ($hd.command -split '"').Count 3 'HP Support Assistant: the PowerShell part is one quoted argument'
     $oldHpsa = ConvertTo-AppDefinition -Name 'HP-SupportAssistant' -Json @{ installer = 'sp174448.exe'; notes = 'From the winget catalog (HP.SupportAssistant 9.55.10.0). The PC downloads it.'; detection = @{ match = 'all'; rules = @(@{ type = 'uninstall'; target = 'HP Support Assistant*' }) } }
     Assert-Equal "$($oldHpsa.detection.rules[0].type)|$($oldHpsa.detection.rules[0].target)" 'appx|AD2F1837.HPSupportAssistant' 'old HP Support Assistant pack: its uninstall rule becomes the package name when read'
+    $oldCmd = ConvertTo-AppDefinition -Name 'HP-SupportAssistant' -Json @{ installer = 'sp174448.exe'; command = '"sp174448.exe" /s /a /s'; notes = 'From the winget catalog (HP.SupportAssistant 9.55.10.0).' }
+    Assert-Equal ($oldCmd.command -like 'sp174448.exe /s /a /s && powershell.exe *Add-AppxProvisionedPackage*') $true 'old HP Support Assistant pack: its command provisions the app when read'
+    $ownCmd = ConvertTo-AppDefinition -Name 'HP-SupportAssistant' -Json @{ installer = 'sp174448.exe'; command = 'my.cmd Add-AppxProvisionedPackage'; notes = 'From the winget catalog (HP.SupportAssistant 9.55.10.0).' }
+    Assert-Equal $ownCmd.command 'my.cmd Add-AppxProvisionedPackage' 'HP Support Assistant pack that already provisions: command kept'
+    Assert-Equal (ConvertTo-AppDefinition -Name 'Other' -Json @{ installer = 'x.exe'; command = '"x.exe" /S' }).command '"x.exe" /S' 'other packs: command unchanged'
     $handHpsa = ConvertTo-AppDefinition -Name 'HP-SupportAssistant' -Json @{ installer = 'x.exe'; notes = 'From the winget catalog (HP.SupportAssistant 9.55.10.0).'; detection = @{ rules = @(@{ type = 'file'; target = 'C:\x.exe' }) } }
     Assert-Equal $handHpsa.detection.rules[0].type 'file' 'old HP Support Assistant pack: a rule changed by hand is kept'
     $zipOnly = "PackageIdentifier: X.Y`nInstallers:`n- Architecture: x64`n  InstallerType: zip`n  InstallerUrl: https://x.example/y.zip`n"
