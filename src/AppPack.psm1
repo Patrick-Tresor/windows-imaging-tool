@@ -41,6 +41,12 @@ function ConvertTo-AppDefinition {
         $list = if ($det -is [array]) { $det } elseif ($det.PSObject.Properties['rules']) { $det.rules } else { @($det) }
         $rules = @($list | Where-Object { $_ } | ForEach-Object { ConvertTo-DetectionRule $_ })
     }
+    # HP Support Assistant 9 added from the winget catalog before its package name was read: it installs as an MSIX
+    # app with no Programs and Features entry, so its old 'HP Support Assistant*' rule never found it.
+    $wingetId = if ("$(& $get 'notes' '')" -match 'From the winget catalog \(([^\s)]+)') { $Matches[1] } else { '' }
+    if ($wingetId -like 'HP.SupportAssistant*' -and $rules.Count -eq 1 -and $rules[0].type -eq 'uninstall' -and $rules[0].target -like 'HP Support Assistant*') {
+        $rules = @(ConvertTo-DetectionRule ([pscustomobject]@{ type = 'appx'; target = 'AD2F1837.HPSupportAssistant' }))
+    }
     [pscustomobject][ordered]@{
         name             = $Name
         displayName      = & $get 'displayName' $Name
@@ -454,6 +460,9 @@ function ConvertFrom-WingetInstallerYaml {
             Silent          = & $pick $i 'InstallerSwitches.Silent'
             ProductCode     = & $pick $i 'ProductCode'
             DisplayName     = & $pick $i 'AppsAndFeaturesEntries.DisplayName'
+            # Set for an installer that puts a Store-style (MSIX) app on the PC, such as HP Support Assistant 9: that
+            # app has no Programs and Features entry, so it is detected by its package name.
+            PackageFamilyName = & $pick $i 'PackageFamilyName'
         }
     }
 }
@@ -492,7 +501,9 @@ function New-AppDefinitionFromWinget {
     $file = if ($leaf -match '^[\w.()+ -]+\.(exe|msi|msix|msixbundle|appx|appxbundle)$') { $leaf } else { ($Id -replace '[^A-Za-z0-9.-]', '-') + "-setup$ext" }
     $command = if ($type -ne 'msi' -and $type -ne 'msix' -and $i.Silent) { "`"$file`" $($i.Silent)" } else { Get-SilentInstallCommand -Installer $file -Type $type }
     $shown = if ($i.DisplayName) { $i.DisplayName } elseif ($DisplayName) { $DisplayName } else { $Id }
+    $family = "$($i.PackageFamilyName)"
     $rule = if ($type -eq 'msi' -and $i.ProductCode -match '^\{[0-9A-Fa-f-]{36}\}$') { @{ type = 'msi'; target = $i.ProductCode } }
+            elseif ($family -match '^([^_\s]+)_') { @{ type = 'appx'; target = $Matches[1] } }
             else {
                 # winget's name often carries the language or architecture, e.g. 'Mozilla Firefox (en-US)', which the
                 # real entry does not ('Mozilla Firefox (x64 en-US)'): look for the name without it.

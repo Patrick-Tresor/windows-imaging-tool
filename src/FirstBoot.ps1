@@ -232,6 +232,19 @@ foreach ($plain in $plan.applications) {
     }
 }
 
+function Set-BitLockerADBackupPolicy {
+    # The local policy values of "Choose how BitLocker-protected operating system drives can be recovered" with
+    # "Save BitLocker recovery information to AD DS" ticked (recovery passwords and key packages). Returns $false,
+    # and changes nothing, when a policy already sets OSRecovery: that is the domain's choice.
+    $key = 'HKLM:\SOFTWARE\Policies\Microsoft\FVE'
+    if ($null -ne (Get-ItemProperty -LiteralPath $key -Name OSRecovery -ErrorAction SilentlyContinue)) { return $false }
+    if (-not (Test-Path -LiteralPath $key)) { New-Item -Path $key -Force | Out-Null }
+    $values = [ordered]@{ OSRecovery = 1; OSManageDRA = 1; OSRecoveryPassword = 2; OSRecoveryKey = 2; OSHideRecoveryPage = 0
+                          OSActiveDirectoryBackup = 1; OSActiveDirectoryInfoToStore = 1; OSRequireActiveDirectoryBackup = 0 }
+    foreach ($name in $values.Keys) { New-ItemProperty -LiteralPath $key -Name $name -Value $values[$name] -PropertyType DWord -Force | Out-Null }
+    $true
+}
+
 $script:backupFailure = $null
 function Enable-DeployBitLocker($cfg) {
     $ErrorActionPreference = 'Stop'
@@ -255,7 +268,7 @@ function Enable-DeployBitLocker($cfg) {
     $saved = @()
     if ($cfg.backupToAD) {
         # The network and domain controller may not be up yet this early; try for about a minute.
-        $policyRefreshed = $false
+        $policyRefreshed = $false; $policySetHere = $false
         for ($i = 1; $i -le 4 -and 'AD' -notin $saved; $i++) {
             try { Backup-BitLockerKeyProtector -MountPoint $mount -KeyProtectorId $rp.KeyProtectorId -ErrorAction Stop | Out-Null; $saved += 'AD' }
             catch {
@@ -272,6 +285,16 @@ function Enable-DeployBitLocker($cfg) {
                         # stderr line (a gpupdate warning) into an error that would end the whole BitLocker step.
                         $gp = & { $ErrorActionPreference = 'Continue'; & gpupdate.exe /target:computer /force /wait:180 2>&1 }
                         Write-RunLog "  gpupdate exit $LASTEXITCODE$(if ($LASTEXITCODE -ne 0) { ": $(@($gp | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ' ')" })"
+                        continue
+                    }
+                    # Still refused: the domain's BitLocker recovery policy has not reached this PC yet (5CD5486G4X,
+                    # 2026-12-18: the domain has it, the key reached AD days later). The answer file asks for the AD
+                    # backup, so the PC's own policy allows it now, as the domain policy "Choose how
+                    # BitLocker-protected operating system drives can be recovered" will. Only when no policy sets
+                    # it yet: a policy that says no is left alone.
+                    if (-not $policySetHere -and (Set-BitLockerADBackupPolicy)) {
+                        $policySetHere = $true
+                        Write-RunLog '  The domain''s BitLocker recovery policy is not on this PC yet: allowed the AD backup in this PC''s own policy, then trying again'
                         continue
                     }
                     Write-RunLog 'Check OS drive recovery policy: enable saving BitLocker recovery information to AD DS.'
