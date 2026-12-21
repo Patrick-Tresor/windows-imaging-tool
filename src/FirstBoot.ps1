@@ -287,13 +287,14 @@ function Enable-DeployBitLocker($cfg) {
                         Write-RunLog "  gpupdate exit $LASTEXITCODE$(if ($LASTEXITCODE -ne 0) { ": $(@($gp | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ' ')" })"
                         continue
                     }
-                    # Still refused: the domain has no BitLocker recovery policy for this PC (every PC failed the
-                    # same way). The answer file asks for the AD backup, so the PC's own policy allows it, as the
-                    # domain policy "Choose how BitLocker-protected operating system drives can be recovered" would.
-                    # Only when the domain sets nothing there: a domain policy that says no is left alone.
+                    # Still refused: the domain's BitLocker recovery policy has not reached this PC yet (5CD5486G4X,
+                    # 2026-12-18: the domain has it, the key reached AD days later). The answer file asks for the AD
+                    # backup, so the PC's own policy allows it now, as the domain policy "Choose how
+                    # BitLocker-protected operating system drives can be recovered" will. Only when no policy sets
+                    # it yet: a policy that says no is left alone.
                     if (-not $policySetHere -and (Set-BitLockerADBackupPolicy)) {
                         $policySetHere = $true
-                        Write-RunLog '  The domain sets no BitLocker recovery policy: allowed the AD backup in this PC''s own policy, then trying again'
+                        Write-RunLog '  The domain''s BitLocker recovery policy is not on this PC yet: allowed the AD backup in this PC''s own policy, then trying again'
                         continue
                     }
                     Write-RunLog 'Check OS drive recovery policy: enable saving BitLocker recovery information to AD DS.'
