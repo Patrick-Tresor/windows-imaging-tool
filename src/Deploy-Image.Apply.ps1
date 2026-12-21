@@ -123,35 +123,67 @@ function Assert-AppliedWindows([string]$Root) {
     }
 }
 
-function Install-DeployImage($Answer, $DeployPlan, [string]$Root) {
-    $imagePath = $DeployPlan.ImagePath
-    # Share read access with DISM and other PCs, but prohibit writers, replacement and rollback until apply ends.
-    Set-DeployStatus -Step 'Checking the disk' -Percent 7
-    try { $source = [IO.File]::Open($imagePath, 'Open', 'Read', 'Read') }
-    catch { throw "Cannot hold the selected image open. Nothing was erased. $($_.Exception.Message)" }
-    try {
-        $dp = Join-Path $env:TEMP 'diskpart.txt'
-        New-DiskpartScript -DiskNumber $answer.DiskNumber | Set-Content -LiteralPath $dp -Encoding ascii
-        Assert-DeployTarget -Answer $Answer -DeployPlan $DeployPlan -Root $Root
-        Assert-DeployLetters -DiskNumber $answer.DiskNumber
-        Set-DeployStatus -LocalOnly -Step 'Partitioning the disk' -Percent 8
-        Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
-        Assert-DeployLetters -DiskNumber $answer.DiskNumber -AfterPartition
+function Test-NetworkLossCode($Code) {
+    # DISM exit codes that mean the share went away under it: 53 network path not found, 59 unexpected network error,
+    # 64 network name no longer available, 67, 121 timeout, 1231 network unreachable, 1236 connection aborted, 2250 not
+    # connected. Also as HRESULTs (0x80070035).
+    if ($null -eq $Code) { return $false }
+    $c = [int64]$Code
+    if ($c -lt 0) { $c += 4294967296 }
+    # 0x8007xxxx (Win32 error xxxx); plain numbers, since 0x80070000 is a negative Int32 in PowerShell.
+    if ([math]::Floor($c / 65536) -eq 32775) { $c = $c % 65536 }
+    $c -in 53, 59, 64, 67, 121, 1231, 1236, 2250
+}
 
-        # 2. Apply the image.
-        # No /CheckIntegrity: DISM would read the whole image before copying anything (25 min for 15 GB on a 100 Mbit
-        # link). Patrick (2026-12-17): just apply the image. No /Verify either: its extra error and duplicate checks
-        # slow every file; the image is fully checked when it is captured or updated (Patrick 2026-12-18: 15-20 min).
-        $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\')
-        # The longest step: DISM's percentage maps to 10-70 % overall. The window on this PC follows every few seconds;
-        # the dashboard gets a write at most every 15 s (Update-NativeStepStatus).
-        Set-DeployStatus -Step 'Applying the image' -Percent 10
-        Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList $applyArgs -OnProgress {
-            param($pct)
-            if ($null -ne $pct) { Update-NativeStepStatus -Step "Applying the image: $pct %" -Percent (10 + [int]($pct * 0.6)) }
-            else { Update-NativeStepStatus }
+function Test-NetworkPath([string]$Path) {
+    if ($Path -like '\\*') { return $true }
+    try { "$([IO.DriveInfo]::new([IO.Path]::GetPathRoot($Path)).DriveType)" -eq 'Network' } catch { $false }
+}
+
+function Install-DeployImage($Answer, $DeployPlan, [string]$Root, [int]$Tries = 3,
+    [scriptblock]$Reconnect = { Restore-ContentShare }) {
+    $imagePath = $DeployPlan.ImagePath
+    $dp = Join-Path $env:TEMP 'diskpart.txt'
+    New-DiskpartScript -DiskNumber $answer.DiskNumber | Set-Content -LiteralPath $dp -Encoding ascii
+    for ($try = 1; ; $try++) {
+        # Share read access with DISM and other PCs, but prohibit writers, replacement and rollback until apply ends.
+        Set-DeployStatus -Step 'Checking the disk' -Percent 7
+        try { $source = [IO.File]::Open($imagePath, 'Open', 'Read', 'Read') }
+        catch {
+            if ($try -eq 1) { throw "Cannot hold the selected image open. Nothing was erased. $($_.Exception.Message)" }
+            throw "The share came back, but the image could not be opened again. $($_.Exception.Message)"
         }
-    } finally { $source.Dispose() }
+        try {
+            # Every try checks the disk and the image again, then partitions afresh: a cut-off apply leaves W: half full.
+            Assert-DeployTarget -Answer $Answer -DeployPlan $DeployPlan -Root $Root
+            Assert-DeployLetters -DiskNumber $answer.DiskNumber
+            Set-DeployStatus -LocalOnly -Step 'Partitioning the disk' -Percent 8
+            Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
+            Assert-DeployLetters -DiskNumber $answer.DiskNumber -AfterPartition
+
+            # 2. Apply the image.
+            # No /CheckIntegrity: DISM would read the whole image before copying anything (25 min for 15 GB on a 100 Mbit
+            # link). Patrick (2026-12-17): just apply the image. No /Verify either: its extra error and duplicate checks
+            # slow every file; the image is fully checked when it is captured or updated (Patrick 2026-12-18: 15-20 min).
+            $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\')
+            # The longest step: DISM's percentage maps to 10-70 % overall. The window on this PC follows every few seconds;
+            # the dashboard gets a write at most every 15 s (Update-NativeStepStatus).
+            Set-DeployStatus -Step 'Applying the image' -Percent 10
+            $code = Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList $applyArgs -NoThrow -OnProgress {
+                param($pct)
+                if ($null -ne $pct) { Update-NativeStepStatus -Step "Applying the image: $pct %" -Percent (10 + [int]($pct * 0.6)) }
+                else { Update-NativeStepStatus }
+            }
+        } finally { $source.Dispose() }
+        if ($code -eq 0) { break }
+        # X1 Yoga on a USB network adapter, 2026-12-21: the share went away at 91 % after half an hour (DISM 53). The
+        # adapter came back by itself; one drop no longer throws the whole deploy away.
+        if (-not (Test-NetworkLossCode $code) -or -not (Test-NetworkPath $imagePath)) { throw "dism.exe exited with code $code" }
+        if ($try -ge $Tries) { throw "dism.exe exited with code $code. The network to the share dropped while applying the image, $Tries times." }
+        Write-DeployLog "The network to the share dropped while applying the image (DISM code $code). Reconnecting, then applying the image again (try $($try + 1) of $Tries)." -Level WARN
+        Set-DeployStatus -LocalOnly -Step "Network lost: reconnecting (try $($try + 1) of $Tries)" -Percent 10
+        if (-not (& $Reconnect)) { throw "dism.exe exited with code $code. The network to the share dropped while applying the image and did not come back." }
+    }
     Assert-AppliedWindows -Root 'W:\Windows'
 }
 

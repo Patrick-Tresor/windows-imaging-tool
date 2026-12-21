@@ -8,7 +8,8 @@ $repo = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
 Import-Module (Join-Path $repo 'src/DeployCommon.psm1') -Force
 Import-Module (Join-Path $repo 'src/NetworkSignIn.psm1') -Force
-Set-DeployLogPath -Path (Join-Path ([IO.Path]::GetTempPath()) "NetworkSignIn-$([guid]::NewGuid().ToString('N')).log")
+$signInLog = Join-Path ([IO.Path]::GetTempPath()) "NetworkSignIn-$([guid]::NewGuid().ToString('N')).log"
+Set-DeployLogPath -Path $signInLog
 
 # Account names.
 $a = Split-NetworkAccount 'Borealc.on.ca\image'
@@ -119,6 +120,13 @@ try {
 
     $refused = { param($file, [string[]]$arguments) [pscustomobject]@{ Code = 0; Text = $(if ("$arguments" -like '*show interfaces*') { 'State : Connected. Authentication failed.' } else { '' }) } }
     Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work @trustArgs -Run $refused -Interfaces { 'Ethernet' } -Sleep { }) $false 'a refused account: no success'
+
+    # X1 Yoga on a USB adapter, 2026-12-21: a port with no 802.1X. Not a sign-in failure, so no warning in What happened.
+    $openPort = { param($file, [string[]]$arguments) [pscustomobject]@{ Code = 0; Text = $(if ("$arguments" -like '*show interfaces*') { "Name : Ethernet`nState : Network cable unplugged`nName : Ethernet 2`nState : Connected. Network does not support authentication." } else { '' }) } }
+    $before = @(Get-Content -LiteralPath $signInLog).Count
+    Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work @trustArgs -Run $openPort -Interfaces { 'Ethernet'; 'Ethernet 2' } -Sleep { }) $false 'a port with no sign-in: nothing signed in'
+    $added = @(Get-Content -LiteralPath $signInLog | Select-Object -Skip $before)
+    Assert-Equal "$(@($added | Where-Object { $_ -like '*sign-in not needed*' }).Count)|$(@($added | Where-Object { $_ -like '*WARN*did not succeed*' }).Count)" '1|0' 'a port with no sign-in is logged as not needed, not as a warning'
 
     $noService = { param($file, [string[]]$arguments) [pscustomobject]@{ Code = 2; Text = 'The service name is invalid.' } }
     Assert-Equal (Connect-WiredSignIn -Account 'CORP\image' -Password 'pw' -WorkDir $work @trustArgs -Run $noService -Interfaces { 'Ethernet' } -Sleep { }) $false 'an old boot image without Dot3Svc: no success'

@@ -249,11 +249,11 @@ try {
 
     # --- Writing the disk (Deploy-Image.Apply.ps1) --------------------------------------------------------------------
     $script:native = [Collections.Generic.List[string]]::new()
-    function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress)
+    function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress, [switch]$NoThrow)
         if ('/Apply-Image' -in $ArgumentList -and $env:OS -eq 'Windows_NT') {
             Assert-Throws { [IO.File]::Open($applyPlan.ImagePath, 'Open', 'Write', 'ReadWrite').Dispose() } '*' 'apply: source is held read-only throughout DISM'
         }
-        $script:native.Add("$FilePath $($ArgumentList -join ' ')"); throw 'dism.exe exited with code 2' }
+        $script:native.Add("$FilePath $($ArgumentList -join ' ')"); if ($NoThrow) { return 2 }; throw 'dism.exe exited with code 2' }
     Reset-Records
     Add-DeployDrivers -DriverPack 'E:\Drivers\_WinPE\Dell-WinPE' -DriverMatch ([pscustomobject]@{ WinPEFallback = $true }) -DriverPackName '_WinPE\Dell-WinPE' -Hardware $hw
     Assert-Equal @(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*Not every WinPE driver*' }).Count 1 'drivers: a DISM error on the WinPE fallback drivers only warns (the disk is already erased)'
@@ -403,11 +403,40 @@ try {
         GptType=$(if ($DriveLetter -eq 'S') {'{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'} else {'{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'}) } }
     Assert-Throws { Install-DeployImage @install } '*exited with code 2*' 'apply: a DISM error stops the deploy'
     [IO.File]::Open($applyPlan.ImagePath, 'Open', 'ReadWrite', 'None').Dispose()
-    function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress) $script:native.Add("$FilePath $($ArgumentList -join ' ')") }
+    function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress, [switch]$NoThrow)
+        $script:native.Add("$FilePath $($ArgumentList -join ' ')"); if ($NoThrow) { 0 } }
     Reset-Records; $script:native.Clear()
     Install-DeployImage @install
     Assert-Equal @($script:native | Where-Object { $_ -like 'diskpart.exe*' }).Count 1 'apply: the confirmed disk is partitioned once'
     Assert-Equal @($script:native | Where-Object { $_ -like 'dism.exe /Apply-Image*' -and $_ -notlike '*/CheckIntegrity*' -and $_ -notlike '*/Verify*' }).Count 1 'apply: the image is applied once, without /CheckIntegrity or /Verify (checked at capture)'
+    # The share dropped at 91 % (X1 Yoga on a USB network adapter, 2026-12-21: DISM 53): reconnect, partition again,
+    # apply again, instead of throwing the deploy away.
+    & {
+        function Test-NetworkPath { $true }
+        $script:dismCodes = [Collections.Generic.Queue[int]]::new([int[]]@(53, 0))
+        function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress, [switch]$NoThrow)
+            $script:native.Add("$FilePath $($ArgumentList -join ' ')"); if ($NoThrow) { $script:dismCodes.Dequeue() } }
+        $script:reconnects = 0
+        Reset-Records; $script:native.Clear()
+        Install-DeployImage @install -Reconnect { $script:reconnects++; $true }
+        Assert-Equal "$($script:reconnects)|$(@($script:native | Where-Object { $_ -like 'diskpart.exe*' }).Count)|$(@($script:native | Where-Object { $_ -like 'dism.exe /Apply-Image*' }).Count)" '1|2|2' 'apply: a dropped share is reconnected, the disk partitioned and the image applied again'
+        Assert-Equal @(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*network to the share dropped*DISM code 53*try 2 of 3*' }).Count 1 'apply: the drop is logged'
+        $script:dismCodes = [Collections.Generic.Queue[int]]::new([int[]]@(53, 64, 53))
+        Assert-Throws { Install-DeployImage @install -Reconnect { $true } } '*exited with code 53*dropped*3 times*' 'apply: three drops stop the deploy'
+        $script:dismCodes = [Collections.Generic.Queue[int]]::new([int[]]@(-2147024843))
+        Assert-Throws { Install-DeployImage @install -Reconnect { $false } } '*did not come back*' 'apply: a share that does not come back stops the deploy (HRESULT form of 53)'
+        $script:dismCodes = [Collections.Generic.Queue[int]]::new([int[]]@(112))
+        $script:reconnects = 0
+        Assert-Throws { Install-DeployImage @install -Reconnect { $script:reconnects++; $true } } 'dism.exe exited with code 112' 'apply: a disk error is not retried'
+        Assert-Equal $script:reconnects 0 'apply: no reconnect for a disk error'
+    }
+    Assert-Equal "$(Test-NetworkLossCode 53)|$(Test-NetworkLossCode 0x80070040)|$(Test-NetworkLossCode 2)|$(Test-NetworkLossCode $null)" 'True|True|False|False' 'apply: network loss codes'
+    $script:dismCodes = [Collections.Generic.Queue[int]]::new([int[]]@(53))
+    function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress, [switch]$NoThrow)
+        $script:native.Add("$FilePath $($ArgumentList -join ' ')"); if ($NoThrow) { $script:dismCodes.Dequeue() } }
+    Assert-Throws { Install-DeployImage @install -Reconnect { throw 'must not reconnect' } } 'dism.exe exited with code 53' 'apply: an image on the stick is not retried'
+    function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress, [switch]$NoThrow)
+        $script:native.Add("$FilePath $($ArgumentList -join ' ')"); if ($NoThrow) { 0 } }
     $script:targetNow = $blank.PSObject.Copy()
     $blankInstall.DeployPlan.TargetDisk = $blank
     Reset-Records; $script:native.Clear()
