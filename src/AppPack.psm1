@@ -49,9 +49,11 @@ function ConvertTo-AppDefinition {
     }
     $command = & $get 'command' ''
     $installer = & $get 'installer' ''
-    if ($wingetId -like 'HP.SupportAssistant*' -and $command -notmatch 'Add-AppxProvisionedPackage' -and $installer -match '^[\w.-]+\.exe$') {
+    if ($wingetId -like 'HP.SupportAssistant*' -and $installer -match '^[\w.-]+\.exe$' -and
+        ($command -notmatch 'Add-AppxProvisionedPackage' -or $command -like '*\HPSA9x*')) {
         # HP's installer, run as SYSTEM at first boot, registers the app only for the accounts already on the PC, so
         # anyone who signs in later gets a blank shortcut (5CD5486G4X, 2026-12-21). Provisioned, every new user gets it.
+        # A command this tool wrote before (it names HPSA9x) is brought up to date; one written by hand is kept.
         $command = Get-HPSupportAssistantCommand -Installer $installer
     }
     [pscustomobject][ordered]@{
@@ -88,7 +90,10 @@ function Get-HPSupportAssistantCommand {
     # HP Support Assistant 9: HP's silent install, then the app it unpacked to C:\SWSetup\sp<n>\HPSA9x provisioned for
     # every user who signs in later. The first word is not in quotes: cmd /c would strip the outer quotes of the line.
     param([Parameter(Mandatory)][string]$Installer)
-    $provision = '$d=(Get-ChildItem C:\SWSetup\sp*\HPSA9x -Directory | Sort-Object LastWriteTime | Select-Object -Last 1).FullName; ' +
+    # HP's desktop shortcut is removed first (Patrick does not want it on the desktop; the Start menu keeps the app).
+    # Provisioning stays last, so its result is the command's exit code.
+    $provision = "Get-ChildItem 'C:\Users\Public\Desktop\HP Support Assistant*.lnk', 'C:\Users\Default\Desktop\HP Support Assistant*.lnk' -ErrorAction SilentlyContinue | Remove-Item -Force; " +
+        '$d=(Get-ChildItem C:\SWSetup\sp*\HPSA9x -Directory | Sort-Object LastWriteTime | Select-Object -Last 1).FullName; ' +
         '$b=Get-ChildItem $d\*.appxbundle | Select-Object -First 1; ' +
         "Add-AppxProvisionedPackage -Online -PackagePath `$b.FullName -LicensePath (`$b.FullName -replace '\.appxbundle$','_License1.xml') " +
         '-DependencyPackagePath (Get-ChildItem $d\Dependencies\x64\*.appx).FullName | Out-Null'
