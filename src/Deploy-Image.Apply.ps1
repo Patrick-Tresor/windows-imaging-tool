@@ -256,7 +256,8 @@ function Complete-DriverPackPrefetch([string]$Source) {
     # A fresh, empty destination should only report files copied (1). Anything else: a partial copy, never used.
     if ("$code" -eq '1') { return $pf.Destination }
     Write-DeployLog "Driver pack copy during the apply ended with robocopy exit code $code; copying it again" -Level WARN
-    try { & cmd.exe /c "rd /s /q `"$($pf.Destination)`"" 2>&1 | Out-Null } catch { }
+    try { & cmd.exe /c "rd /s /q `"$($pf.Destination)`"" 2>&1 | Out-Null }
+    catch { Write-DeployLog "Could not remove the partial driver copy $($pf.Destination): $($_.Exception.Message)" -Level WARN }
     $null
 }
 
