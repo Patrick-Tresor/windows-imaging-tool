@@ -153,7 +153,7 @@ try {
     $row = @(Get-DeploymentStatus -Folder $folder)[0]
     Assert-Equal "$($row.State)|$($row.ResultState)|$(@($row.CheckResults).Count)" 'Not ready|NotReady|6' 'failed checks show on the dashboard and make the deployment Not ready'
     $statusFile = Join-Path $folder 'ABC123.json'
-    $saved = Get-Content -LiteralPath $statusFile -Raw | ConvertFrom-Json
+    $saved = (Read-DeployStatusRecord -Folder $folder -Id 'ABC123').Record
     Assert-Equal $saved.checkSummary $fs.Text 'status records preserve the checks summary for existing consumers'
     $utc = { param($d) ([datetime]$d).ToUniversalTime().ToString('s') }    # PowerShell 7 reads ISO dates back as DateTime
     $finished = & $utc $saved.finished
@@ -165,7 +165,7 @@ try {
     Set-DeployCheckResult -Results $passed -Summary $ps -Warning (ConvertTo-CheckWarning $ps)
     $row = @(Get-DeploymentStatus -Folder $folder)[0]
     # State follows the result: Succeeded, or Warning when the result still has one (here no driver pack is recorded).
-    $saved = Get-Content -LiteralPath $statusFile -Raw | ConvertFrom-Json
+    $saved = (Read-DeployStatusRecord -Folder $folder -Id 'ABC123').Record
     Assert-Equal "$($row.State -eq $(if ($row.ResultState -eq 'Warning') { 'Warning' } else { 'Succeeded' }))|$($saved.checkResult)|$($row.Warnings)" 'True|Passed|' 'a passing re-run clears the check warning and Not ready'
     Assert-Equal (& $utc $saved.finished) $finished 'a re-run keeps the finish time'
 }
