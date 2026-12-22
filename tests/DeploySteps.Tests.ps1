@@ -348,6 +348,24 @@ try {
         Assert-DeployLetters -DiskNumber 0 -AfterPartition
         Assert-Equal ($script:partitionAsks.S -ge 3) $true 'apply: retry when the partition appears before the filesystem'
         Assert-Equal ($script:cacheRefreshes -ge 2) $true 'apply: the Storage cache is refreshed after partitioning'
+        # The Recovery partition under its free letter, same stale cache right after DiskPart (GWHZLG3, 2026-12-22:
+        # "No MSFT_Partition objects found with property 'DriveLetter' equal to 'T'" on every deploy).
+        $script:partitionAsks = @{}
+        function Get-Volume { [pscustomobject]@{ FileSystem = 'NTFS' } }
+        function Get-Partition {
+            param($DriveLetter, $DiskNumber)
+            if (-not $DriveLetter) { return }
+            $script:partitionAsks[$DriveLetter] = 1 + [int]$script:partitionAsks[$DriveLetter]
+            if ($script:partitionAsks[$DriveLetter] -lt 2) { throw "No MSFT_Partition objects found with property 'DriveLetter' equal to '$DriveLetter'" }
+            [pscustomobject]@{ DiskNumber=0; PartitionNumber=4; GptType='{de94bba4-06d1-4d40-a16a-bfd50179d6ac}' }
+        }
+        $re = @(Get-DeployLetterPartition -Letter 'T' -DiskNumber 0 -AfterPartition -Kind Recovery)
+        Assert-Equal "$($re.Count)|$($re[0].PartitionNumber)" '1|4' 'recovery: the Recovery partition is found once the cache catches up'
+        Assert-Equal (Test-DeployPartitionLayout $re[0] 'T' 'Recovery') $true 'recovery: partition 4, Recovery type, NTFS'
+        Assert-Equal (Test-DeployPartitionLayout ([pscustomobject]@{ PartitionNumber=3; GptType='ebd0a0a2-b9e5-4433-87c0-68b6b72699c7' }) 'T' 'Recovery') $false 'recovery: the Windows partition is not taken for it'
+        $fn = [IO.File]::ReadAllText((Join-Path $src 'Deploy-Image.Apply.ps1'))
+        Assert-Equal $fn.Contains('Get-DeployLetterPartition -Letter $letter -DiskNumber $DiskNumber -AfterPartition -Kind Recovery') $true 'recovery: Set-DeployRecovery asks again like S: and W:'
+        function Get-Volume { param($DriveLetter) [pscustomobject]@{ FileSystem = $(if ($DriveLetter -eq 'S') { 'FAT32' } else { 'NTFS' }) } }
         # Found by disk when the letter query still misses it.
         function Get-Partition {
             param($DriveLetter, $DiskNumber)

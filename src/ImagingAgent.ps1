@@ -272,10 +272,12 @@ function Send-FirstBootReport {
 
 $script:lastSlowRound = [datetime]::MinValue
 # Every post-deploy check again once a day while one did not pass: the first an hour after the agent starts (first
-# boot runs them itself), then every 24 hours.
-$script:nextRecheck = (Get-Date).AddHours(1)
+# boot runs them itself), then every 24 hours. While BitLocker has not passed, the first is 10 minutes after the start:
+# first boot sees encryption a few minutes in ("Encrypting, 92 % done"), and used space is encrypted within minutes, so
+# an hour left the Dashboard showing that percent long after the drive was done (GWHZLG3, 2026-12-22).
+$script:nextRecheck = if ($(try { Get-AgentRecheckHours } catch { 24 }) -eq 1) { (Get-Date).AddMinutes(10) } else { (Get-Date).AddHours(1) }
 function Invoke-SlowRound {
-    # Every 5 minutes, not at each check-in (every 30 s): the failed apps, and the checks once a day (every hour
+    # Every 5 minutes, not at each check-in (every 30 s): the failed apps, and the checks once a day (every 10 minutes
     # while BitLocker has not passed).
     if (((Get-Date) - $script:lastSlowRound).TotalMinutes -lt 5) { return }
     $script:lastSlowRound = Get-Date
@@ -284,7 +286,9 @@ function Invoke-SlowRound {
         $script:nextRecheck = (Get-Date).AddHours(24)
         try {
             $fixed = @(Sync-AgentDeployChecks -StatusFolder $statusFolder -Serial $identity.serial)
-            $script:nextRecheck = (Get-Date).AddHours((Get-AgentRecheckHours))
+            # While BitLocker has not passed: every 10 minutes, so the Dashboard row follows the encryption closely.
+            $hours = Get-AgentRecheckHours
+            $script:nextRecheck = if ($hours -eq 1) { (Get-Date).AddMinutes(10) } else { (Get-Date).AddHours($hours) }
             if ($fixed) { Write-RunLog "Checks run again: $(@($fixed | ForEach-Object { "$($_.name) $($_.result)" }) -join ', '): deploy result and Dashboard updated"; Send-CheckIn }
         } catch { Write-RunLog "Could not run the checks again: $($_.Exception.Message)" }
     }

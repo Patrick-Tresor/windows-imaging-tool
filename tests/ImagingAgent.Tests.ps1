@@ -420,10 +420,11 @@ try {
     Assert-Equal (& $dashboard).ResultState 'Ready' 'a successful verification retry also updates the Dashboard'
     Assert-Equal ((Get-Content -Raw $txt3) -like 'GWHZLG3 (Dell Inc. Latitude 5521) - Ready*') $true 'verified result is Ready again'
     $agentScript = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/ImagingAgent.ps1')
-    Assert-Equal ($agentScript -match '(?s)nextRecheck = \(Get-Date\)\.AddHours\(24\).{0,80}Sync-AgentDeployChecks.{0,120}AddHours\(\(Get-AgentRecheckHours\)\)') $true 'the agent runs them once a day, or as Get-AgentRecheckHours says'
+    Assert-Equal ($agentScript -match '(?s)nextRecheck = \(Get-Date\)\.AddHours\(24\).{0,80}Sync-AgentDeployChecks.{0,300}Get-AgentRecheckHours.{0,200}AddMinutes\(10\).{0,40}AddHours\(\$hours\)') $true 'the agent runs them once a day, or every 10 minutes while BitLocker has not passed'
     $tool4 = Join-Path $root 'Recheck'; New-Item -ItemType Directory -Path $tool4 -Force | Out-Null
     Save-LocalDeployResult -Checks @([pscustomobject]@{ name = 'BitLocker'; result = 'Warning'; detail = 'Off (FullyDecrypted)' }) -Path (Join-Path $tool4 'deploy-result.json')
-    Assert-Equal (Get-AgentRecheckHours -ToolDir $tool4) 1 'BitLocker not passed yet: checked again every hour'
+    Assert-Equal (Get-AgentRecheckHours -ToolDir $tool4) 1 'BitLocker not passed yet: the short re-check (every 10 minutes)'
+    Assert-Equal ($agentScript -match 'nextRecheck = if \(.{0,30}Get-AgentRecheckHours.{0,30}\) -eq 1\) \{ \(Get-Date\)\.AddMinutes\(10\) \}') $true 'BitLocker not passed yet: the first re-check is 10 minutes after the agent starts, not an hour'
     Save-LocalDeployResult -Checks @([pscustomobject]@{ name = 'BitLocker'; result = 'Passed'; detail = 'On' }, [pscustomobject]@{ name = 'Device drivers'; result = 'Warning'; detail = 'x' }) -Path (Join-Path $tool4 'deploy-result.json')
     Assert-Equal (Get-AgentRecheckHours -ToolDir $tool4) 24 'other warnings: once a day'
 
