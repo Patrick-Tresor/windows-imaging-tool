@@ -77,16 +77,19 @@ function Read-JsonFile {
 
 function Get-JsonFileSnapshot {
     # Return parsed files and their metadata; a caller's cache can be shared across folders. Skip corrupt files.
-    param([Parameter(Mandatory)][string]$Folder, [hashtable]$Cache, [string]$Filter = '*.json')
+    # -Read: how a file is read (Read-JsonFile; the Dashboard reads Status\<id>.log with Read-StatusFile).
+    param([Parameter(Mandatory)][string]$Folder, [hashtable]$Cache, [string]$Filter = '*.json', [scriptblock]$Read)
     $dir = [IO.DirectoryInfo]::new($Folder)
     try { $files = @(if ($dir.Exists) { $dir.GetFiles($Filter) }) }
     catch [IO.IOException] { return }
     catch [UnauthorizedAccessException] { return }
-    if ($null -ne $Cache -and $Filter -eq '*.json') {
+    if ($null -ne $Cache -and $Filter -in '*.json', '*.log') {
+        # Only this listing's kind of file: the Dashboard lists *.log and *.json of one folder with one cache.
+        $ext = [IO.Path]::GetExtension($Filter)
         $present = @{}
         foreach ($file in $files) { $present[$file.FullName] = $true }
         foreach ($key in @($Cache.Keys)) {
-            if ($Cache[$key].Folder -eq $dir.FullName -and -not $present.ContainsKey($key)) { $Cache.Remove($key) }
+            if ($Cache[$key].Folder -eq $dir.FullName -and [IO.Path]::GetExtension($key) -eq $ext -and -not $present.ContainsKey($key)) { $Cache.Remove($key) }
         }
     }
     foreach ($file in $files) {
@@ -94,7 +97,7 @@ function Get-JsonFileSnapshot {
         $stamp = "$($file.Length):$($file.LastWriteTimeUtc.Ticks)"
         $entry = if ($null -ne $Cache) { $Cache[$key] }
         if (-not $entry -or $entry.Stamp -ne $stamp) {
-            $record = Read-JsonFile -Path $key
+            $record = if ($Read) { try { & $Read $key } catch { $null } } else { Read-JsonFile -Path $key }
             if (-not $record) { continue }
             $entry = [pscustomobject]@{ Folder = $dir.FullName; Stamp = $stamp; Record = $record }
             if ($null -ne $Cache) { $Cache[$key] = $entry }

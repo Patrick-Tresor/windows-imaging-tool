@@ -88,7 +88,7 @@ try {
     Assert-Equal (@(Get-DriverReportRecords -ContentRoot $root).Count) 6 'one record per PC'
     $r = Get-DriverReportRecords -ContentRoot $root | Where-Object serial -eq 'SN-1'
     Assert-Equal "$($r.computerName)|$($r.driverStatus)|$($r.sku)|$($r.date -match '^\d{4}-\d\d-\d\d \d\d:\d\d$')" 'PC-1|Fallback|0B0C|True' 'record fields'
-    $s = Get-Content -Raw (Join-Path $reports 'SN-1.json') | ConvertFrom-Json
+    $s = (Read-DeployStatusRecord -Folder $reports -Id 'SN-1').Record
     Assert-Equal "$($s.sku)|$($s.machineType)|$($s.driverStatus)" '0B0C||Fallback' 'the status record holds the SKU and the driver match'
 
     # A cancelled deployment and one stopped before the driver match are left out.
