@@ -124,7 +124,8 @@ function Save-DeployStatusFile {
     $path = Get-StatusFilePath -Folder $Folder -Id $Id
     Save-AtomicTextFile -Path $path -Text (Format-StatusText -Record $Record -Log $Log) -NoBom:$NoBom
     $old = [IO.Path]::ChangeExtension($path, '.json')
-    if ([IO.File]::Exists($old)) { try { [IO.File]::Delete($old) } catch { } }
+    # Left there it would be read first (it looks newer), so a failure to delete it is reported.
+    if ([IO.File]::Exists($old)) { [IO.File]::Delete($old) }
     $path
 }
 
@@ -427,7 +428,7 @@ function Convert-OldDeployStatus {
             if ($merged) { $text = $merged.Log }
             $null = Save-DeployStatusFile -Folder $Folder -Id ([IO.Path]::GetFileNameWithoutExtension($file)) -Record $record -Log $text
             $count++
-        } catch { }   # half-written or foreign: read as it is, tried again next time
+        } catch { Write-Verbose "Not merged yet, read as it is: $file ($($_.Exception.Message))" }   # half-written or foreign: tried again next time
     }
     $count
 }
