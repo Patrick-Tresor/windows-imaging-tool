@@ -187,7 +187,11 @@ try {
     Set-Content (Join-Path $stick 'Logs\USB1_20261116-1000_OK.log') 'final log'
     $n = Import-StickDeployStatus -StickRoot $stick -Folder $dash -LogFolder $logs
     Assert-Equal $n 1 'stick import counts the deployments it added'
-    Assert-Equal "$(Test-Path (Join-Path $dash 'USB1.json'))|$(Get-Content -Raw (Join-Path $dash 'USB1.log'))".Trim() 'True|stick log' 'stick status and live log move to the dashboard'
+    Assert-Equal "$(Test-Path (Join-Path $dash 'USB1.json'))|$([IO.File]::ReadAllText((Join-Path $dash 'USB1.log')))".Trim() 'True|stick log' 'stick status and live log move to the dashboard'
+    # Patrick, 2026-12-22: one visible file per PC in Status; the log is hidden (the Dashboard opens it).
+    if ([Environment]::OSVersion.Platform -eq 'Win32NT') {
+        Assert-Equal ([bool]([IO.File]::GetAttributes((Join-Path $dash 'USB1.log')) -band [IO.FileAttributes]::Hidden)) $true 'the live log is hidden in Status'
+    }
     Assert-Equal (Get-Content -Raw (Join-Path $dash 'OLD1.json')).Contains('T11:00:00Z') $true 'an older stick record does not replace a newer one'
     Assert-Equal "$(Test-Path (Join-Path $stick 'Status\USB1.json'))|$(Test-Path (Join-Path $stick 'Status\OLD1.json'))" 'False|False' 'imported records leave the stick, so cleared PCs do not come back'
     Assert-Equal (Test-Path (Join-Path $stick 'Status\junk.json')) $true 'unreadable files stay on the stick'

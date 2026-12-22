@@ -248,7 +248,8 @@ function Save-DeployStatus {
             if (Test-Path -LiteralPath $log) { [IO.File]::ReadAllText($log) }    # ReadAllText shares the file with the writer
         }
         $logFile = Join-Path $script:Folder "$($script:Record.id).log"
-        if ($text) { Save-AtomicTextFile -Path $logFile -Text (($text -join [Environment]::NewLine) + [Environment]::NewLine) }
+        # Hidden, so Status shows one file per PC (<id>.json); the Dashboard opens the log (Patrick, 2026-12-22).
+        if ($text) { Save-AtomicTextFile -Path $logFile -Text (($text -join [Environment]::NewLine) + [Environment]::NewLine); Set-HiddenFile $logFile }
     } catch { Write-StatusWarning $_ }
 }
 
@@ -325,6 +326,8 @@ function Get-DeploymentStatus {
         if ($state -eq 'Running' -and $updated -and ($Now - $updated).TotalMinutes -ge $staleAfter) { $state = 'Stalled' }
         $end = if ($finished) { $finished } elseif ($state -eq 'Running') { $Now } else { $updated }
         $log = [IO.Path]::ChangeExtension($file.FullName, '.log')
+        # A log written before it was hidden is hidden when the Dashboard reads it.
+        if ([IO.File]::Exists($log)) { Set-HiddenFile $log }
         $result = $null
         try {
             $deploy = [pscustomobject]@{ computerName = $s.computerName; maker = $s.maker; model = $s.model; answerFile = $s.answerFile; image = $s.image
@@ -472,7 +475,12 @@ function Import-StickDeployStatus {
                     [IO.File]::Move($targetLog, "$targetLog.previous-$([guid]::NewGuid().ToString('N'))")
                 }
                 [IO.File]::Copy($file, $target, $true)
-                if ([IO.File]::Exists($log)) { [IO.File]::Copy($log, [IO.Path]::ChangeExtension($target, '.log'), $true) }
+                if ([IO.File]::Exists($log)) {
+                    # File.Copy can't overwrite a hidden file: the old log goes first, the copy is hidden again.
+                    if ([IO.File]::Exists($targetLog)) { [IO.File]::Delete($targetLog) }
+                    [IO.File]::Copy($log, $targetLog)
+                    Set-HiddenFile $targetLog
+                }
                 $count++
             }
             [IO.File]::Delete($file)
@@ -665,7 +673,10 @@ function Update-DeployCheckResults {
     & $set 'checked' $Now.ToString('o')
     if ("$($r.state)" -in 'Succeeded', 'Warning') { & $set 'state' $(if ($warnings) { 'Warning' } else { 'Succeeded' }) }
     Save-JsonFile -Path $path -InputObject $r -Depth 8 -NoBom
-    if ($LogLines) { try { [IO.File]::AppendAllText([IO.Path]::ChangeExtension($path, '.log'), (($LogLines -join "`r`n") + "`r`n")) } catch { } }
+    if ($LogLines) {
+        $logFile = [IO.Path]::ChangeExtension($path, '.log')
+        try { [IO.File]::AppendAllText($logFile, (($LogLines -join "`r`n") + "`r`n")); Set-HiddenFile $logFile } catch { }
+    }
     $r
 }
 

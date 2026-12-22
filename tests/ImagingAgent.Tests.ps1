@@ -318,7 +318,7 @@ try {
     $saved = Get-Content -Raw (Join-Path $status 'ABC123.json') | ConvertFrom-Json
     Assert-Equal (@($saved.checks | Where-Object name -eq 'App: Google Chrome')[0].result) 'Passed' 'the app''s check passes now'
     Assert-Equal "$($saved.state)|$(@($saved.warnings).Count)" 'Succeeded|0' 'its warnings go, and the deployment is Succeeded again'
-    Assert-Equal ((Get-Content -Raw (Join-Path $status 'ABC123.log')) -match 'Agent: Google Chrome installed') $true 'the live log says so'
+    Assert-Equal (([IO.File]::ReadAllText((Join-Path $status 'ABC123.log'))) -match 'Agent: Google Chrome installed') $true 'the live log says so'
     $null = Update-DeployAppResults -StatusFolder $status -Id 'ABC123' -By 'the agent' -Results @([pscustomobject]@{ name = 'Zoom'; ok = $false; status = 'Failed'; message = 'exit 1603' }) -Now $now
     $saved = Get-Content -Raw (Join-Path $status 'ABC123.json') | ConvertFrom-Json
     Assert-Equal "$(@($saved.checks | Where-Object name -eq 'App: Zoom')[0].result)|$($saved.state)" 'Failed|Succeeded' 'a failed retry marks the app failed (the Dashboard shows Not ready from it)'

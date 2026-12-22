@@ -614,7 +614,8 @@ function Sync-AgentFirstBootReport {
     Save-JsonFile -Path $path -InputObject $r -Depth 8 -NoBom
     $text = @(foreach ($l in $LogPath) { try { if ([IO.File]::Exists($l)) { [IO.File]::ReadAllText($l) } } catch { } })
     $text += '{0:yyyy-MM-dd HH:mm:ss} [INFO] Agent: first boot could not reach the share; its result was sent by the agent' -f $Now
-    try { Save-AtomicTextFile -Path ([IO.Path]::ChangeExtension($path, '.log')) -Text (($text -join "`r`n") + "`r`n") -NoBom } catch { }
+    $logFile = [IO.Path]::ChangeExtension($path, '.log')
+    try { Save-AtomicTextFile -Path $logFile -Text (($text -join "`r`n") + "`r`n") -NoBom; Set-HiddenFile $logFile } catch { }
     'Sent'
 }
 
