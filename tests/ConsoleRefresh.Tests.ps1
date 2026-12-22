@@ -117,4 +117,10 @@ Assert-Equal "$($ui.GridDash.Items.Count)|$($ui.GridDash.Items[0].Id)" '1|new' '
 $ui.TxtFilterDash.Text = 'absent'
 Show-DashboardRows
 Assert-Equal "$($ui.BrdDashEmpty.Visibility)|$($ui.TxtDashEmpty.Text -like 'No matches*')" 'Visible|True' 'a search with no results explains how to clear it'
+$at = [datetime]'2026-12-22 12:56:06'
+Assert-Equal (Format-DashboardUpdatedTime -UpdatedAt $at -Now $at.AddSeconds(7)) 'Updated 12:56:06 (7 s ago)' 'the Updated time counts the seconds since the last read'
+Assert-Equal (Format-DashboardUpdatedTime -UpdatedAt $at -Now $at.AddMinutes(3)) 'Updated 12:56:06 (3 min ago)' 'an old read shows minutes, so a stopped refresh is visible'
+$timer = $dash.Substring($dash.IndexOf('consoleRefreshTimer.Add_Tick'))
+Assert-Equal ($timer -match 'TabDashboard\) \{ Show-DashboardUpdatedTime \}') $true 'the one-second timer updates the Updated time on the Dashboard'
+Assert-Equal ($timer -match 'nextConsoleRefresh\.Dashboard = \$now\.AddSeconds\(5\)') $true 'the Dashboard reads the status folder every 5 seconds'
 Complete-Tests

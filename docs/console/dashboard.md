@@ -2,7 +2,7 @@
 
 [Back to the README](../../README.md)
 
-The Dashboard refreshes every 10 seconds while open. **Status** shows the current step and progress
+The Dashboard reads the status folder every 5 seconds while open; the "Updated" time at the top counts the seconds since the last read, so you can see it is live. **Status** shows the current step and progress
 during deployment, then the result. Select a PC to see its template, last check and individual results
 below the list. Select **What happened** to review the log and troubleshooting guidance.
 
