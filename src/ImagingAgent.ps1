@@ -277,7 +277,7 @@ $script:lastSlowRound = [datetime]::MinValue
 # an hour left the Dashboard showing that percent long after the drive was done (GWHZLG3, 2026-12-22).
 $script:nextRecheck = if ($(try { Get-AgentRecheckHours } catch { 24 }) -eq 1) { (Get-Date).AddMinutes(10) } else { (Get-Date).AddHours(1) }
 function Invoke-SlowRound {
-    # Every 5 minutes, not at each check-in (every 30 s): the failed apps, and the checks once a day (every hour
+    # Every 5 minutes, not at each check-in (every 30 s): the failed apps, and the checks once a day (every 10 minutes
     # while BitLocker has not passed).
     if (((Get-Date) - $script:lastSlowRound).TotalMinutes -lt 5) { return }
     $script:lastSlowRound = Get-Date
@@ -286,7 +286,9 @@ function Invoke-SlowRound {
         $script:nextRecheck = (Get-Date).AddHours(24)
         try {
             $fixed = @(Sync-AgentDeployChecks -StatusFolder $statusFolder -Serial $identity.serial)
-            $script:nextRecheck = (Get-Date).AddHours((Get-AgentRecheckHours))
+            # While BitLocker has not passed: every 10 minutes, so the Dashboard row follows the encryption closely.
+            $hours = Get-AgentRecheckHours
+            $script:nextRecheck = if ($hours -eq 1) { (Get-Date).AddMinutes(10) } else { (Get-Date).AddHours($hours) }
             if ($fixed) { Write-RunLog "Checks run again: $(@($fixed | ForEach-Object { "$($_.name) $($_.result)" }) -join ', '): deploy result and Dashboard updated"; Send-CheckIn }
         } catch { Write-RunLog "Could not run the checks again: $($_.Exception.Message)" }
     }

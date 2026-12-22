@@ -97,8 +97,9 @@ each install, and the check reports what it found.
 
 The checks stay on the PC in `C:\ProgramData\ImagingTool`. While one did not pass, the
 PC's agent runs them all again once a day (the first time an hour after it starts), and
-every hour while BitLocker has not passed, so BitLocker turned on by a first-logon task
-shows within the hour. After fixing something else (adding a missing driver, re-joining
+every 10 minutes while BitLocker has not passed (the first time 10 minutes after it
+starts), so the "Encrypting, N % done" seen at first boot, or BitLocker turned on by a
+first-logon task, turns to Passed within about 10 minutes of the drive being done. After fixing something else (adding a missing driver, re-joining
 the domain) the Dashboard row updates by itself within a day, and
 the warning clears when everything passes. A PC that ended
 **Not ready** keeps that verdict; its checks still update.
