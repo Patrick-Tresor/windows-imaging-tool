@@ -245,6 +245,23 @@ try {
         foreach ($copyCode in 0, 4, 8, 16) {
             Assert-Throws { Copy-NetworkDriverPack $pack 'local' } '*robocopy exit code*' 'driver staging: never inject an empty or partial copy'
         }
+
+        # Copy during the apply (Patrick 2026-12-22): used once done with exit 1, else deleted and copied again.
+        Assert-Equal (Get-DriverPrefetchArgs -Source 'Z:\Drivers\Dell\Latitude 5521\' -Destination 'W:\_D') ('"Z:\Drivers\Dell\Latitude 5521" "W:\_D" /E /MT:8 /XJ /R:1 /W:1 /NFL /NDL /NP /LOG:"' + [IO.Path]::Combine($env:TEMP, 'driver-copy.log') + '"') 'prefetch: paths quoted, no trailing backslash'
+        $script:DriverPrefetch = @{ Source = $pack; Destination = 'W:\_ImagingDrivers_x'; Process = [pscustomobject]@{ HasExited = $true; ExitCode = 1 } }
+        Assert-Equal (Complete-DriverPackPrefetch -Source $pack) 'W:\_ImagingDrivers_x' 'prefetch: a finished copy is used'
+        Assert-Equal $script:DriverPrefetch $null 'prefetch: used once'
+        $script:DriverPrefetch = @{ Source = 'other'; Destination = 'W:\_ImagingDrivers_x'; Process = [pscustomobject]@{ HasExited = $true; ExitCode = 1 } }
+        Assert-Equal (Complete-DriverPackPrefetch -Source $pack) $null 'prefetch: a copy of another pack is not used'
+        Reset-Records
+        $script:DriverPrefetch = @{ Source = $pack; Destination = (Join-Path $tmp 'partial'); Process = [pscustomobject]@{ HasExited = $true; ExitCode = 8 } }
+        Assert-Equal (Complete-DriverPackPrefetch -Source $pack) $null 'prefetch: a failed copy is not used'
+        Assert-Equal @(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*robocopy exit code 8*' }).Count 1 'prefetch: and the log says why'
+        $script:DriverPrefetch = $null
+        Start-DriverPackPrefetch -DeployPlan ([pscustomobject]@{ DriverPack = 'E:\Drivers\Dell\Latitude 5521.wim'; DriverMatch = $null; ImageBytes = 1GB })
+        Assert-Equal $script:DriverPrefetch $null 'prefetch: a stick .wim pack is unpacked after the apply, not copied'
+        Start-DriverPackPrefetch -DeployPlan ([pscustomobject]@{ DriverPack = $pack; DriverMatch = [pscustomobject]@{ WinPEFallback = $true }; ImageBytes = 1GB })
+        Assert-Equal $script:DriverPrefetch $null 'prefetch: WinPE fallback drivers are not copied'
     }
 
     # --- Writing the disk (Deploy-Image.Apply.ps1) --------------------------------------------------------------------

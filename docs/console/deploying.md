@@ -34,6 +34,8 @@ Only the model pack's drivers this PC can use are added: once the pack is copied
 from the stick's `.wim`, or copied from the share), each `.inf` written only for PCI or ACPI devices that this PC
 doesn't have is skipped. Drivers for devices that show up only under Windows (audio codecs, touchpads, sensors)
 are always kept, and so is any `.inf` whose device IDs can't all be read. The log says how many were kept.
+A model pack on the network share is copied onto the new disk while the image is applied, so the driver step
+starts right after the apply.
 BitLocker, if set, starts at first boot.
 Cancel in the wizard ends the deploy with nothing changed and opens a command prompt (exit code 2); Erase this PC
 ends the same way as a deploy, with its result.
