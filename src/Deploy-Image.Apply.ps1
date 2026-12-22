@@ -161,6 +161,7 @@ function Install-DeployImage($Answer, $DeployPlan, [string]$Root, [int]$Tries = 
             Set-DeployStatus -LocalOnly -Step 'Partitioning the disk' -Percent 8
             Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
             Assert-DeployLetters -DiskNumber $answer.DiskNumber -AfterPartition
+        Start-DriverPackPrefetch -DeployPlan $DeployPlan
 
             # 2. Apply the image.
             # No /CheckIntegrity: DISM would read the whole image before copying anything (25 min for 15 GB on a 100 Mbit
@@ -206,10 +207,58 @@ function Test-DriverCacheSpace([string]$Source, [long]$FreeBytes) {
     return $budget -gt 0
 }
 
-function Test-NetworkDriverCache([string]$Source) {
+function Test-NetworkDriverCache([string]$Source, [long]$ReservedBytes = 0) {
     if (-not [IO.File]::Exists("$env:SystemRoot\System32\robocopy.exe")) { return $false }
     if (-not $Source.StartsWith('\\') -and [IO.DriveInfo]::new([IO.Path]::GetPathRoot($Source)).DriveType -ne 'Network') { return $false }
-    return Test-DriverCacheSpace -Source $Source -FreeBytes ([IO.DriveInfo]::new('W:\').AvailableFreeSpace)
+    return Test-DriverCacheSpace -Source $Source -FreeBytes ([IO.DriveInfo]::new('W:\').AvailableFreeSpace - $ReservedBytes)
+}
+
+function Get-DriverPrefetchArgs([string]$Source, [string]$Destination) {
+    # One command line for Start-Process: both paths quoted (a model folder has spaces), no trailing backslash.
+    '"{0}" "{1}" /E /MT:8 /XJ /R:1 /W:1 /NFL /NDL /NP /LOG:"{2}"' -f $Source.TrimEnd('\'), $Destination.TrimEnd('\'),
+        [IO.Path]::Combine($env:TEMP, 'driver-copy.log')
+}
+
+function Start-DriverPackPrefetch($DeployPlan) {
+    # A model pack on the share is copied onto the new disk while DISM applies the image (Patrick 2026-12-22: "super
+    # faster"): the apply leaves most of the network link free, so the copy no longer adds a minute after it.
+    # Add-DeployDrivers waits for it. Any doubt (stick .wim, WinPE fallback drivers, no room): copied after, as before.
+    $script:DriverPrefetch = $null
+    $pack = "$($DeployPlan.DriverPack)"
+    if (-not $pack -or $pack -like '*.wim') { return }
+    $match = $DeployPlan.DriverMatch
+    if ($match -and $match.PSObject.Properties['WinPEFallback'] -and $match.WinPEFallback) { return }
+    try {
+        $reserved = if ($DeployPlan.PSObject.Properties['ImageBytes']) { [long]$DeployPlan.ImageBytes } else { 0 }
+        if ($reserved -le 0 -or -not (Test-NetworkDriverCache -Source $pack -ReservedBytes $reserved)) { return }
+        $dest = 'W:\_ImagingDrivers_' + [guid]::NewGuid().ToString('N')
+        [void][IO.Directory]::CreateDirectory($dest)
+        $proc = Start-Process -FilePath "$env:SystemRoot\System32\robocopy.exe" -ArgumentList (Get-DriverPrefetchArgs -Source $pack -Destination $dest) -WindowStyle Hidden -PassThru
+        $null = $proc.Handle   # Windows PowerShell 5.1 loses ExitCode unless the handle is opened while it runs
+        $script:DriverPrefetch = @{ Source = $pack; Destination = $dest; Process = $proc }
+        Write-DeployLog 'Copying the driver pack onto the disk while the image is applied'
+    } catch {
+        Write-DeployLog "Driver pack not copied during the apply ($($_.Exception.Message)); it is copied after" -Level WARN
+    }
+}
+
+function Complete-DriverPackPrefetch([string]$Source) {
+    # The local copy Start-DriverPackPrefetch made of $Source, once robocopy is done; $null when there is none or it
+    # failed (the partial copy is deleted, and the caller copies or reads the pack itself).
+    $pf = $script:DriverPrefetch
+    $script:DriverPrefetch = $null
+    if (-not $pf -or $pf.Source -ne $Source) { return $null }
+    if (-not $pf.Process.HasExited) {
+        Set-DeployStatus -Step 'Copying network drivers' -Percent 72
+        $pf.Process.WaitForExit()
+    }
+    $code = $pf.Process.ExitCode
+    # A fresh, empty destination should only report files copied (1). Anything else: a partial copy, never used.
+    if ("$code" -eq '1') { return $pf.Destination }
+    Write-DeployLog "Driver pack copy during the apply ended with robocopy exit code $code; copying it again" -Level WARN
+    try { & cmd.exe /c "rd /s /q `"$($pf.Destination)`"" 2>&1 | Out-Null }
+    catch { Write-DeployLog "Could not remove the partial driver copy $($pf.Destination): $($_.Exception.Message)" -Level WARN }
+    $null
 }
 
 function Copy-NetworkDriverPack([string]$Source, [string]$Destination) {
@@ -244,8 +293,11 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
                 $driverSource = $unpacked
                 Set-DeployStatus -Step 'Injecting drivers' -Percent 72
             } else {
-                # DISM reopens many small files. Copy once over SMB and let it work locally.
-                try {
+                # DISM reopens many small files. Copy once over SMB and let it work locally (usually already done
+                # during the apply, see Start-DriverPackPrefetch).
+                $unpacked = Complete-DriverPackPrefetch -Source $driverPack
+                if ($unpacked) { $driverSource = $unpacked }
+                else { try {
                     if (Test-NetworkDriverCache -Source $driverPack) {
                         $unpacked = 'W:\_ImagingDrivers_' + [guid]::NewGuid().ToString('N')
                         [void][IO.Directory]::CreateDirectory($unpacked)
@@ -254,10 +306,10 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
                     }
                 } catch {
                     Write-DeployLog "Driver staging unavailable ($($_.Exception.Message)). Using the original pack." -Level WARN
-                }
+                } }
                 if ($unpacked) { Set-DeployStatus -Step 'Injecting drivers' -Percent 72 }
             }
-            if ($unpacked -and -not $fallback) {
+            if ($unpacked -and $driverSource -eq $unpacked -and -not $fallback) {
                 # Only this PC's drivers (Patrick 2026-12-18): the whole 5521 pack took 5.7 min to add.
                 try {
                     $trim = Remove-OtherHardwareInfs -Root $unpacked -DeviceIds (Get-PCDeviceIds)

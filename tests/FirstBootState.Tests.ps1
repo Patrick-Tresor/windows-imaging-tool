@@ -271,7 +271,7 @@ if ($env:CI -or $env:IMAGING_E2E) {
             $script:backupFailure = $null
             Assert-Throws { Enable-DeployBitLocker $cfg } '*could not be backed up*' 'required escrow fails closed'
             $expected = if ($message -like 'controller*') { '4|3|0|0' } elseif ($local) { '3|0|1|1' } else { '2|0|1|1' }
-            Assert-Equal "$($trial.calls)|$($trial.sleeps)|$($trial.gp)|$($trial.localSet)" $expected 'sleep only between transient retries; a policy refusal fetches Group Policy once, then sets the local policy once (when the domain sets none), each followed by one more try'
+            Assert-Equal "$($trial.calls)|$($trial.sleeps)|$($trial.gp)|$($trial.localSet)" $expected 'sleep only between transient retries; a policy refusal sets the local policy once (when no policy sets it), then fetches Group Policy once, each followed by one more try'
             Assert-Equal "$($trial.removed)|$($trial.enabled)|$($script:backupFailure.result)" '1|0|Failed' 'rollback and report missing backup'
         }
     }
@@ -280,7 +280,12 @@ if ($env:CI -or $env:IMAGING_E2E) {
     $trial = @{ calls = 0; sleeps = 0; removed = 0; enabled = 0; failures = 2; message = 'Group Policy does not permit the storage of recovery information to Active Directory.'; gp = 0; gpExit = 0; local = $true; localSet = 0 }
     Enable-DeployBitLocker $cfg
     Assert-Equal "$($trial.calls)|$($trial.gp)|$($trial.localSet)|$($trial.enabled)|$($trial.removed)" '3|1|1|1|0' 'no domain recovery policy: local policy set, backup succeeds, BitLocker enabled'
-    # Just joined: the domain's BitLocker policy arrives with gpupdate, and the backup then works.
+    # Just joined, no policy on the PC yet (GWHZLG3 2026-12-22): the PC's own policy at once, no 3-minute gpupdate.
+    $script:backupFailure = $null
+    $trial = @{ calls = 0; sleeps = 0; removed = 0; enabled = 0; failures = 1; message = 'Group Policy does not permit the storage of recovery information to Active Directory.'; gp = 0; gpExit = 0; local = $true; localSet = 0 }
+    Enable-DeployBitLocker $cfg
+    Assert-Equal "$($trial.calls)|$($trial.gp)|$($trial.localSet)|$($trial.enabled)" '2|0|1|1' 'no policy yet: local policy first, no gpupdate, backup succeeds'
+    # A policy on the PC says no: gpupdate fetches the domain's, and the backup then works.
     $script:backupFailure = $null
     $trial = @{ calls = 0; sleeps = 0; removed = 0; enabled = 0; failures = 1; message = 'Group Policy does not permit the storage of recovery information to Active Directory.'; gp = 0; gpExit = 0; local = $false; localSet = 0 }
     Enable-DeployBitLocker $cfg
