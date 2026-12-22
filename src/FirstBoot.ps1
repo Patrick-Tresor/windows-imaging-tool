@@ -277,7 +277,20 @@ function Enable-DeployBitLocker($cfg) {
                 # A policy refusal never attempted a network operation. Unknown errors still get retries.
                 if ($message -match 'Group Policy does not (permit|allow) (the )?storage of recovery information (to|in) Active Directory|strat\u00e9gie de groupe ne permet pas le stockage des informations de r\u00e9cup\u00e9ration dans Active Directory') {
                     # Right after the domain join (first boot runs before the logon screen) the computer has not
-                    # received its Group Policy yet, so the domain's BitLocker policy is not there. Fetch it once.
+                    # received its Group Policy yet, so the domain's BitLocker policy is not there. The answer file
+                    # asks for the AD backup, so the PC's own policy allows it now, as the domain policy "Choose how
+                    # BitLocker-protected operating system drives can be recovered" will (5CD5486G4X, 2026-12-18: the
+                    # domain has it, the key reached AD days later). Only when no policy sets it yet: a policy that
+                    # says no is left alone. This comes first: it takes a second, where gpupdate waited 3 minutes and
+                    # timed out (GWHZLG3, 2026-12-22).
+                    if (-not $policySetHere) {
+                        $policySetHere = $true
+                        if (Set-BitLockerADBackupPolicy) {
+                            Write-RunLog '  The domain''s BitLocker recovery policy is not on this PC yet: allowed the AD backup in this PC''s own policy, then trying again'
+                            continue
+                        }
+                    }
+                    # A policy is there and says no: it may be an old one, so fetch the domain's once.
                     if (-not $policyRefreshed) {
                         $policyRefreshed = $true
                         Write-RunLog '  Fetching the computer Group Policy (gpupdate), then trying again'
@@ -285,16 +298,6 @@ function Enable-DeployBitLocker($cfg) {
                         # stderr line (a gpupdate warning) into an error that would end the whole BitLocker step.
                         $gp = & { $ErrorActionPreference = 'Continue'; & gpupdate.exe /target:computer /force /wait:180 2>&1 }
                         Write-RunLog "  gpupdate exit $LASTEXITCODE$(if ($LASTEXITCODE -ne 0) { ": $(@($gp | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ' ')" })"
-                        continue
-                    }
-                    # Still refused: the domain's BitLocker recovery policy has not reached this PC yet (5CD5486G4X,
-                    # 2026-12-18: the domain has it, the key reached AD days later). The answer file asks for the AD
-                    # backup, so the PC's own policy allows it now, as the domain policy "Choose how
-                    # BitLocker-protected operating system drives can be recovered" will. Only when no policy sets
-                    # it yet: a policy that says no is left alone.
-                    if (-not $policySetHere -and (Set-BitLockerADBackupPolicy)) {
-                        $policySetHere = $true
-                        Write-RunLog '  The domain''s BitLocker recovery policy is not on this PC yet: allowed the AD backup in this PC''s own policy, then trying again'
                         continue
                     }
                     Write-RunLog 'Check OS drive recovery policy: enable saving BitLocker recovery information to AD DS.'
