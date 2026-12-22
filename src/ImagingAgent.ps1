@@ -357,7 +357,7 @@ function Invoke-AgentJob {
         $hash = (Get-FileHash -LiteralPath $wim -Algorithm SHA256).Hash
         if ($hash -ne "$($job.bootWimSha256)".ToUpperInvariant()) { throw "the boot image's SHA-256 ($hash) is not the one the console signed" }
         # Serialize cancellation and the final boot decision with the console.
-        $guard = [IO.File]::Open("$jobDir.guard", 'OpenOrCreate', 'ReadWrite', 'None')
+        $guard = Open-GuardFile "$jobDir.guard"
         try {
             $pending = Get-AgentJob -StatusFolder $statusFolder -Serial $identity.serial
             $deadline = ConvertFrom-IsoTime $job.expiresAt

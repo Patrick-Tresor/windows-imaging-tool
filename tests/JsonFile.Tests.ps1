@@ -48,4 +48,32 @@ try {
     if ([IO.Directory]::Exists($staging)) { [IO.Directory]::Delete($staging) }
     [IO.Directory]::Delete($root)
 }
+# Leftovers in the shared folders (Patrick, 2026-12-21): the temporary files of interrupted writes are deleted once they
+# are an hour old, at most once an hour per folder; the guard files are hidden and can be opened again.
+$sweep = Join-Path ([IO.Path]::GetTempPath()) ('imaging-sweep-' + [guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($sweep)
+try {
+    $now = Get-Date
+    $old = Join-Path $sweep 'abcd1234.xyz.tmp'; $backup = Join-Path $sweep 'PC1.json~RF5b93bea.TMP'; $fresh = Join-Path $sweep 'efgh5678.xyz.tmp'
+    $keep = Join-Path $sweep 'PC1.json'
+    foreach ($f in $old, $backup, $fresh, $keep) { [IO.File]::WriteAllText($f, '{}') }
+    foreach ($f in $old, $backup, $keep) { [IO.File]::SetLastWriteTimeUtc($f, $now.ToUniversalTime().AddHours(-2)) }
+    Assert-Equal (Remove-StaleTempFiles -Folder $sweep -Now $now) 2 'temporary files older than an hour are deleted'
+    Assert-Equal "$([IO.File]::Exists($old))|$([IO.File]::Exists($backup))|$([IO.File]::Exists($fresh))|$([IO.File]::Exists($keep))" 'False|False|True|True' 'a write in progress and the real files stay'
+    [IO.File]::SetLastWriteTimeUtc($fresh, $now.ToUniversalTime().AddHours(-2))
+    Assert-Equal (Remove-StaleTempFiles -Folder $sweep -Now $now.AddMinutes(10)) 0 'the folder is swept at most once an hour'
+    Assert-Equal (Remove-StaleTempFiles -Folder $sweep -Now $now.AddMinutes(61)) 1 'and again after an hour'
+    Assert-Equal (Remove-StaleTempFiles -Folder (Join-Path $sweep 'missing') -Now $now) 0 'a missing folder is skipped'
+
+    $guardPath = Join-Path $sweep 'PC1.guard'
+    $g = Open-GuardFile $guardPath
+    try {
+        if ($env:OS -eq 'Windows_NT') { Assert-Equal ([bool]([IO.File]::GetAttributes($guardPath) -band [IO.FileAttributes]::Hidden)) $true 'a guard file is hidden' }
+        Assert-Throws { Open-GuardFile $guardPath } 'a guard held open stops a second writer'
+    } finally { $g.Dispose() }
+    $g = Open-GuardFile $guardPath
+    $g.Dispose()
+    Assert-Equal ([IO.File]::Exists($guardPath)) $true 'a hidden guard is opened again and stays'
+} finally { [IO.Directory]::Delete($sweep, $true) }
+
 Complete-Tests 'All shared JSON save tests passed.'

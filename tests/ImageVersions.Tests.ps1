@@ -179,6 +179,24 @@ try {
     [IO.File]::WriteAllText($checked, 'updated image, longer')
     Assert-ImageCheckPassed $checked
     Assert-Equal (Get-ImageCheckText -ImagePath $checked) 'Not checked since it changed' 'card: a record for an earlier file does not count'
+    # Patrick, 2026-12-21: the helper files next to an image are hidden in Explorer, and an older console's record
+    # under the old name (<name>.check.json) goes once this image's record is written under the new one.
+    $isHidden = { param($p) [bool]([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::Hidden) }
+    $onWindows = [Environment]::OSVersion.Platform -eq 'Win32NT'
+    if ($onWindows) { Assert-Equal (& $isHidden "$checked.check.json") $true 'the check record is hidden' }
+    Save-ImageCheckRecord $checked $true 'all chunks' -Now ([datetime]'2026-12-21 10:00')
+    Assert-Equal (Get-ImageCheckText $checked) "Checked 2026-12-21, no damage" 'a hidden check record can be written again'
+    $oldName = [IO.Path]::ChangeExtension($checked, 'check.json')
+    [IO.File]::Delete("$checked.check.json")
+    [IO.File]::WriteAllText($oldName, (ConvertTo-Json ([pscustomobject]@{ image = 'Checked.wim'; checked = '2026-12-17T10:00:00Z'; ok = $true; detail = ''; key = (Get-ImageFileKey $checked) })))
+    Assert-Equal ((Get-ImageCheckText $checked) -like 'Checked *') $true 'a record under the old name is still read'
+    if ($onWindows) { Assert-Equal (& $isHidden $oldName) $true 'and hidden when it is read' }
+    Save-ImageCheckRecord $checked $true 'all chunks'
+    Assert-Equal "$([IO.File]::Exists($oldName))|$([IO.File]::Exists("$checked.check.json"))" 'False|True' 'the old name goes when the record is written again'
+    [IO.File]::WriteAllText($oldName, (ConvertTo-Json ([pscustomobject]@{ image = 'Checked.esd'; checked = '2026-12-17T10:00:00Z'; ok = $true; detail = ''; key = 'x' })))
+    Save-ImageCheckRecord $checked $true 'all chunks'
+    Assert-Equal ([IO.File]::Exists($oldName)) $true 'an old-name record for the .esd of that name stays'
+    [IO.File]::Delete($oldName)
     foreach ($f in 'Capture-VMImage.ps1', 'Update-OfflineImage.ps1') {
         $code = Get-Content -Raw (Join-Path $repo "src/$f")
         Assert-Equal ($code -match '(?s)Test-ImageIntegrity.*Save-ImageCheckRecord') $true "$f checks the whole image before publishing it and records it"
@@ -253,15 +271,22 @@ try {
     Assert-Throws { Lock-Image -ImagePath $img -Operation 'Long update' -Now (Get-Date).AddHours(26) -ProcessAlive { $false } } '*being changed*' 'an active writer keeps its lock across a stale decision'
     $other = Lock-Image -ImagePath (Join-Path $lockDir 'Win10.wim') -Operation 'Update image'
     Assert-Equal ([IO.File]::Exists((Join-Path $lockDir 'Win10.lock'))) $true 'another image can be changed at the same time'
+    if ([Environment]::OSVersion.Platform -eq 'Win32NT') {
+        $hidden = { param($p) [bool]([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::Hidden) }
+        Assert-Equal "$(& $hidden (Join-Path $lockDir 'Win11.lock'))|$(& $hidden (Join-Path $lockDir 'Win11.lock.guard'))" 'True|True' 'the lock and its guard are hidden'
+    }
     Unlock-Image $other
     Unlock-Image $first
+    $relock = Lock-Image -ImagePath $img -Operation 'Update image'
+    Unlock-Image $relock
+    Assert-Equal ([IO.File]::Exists((Join-Path $lockDir 'Win11.lock'))) $false 'a hidden guard is opened again by the next job'
     Assert-Equal ([IO.File]::Exists((Join-Path $lockDir 'Win11.lock'))) $false 'Unlock-Image releases it'
 
     # Another PC's lock: live for 24 hours (its process can't be seen from here), then stale and taken over.
     $lockFile = Join-Path $lockDir 'Win11.lock'
     $write = { param($Computer, $Started, $ProcessId)
         ConvertTo-Json -InputObject ([pscustomobject]@{ computer = $Computer; user = 'CORP\pat'; operation = 'Update image'; started = $Started.ToUniversalTime().ToString('o'); pid = $ProcessId; processStart = 0; token = 'theirs' }) |
-            Set-Content -LiteralPath $lockFile -Encoding ascii }
+            Set-Content -LiteralPath $lockFile -Encoding ascii -Force }
     & $write 'OTHER-PC' (Get-Date).AddHours(-3) 4242
     Assert-Equal (Get-ImageLock -ImagePath $img).Stale $false 'another PC''s lock of 3 hours is live'
     Assert-Throws { Lock-Image -ImagePath $img -Operation 'Rollback' } '*Update image on OTHER-PC (CORP\pat) since*' 'and refused, naming the PC and the user'

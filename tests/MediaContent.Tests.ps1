@@ -40,7 +40,7 @@ try {
     Assert-Equal (($c.Notes -join ' ') -like '*Template Default uses image Images\Win11-Enterprise.wim (not checked yet): run Images > Check image*') $true 'never-checked image: the build warns, no problem'
     & (Get-Module MediaContent) { param($file) Save-ImageCheckRecord $file $true 'all chunks' } (Join-Path $images 'Win11-Enterprise.wim')
     Assert-Equal (((Get-MediaContent -ContentRoot $root).Notes -join ' ') -like '*Check image*') $false 'checked image: no warning'
-    Remove-Item -LiteralPath (Join-Path $images 'Win11-Enterprise.wim.check.json') -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Join-Path $images 'Win11-Enterprise.wim.check.json') -Force -ErrorAction SilentlyContinue
 
     $stamp = Get-ReimageSourceStamp -Share $root -Name Default
     $image = Join-Path $images 'Win11-Enterprise.wim'
@@ -49,7 +49,7 @@ try {
     Assert-Equal ((Get-MediaContent -ContentRoot $root).Problems[0] -like '*failed its last full check*') $true 'USB build refuses failed image'
     Set-Content $image 'new replacement'
     Assert-Equal ((Get-ReimageSourceStamp -Share $root -Name Default) -ne $stamp) $true 'the reimage source stamp follows an image change'
-    Remove-Item -LiteralPath "$image.check.json"
+    Remove-Item -LiteralPath "$image.check.json" -Force
 
     # Two answer files: only the checked one and its image go on the stick.
     Copy-Item (Join-Path $answers 'Default.xml') (Join-Path $answers 'Lab.xml')
