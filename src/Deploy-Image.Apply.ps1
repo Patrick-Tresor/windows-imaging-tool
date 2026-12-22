@@ -45,15 +45,16 @@ function Get-DeployLetterFileSystem([string]$Letter) {
     $fs
 }
 
-function Test-DeployPartitionLayout($Partition, [string]$Letter) {
-    $expected = if ($Letter -eq 'S') { 1 } else { 3 }
-    $fs = if ($Letter -eq 'S') { 'FAT32' } else { 'NTFS' }
-    $type = if ($Letter -eq 'S') { 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b' } else { 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7' }
+function Test-DeployPartitionLayout($Partition, [string]$Letter, [string]$Kind) {
+    # -Kind Recovery: the Recovery partition (4, NTFS) under a free letter; else S: = EFI (1, FAT32), W: = Windows (3, NTFS).
+    $expected = if ($Kind -eq 'Recovery') { 4 } elseif ($Letter -eq 'S') { 1 } else { 3 }
+    $fs = if ($Kind -ne 'Recovery' -and $Letter -eq 'S') { 'FAT32' } else { 'NTFS' }
+    $type = if ($Kind -eq 'Recovery') { 'de94bba4-06d1-4d40-a16a-bfd50179d6ac' } elseif ($Letter -eq 'S') { 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b' } else { 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7' }
     $Partition.PartitionNumber -eq $expected -and "$($Partition.GptType)".Trim('{}') -eq $type -and
         (Get-DeployLetterFileSystem $Letter) -eq $fs
 }
 
-function Get-DeployLetterPartition([string]$Letter, [int]$DiskNumber, [switch]$AfterPartition, [int]$Tries = 5) {
+function Get-DeployLetterPartition([string]$Letter, [int]$DiskNumber, [switch]$AfterPartition, [int]$Tries = 5, [string]$Kind) {
     # Right after DiskPart, the Storage cache in WinPE can still hold the old layout, so Get-Partition does not see the
     # new S: and W: yet (HP 5CD5486G4X, 2026-12-17: "Cannot verify S: on disk 0" on a correctly partitioned disk).
     # After partitioning, refresh the cache and ask again a few times before giving up.
@@ -76,7 +77,7 @@ function Get-DeployLetterPartition([string]$Letter, [int]$DiskNumber, [switch]$A
             }
         }
         if ($parts.Count -eq 1 -and $null -ne $parts[0].DiskNumber -and $parts[0].DiskNumber -eq $DiskNumber) {
-            if (-not $AfterPartition -or (Test-DeployPartitionLayout $parts[0] $Letter)) { return $parts }
+            if (-not $AfterPartition -or (Test-DeployPartitionLayout $parts[0] $Letter $Kind)) { return $parts }
         }
         if ($try -lt $Tries) { Start-Sleep -Seconds 2 }
     }
@@ -344,10 +345,11 @@ function Set-DeployRecovery([int]$DiskNumber) {
         New-RecoveryLetterScript -DiskNumber $DiskNumber -Letter $letter | Set-Content -LiteralPath $dp -Encoding ascii
         Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
         $assigned = $true
-        $owner = @(Get-Partition -DriveLetter $letter -ErrorAction Stop)
-        if ($owner.Count -ne 1 -or $owner[0].DiskNumber -ne $DiskNumber -or $owner[0].PartitionNumber -ne 4 -or
-            "$($owner[0].GptType)".Trim('{}') -ne 'de94bba4-06d1-4d40-a16a-bfd50179d6ac' -or
-            (Get-Volume -DriveLetter $letter -ErrorAction Stop).FileSystem -ne 'NTFS') {
+        # The same refresh-and-ask-again as for S: and W:: right after DiskPart, WinPE's Storage cache does not know
+        # the new letter yet (GWHZLG3, 2026-12-22: "No MSFT_Partition objects found with property 'DriveLetter' equal
+        # to 'T'", so every deploy warned "Windows Recovery not set up").
+        $owner = @(Get-DeployLetterPartition -Letter $letter -DiskNumber $DiskNumber -AfterPartition -Kind Recovery)
+        if ($owner.Count -ne 1 -or $owner[0].DiskNumber -ne $DiskNumber -or -not (Test-DeployPartitionLayout $owner[0] $letter 'Recovery')) {
             throw 'Cannot verify the recovery partition.'
         }
         $reDir = "${letter}:\Recovery\WindowsRE"
