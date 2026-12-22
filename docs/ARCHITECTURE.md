@@ -167,7 +167,7 @@ Media boot in UEFI mode only; the deploy stops on a PC that started WinPE in leg
    then removes the deployment plan and recovery task.
 8. Run POSTIMAGE tasks, then `bcdboot W:\Windows /s S: /f UEFI`.
 9. Write a log to `W:\Windows\Temp\Deploy.log` and the content root, then
-   reboot or shut down. The status record (`Status\<id>.json`) already holds
+   reboot or shut down. The status record (in `Status\<id>.log`) already holds
    which driver pack the PC got and how it was matched.
 
 ### UEFI only
@@ -209,8 +209,14 @@ Microsoft Entra key backup is not done: the PC is not Entra joined at first boot
 
 `DeployStatus.psm1` is shared by WinPE, first boot and the console. As soon as
 the content root is found, `Deploy-Image.ps1` starts a status record and
-rewrites `Status\<id>.json` (write to `.tmp`, then rename) plus `Status\<id>.log`
-at each step; `<id>` is the BIOS serial, or `MAC-<mac>` for placeholder serials.
+rewrites `Status\<id>.log` (write to `.tmp`, then swap) at each step; `<id>` is the
+BIOS serial, or `MAC-<mac>` for placeholder serials. It is one file per PC that people
+can open: a few summary lines (PC, model, state, times, template, image, drivers,
+warnings), the record the console reads (one line of JSON between
+`--- status (read by the console, do not edit) ---` and `--- log ---`), then the
+whole WinPE and first boot log. The Dashboard reads only up to `--- log ---`.
+Older sticks and agents write `<id>.json` plus a plain `<id>.log`; the console
+still reads those and merges a finished pair into one file.
 `Resolve-StatusTarget` picks the folder: the share's `Status` whenever
 `deploy-settings.json` names a share (a USB deploy maps it as `R:` with the share
 account, and falls back to the stick's `Status` when it can't), else the content

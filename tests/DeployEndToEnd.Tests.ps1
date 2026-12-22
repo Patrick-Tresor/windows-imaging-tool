@@ -190,9 +190,9 @@ function Set-WindowsBootNext { param([string]$SystemDrive) Add-E2ECall "bootnext
     Assert-Equal (Test-Path 'W:\ProgramData\ImagingTool\ScriptLog.psm1') $true 'with the log writer it imports'
     Assert-Equal (@(Get-ChildItem (Join-Path $root 'Logs') -Filter "${serial}_*_OK.log").Count) 1 'Deploy.log copied to the content root''s Logs as OK'
 
-    $statusFile = @(Get-ChildItem $statusFolder -Filter *.json)[0]
+    $statusFile = @(Get-ChildItem $statusFolder -Filter *.log)[0]
     Assert-Equal ([bool]$statusFile) $true 'the deployment reported to the Status folder'
-    $status = Get-Content -Raw $statusFile.FullName | ConvertFrom-Json
+    $status = (Read-StatusFile -Path $statusFile.FullName).Record
     Assert-Equal "$($status.computerName)|$($status.driverPack)|$($status.driversAdded)" 'E2E-PC01|Dell\Latitude 5521|1' 'status record: name, driver pack, drivers added'
     Assert-Equal ($status.toolVersion -like 'e2e1234*') $true 'status record carries the tool version'
     Assert-Equal "$($status.state)|$($status.percent)|$($fb.status.id)" "Running|90|$($status.id)" 'WinPE leaves the deployment at 90 percent and gives first boot the same status record'

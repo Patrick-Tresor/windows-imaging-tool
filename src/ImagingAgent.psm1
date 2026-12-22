@@ -573,12 +573,13 @@ function Sync-AgentFirstBootReport {
     $status = if ($data.PSObject.Properties['status'] -and $data.status) { $data.status }
     $folder = if ($status -and $status.folder) { "$($status.folder)" } else { $StatusFolder }
     $id = if ($status -and $status.id) { "$($status.id)" } else { Get-StatusId -Serial $Serial }
-    $path = [IO.Path]::Combine($folder, "$(($id.Trim() -replace '[\\/:*?"<>|\s]', '_')).json")
-    if (-not [IO.File]::Exists($path)) {
+    # The row: Status\<id>.log (an older stick's <id>.json is read too).
+    try { $r = (Read-DeployStatusRecord -Folder $folder -Id $id).Record }
+    catch [IO.FileNotFoundException] {
         if (-not [IO.Directory]::Exists($folder)) { throw "$folder can't be reached" }
         return 'NoRow'
     }
-    $r = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+    catch [IO.DirectoryNotFoundException] { throw "$folder can't be reached" }
     if ("$($r.state)" -ne 'Running') { return 'Done' }
     # A row started after first boot finished is a new deploy of this PC: not this result.
     $started = if ($r.PSObject.Properties['started']) { ConvertFrom-IsoTime $r.started }
@@ -611,10 +612,9 @@ function Sync-AgentFirstBootReport {
     & $set 'state' $(if ($warnings) { 'Warning' } else { 'Succeeded' })
     & $set 'finished' $finished.ToString('o')
     & $set 'updated' $Now.ToString('o')
-    Save-JsonFile -Path $path -InputObject $r -Depth 8 -NoBom
     $text = @(foreach ($l in $LogPath) { try { if ([IO.File]::Exists($l)) { [IO.File]::ReadAllText($l) } } catch { } })
     $text += '{0:yyyy-MM-dd HH:mm:ss} [INFO] Agent: first boot could not reach the share; its result was sent by the agent' -f $Now
-    try { Save-AtomicTextFile -Path ([IO.Path]::ChangeExtension($path, '.log')) -Text (($text -join "`r`n") + "`r`n") -NoBom } catch { }
+    $null = Save-DeployStatusFile -Folder $folder -Id $id -Record $r -Log (($text -join "`r`n") + "`r`n") -NoBom
     'Sent'
 }
 

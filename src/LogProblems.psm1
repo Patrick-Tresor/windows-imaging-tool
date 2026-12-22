@@ -201,7 +201,11 @@ function Read-LogLines {
             $reader = New-Object IO.StreamReader($fs, $true)
             $text = $reader.ReadToEnd()
         } finally { $fs.Dispose() }
-        return @($text -split "`r?`n")
+        $lines = @($text -split "`r?`n")
+        # A Dashboard status file (Status\<id>.log): summary lines and the record come before '--- log ---'.
+        $start = [Array]::IndexOf(@($lines | Select-Object -First 40), '--- log ---')
+        if ($start -ge 0) { $lines = @($lines | Select-Object -Skip ($start + 1)) }
+        return $lines
     } catch { return @() }
 }
 

@@ -229,7 +229,8 @@ if ($env:CI -or $env:IMAGING_E2E) {
     $retryLog = Get-Content -Raw $retryLogFile
     Assert-Equal (Test-Path $marker) $true "the retry installs the failed app (log: $retryLog)"
     Assert-Equal ($retryLog -match 'Every application is installed now') $true 'the log says it is done'
-    $row = Get-Content -Raw (Join-Path $status 'RETRY1.json') | ConvertFrom-Json
+    Import-Module (Join-Path $repo 'src/DeployStatus.psm1')
+    $row = (Read-DeployStatusRecord -Folder $status -Id 'RETRY1').Record
     Assert-Equal "$($row.state)|$(@($row.checks)[0].result)|$(@($row.warnings).Count)" 'Succeeded|Passed|0' 'the Dashboard row is Succeeded, the app passes'
     Assert-Equal ((Get-Content -Raw (Join-Path $status 'RETRY1.log')) -match 'Retry-App installed') $true 'its live log says so'
     Assert-Equal ((Get-Content -Raw "$env:WINDIR\Temp\DeployResult.txt") -match '^RETRY-PC - Ready') $true 'DeployResult.txt says Ready now'
