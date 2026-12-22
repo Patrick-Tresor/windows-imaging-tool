@@ -424,6 +424,7 @@ try {
     $tool4 = Join-Path $root 'Recheck'; New-Item -ItemType Directory -Path $tool4 -Force | Out-Null
     Save-LocalDeployResult -Checks @([pscustomobject]@{ name = 'BitLocker'; result = 'Warning'; detail = 'Off (FullyDecrypted)' }) -Path (Join-Path $tool4 'deploy-result.json')
     Assert-Equal (Get-AgentRecheckHours -ToolDir $tool4) 1 'BitLocker not passed yet: checked again every hour'
+    Assert-Equal ($agentScript -match 'nextRecheck = if \(.{0,30}Get-AgentRecheckHours.{0,30}\) -eq 1\) \{ \(Get-Date\)\.AddMinutes\(10\) \}') $true 'BitLocker not passed yet: the first re-check is 10 minutes after the agent starts, not an hour'
     Save-LocalDeployResult -Checks @([pscustomobject]@{ name = 'BitLocker'; result = 'Passed'; detail = 'On' }, [pscustomobject]@{ name = 'Device drivers'; result = 'Warning'; detail = 'x' }) -Path (Join-Path $tool4 'deploy-result.json')
     Assert-Equal (Get-AgentRecheckHours -ToolDir $tool4) 24 'other warnings: once a day'
 
