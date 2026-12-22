@@ -129,7 +129,7 @@ try {
     Remove-DeploymentStatus -Rows $expired
     Assert-Equal ((Get-Content -Raw $oldPath | ConvertFrom-Json).state) Running 'cleanup protects a newer deployment'
     Assert-Equal (Get-Content $oldLog) 'new log' 'cleanup protects the newer live log'
-    Remove-Item -LiteralPath $oldPath,$oldLog
+    Remove-Item -LiteralPath $oldPath,$oldLog -Force
     Remove-DeploymentStatus -Rows @($rows | Where-Object Id -eq '5CG1')
     Assert-Equal "$(Test-Path (Join-Path $folder '5CG1.json'))|$(Test-Path (Join-Path $folder '5CG1.log'))" 'False|False' 'remove deletes the status and live log'
     $null = Get-DeploymentStatus -Folder $folder -Cache $cache
