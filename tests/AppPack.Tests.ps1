@@ -302,6 +302,11 @@ ManifestType: installer
     Assert-Throws { Get-AppDownload -Definition $hd -AppFolder $hf -Log { param($m) } -Downloader $abc -Signature $otherSigned } 'download refused: the file changed and is signed by Contoso Ltd, not Microsoft Corporation' 'another SHA256 signed by someone else fails'
     $badSig = { param($Path) [pscustomobject]@{ Status = 'HashMismatch'; Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation' } }
     Assert-Throws { Get-AppDownload -Definition $hd -AppFolder $hf -Log { param($m) } -Downloader $abc -Signature $badSig } '*signature is HashMismatch' 'another SHA256 with a broken signature fails'
+    # GWHZLG3, 2026-12-23: Chrome's new file gave UnknownError (Windows could not check the certificate chain).
+    $unknownSig = { param($Path) [pscustomobject]@{ Status = 'UnknownError'; Subject = 'CN=Google LLC, O=Google LLC'; Message = 'A certificate chain could not be built to a trusted root authority.' } }
+    $script:uLog = @()
+    Assert-Throws { Get-AppDownload -Definition $hd -AppFolder $hf -Log { param($m) $script:uLog += $m } -Downloader $abc -Signature $unknownSig } '*Windows could not check its signature (UnknownError)*' 'a signature Windows cannot check gives a short reason'
+    Assert-Equal (@($script:uLog | Where-Object { $_ -like '*UnknownError (A certificate chain could not be built*' }).Count) 1 'the log says why Windows could not check the signature'
     $hd.publisher = ''
     Assert-Throws { Get-AppDownload -Definition $hd -AppFolder $hf -Log { param($m) } -Downloader $abc -Signature $msSigned } '*signed by Microsoft Corporation, not a known publisher' 'with no publisher in the pack and an unknown site, a signature alone is not enough'
     Assert-Equal (Test-AppSignerMatch -Subject 'CN="Google LLC", O="Google LLC", L=Mountain View' -Publisher 'Google LLC') $true 'signer match: quoted names'
