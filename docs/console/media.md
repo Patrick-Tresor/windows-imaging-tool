@@ -45,7 +45,7 @@ On the Media tab, uncheck the driver packs for models the stick won't image to k
 pack is left off gets its maker's fallback pack if that is on the stick, otherwise Windows inbox drivers.
 A stick you built before (it has WINPE and DEPLOY partitions) is refreshed without erasing it
 (`-UpdateOnly`); to start one fresh, format it in File Explorer first. WinPE is replaced, only files whose size or date changed are copied, and
-files the new content no longer has are deleted from `Templates` (and `AnswerFiles` on a stick built before the rename), `Images`, `Drivers`,
+files the new content no longer has are deleted from `Templates`, `Images`, `Drivers`,
 `Applications`, `Tasks`, `Tools` and `config` (the stick's `Logs` folder is kept). When part of the content root
 could not be read (access denied, a path too long, a share that dropped), the build warns and deletes nothing
 from the stick that time; a folder the content root lacks keeps its copy on the stick. Each changed file is

@@ -161,9 +161,6 @@ $packArgs = @{}
 if ($NoDriverPacks) { $packArgs.DriverPacks = @() } elseif ($DriverPacks) { $packArgs.DriverPacks = $DriverPacks }
 $content = $null
 if ($buildMode -eq 'OfflineUsb') {
-    # The templates' old folder name (AnswerFiles, before 2026-12-13) becomes Templates here too, so the stick gets
-    # Templates. Not moved (a file open elsewhere): the stick gets AnswerFiles, which WinPE also reads.
-    try { [void](Move-LegacyTemplateFolder -Root $ContentSource) } catch { Write-Warning "Could not rename $ContentSource\AnswerFiles to Templates: $($_.Exception.Message)" }
     # Check the content before the build and before the stick is erased: a stick without its template and
     # image boots, then fails on the PC ("Cannot find path D:\Templates").
     $content = Get-MediaContent -ContentRoot $ContentSource -AnswerFiles $AnswerFiles @packArgs

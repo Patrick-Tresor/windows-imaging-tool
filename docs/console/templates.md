@@ -13,11 +13,6 @@ boxes and saved in the template, encrypted (see Passwords below). Right-click **
 template has a problem.
 
 
-The folder was called `AnswerFiles` before 2026-12-13. The console renames it to `Templates` the first time it
-opens the content root, and a stick build does too. A USB stick with its own copy keeps
-deploying from its `AnswerFiles` until you update it. A WinPE-only stick or network boot image built before the
-rename looks for `AnswerFiles` on the share, so update it once.
-
 A template (`Templates\<name>.xml`) is one deployment profile (it used to be called an answer file). Edit it in
 the console; the format is documented in the commented
 [config/templates/Default.xml](../../config/templates/Default.xml). It sets:
