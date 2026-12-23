@@ -213,10 +213,17 @@ function Test-DriverCacheSpace([string]$Source, [long]$FreeBytes) {
     return $budget -gt 0
 }
 
+$script:DriverCacheRoomyBytes = 60GB
+
 function Test-NetworkDriverCache([string]$Source, [long]$ReservedBytes = 0) {
     if (-not [IO.File]::Exists("$env:SystemRoot\System32\robocopy.exe")) { return $false }
     if (-not (Test-NetworkPath $Source)) { return $false }
-    return Test-DriverCacheSpace -Source $Source -FreeBytes ([IO.DriveInfo]::new('W:\').AvailableFreeSpace - $ReservedBytes)
+    $free = [IO.DriveInfo]::new('W:\').AvailableFreeSpace - $ReservedBytes
+    # With room for far more than any driver pack, the pack is not listed a first time just to add up its size (a
+    # few thousand files over the network): robocopy lists it anyway, and /XJ leaves out links. Only a small disk
+    # has each file counted first.
+    if ($free -ge $script:DriverCacheRoomyBytes) { return $true }
+    return Test-DriverCacheSpace -Source $Source -FreeBytes $free
 }
 
 function Get-DriverPrefetchArgs([string]$Source, [string]$Destination) {
@@ -255,8 +262,7 @@ function Start-DriverPackPrefetch($DeployPlan) {
     try {
         $reserved = if ($DeployPlan.PSObject.Properties['ImageBytes']) { [long]$DeployPlan.ImageBytes } else { 0 }
         if ($reserved -le 0 -or -not (Test-NetworkDriverCache -Source $pack -ReservedBytes $reserved)) { return }
-        $dest = 'W:\_ImagingDrivers_' + [guid]::NewGuid().ToString('N')
-        [void][IO.Directory]::CreateDirectory($dest)
+        $dest = New-DriverStagingFolder
         $proc = Start-Process -FilePath "$env:SystemRoot\System32\robocopy.exe" -ArgumentList (Get-DriverPrefetchArgs -Source $pack -Destination $dest) -WindowStyle Hidden -PassThru
         $null = $proc.Handle   # Windows PowerShell 5.1 loses ExitCode unless the handle is opened while it runs
         $script:DriverPrefetch = @{ Source = $pack; Destination = $dest; Process = $proc }
@@ -294,6 +300,13 @@ function Copy-NetworkDriverPack([string]$Source, [string]$Destination) {
     if ("$code" -ne '1') { throw "Unexpected robocopy exit code $code" }
 }
 
+function New-DriverStagingFolder {
+    # A new folder on the new Windows partition for this run's copy of the drivers (deleted after DISM adds them).
+    $path = 'W:\_ImagingDrivers_' + [guid]::NewGuid().ToString('N')
+    [void][IO.Directory]::CreateDirectory($path)
+    $path
+}
+
 function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPackName, $Hardware) {
     # 3. The OEM driver pack, injected offline. Sets $script:DriversInjected for the end-of-deploy summary.
     if (-not $DriverPack) { return }
@@ -306,8 +319,7 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
             if ($driverPack -like '*.wim') {
                 # The stick carries the pack as one file (fast to copy): unpack it onto the new Windows
                 # partition, add the drivers from there, then delete the copy.
-                $unpacked = 'W:\_ImagingDrivers_' + [guid]::NewGuid().ToString('N')
-                [void][IO.Directory]::CreateDirectory($unpacked)
+                $unpacked = New-DriverStagingFolder
                 Set-DeployStatus -Step 'Unpacking drivers' -Percent 72
                 Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList @('/Apply-Image', "/ImageFile:$driverPack", '/Index:1', "/ApplyDir:$unpacked") -OnProgress {
                     param($pct)
@@ -324,8 +336,7 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
                 else {
                     try {
                         if (Test-NetworkDriverCache -Source $driverPack) {
-                            $unpacked = 'W:\_ImagingDrivers_' + [guid]::NewGuid().ToString('N')
-                            [void][IO.Directory]::CreateDirectory($unpacked)
+                            $unpacked = New-DriverStagingFolder
                             Copy-NetworkDriverPack -Source $driverPack -Destination $unpacked
                             $driverSource = $unpacked
                         }
@@ -335,6 +346,7 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
                 }
                 if ($unpacked) { Set-DeployStatus -Step 'Injecting drivers' -Percent 72 }
             }
+            # Not after a failed copy: the drivers then come from the pack itself, and the half copy is only deleted.
             if ($unpacked -and $driverSource -eq $unpacked -and -not $fallback) {
                 # Only this PC's drivers (Patrick 2026-12-18): the whole 5521 pack took 5.7 min to add.
                 try {

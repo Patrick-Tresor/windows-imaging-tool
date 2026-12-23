@@ -87,7 +87,8 @@ function Show-DeployWizard {
         [scriptblock]$SaveSecrets = { },                    # { param($Values, $Secrets) } keeps the typed passwords (Key -> text)
         [object[]]$Disks = (Get-TargetDisks),
         [string]$Notice,                                    # one line shown on the first page, such as why there was no countdown
-        [switch]$TemplateOnly                               # only the template page, its Next button starts the deploy
+        [switch]$TemplateOnly,                              # only the template page, its Next button starts the deploy
+        [switch]$TemplatePicked                             # -Default was just picked on the template page: start past it
     )
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     [Windows.Forms.Application]::EnableVisualStyles()
@@ -330,7 +331,8 @@ function Show-DeployWizard {
         & $w.Show
     })
 
-    $next.add_Click({
+    # Kept in $w.GoNext too: -TemplatePicked runs it when the window opens.
+    $w.GoNext = {
         $w = $script:wiz
         $w.Error.Text = ''
         $w.Form.Cursor = [Windows.Forms.Cursors]::WaitCursor
@@ -390,14 +392,25 @@ function Show-DeployWizard {
             & $w.Layout
         }
         finally { $w.Form.Cursor = [Windows.Forms.Cursors]::Default }
-    })
+    }
+    $next.add_Click({ & $script:wiz.GoNext })
 
     $start = [Array]::IndexOf($AnswerFiles, $Default)
     $w.List.SelectedIndex = if ($start -ge 0) { $start } else { 0 }
     & $w.Show
+    $w.Notice = $Notice
     if ($Notice) { $w.Error.Text = $Notice; Set-FittedHeight -Control $w.Error -MinLines 2 -MaxLines 2 }
     # TopMost for a moment brings it to the front; leaving it on would hide Command prompt and Notepad.
     $form.Add_Shown({ $f = $script:wiz.Form; $f.TopMost = $true; $f.Activate(); $f.TopMost = $false })
+    if ($TemplatePicked -and $w.Answer) {
+        # The technician picked the template a moment ago (Show-DeployWizard -TemplateOnly): not asked again. Next
+        # runs as if clicked (passwords, then the shares and image); a problem leaves the template page shown with it.
+        $form.Add_Shown({
+            $w = $script:wiz
+            & $w.GoNext
+            if ($w.Page -ne 0 -and $w.Notice -and -not $w.Error.Text) { $w.Error.Text = $w.Notice; Set-FittedHeight -Control $w.Error -MinLines 2 -MaxLines 2 }
+        })
+    }
     $null = $form.ShowDialog()
     $result = $w.Result
     $toolsMenu.Dispose()
