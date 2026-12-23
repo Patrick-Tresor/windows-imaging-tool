@@ -215,7 +215,7 @@ function Test-DriverCacheSpace([string]$Source, [long]$FreeBytes) {
 
 function Test-NetworkDriverCache([string]$Source, [long]$ReservedBytes = 0) {
     if (-not [IO.File]::Exists("$env:SystemRoot\System32\robocopy.exe")) { return $false }
-    if (-not $Source.StartsWith('\\') -and [IO.DriveInfo]::new([IO.Path]::GetPathRoot($Source)).DriveType -ne 'Network') { return $false }
+    if (-not (Test-NetworkPath $Source)) { return $false }
     return Test-DriverCacheSpace -Source $Source -FreeBytes ([IO.DriveInfo]::new('W:\').AvailableFreeSpace - $ReservedBytes)
 }
 
