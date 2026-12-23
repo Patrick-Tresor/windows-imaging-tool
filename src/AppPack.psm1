@@ -745,7 +745,19 @@ function Get-AppDownload {
         [scriptblock]$Signature = {
             param($Path)
             $s = Get-AuthenticodeSignature -LiteralPath $Path
-            [pscustomobject]@{ Status = "$($s.Status)"; Subject = $(if ($s.SignerCertificate) { $s.SignerCertificate.Subject } else { '' }) }
+            if ("$($s.Status)" -in 'UnknownError', 'NotTrusted' -and $s.SignerCertificate) {
+                # A freshly deployed Windows may not have the publisher's newer root certificate yet (GWHZLG3, Chrome,
+                # 2026-12-23: UnknownError). Building the chain online lets Windows fetch it from Windows Update; then check again.
+                try {
+                    $chain = New-Object Security.Cryptography.X509Certificates.X509Chain
+                    $chain.ChainPolicy.RevocationMode = 'Online'
+                    $chain.ChainPolicy.UrlRetrievalTimeout = [TimeSpan]::FromSeconds(30)
+                    [void]$chain.Build($s.SignerCertificate)
+                    $chain.Reset()
+                } catch { }
+                $s = Get-AuthenticodeSignature -LiteralPath $Path
+            }
+            [pscustomobject]@{ Status = "$($s.Status)"; Subject = $(if ($s.SignerCertificate) { $s.SignerCertificate.Subject } else { '' }); Message = "$($s.StatusMessage)" }
         }
     )
     $d = $Definition
@@ -887,7 +899,9 @@ function Test-AppDownloadFile {
         & $Log "  New version from the publisher (SHA256 $hash, saved $($d.downloadSha256)); kept: signed by $(Get-SignerName $sig.Subject)"
         return ''
     }
-    & $Log "  Download refused: SHA256 $hash, expected $($d.downloadSha256); signature $($sig.Status) $($sig.Subject); expected signer: $(if ($expected.Count) { $expected -join ' / ' } else { 'none known' })"
+    $why = if ($sig.PSObject.Properties['Message'] -and $sig.Message) { " ($($sig.Message))" } else { '' }
+    & $Log "  Download refused: SHA256 $hash, expected $($d.downloadSha256); signature $($sig.Status)$why $($sig.Subject); expected signer: $(if ($expected.Count) { $expected -join ' / ' } else { 'none known' })"
+    if ($sig.Status -in 'UnknownError', 'NotTrusted') { return "download refused: the file changed and Windows could not check its signature ($($sig.Status)); the log has why" }
     if ($sig.Status -ne 'Valid') { return "download refused: the file changed and its signature is $($sig.Status)" }
     "download refused: the file changed and is signed by $(Get-SignerName $sig.Subject), not $(if ($expected.Count) { $expected[0] } else { 'a known publisher' })"
 }
