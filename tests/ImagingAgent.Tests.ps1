@@ -422,8 +422,10 @@ try {
     $agentScript = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/ImagingAgent.ps1')
     Assert-Equal ($agentScript -match '(?s)nextRecheck = \(Get-Date\)\.AddHours\(24\).{0,80}Sync-AgentDeployChecks.{0,300}Get-AgentRecheckHours.{0,200}AddMinutes\(10\).{0,40}AddHours\(\$hours\)') $true 'the agent runs them once a day, or every 10 minutes while BitLocker has not passed'
     $tool4 = Join-Path $root 'Recheck'; New-Item -ItemType Directory -Path $tool4 -Force | Out-Null
-    Save-LocalDeployResult -Checks @([pscustomobject]@{ name = 'BitLocker'; result = 'Warning'; detail = 'Off (FullyDecrypted)' }) -Path (Join-Path $tool4 'deploy-result.json')
+    $deployed = [pscustomobject]@{ computerName = 'PC1'; started = (Get-Date).AddHours(-2).ToString('o') }
+    Save-LocalDeployResult -Deploy $deployed -Checks @([pscustomobject]@{ name = 'BitLocker'; result = 'Warning'; detail = 'Off (FullyDecrypted)' }) -Path (Join-Path $tool4 'deploy-result.json')
     Assert-Equal (Get-AgentRecheckHours -ToolDir $tool4) 1 'BitLocker not passed yet: the short re-check (every 10 minutes)'
+    Assert-Equal (Get-AgentRecheckHours -ToolDir $tool4 -Now (Get-Date).AddHours(23)) 24 'BitLocker still not passed a day after the deploy (no TPM): once a day again'
     Assert-Equal ($agentScript -match 'nextRecheck = if \(.{0,30}Get-AgentRecheckHours.{0,30}\) -eq 1\) \{ \(Get-Date\)\.AddMinutes\(10\) \}') $true 'BitLocker not passed yet: the first re-check is 10 minutes after the agent starts, not an hour'
     Save-LocalDeployResult -Checks @([pscustomobject]@{ name = 'BitLocker'; result = 'Passed'; detail = 'On' }, [pscustomobject]@{ name = 'Device drivers'; result = 'Warning'; detail = 'x' }) -Path (Join-Path $tool4 'deploy-result.json')
     Assert-Equal (Get-AgentRecheckHours -ToolDir $tool4) 24 'other warnings: once a day'

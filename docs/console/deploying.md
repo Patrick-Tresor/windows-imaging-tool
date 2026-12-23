@@ -33,7 +33,9 @@ UEFI loader and the SYSTEM and SOFTWARE registry hives before injecting drivers 
 Only the model pack's drivers this PC can use are added: once the pack is copied onto the new disk (unpacked
 from the stick's `.wim`, or copied from the share), each `.inf` written only for PCI or ACPI devices that this PC
 doesn't have is skipped. Drivers for devices that show up only under Windows (audio codecs, touchpads, sensors)
-are always kept, and so is any `.inf` whose device IDs can't all be read. The log says how many were kept.
+are always kept, and so is any `.inf` whose device IDs can't all be read. So are network, USB, SD card reader,
+Bluetooth and Thunderbolt drivers: a card turned off in the BIOS, or a Thunderbolt controller with nothing plugged in,
+is hidden from WinPE but still there. The log says how many were kept.
 A model pack on the network share is copied onto the new disk while the image is applied, so the driver step
 starts right after the apply.
 BitLocker, if set, starts at first boot.
