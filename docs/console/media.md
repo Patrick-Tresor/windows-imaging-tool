@@ -39,7 +39,7 @@ Use the console's Media tab on a PC with the ADK and WinPE add-on, or build from
 (`-Target Wim -OutputPath <root>\Boot` builds the network boot image;
 `-ContentFromShare` instead of `-ContentSource` builds a WinPE-only stick that loads everything from the share in
 `-SettingsPath`, and turns a full stick into one with `-UpdateOnly`, deleting its old content).
-Add `-AnswerFiles Staff-W11,Lab` to put only those templates and their images on the stick.
+Add `-Templates Staff-W11,Lab` to put only those templates and their images on the stick.
 On the Media tab, uncheck the driver packs for models the stick won't image to keep it small
 (`-DriverPacks 'Dell\Latitude 5440|Dell\_Generic WinPE-Storage-Net'`, or `-NoDriverPacks`). A PC whose
 pack is left off gets its maker's fallback pack if that is on the stick, otherwise Windows inbox drivers.

@@ -121,8 +121,8 @@ function Open-GuardFile {
     # The empty <name>.guard file a job holds open (no sharing) while it changes <name>: two writers, on this PC or
     # another, never change it at once. The file stays (a waiter must not open a different file), hidden.
     param([Parameter(Mandatory)][string]$Path)
-    # Rethrown, so a guard that is taken stops the caller as the open did when it was written inline.
-    try { $guard = [IO.File]::Open($Path, 'OpenOrCreate', 'ReadWrite', 'None') } catch { throw }
+    # A guard that is taken throws, which stops the caller.
+    $guard = [IO.File]::Open($Path, 'OpenOrCreate', 'ReadWrite', 'None')
     Set-HiddenFile $Path
     $guard
 }

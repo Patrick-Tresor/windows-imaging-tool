@@ -9,7 +9,7 @@
     .\New-DeploymentMedia.ps1 -Target Usb -UsbDiskNumber 2 -ContentSource D:\DeployShare
     Copies every answer file, the images they deploy, drivers, applications and config to the stick.
 .EXAMPLE
-    .\New-DeploymentMedia.ps1 -Target Usb -UsbDiskNumber 2 -ContentSource D:\DeployShare -AnswerFiles Staff-W11
+    .\New-DeploymentMedia.ps1 -Target Usb -UsbDiskNumber 2 -ContentSource D:\DeployShare -Templates Staff-W11
     Copies only the Staff-W11 answer file and the image it names (not every image in the content root).
 .EXAMPLE
     .\New-DeploymentMedia.ps1 -Target Usb -UsbDiskNumber 2 -ContentSource D:\DeployShare -DriverPacks 'Dell\Latitude 5440|Dell\_Generic WinPE-Storage-Net'
@@ -31,7 +31,7 @@ param(
     [string]$WorkDir = 'C:\WinPE_Build', # parent for isolated build jobs
     [int]$UsbDiskNumber = -1,
     [string]$ContentSource,          # content root to copy to the USB's DEPLOY partition (answer files, their images, drivers, apps, config)
-    [string[]]$AnswerFiles,          # with -ContentSource: only these answer files and the images they name; default all
+    [string[]]$Templates,            # with -ContentSource: only these templates and the images they name; default all
     [string[]]$DriverPacks,          # with -ContentSource: only these driver packs (catalog paths, e.g. 'Dell\Latitude 5440'); default all
     [switch]$NoDriverPacks,          # with -ContentSource: no driver packs at all (PCs get Windows inbox drivers)
     [string]$OutputPath = (Get-Location).Path,
@@ -147,7 +147,7 @@ $peRoot = "$adk\Windows Preinstallation Environment"
 
 if (-not $SettingsPath) { $SettingsPath = "$repo\config\deploy-settings.json" }
 # The console passes the names as one comma-separated argument (powershell.exe -File doesn't take arrays).
-$AnswerFiles = @($AnswerFiles | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$Templates = @($Templates | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 # Pack folders can contain commas, so the console joins them with | (not allowed in Windows file names).
 $DriverPacks = @($DriverPacks | ForEach-Object { $_ -split '\|' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $stickShare = $null
@@ -163,7 +163,7 @@ $content = $null
 if ($buildMode -eq 'OfflineUsb') {
     # Check the content before the build and before the stick is erased: a stick without its template and
     # image boots, then fails on the PC ("Cannot find path D:\Templates").
-    $content = Get-MediaContent -ContentRoot $ContentSource -AnswerFiles $AnswerFiles @packArgs
+    $content = Get-MediaContent -ContentRoot $ContentSource -AnswerFiles $Templates @packArgs
     if ($content.Problems) { throw ("The USB stick would not deploy:`n - " + ($content.Problems -join "`n - ")) }
     foreach ($a in $content.AnswerFiles) { Write-Host "Template $($a.Name): image $($a.Image)$(if ($a.Version) { " version $($a.Version)" })" }
     foreach ($n in $content.Notes) { Write-Warning $n }
@@ -446,7 +446,7 @@ try {
         }
     }
     $templateRoot = if ($useShare) { "$($stagedSettings.share.path)" } else { $secretRoot }
-    $templateNames = if ($useShare) { @() } else { @($AnswerFiles) }
+    $templateNames = if ($useShare) { @() } else { @($Templates) }
     $keyShare = if ($useShare) { $templateRoot } else { '' }
     $issues = @(Get-TemplatePasswordProblems -ContentRoot $secretRoot -Folder (Get-TemplateFolder -Root $templateRoot) -Names $templateNames -SharePath $keyShare)
     Assert-TemplatePasswords -Problems $issues -FromShare:$useShare

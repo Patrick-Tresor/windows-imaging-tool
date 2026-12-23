@@ -107,7 +107,7 @@ function Get-BoundMediaMode {
     Get-MediaBuildMode -Target Wim -Options $PSBoundParameters
 }
 Assert-Equal (Get-BoundMediaMode) 'Network' 'network WIM accepts the CLI parameter dictionary'
-# Media tab: a network stick gets -ContentFromShare and no -AnswerFiles (empty there, Start-Process refused the
+# Media tab: a network stick gets -ContentFromShare and no -Templates (empty there, Start-Process refused the
 # empty argument); an offline stick always gets its content.
 $mediaTab = Get-Content -Raw (Join-Path $repo 'src/Console/Tabs/Media.ps1')
 Assert-Equal ($mediaTab -match "if \(\`$fromShare\) \{ \`$buildArgs \+= '-ContentFromShare' \}\s*else \{ \`$buildArgs \+= @\('-ContentSource'") $true 'Media tab: content arguments only for an offline stick'
