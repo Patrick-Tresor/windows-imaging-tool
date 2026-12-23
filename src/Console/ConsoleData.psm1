@@ -914,25 +914,33 @@ function Set-DashboardRowDisplay {
 
 function Get-DeploymentHistoryRows {
     # The Dashboard's History view: deployments no longer on the Dashboard (removed or cleared), from their final log
-    # in Logs\, shaped like Dashboard rows so the same grid and log pane show them. Newest first.
+    # in Logs\, shaped like Dashboard rows so the same grid and log pane show them. One row per PC (Patrick, 2026-12-23:
+    # a PC deployed three times showed three rows): its newest log, with how many times it was deployed. Newest first.
     # DashboardLogFiles: the Logs\ file names the Dashboard rows point to (their status record's logFile).
     param([Parameter(Mandatory)][string]$ContentRoot, [string[]]$DashboardLogFiles = @())
     $onDash = @{}
     foreach ($f in $DashboardLogFiles) { if ($f) { $onDash[$f.ToUpperInvariant()] = $true } }
-    foreach ($log in Get-DeploymentLogs -ContentRoot $ContentRoot) {
-        if ($log.Serial -like 'CAPTURE-*' -or $log.Serial -like 'SERVICE-*') { continue }
-        if ($onDash.ContainsKey([IO.Path]::GetFileName($log.FullName).ToUpperInvariant())) { continue }
+    $logs = @(Get-DeploymentLogs -ContentRoot $ContentRoot | Where-Object {
+        $_.Serial -notlike 'CAPTURE-*' -and $_.Serial -notlike 'SERVICE-*' -and $_.Serial -notlike 'CHECK-*' -and
+            -not $onDash.ContainsKey([IO.Path]::GetFileName($_.FullName).ToUpperInvariant())
+    })
+    $rows = foreach ($pc in @($logs | Group-Object { "$($_.Serial)".ToUpperInvariant() })) {
+        $newest = @($pc.Group | Sort-Object When -Descending)
+        $log = $newest[0]
+        $count = $newest.Count
         [pscustomobject]@{
             Id        = "log:$([IO.Path]::GetFileName($log.FullName))"
             IsHistory = $true
             Serial    = $log.Serial
             State     = switch ($log.Status) { 'OK' { 'Succeeded' } 'FAILED' { 'Failed' } default { "$($log.Status)" } }
-            Step      = 'Removed from the Dashboard'
+            Step      = if ($count -gt 1) { "Removed from the Dashboard (deployed $count times, newest shown)" } else { 'Removed from the Dashboard' }
             Started   = $log.When
             Percent   = 100
             LogPath   = $log.FullName
+            Deploys   = $count
         }
     }
+    @($rows) | Sort-Object Started -Descending
 }
 
 function Get-ImageLogPath {

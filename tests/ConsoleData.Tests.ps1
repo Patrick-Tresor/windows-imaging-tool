@@ -495,6 +495,14 @@ try {
     Assert-Equal $tab.Count 0 'History hides a deployment that is still on the Dashboard, and has no capture or update logs'
     $tab = @(Get-DeploymentHistoryRows -ContentRoot $root)
     Assert-Equal "$($tab.Serial)|$($tab.State)|$($tab.IsHistory)" 'ABC123|Succeeded|True' 'History lists a deployment cleared from the Dashboard as a Dashboard row'
+    Set-Content (Join-Path $root 'Logs/ABC123_20261023-0900_FAILED.log') 'x'
+    Set-Content (Join-Path $root 'Logs/abc123_20261024-1000_OK.log') 'x'
+    Set-Content (Join-Path $root 'Logs/XYZ9_20261021-0800_OK.log') 'x'
+    Set-Content (Join-Path $root 'Logs/CHECK-Win11_20261025-0800_OK.log') 'x'
+    $tab = @(Get-DeploymentHistoryRows -ContentRoot $root)
+    Assert-Equal (($tab | ForEach-Object { "$($_.Serial):$($_.Deploys)" }) -join ',') 'abc123:3,XYZ9:1' 'History: one row per PC (newest deploy, how many), newest PC first, no image check logs'
+    Assert-Equal $tab[0].Id 'log:abc123_20261024-1000_OK.log' 'History: the PC row opens its newest log'
+    Remove-Item (Join-Path $root 'Logs/ABC123_20261023-0900_FAILED.log'), (Join-Path $root 'Logs/abc123_20261024-1000_OK.log'), (Join-Path $root 'Logs/XYZ9_20261021-0800_OK.log'), (Join-Path $root 'Logs/CHECK-Win11_20261025-0800_OK.log')
 
     # Images tab, Open log: the newest capture or update log of that image only.
     Set-Content (Join-Path $root 'Logs/CAPTURE-VM-Win11_20261024-0900_OK.log') 'x'
