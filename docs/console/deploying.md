@@ -42,7 +42,8 @@ ends the same way as a deploy, with its result.
 While it works, a progress window shows the current step, a progress bar,
 the elapsed time and the end of the log. At the end it shows the result, with
 **Restart**, **Shut down**, **What happened** and **Command prompt** buttons; a
-failure names the step and the error.
+failure names the step and the error. After a failure or a cancel, **Start over** opens the wizard again in the
+same WinPE (no restart, nothing erased before its Confirm).
 To retire a PC instead, click **Erase this PC...** in the wizard (in red, apart from Command prompt and Copy logs): it wipes every internal disk
 (diskpart clean all) and saves a report under `Logs\Erase` on the stick or share. It checks the
 whole list before starting, then verifies each disk again immediately before erasing it.
