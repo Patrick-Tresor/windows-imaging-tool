@@ -4,7 +4,7 @@
 .DESCRIPTION
     Launched by startnet.cmd. Finds content on a USB volume labelled DEPLOY, or on the network share in
     deploy-settings.json (ISO or network boot). Reads an answer file
-    from <content root>\Templates (AnswerFiles on older media): image, applications, disk, regional settings, naming,
+    from <content root>\Templates: image, applications, disk, regional settings, naming,
     domain join, tasks and BitLocker.
     A reimage started from the console's Computers tab left a job for this PC's BIOS serial in Reimage\ on the
     share (RemoteReimage.psm1): its answer file and OU (and its computer name when the job keeps it) are used without asking, after a countdown.

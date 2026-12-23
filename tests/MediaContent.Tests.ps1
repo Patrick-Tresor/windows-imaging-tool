@@ -163,11 +163,11 @@ try {
     Remove-Item (Join-Path $answers '*.xml')
     Assert-Equal ((Get-MediaContent -ContentRoot $root).Problems[0] -like 'There are no templates*') $true 'no answer files at all'
 
-    # Update the stick: what an old stick holds (answer files, driver packs as folders or one .wim each).
+    # Update the stick: what a stick holds (templates, driver packs as folders or one .wim each).
     $stick = Join-Path $root 'stick'
-    New-Item -ItemType Directory -Path (Join-Path $stick 'AnswerFiles'), (Join-Path $stick 'Drivers/Dell/Latitude 5521'), (Join-Path $stick 'Drivers/HP') -Force | Out-Null
-    Set-Content (Join-Path $stick 'AnswerFiles/Staff.xml') '<deployment/>'
-    Set-Content (Join-Path $stick 'AnswerFiles/Lab.xml') '<deployment/>'
+    New-Item -ItemType Directory -Path (Join-Path $stick 'Templates'), (Join-Path $stick 'Drivers/Dell/Latitude 5521'), (Join-Path $stick 'Drivers/HP') -Force | Out-Null
+    Set-Content (Join-Path $stick 'Templates/Staff.xml') '<deployment/>'
+    Set-Content (Join-Path $stick 'Templates/Lab.xml') '<deployment/>'
     Set-Content (Join-Path $stick 'Drivers/HP/EliteBook 840 G9.wim') 'x'
     $on = Get-StickContentChoice -StickRoot $stick
     Assert-Equal ($on.AnswerFiles -join ',') 'Lab,Staff' 'old stick: its answer files'

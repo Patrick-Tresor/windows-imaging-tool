@@ -32,10 +32,8 @@ function Save-ConsoleConfig {
 
 function Initialize-ContentRoot {
     # Creates the folder layout and seeds config files from the repo defaults without overwriting existing ones.
-    # A folder with the templates' old folder (AnswerFiles) gets it renamed, not a second, empty one.
     param([Parameter(Mandatory)][string]$Path)
-    try { [void](Move-LegacyTemplateFolder -Root $Path) } catch { Write-ConsoleNote $_ }
-    foreach ($dir in 'Images', 'Drivers', 'config', 'config\secrets', 'Logs', 'Tools', (Get-TemplateFolderName -Root $Path), 'Applications', 'Tasks', 'Updates', 'LanguagePacks') {
+    foreach ($dir in 'Images', 'Drivers', 'config', 'config\secrets', 'Logs', 'Tools', 'Templates', 'Applications', 'Tasks', 'Updates', 'LanguagePacks') {
         New-Item -ItemType Directory -Path (Join-ContentPath $Path $dir) -Force | Out-Null
     }
     foreach ($file in 'driver-catalog.json', 'deploy-settings.json') {

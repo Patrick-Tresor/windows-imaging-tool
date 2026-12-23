@@ -16,8 +16,7 @@ $script:Local     = $null
 
 # Status\<id>.log, one file per PC (Patrick, 2026-12-22: one file, not a .json and a .log, and people read it):
 # a few summary lines, the record the console reads (one line of JSON between the two markers) and the whole
-# deploy log. Older sticks and agents write Status\<id>.json and a plain <id>.log; those are still read, and the
-# console merges a finished pair into one file (Convert-OldDeployStatus).
+# deploy log.
 $script:StatusMarker = '--- status (read by the console, do not edit) ---'
 $script:LogMarker    = '--- log ---'
 
@@ -98,34 +97,21 @@ function Read-StatusFile {
 }
 
 function Read-DeployStatusRecord {
-    # This PC's record and log: Status\<id>.log, else an older writer's <id>.json with its plain <id>.log.
-    # Throws FileNotFoundException when the PC has neither (DirectoryNotFoundException when the folder is gone).
+    # This PC's record and log from Status\<id>.log.
+    # Throws FileNotFoundException when the PC has none (DirectoryNotFoundException when the folder is gone).
     param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Id)
     $path = Get-StatusFilePath -Folder $Folder -Id $Id
-    $json = [IO.Path]::ChangeExtension($path, '.json')
-    if ([IO.File]::Exists($json)) {
-        # Newer writers delete the .json, so one that is there was written last: an older stick deploying this PC.
-        $record = [IO.File]::ReadAllText($json) | ConvertFrom-Json -ErrorAction Stop
-        $log = if ([IO.File]::Exists($path)) { [IO.File]::ReadAllText($path) } else { '' }
-        $merged = ConvertFrom-StatusText $log
-        if ($merged) { $log = $merged.Log }
-        return [pscustomobject]@{ Record = $record; Log = $log; Path = $path }
-    }
     $s = Read-StatusFile -Path $path
     if (-not $s) { throw [IO.FileNotFoundException]::new("$path holds no status record.", $path) }
     [pscustomobject]@{ Record = $s.Record; Log = $s.Log; Path = $path }
 }
 
 function Save-DeployStatusFile {
-    # Writes Status\<id>.log (staged and swapped in, so a reader never sees half of it) and removes an older
-    # writer's <id>.json for the same PC, which this file replaces.
+    # Writes Status\<id>.log, staged and swapped in, so a reader never sees half of it.
     param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)]$Record,
           [AllowEmptyString()][AllowNull()][string]$Log, [switch]$NoBom)
     $path = Get-StatusFilePath -Folder $Folder -Id $Id
     Save-AtomicTextFile -Path $path -Text (Format-StatusText -Record $Record -Log $Log) -NoBom:$NoBom
-    $old = [IO.Path]::ChangeExtension($path, '.json')
-    # Left there it would be read first (it looks newer), so a failure to delete it is reported.
-    if ([IO.File]::Exists($old)) { [IO.File]::Delete($old) }
     $path
 }
 
@@ -409,43 +395,15 @@ function Get-StatusFolder {
     Join-Path $ContentRoot 'Status'
 }
 
-function Convert-OldDeployStatus {
-    <#
-    .SYNOPSIS
-        Console: merges each finished <id>.json + <id>.log pair an older stick or agent wrote into one Status\<id>.log.
-        A Running pair is left alone: that PC's older first boot still reads its <id>.json. Returns how many merged.
-    #>
-    param([Parameter(Mandatory)][string]$Folder)
-    $files = try { @([IO.Directory]::GetFiles($Folder, '*.json')) } catch { @() }
-    $count = 0
-    foreach ($file in $files) {
-        try {
-            $record = [IO.File]::ReadAllText($file) | ConvertFrom-Json -ErrorAction Stop
-            if (-not $record.id -or "$($record.state)" -eq 'Running') { continue }
-            $log = [IO.Path]::ChangeExtension($file, '.log')
-            $text = if ([IO.File]::Exists($log)) { [IO.File]::ReadAllText($log) } else { '' }
-            $merged = ConvertFrom-StatusText $text
-            if ($merged) { $text = $merged.Log }
-            $null = Save-DeployStatusFile -Folder $Folder -Id ([IO.Path]::GetFileNameWithoutExtension($file)) -Record $record -Log $text
-            $count++
-        } catch { Write-Verbose "Not merged yet, read as it is: $file ($($_.Exception.Message))" }   # half-written or foreign: tried again next time
-    }
-    $count
-}
-
 function Get-DeployStatusRecords {
-    # Console: every PC's record in -Folder: File (the file read), Record, LogPath. Status\<id>.log files, and the
-    # <id>.json of older writers (LogPath = their <id>.log). One per id, the newest.
+    # Console: every PC's record in -Folder (its Status\<id>.log files): File (the file read), Record, LogPath.
+    # One per id, the newest.
     param([Parameter(Mandatory)][string]$Folder, [hashtable]$Cache)
     $readStatus = { param($Path) $s = Read-StatusFile -Path $Path -RecordOnly; if ($s) { $s.Record } }
     $byId = @{}
     $entries = @(
         foreach ($e in Get-JsonFileSnapshot -Folder $Folder -Cache $Cache -Filter '*.log' -Read $readStatus) {
             [pscustomobject]@{ File = $e.File; Record = $e.Record; LogPath = $e.File.FullName }
-        }
-        foreach ($e in Get-JsonFileSnapshot -Folder $Folder -Cache $Cache) {
-            $log = [IO.Path]::ChangeExtension($e.File.FullName, '.log')
-            [pscustomobject]@{ File = $e.File; Record = $e.Record; LogPath = $(if ([IO.File]::Exists($log)) { $log }) }
         }
     )
     foreach ($e in $entries) {
@@ -472,7 +430,6 @@ function Get-DeploymentStatus {
     )
     # Temporary files a deploy left when it lost the share mid-write (at most once an hour).
     [void](Remove-StaleTempFiles -Folder $Folder -Now $Now)
-    [void](Convert-OldDeployStatus -Folder $Folder)
     $rows = foreach ($entry in Get-DeployStatusRecords -Folder $Folder -Cache $Cache) {
         $file = $entry.File
         $s = $entry.Record
@@ -570,36 +527,23 @@ function Remove-DeploymentStatus {
     # Clears a PC from the dashboard. Its final log in Logs\ is kept.
     param([Parameter(Mandatory)][object[]]$Rows)
     foreach ($r in $Rows) {
-        # A serial is reused. Lock the observed record while detaching its log, then
-        # verify the exact bytes claimed by rename before deleting anything.
+        # A serial is reused. Check the observed record, then verify the exact bytes claimed by rename before
+        # deleting anything.
         $path = $r.StatusPath
-        $suffix = ".$([guid]::NewGuid().ToString('N')).pending"
-        $claimed = $path + $suffix
-        # A Status\<id>.log holds its own log; an older writer's <id>.json has its log beside it.
-        $log = if ($r.LogPath -ne $path) { $r.LogPath }
-        $heldLog = $null
+        $claimed = $path + ".$([guid]::NewGuid().ToString('N')).pending"
         try {
             if (-not [IO.File]::Exists($path)) { continue }
-            $reader = [IO.File]::OpenText($path)
-            try {
-                $text = $reader.ReadToEnd()
-                $current = if ($path -like '*.json') { $text | ConvertFrom-Json -ErrorAction Stop } else { (ConvertFrom-StatusText $text).Record }
-                if (-not $current) { continue }
-                if ($current.id -ne $r.Id -or $current.state -ne $r.RecordedState -or
-                    ((ConvertFrom-IsoTime $current.started -Local)) -ne $r.Started -or
-                    ((ConvertFrom-IsoTime $current.updated -Local)) -ne $r.Updated) { continue }
-                if ($log -and [IO.File]::Exists($log)) {
-                    [IO.File]::Move($log, $log + $suffix)
-                    $heldLog = $log + $suffix
-                }
-            } finally { $reader.Dispose() }
+            $text = [IO.File]::ReadAllText($path)
+            $current = (ConvertFrom-StatusText $text).Record
+            if (-not $current) { continue }
+            if ($current.id -ne $r.Id -or $current.state -ne $r.RecordedState -or
+                ((ConvertFrom-IsoTime $current.started -Local)) -ne $r.Started -or
+                ((ConvertFrom-IsoTime $current.updated -Local)) -ne $r.Updated) { continue }
             [IO.File]::Move($path, $claimed)
             if ([IO.File]::ReadAllText($claimed) -cne $text) { continue }
             [IO.File]::Delete($claimed)
-            if ($heldLog) { [IO.File]::Delete($heldLog) }
         } finally {
-            # A new writer wins. Never replace its files during recovery.
-            if ($heldLog -and [IO.File]::Exists($heldLog) -and -not [IO.File]::Exists($log)) { [IO.File]::Move($heldLog, $log) }
+            # A new writer wins. Never replace its file during recovery.
             if ([IO.File]::Exists($claimed) -and -not [IO.File]::Exists($path)) { [IO.File]::Move($claimed, $path) }
         }
     }
@@ -616,7 +560,7 @@ function Import-StickDeployStatus {
     <#
     .SYNOPSIS
         Moves the status of PCs deployed from a USB stick into the dashboard folder. Without a network folder to report
-        to, WinPE writes Status\<id>.log on the stick's DEPLOY partition (older sticks <id>.json and <id>.log); the console calls this when the stick is
+        to, WinPE writes Status\<id>.log on the stick's DEPLOY partition; the console calls this when the stick is
         plugged in, so those deployments show too. A record already in the dashboard folder is replaced only when the
         stick's copy is newer. The stick's copies are removed once moved, so a PC cleared from the dashboard does not
         come back. Final logs in the stick's Logs folder are copied to the content root's Logs (kept on the stick).
@@ -631,8 +575,7 @@ function Import-StickDeployStatus {
     $count = 0
     $same = { param($a, $b) [IO.Path]::GetFullPath($a).TrimEnd('\', '/') -eq [IO.Path]::GetFullPath($b).TrimEnd('\', '/') }
     if ([IO.Directory]::Exists($src) -and -not (& $same $src $Folder)) {
-        $names = @(@([IO.Directory]::GetFiles($src, '*.json')) + @([IO.Directory]::GetFiles($src, '*.log')) |
-            ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) } | Select-Object -Unique)
+        $names = @([IO.Directory]::GetFiles($src, '*.log') | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) })
         foreach ($name in $names) {
             # A half-written or foreign file, or a log with no record, stays on the stick.
             $s = try { Read-DeployStatusRecord -Folder $src -Id $name } catch { $null }
@@ -648,10 +591,7 @@ function Import-StickDeployStatus {
                 $null = Save-DeployStatusFile -Folder $Folder -Id $name -Record $s.Record -Log $s.Log
                 $count++
             }
-            foreach ($ext in '.json', '.log') {
-                $f = [IO.Path]::Combine($src, $name + $ext)
-                if ([IO.File]::Exists($f)) { [IO.File]::Delete($f) }
-            }
+            [IO.File]::Delete((Get-StatusFilePath -Folder $src -Id $name))
         }
     }
     $logs = [IO.Path]::Combine($StickRoot, 'Logs')
@@ -778,7 +718,7 @@ function Update-DeployAppResults {
     <#
     .SYNOPSIS
         PC: puts each app's new result (installed again after first boot) into this PC's deployment status
-        (<status folder>\<id>.json, the Dashboard's row) and a line in its live log. A check that passes now drops that
+        (<status folder>\<id>.log, the Dashboard's row) and a line in its live log. A check that passes now drops that
         app's warning; with nothing failed or warned any more, the deployment goes back to Succeeded.
         -Results: { name, ok, status, message } per app. Returns the record, or $null when there is none.
     #>
@@ -1111,4 +1051,4 @@ Export-ModuleMember -Function Get-PcDeployHistory, Get-StatusId, Resolve-StatusT
     Get-DeployChecklist, Get-DeployNotices, Update-DeployAppResults, Update-DeployCheckResults, Update-DeployResultText,
     Merge-CheckResults, ConvertTo-AppChecks, Get-LocalDeployResultPath, Read-LocalDeployResult, Save-LocalDeployResult, Update-LocalDeployResult, Publish-AppRetryResults,
     Remove-DeploymentStatus, Get-ExpiredDeployments, Import-StickDeployStatus, Get-StatusFilePath, Read-StatusFile, Read-DeployStatusRecord,
-    Save-DeployStatusFile, ConvertFrom-StatusText, Get-DeployStatusRecords, Convert-OldDeployStatus, Get-DeployStickRoots, Format-Duration, Get-DeployResultSummary
+    Save-DeployStatusFile, ConvertFrom-StatusText, Get-DeployStatusRecords, Get-DeployStickRoots, Format-Duration, Get-DeployResultSummary

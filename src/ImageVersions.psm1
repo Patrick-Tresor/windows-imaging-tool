@@ -515,8 +515,6 @@ function Get-ImageLock {
         }
     )
     $path = Get-ImageLockPath -ImagePath $ImagePath
-    # A guard left visible by an older console is hidden when the Images tab looks at the image.
-    if ([IO.File]::Exists("$path.guard")) { Set-HiddenFile "$path.guard" }
     if (-not [IO.File]::Exists($path)) { return $null }
     $data = try { [IO.File]::ReadAllText($path) | ConvertFrom-Json } catch { $null }
     $written = try { [IO.File]::GetLastWriteTime($path) } catch { $Now }
@@ -651,13 +649,7 @@ function Get-ImageCheckPath {
 
 function Get-ImageCheckRecord([string]$ImagePath) {
     $path = Get-ImageCheckPath $ImagePath
-    if (-not [IO.File]::Exists($path)) {
-        # Older consoles used a shared stem for WIM and ESD. Only honor the matching file.
-        $path = [IO.Path]::ChangeExtension($ImagePath, 'check.json')
-        if (-not [IO.File]::Exists($path)) { return }
-    }
-    # A record written by an older console is hidden when the Images card reads it.
-    Set-HiddenFile $path
+    if (-not [IO.File]::Exists($path)) { return }
     $record = Read-JsonFile -Path $path
     if (-not $record -or $record.ok -isnot [bool] -or -not $record.image -or -not $record.key) {
         throw "Invalid image check record at $path. Run Check image again."
@@ -702,13 +694,6 @@ function Save-ImageCheckRecord {
         image = $leaf; checked = $Now.ToString('o'); ok = $Ok; detail = "$Detail"
         key = (Get-ImageFileKey -ImagePath $ImagePath) })
     Set-HiddenFile $path
-    # The older name (<name>.check.json) for this same image is replaced by this one. A record there for the other
-    # file of that name (<name>.esd next to <name>.wim) is still that file's record and stays.
-    $old = [IO.Path]::ChangeExtension($ImagePath, 'check.json')
-    if ($old -ne $path -and [IO.File]::Exists($old)) {
-        $oldRecord = Read-JsonFile -Path $old
-        if ($oldRecord -and "$($oldRecord.image)" -eq $leaf) { try { [IO.File]::Delete($old) } catch { } }
-    }
 }
 
 function Get-ImageCheckText {

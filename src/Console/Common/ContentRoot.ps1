@@ -3,12 +3,6 @@
 
 $ui.BtnShowProgress.Add_Click({ Invoke-Safely { Show-ProgressWindows } })
 
-function Update-TemplateFolder {
-    if (-not (Test-ContentRoot $script:root)) { return }
-    try { [void](Move-LegacyTemplateFolder -Root $script:root) }
-    catch { Show-Error "Template migration needs attention. $($_.Exception.Message)" }
-}
-
 $ui.BtnOpenRoot.Add_Click({ Invoke-Safely { if (Test-RootReady) { Invoke-Item $script:root } } })
 
 $ui.BtnBrowseRoot.Add_Click({ Invoke-Safely {
@@ -36,7 +30,6 @@ $ui.BtnBrowseRoot.Add_Click({ Invoke-Safely {
         $script:dashLastStates = $null
     }
     $script:root = $path
-    Update-TemplateFolder
     Update-All
     Update-StaleStickNote
 } })

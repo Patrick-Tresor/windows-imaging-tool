@@ -1,6 +1,5 @@
 # Tests for picking the template (answer file) in Deploy-Image.ps1 when the media holds a single one: the list must
 # stay an array, or $names[0] is the first letter of the name ("Answer file W not found in E:\\AnswerFiles", 2026-11-20).
-# Also the folder: Templates, or AnswerFiles on content made before it was renamed (2026-12-13).
 # Run: powershell -File tests/DeployAnswerNames.Tests.ps1
 
 $ErrorActionPreference = 'Stop'
@@ -60,31 +59,13 @@ Assert-Equal ($text -match '\$names = @\(Get-AnswerFileNames -ContentRoot \$root
 Assert-Throws { Get-AnswerFileNames -ContentRoot (Join-Path $root 'none') -Required } 'No templates in *' 'the deploy says how to fix media without answer files'
 Assert-Equal @(Get-AnswerFileNames -ContentRoot (Join-Path $root 'none')).Count 0 'the console gets an empty list'
 
-# The folder's old name: a stick, share or content root from before 2026-12-13 has AnswerFiles, not Templates.
+# The folder's old name (AnswerFiles, before 2026-12-13) is no longer read (2026-12-23 list, item 3).
 $old = Join-Path ([IO.Path]::GetTempPath()) ("OldTemplates-" + [guid]::NewGuid().ToString('N'))
 try {
     New-Item -ItemType Directory -Path (Join-Path $old 'AnswerFiles') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $old 'AnswerFiles/Staff.xml') -Value '<x/>'
-    Assert-Equal (Get-TemplateFolder -Root $old) ([IO.Path]::Combine($old, 'AnswerFiles')) 'old content: the AnswerFiles folder is read'
-    Assert-Equal (@(Get-AnswerFileNames -ContentRoot $old -Required) -join ',') 'Staff' 'old content: its templates are listed (an old stick still deploys)'
-    Assert-Equal (Get-TemplateFolderName -Root $old) 'AnswerFiles' 'old content: the stick copy keeps the folder name it reads from'
-
-    Assert-Equal (Move-LegacyTemplateFolder -Root $old) $true 'the console renames AnswerFiles to Templates'
-    Assert-Equal "$([IO.Directory]::Exists((Join-Path $old 'AnswerFiles')))|$([IO.File]::Exists((Join-Path $old 'Templates/Staff.xml')))" 'False|True' 'renamed: only Templates, with the files'
-    Assert-Equal (Get-TemplateFolderName -Root $old) 'Templates' 'renamed: Templates is read'
-    Assert-Equal (Move-LegacyTemplateFolder -Root $old) $false 'renamed once: nothing to do the next time'
-
-    # Both folders (a Templates made by hand next to the old one): files Templates lacks move, a clash stays put.
-    New-Item -ItemType Directory -Path (Join-Path $old 'AnswerFiles') -Force | Out-Null
-    Set-Content -LiteralPath (Join-Path $old 'AnswerFiles/Lab.xml') -Value '<x/>'
-    Set-Content -LiteralPath (Join-Path $old 'AnswerFiles/Staff.xml') -Value '<old/>'
-    Assert-Throws { Move-LegacyTemplateFolder -Root $old } '*Staff.xml*' 'both folders: the operator sees the conflicting file'
-    Assert-Equal ([IO.File]::Exists((Join-Path $old 'AnswerFiles/Lab.xml'))) $false 'non-conflicting files still move'
-    Assert-Equal (@(Get-AnswerFileNames -ContentRoot $old) -join ',') 'Lab,Staff' 'both folders: Templates has both'
-    Assert-Equal "$((Get-Content -Raw (Join-Path $old 'Templates/Staff.xml')).Trim())|$((Get-Content -Raw (Join-Path $old 'AnswerFiles/Staff.xml')).Trim())" '<x/>|<old/>' 'both folders: a file Templates has is not overwritten, the old copy stays'
-    Remove-Item -LiteralPath (Join-Path $old 'AnswerFiles/Staff.xml') -Force
-    [void](Move-LegacyTemplateFolder -Root $old)
-    Assert-Equal ([IO.Directory]::Exists((Join-Path $old 'AnswerFiles'))) $false 'an empty AnswerFiles folder is deleted'
+    Assert-Equal (Get-TemplateFolder -Root $old) ([IO.Path]::Combine($old, 'Templates')) 'the templates are always in Templates'
+    Assert-Equal @(Get-AnswerFileNames -ContentRoot $old).Count 0 'an AnswerFiles folder is not read'
 } finally {
     Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
 }

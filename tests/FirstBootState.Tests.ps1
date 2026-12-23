@@ -209,7 +209,7 @@ if ($env:CI -or $env:IMAGING_E2E) {
     $status = Join-Path $tmp 'Status'
     New-Item -ItemType Directory -Path $status -Force | Out-Null
     @{ id = 'RETRY1'; serial = 'RETRY1'; state = 'Warning'; warnings = @('Retry-App failed (Failed)')
-       checks = @(@{ name = 'App: Retry-App'; result = 'Failed'; detail = 'Failed: exit 1' }) } | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $status 'RETRY1.json')
+       checks = @(@{ name = 'App: Retry-App'; result = 'Failed'; detail = 'Failed: exit 1' }) } | ConvertTo-Json -Depth 4 | ForEach-Object { Set-StatusFixture (Join-Path $status 'RETRY1.log') $_ }
     $plan = New-AppRetryPlan -Applications @([pscustomobject]@{ name = 'Retry-App'; command = "echo installed> `"$marker`"" }) `
         -AppResults @([pscustomobject]@{ name = 'Retry-App'; ok = $false; status = 'Failed'; message = 'exit 1' }) `
         -Deploy ([pscustomobject]@{ computerName = 'RETRY-PC'; state = 'Succeeded'; driverPack = 'Dell\x' }) `

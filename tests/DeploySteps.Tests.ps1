@@ -478,6 +478,22 @@ try {
         Install-DeployImage @install -Reconnect { $script:reconnects++; $true }
         Assert-Equal "$($script:reconnects)|$(@($script:native | Where-Object { $_ -like 'diskpart.exe*' }).Count)|$(@($script:native | Where-Object { $_ -like 'dism.exe /Apply-Image*' }).Count)" '1|2|2' 'apply: a dropped share is reconnected, the disk partitioned and the image applied again'
         Assert-Equal @(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*network to the share dropped*DISM code 53*try 2 of 3*' }).Count 1 'apply: the drop is logged'
+        # The driver copy started during a cut-off try is stopped before the disk is partitioned again (2026-12-23 list, item 1).
+        $script:copyEvents = [Collections.Generic.List[string]]::new()
+        function Start-DriverPackPrefetch { param($DeployPlan)
+            $proc = [pscustomobject]@{ HasExited = $false; ExitCode = $null }
+            $proc | Add-Member -MemberType ScriptMethod -Name Kill -Value { $script:copyEvents.Add('kill'); $this.HasExited = $true }
+            $proc | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { param($ms) $true }
+            $script:copyEvents.Add('start')
+            $script:DriverPrefetch = @{ Source = 'Z:\Drivers\x'; Destination = 'W:\_ImagingDrivers_t'; Process = $proc }
+        }
+        $script:dismCodes = [Collections.Generic.Queue[int]]::new([int[]]@(53, 0))
+        Reset-Records; $script:native.Clear()
+        Install-DeployImage @install -Reconnect { $true }
+        Assert-Equal ($script:copyEvents -join ',') 'start,kill,start' 'apply: the first try''s driver copy is stopped before the retry starts its own'
+        Assert-Equal $script:DriverPrefetch.Destination 'W:\_ImagingDrivers_t' 'apply: the copy of the try that worked is kept for the driver step'
+        $script:DriverPrefetch = $null
+        Remove-Item Function:\Start-DriverPackPrefetch
         $script:dismCodes = [Collections.Generic.Queue[int]]::new([int[]]@(53, 64, 53))
         Assert-Throws { Install-DeployImage @install -Reconnect { $true } } '*exited with code 53*dropped*3 times*' 'apply: three drops stop the deploy'
         $script:dismCodes = [Collections.Generic.Queue[int]]::new([int[]]@(-2147024843))

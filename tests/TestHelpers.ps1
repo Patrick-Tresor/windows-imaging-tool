@@ -89,6 +89,13 @@ function New-BusyContentRoot([string]$Path) {
     [IO.File]::WriteAllText($catalogPath, ($catalog | ConvertTo-Json -Depth 5))
 }
 
+function Set-StatusFixture([string]$Path, [string]$Json, [string]$Log = '') {
+    # A Status\<id>.log as a deploy leaves it: the record on one line between its two markers, then the log
+    # (DeployStatus.psm1; the Dashboard reads only the first lines).
+    $oneLine = $Json -replace '\r?\n\s*', ''
+    [IO.File]::WriteAllText($Path, "--- status (read by the console, do not edit) ---`r`n$oneLine`r`n--- log ---`r`n$Log")
+}
+
 function Get-ModuleSource([string]$Path) {
     # A module's text with its parts (DeployWizard.Look.ps1 next to DeployWizard.psm1), which it dot-sources.
     $dir = Split-Path $Path -Parent

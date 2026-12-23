@@ -393,8 +393,7 @@ function Copy-MediaContent {
 # Folders the build manages on the DEPLOY partition. An update deletes files in them that the new content no
 # longer has (an old image, a driver pack left off, password files from a stick built before they were left off).
 # Logs (copied from WinPE) and anything else on the stick are never touched.
-# AnswerFiles: the templates' folder before it was renamed Templates; an update empties it on old sticks.
-$script:ManagedFolders = 'Templates', 'AnswerFiles', 'Images', 'Drivers', 'Applications', 'Tasks', 'Tools', 'config'
+$script:ManagedFolders = 'Templates', 'Images', 'Drivers', 'Applications', 'Tasks', 'Tools', 'config'
 
 function Get-MediaUpdatePlan {
     <#

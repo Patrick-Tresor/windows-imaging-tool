@@ -147,6 +147,7 @@ function Install-DeployImage($Answer, $DeployPlan, [string]$Root, [int]$Tries = 
     $dp = Join-Path $env:TEMP 'diskpart.txt'
     New-DiskpartScript -DiskNumber $answer.DiskNumber | Set-Content -LiteralPath $dp -Encoding ascii
     for ($try = 1; ; $try++) {
+        $code = $null
         # Share read access with DISM and other PCs, but prohibit writers, replacement and rollback until apply ends.
         Set-DeployStatus -Step 'Checking the disk' -Percent 7
         try { $source = [IO.File]::Open($imagePath, 'Open', 'Read', 'Read') }
@@ -161,7 +162,7 @@ function Install-DeployImage($Answer, $DeployPlan, [string]$Root, [int]$Tries = 
             Set-DeployStatus -LocalOnly -Step 'Partitioning the disk' -Percent 8
             Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
             Assert-DeployLetters -DiskNumber $answer.DiskNumber -AfterPartition
-        Start-DriverPackPrefetch -DeployPlan $DeployPlan
+            Start-DriverPackPrefetch -DeployPlan $DeployPlan
 
             # 2. Apply the image.
             # No /CheckIntegrity: DISM would read the whole image before copying anything (25 min for 15 GB on a 100 Mbit
@@ -176,7 +177,12 @@ function Install-DeployImage($Answer, $DeployPlan, [string]$Root, [int]$Tries = 
                 if ($null -ne $pct) { Update-NativeStepStatus -Step "Applying the image: $pct %" -Percent (10 + [int]($pct * 0.6)) }
                 else { Update-NativeStepStatus }
             }
-        } finally { $source.Dispose() }
+        } finally {
+            $source.Dispose()
+            # A failed or cut-off apply: the driver copy started this try must not go on writing to a disk that the
+            # next try partitions again (or that a failed deploy leaves behind).
+            if ($code -ne 0) { Stop-DriverPackPrefetch }
+        }
         if ($code -eq 0) { break }
         # X1 Yoga on a USB network adapter, 2026-12-21: the share went away at 91 % after half an hour (DISM 53). The
         # adapter came back by itself; one drop no longer throws the whole deploy away.
@@ -211,7 +217,7 @@ $script:DriverCacheRoomyBytes = 60GB
 
 function Test-NetworkDriverCache([string]$Source, [long]$ReservedBytes = 0) {
     if (-not [IO.File]::Exists("$env:SystemRoot\System32\robocopy.exe")) { return $false }
-    if (-not $Source.StartsWith('\\') -and [IO.DriveInfo]::new([IO.Path]::GetPathRoot($Source)).DriveType -ne 'Network') { return $false }
+    if (-not (Test-NetworkPath $Source)) { return $false }
     $free = [IO.DriveInfo]::new('W:\').AvailableFreeSpace - $ReservedBytes
     # With room for far more than any driver pack, the pack is not listed a first time just to add up its size (a
     # few thousand files over the network): robocopy lists it anyway, and /XJ leaves out links. Only a small disk
@@ -226,11 +232,29 @@ function Get-DriverPrefetchArgs([string]$Source, [string]$Destination) {
         [IO.Path]::Combine($env:TEMP, 'driver-copy.log')
 }
 
+function Stop-DriverPackPrefetch {
+    # Ends a driver copy Start-DriverPackPrefetch started and deletes what it copied. Nothing when there is none.
+    $pf = $script:DriverPrefetch
+    $script:DriverPrefetch = $null
+    if (-not $pf) { return }
+    try { if (-not $pf.Process.HasExited) { $pf.Process.Kill(); [void]$pf.Process.WaitForExit(10000) } }
+    catch { Write-DeployLog "Could not stop the driver copy: $($_.Exception.Message)" -Level WARN }
+    Remove-DriverCopy $pf.Destination
+}
+
+function Remove-DriverCopy([string]$Path) {
+    # rd, not Remove-Item: W: was made by diskpart after PowerShell started, so it has no PowerShell drive.
+    if (-not $Path -or -not [IO.Directory]::Exists($Path)) { return }
+    try { & cmd.exe /c "rd /s /q `"$Path`"" 2>&1 | Out-Null } catch { }
+    # Left behind, the copy stays on the new PC's disk (several GB): say so in the log.
+    if ([IO.Directory]::Exists($Path)) { Write-DeployLog "Could not remove the driver copy $Path; delete that folder on the PC" -Level WARN }
+}
+
 function Start-DriverPackPrefetch($DeployPlan) {
     # A model pack on the share is copied onto the new disk while DISM applies the image (Patrick 2026-12-22: "super
     # faster"): the apply leaves most of the network link free, so the copy no longer adds a minute after it.
     # Add-DeployDrivers waits for it. Any doubt (stick .wim, WinPE fallback drivers, no room): copied after, as before.
-    $script:DriverPrefetch = $null
+    Stop-DriverPackPrefetch
     $pack = "$($DeployPlan.DriverPack)"
     if (-not $pack -or $pack -like '*.wim') { return }
     $match = $DeployPlan.DriverMatch
@@ -252,8 +276,9 @@ function Complete-DriverPackPrefetch([string]$Source) {
     # The local copy Start-DriverPackPrefetch made of $Source, once robocopy is done; $null when there is none or it
     # failed (the partial copy is deleted, and the caller copies or reads the pack itself).
     $pf = $script:DriverPrefetch
+    if (-not $pf) { return $null }
+    if ($pf.Source -ne $Source) { Stop-DriverPackPrefetch; return $null }
     $script:DriverPrefetch = $null
-    if (-not $pf -or $pf.Source -ne $Source) { return $null }
     if (-not $pf.Process.HasExited) {
         Set-DeployStatus -Step 'Copying network drivers' -Percent 72
         $pf.Process.WaitForExit()
@@ -262,8 +287,7 @@ function Complete-DriverPackPrefetch([string]$Source) {
     # A fresh, empty destination should only report files copied (1). Anything else: a partial copy, never used.
     if ("$code" -eq '1') { return $pf.Destination }
     Write-DeployLog "Driver pack copy during the apply ended with robocopy exit code $code; copying it again" -Level WARN
-    try { & cmd.exe /c "rd /s /q `"$($pf.Destination)`"" 2>&1 | Out-Null }
-    catch { Write-DeployLog "Could not remove the partial driver copy $($pf.Destination): $($_.Exception.Message)" -Level WARN }
+    Remove-DriverCopy $pf.Destination
     $null
 }
 
@@ -309,15 +333,17 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
                 # during the apply, see Start-DriverPackPrefetch).
                 $unpacked = Complete-DriverPackPrefetch -Source $driverPack
                 if ($unpacked) { $driverSource = $unpacked }
-                else { try {
-                    if (Test-NetworkDriverCache -Source $driverPack) {
-                        $unpacked = New-DriverStagingFolder
-                        Copy-NetworkDriverPack -Source $driverPack -Destination $unpacked
-                        $driverSource = $unpacked
+                else {
+                    try {
+                        if (Test-NetworkDriverCache -Source $driverPack) {
+                            $unpacked = New-DriverStagingFolder
+                            Copy-NetworkDriverPack -Source $driverPack -Destination $unpacked
+                            $driverSource = $unpacked
+                        }
+                    } catch {
+                        Write-DeployLog "Driver staging unavailable ($($_.Exception.Message)). Using the original pack." -Level WARN
                     }
-                } catch {
-                    Write-DeployLog "Driver staging unavailable ($($_.Exception.Message)). Using the original pack." -Level WARN
-                } }
+                }
                 if ($unpacked) { Set-DeployStatus -Step 'Injecting drivers' -Percent 72 }
             }
             # Not after a failed copy: the drivers then come from the pack itself, and the half copy is only deleted.
@@ -338,14 +364,7 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
                     Update-NativeStepStatus -Step "Injecting drivers: $($info.Done) of $($info.Total) ($pct %)" -Percent (72 + [int]($pct * 0.07))
                 } else { Update-NativeStepStatus }
             }
-        } finally {
-            # rd, not Remove-Item: W: was made by diskpart after PowerShell started, so it has no PowerShell drive.
-            if ($unpacked) {
-                try { & cmd.exe /c "rd /s /q `"$unpacked`"" 2>&1 | Out-Null } catch { }
-                # Left behind, the unpacked drivers stay on the new PC's disk (several GB): say so in the log.
-                if ([IO.Directory]::Exists($unpacked)) { Write-DeployLog "Could not remove the unpacked drivers in $unpacked; delete that folder on the PC" -Level WARN }
-            }
-        }
+        } finally { Remove-DriverCopy $unpacked }
     }
     $fallback = [bool]($driverMatch -and $driverMatch.PSObject.Properties['WinPEFallback'] -and $driverMatch.WinPEFallback)
     if ($fallback) {

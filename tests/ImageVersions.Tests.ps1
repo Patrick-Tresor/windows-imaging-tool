@@ -179,23 +179,17 @@ try {
     [IO.File]::WriteAllText($checked, 'updated image, longer')
     Assert-ImageCheckPassed $checked
     Assert-Equal (Get-ImageCheckText -ImagePath $checked) 'Not checked since it changed' 'card: a record for an earlier file does not count'
-    # Patrick, 2026-12-21: the helper files next to an image are hidden in Explorer, and an older console's record
-    # under the old name (<name>.check.json) goes once this image's record is written under the new one.
+    # Patrick, 2026-12-21: the helper files next to an image are hidden in Explorer.
     $isHidden = { param($p) [bool]([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::Hidden) }
     $onWindows = [Environment]::OSVersion.Platform -eq 'Win32NT'
     if ($onWindows) { Assert-Equal (& $isHidden "$checked.check.json") $true 'the check record is hidden' }
     Save-ImageCheckRecord $checked $true 'all chunks' -Now ([datetime]'2026-12-21 10:00')
     Assert-Equal (Get-ImageCheckText $checked) "Checked 2026-12-21, no damage" 'a hidden check record can be written again'
+    # A record under the name older consoles used (<name>.check.json, before 2026-12-18) is not read (2026-12-23 list, item 4).
     $oldName = [IO.Path]::ChangeExtension($checked, 'check.json')
     [IO.File]::Delete("$checked.check.json")
-    [IO.File]::WriteAllText($oldName, (ConvertTo-Json ([pscustomobject]@{ image = 'Checked.wim'; checked = '2026-12-17T10:00:00Z'; ok = $true; detail = ''; key = (Get-ImageFileKey $checked) })))
-    Assert-Equal ((Get-ImageCheckText $checked) -like 'Checked *') $true 'a record under the old name is still read'
-    if ($onWindows) { Assert-Equal (& $isHidden $oldName) $true 'and hidden when it is read' }
-    Save-ImageCheckRecord $checked $true 'all chunks'
-    Assert-Equal "$([IO.File]::Exists($oldName))|$([IO.File]::Exists("$checked.check.json"))" 'False|True' 'the old name goes when the record is written again'
-    [IO.File]::WriteAllText($oldName, (ConvertTo-Json ([pscustomobject]@{ image = 'Checked.esd'; checked = '2026-12-17T10:00:00Z'; ok = $true; detail = ''; key = 'x' })))
-    Save-ImageCheckRecord $checked $true 'all chunks'
-    Assert-Equal ([IO.File]::Exists($oldName)) $true 'an old-name record for the .esd of that name stays'
+    [IO.File]::WriteAllText($oldName, (ConvertTo-Json ([pscustomobject]@{ image = 'Checked.wim'; checked = '2026-12-17T10:00:00Z'; ok = $false; detail = ''; key = (Get-ImageFileKey $checked) })))
+    Assert-Equal (Get-ImageCheckText $checked) 'Not checked yet' 'a record under the old name is not read'
     [IO.File]::Delete($oldName)
     foreach ($f in 'Capture-VMImage.ps1', 'Update-OfflineImage.ps1') {
         $code = Get-Content -Raw (Join-Path $repo "src/$f")

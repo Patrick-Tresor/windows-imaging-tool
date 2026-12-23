@@ -215,8 +215,6 @@ can open: a few summary lines (PC, model, state, times, template, image, drivers
 warnings), the record the console reads (one line of JSON between
 `--- status (read by the console, do not edit) ---` and `--- log ---`), then the
 whole WinPE and first boot log. The Dashboard reads only up to `--- log ---`.
-Older sticks and agents write `<id>.json` plus a plain `<id>.log`; the console
-still reads those and merges a finished pair into one file.
 `Resolve-StatusTarget` picks the folder: the share's `Status` whenever
 `deploy-settings.json` names a share (a USB deploy maps it as `R:` with the share
 account, and falls back to the stick's `Status` when it can't), else the content
