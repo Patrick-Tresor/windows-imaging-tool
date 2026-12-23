@@ -246,6 +246,31 @@ function Set-BitLockerADBackupPolicy {
 }
 
 $script:backupFailure = $null
+function Invoke-ComputerGpupdate([int]$Seconds = 240) {
+    # gpupdate /force asks "OK to restart? (Y/N)" when a computer policy can only run at startup, then waits for an
+    # answer nobody types before the logon screen: 5CD5486G4X sat there from 15:55 to 09:32 the next morning
+    # (2026-12-22). "N" answers it, and past the time limit gpupdate is stopped, so first boot always carries on.
+    $dir = [IO.Path]::Combine($env:WINDIR, 'Temp')
+    $in = [IO.Path]::Combine($dir, 'FirstBoot-gpupdate-in.txt')
+    $out = [IO.Path]::Combine($dir, 'FirstBoot-gpupdate-out.txt')
+    [IO.File]::WriteAllText($in, "N`r`nN`r`n")
+    try {
+        $p = Start-Process -FilePath gpupdate.exe -ArgumentList '/target:computer', '/force', '/wait:180' -NoNewWindow -PassThru `
+            -RedirectStandardInput $in -RedirectStandardOutput $out -ErrorAction Stop
+        $null = $p.Handle   # Windows PowerShell 5.1 gives no ExitCode without it
+        if (-not $p.WaitForExit($Seconds * 1000)) {
+            try { $p.Kill() } catch { Write-RunLog "  Could not stop gpupdate: $($_.Exception.Message)" }
+            return [pscustomobject]@{ ExitCode = -1; Text = "no answer after $Seconds s, stopped" }
+        }
+        $text = if ([IO.File]::Exists($out)) { @([IO.File]::ReadAllLines($out) | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join ' ' } else { '' }
+        [pscustomobject]@{ ExitCode = $p.ExitCode; Text = $text }
+    } catch {
+        [pscustomobject]@{ ExitCode = -1; Text = $_.Exception.Message }
+    } finally {
+        foreach ($f in $in, $out) { if ([IO.File]::Exists($f)) { [IO.File]::Delete($f) } }
+    }
+}
+
 function Enable-DeployBitLocker($cfg) {
     $ErrorActionPreference = 'Stop'
     $script:protectorChangeStarted = $false
@@ -273,9 +298,14 @@ function Enable-DeployBitLocker($cfg) {
             try { Backup-BitLockerKeyProtector -MountPoint $mount -KeyProtectorId $rp.KeyProtectorId -ErrorAction Stop | Out-Null; $saved += 'AD' }
             catch {
                 $message = $_.Exception.Message
-                Write-RunLog "  AD backup attempt $i failed: $message"
                 # A policy refusal never attempted a network operation. Unknown errors still get retries.
-                if ($message -match 'Group Policy does not (permit|allow) (the )?storage of recovery information (to|in) Active Directory|strat\u00e9gie de groupe ne permet pas le stockage des informations de r\u00e9cup\u00e9ration dans Active Directory') {
+                $policyRefusal = $message -match 'Group Policy does not (permit|allow) (the )?storage of recovery information (to|in) Active Directory|strat\u00e9gie de groupe ne permet pas le stockage des informations de r\u00e9cup\u00e9ration dans Active Directory'
+                # The refusal is expected right after the domain join and handled below, so it is not worded as a
+                # failure: What happened and the Dashboard listed it as a warning on every deploy (5CD5486G4X,
+                # 2026-12-23). If the backup still can't be done, the lines after say so.
+                if ($policyRefusal) { Write-RunLog "  AD backup attempt $i refused by policy (normal right after the domain join): $message" }
+                else { Write-RunLog "  AD backup attempt $i failed: $message" }
+                if ($policyRefusal) {
                     # Right after the domain join (first boot runs before the logon screen) the computer has not
                     # received its Group Policy yet, so the domain's BitLocker policy is not there. The answer file
                     # asks for the AD backup, so the PC's own policy allows it now, as the domain policy "Choose how
@@ -294,10 +324,8 @@ function Enable-DeployBitLocker($cfg) {
                     if (-not $policyRefreshed) {
                         $policyRefreshed = $true
                         Write-RunLog '  Fetching the computer Group Policy (gpupdate), then trying again'
-                        # Continue here: this function runs with Stop, and Windows PowerShell 5.1 turns a native tool's
-                        # stderr line (a gpupdate warning) into an error that would end the whole BitLocker step.
-                        $gp = & { $ErrorActionPreference = 'Continue'; & gpupdate.exe /target:computer /force /wait:180 2>&1 }
-                        Write-RunLog "  gpupdate exit $LASTEXITCODE$(if ($LASTEXITCODE -ne 0) { ": $(@($gp | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ' ')" })"
+                        $gp = Invoke-ComputerGpupdate
+                        Write-RunLog "  gpupdate exit $($gp.ExitCode)$(if ($gp.ExitCode -ne 0) { ": $($gp.Text)" })"
                         continue
                     }
                     Write-RunLog 'Check OS drive recovery policy: enable saving BitLocker recovery information to AD DS.'
