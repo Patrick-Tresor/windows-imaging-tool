@@ -134,6 +134,32 @@ function New-ConsoleWindow {
     Enable-GridFit $window
     $controls = Get-XamlControls -Xaml $xaml -Window $window
     Set-ConsoleLogo -Window $window -Controls $controls
+    if ($Name -eq 'MainWindow.xaml') {
+        # Leave at least the compact window's content width after docking the menu.
+        $window.Content.Add_SizeChanged({
+            param($surface, $change)
+            $sender = [Windows.Window]::GetWindow($surface)
+            if (-not $sender) { return }
+            $size = $change.NewSize
+            $side = $size.Width -ge 1200 -and $size.Height -ge 660
+            $sender.FindName('PnlBrandText').Visibility = if ($size.Width -lt 1120) { 'Collapsed' } else { 'Visible' }
+            $hostPanel = $sender.FindName('MenuHost')
+            $dock = if ($side) { 'Left' } else { 'Top' }
+            if ([Windows.Controls.DockPanel]::GetDock($hostPanel).ToString() -eq $dock) { return }
+            $brand = $sender.FindName('MenuBrand')
+            $progress = $sender.FindName('BtnShowProgress')
+            $menu = $sender.FindName('PageMenu')
+            [Windows.Controls.DockPanel]::SetDock($hostPanel, $dock)
+            [Windows.Controls.DockPanel]::SetDock($brand, $(if ($side) { 'Top' } else { 'Left' }))
+            [Windows.Controls.DockPanel]::SetDock($progress, $(if ($side) { 'Bottom' } else { 'Right' }))
+            $hostPanel.Width = if ($side) { 208 } else { [double]::NaN }
+            $hostPanel.Padding = if ($side) { [Windows.Thickness]::new(0) } else { [Windows.Thickness]::new(16,0,16,0) }
+            $brand.Margin = if ($side) { [Windows.Thickness]::new(20,20,0,20) } else { [Windows.Thickness]::new(0,0,14,0) }
+            $progress.Margin = if ($side) { [Windows.Thickness]::new(12,10,12,16) } else { [Windows.Thickness]::new(12,0,0,0) }
+            $menu.Style = $sender.FindResource($(if ($side) { 'PageSidebar' } else { 'TopNav' }))
+            $menu.ItemTemplate = $sender.FindResource($(if ($side) { 'SidebarLabel' } else { 'MenuLabel' }))
+        })
+    }
     [pscustomobject]@{ Window = $window; Controls = $controls }
 }
 
