@@ -23,6 +23,7 @@ Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00   Zoom FAILED (Failed): exit 
 Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 Zoom FAILED (Failed): exit 1603').Severity 'Error' 'first boot FAILED line'
 Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 Installed 3 apps, none failed').Severity $null 'lower-case "failed" in a normal sentence is not a problem'
 Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 AD backup attempt 1 failed: no DC').Severity 'Warning' 'a retried attempt is a warning'
+Assert-Equal (Get-LogLineKind ('2026-12-23 09:00:00   AD backup attempt 1 refused by policy (normal right after the domain join): La strat{0}gie de groupe ne permet pas le stockage des informations de r{0}cup{0}ration dans Active Directory. L{1}op{0}ration n{1}a pas {0}t{0} tent{0}e.' -f [char]233, [char]0x2019)) $null 'first boot: the expected policy refusal before the local policy is not a problem'
 Assert-Equal (Get-LogLineKind '**********************') $null 'transcript header'
 Assert-Equal (Get-LogLineKind "WARNING: The names of some imported commands from the module 'ConsoleData' include unapproved verbs that might make them less discoverable.") $null 'PowerShell''s unapproved-verbs notice is noise'
 

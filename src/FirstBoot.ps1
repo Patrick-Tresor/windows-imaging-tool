@@ -273,9 +273,14 @@ function Enable-DeployBitLocker($cfg) {
             try { Backup-BitLockerKeyProtector -MountPoint $mount -KeyProtectorId $rp.KeyProtectorId -ErrorAction Stop | Out-Null; $saved += 'AD' }
             catch {
                 $message = $_.Exception.Message
-                Write-RunLog "  AD backup attempt $i failed: $message"
                 # A policy refusal never attempted a network operation. Unknown errors still get retries.
-                if ($message -match 'Group Policy does not (permit|allow) (the )?storage of recovery information (to|in) Active Directory|strat\u00e9gie de groupe ne permet pas le stockage des informations de r\u00e9cup\u00e9ration dans Active Directory') {
+                $policyRefusal = $message -match 'Group Policy does not (permit|allow) (the )?storage of recovery information (to|in) Active Directory|strat\u00e9gie de groupe ne permet pas le stockage des informations de r\u00e9cup\u00e9ration dans Active Directory'
+                # The refusal is expected right after the domain join and handled below, so it is not worded as a
+                # failure: What happened and the Dashboard listed it as a warning on every deploy (5CD5486G4X,
+                # 2026-12-23). If the backup still can't be done, the lines after say so.
+                if ($policyRefusal) { Write-RunLog "  AD backup attempt $i refused by policy (normal right after the domain join): $message" }
+                else { Write-RunLog "  AD backup attempt $i failed: $message" }
+                if ($policyRefusal) {
                     # Right after the domain join (first boot runs before the logon screen) the computer has not
                     # received its Group Policy yet, so the domain's BitLocker policy is not there. The answer file
                     # asks for the AD backup, so the PC's own policy allows it now, as the domain policy "Choose how
