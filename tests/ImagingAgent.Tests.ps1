@@ -315,12 +315,12 @@ try {
         checks = @(@{ name = 'App: Google Chrome'; result = 'Failed'; detail = 'Failed: exit 1603' }, @{ name = 'App: Zoom'; result = 'Passed'; detail = 'Installed' }) }
     $rec | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $status 'ABC123.json')
     $up = Update-DeployAppResults -StatusFolder $status -Id 'ABC123' -By 'the agent' -Results @([pscustomobject]@{ name = 'Google Chrome'; ok = $true; status = 'Installed'; message = 'exit 0' }) -Now $now
-    $saved = Get-Content -Raw (Join-Path $status 'ABC123.json') | ConvertFrom-Json
+    $saved = (Read-DeployStatusRecord -Folder $status -Id 'ABC123').Record
     Assert-Equal (@($saved.checks | Where-Object name -eq 'App: Google Chrome')[0].result) 'Passed' 'the app''s check passes now'
     Assert-Equal "$($saved.state)|$(@($saved.warnings).Count)" 'Succeeded|0' 'its warnings go, and the deployment is Succeeded again'
     Assert-Equal ((Get-Content -Raw (Join-Path $status 'ABC123.log')) -match 'Agent: Google Chrome installed') $true 'the live log says so'
     $null = Update-DeployAppResults -StatusFolder $status -Id 'ABC123' -By 'the agent' -Results @([pscustomobject]@{ name = 'Zoom'; ok = $false; status = 'Failed'; message = 'exit 1603' }) -Now $now
-    $saved = Get-Content -Raw (Join-Path $status 'ABC123.json') | ConvertFrom-Json
+    $saved = (Read-DeployStatusRecord -Folder $status -Id 'ABC123').Record
     Assert-Equal "$(@($saved.checks | Where-Object name -eq 'App: Zoom')[0].result)|$($saved.state)" 'Failed|Succeeded' 'a failed retry marks the app failed (the Dashboard shows Not ready from it)'
     Assert-Equal ($null -eq (Update-DeployAppResults -StatusFolder $status -Id 'NOPE' -By 'the agent' -Results @())) $true 'no status for the PC, nothing to update'
 
@@ -340,13 +340,13 @@ try {
     $on = [pscustomobject]@{ Results = @([pscustomobject]@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, (Get-BitLockerCheck -BitLocker ([pscustomobject]@{ VolumeStatus = 'FullyEncrypted'; ProtectionStatus = 'On'; EncryptionPercentage = 100; Protectors = @('Tpm', 'RecoveryPassword') }))) }
     $sync = @{ ToolDir = $tool; ResultPath = $resultTxt; StatusFolder = $status; Serial = 'GWHZLG3'; Now = $now }
     Assert-Equal @(Sync-AgentDeployChecks @sync -Run $off).Count 0 'still off: nothing changes'
-    Assert-Equal ((Get-Content -Raw (Join-Path $status 'GWHZLG3.json') | ConvertFrom-Json).state) 'Warning' 'the row still warns while it is off'
+    Assert-Equal (((Read-DeployStatusRecord -Folder $status -Id 'GWHZLG3').Record).state) 'Warning' 'the row still warns while it is off'
     $sync.StatusFolder = Join-Path $root 'unavailable'
     Assert-Throws { Sync-AgentDeployChecks @sync -Run $on } 'an unreachable share must leave the check pending'
     $sync.StatusFolder = $status
     $bl = @(Sync-AgentDeployChecks @sync -Run $on)[0]
     Assert-Equal "$($bl.result)|$($bl.detail)" 'Passed|On (Tpm, RecoveryPassword)' 'turned on by the task: the check passes'
-    $saved = Get-Content -Raw (Join-Path $status 'GWHZLG3.json') | ConvertFrom-Json
+    $saved = (Read-DeployStatusRecord -Folder $status -Id 'GWHZLG3').Record
     Assert-Equal "$(@($saved.checks | Where-Object name -eq 'BitLocker')[0].result)|$($saved.state)|$(@($saved.warnings).Count)" 'Passed|Succeeded|0' 'the Dashboard row is Ready again'
     Import-Module (Join-Path $repo 'src/DeployStatus.psm1')
     $rows = @(Get-DeploymentStatus -Folder $status -Now $now | Where-Object Id -eq 'GWHZLG3')
@@ -368,15 +368,15 @@ try {
         ConvertTo-Json -Depth 5 | Set-Content (Join-Path $status 'FB1.json')
     $fb = @{ ToolDir = $tool3; StatusFolder = $status; Serial = 'FB1'; LogPath = @($fbLog); Now = $now }
     Assert-Equal (Sync-AgentFirstBootReport @fb) 'Sent' 'first boot''s result is sent'
-    $saved = Get-Content -Raw (Join-Path $status 'FB1.json') | ConvertFrom-Json
+    $saved = (Read-DeployStatusRecord -Folder $status -Id 'FB1').Record
     Assert-Equal "$($saved.state)|$($saved.percent)|$($saved.step)|$(@($saved.checks).Count)" 'Warning|100|Deployment complete|3' 'the row is finished, with first boot''s checks'
     Assert-Equal (@($saved.warnings) -join ';') 'Post-deploy checks: Warning 2/3: BitLocker' 'and its warning'
     Assert-Equal ((Get-Content -Raw (Join-Path $status 'FB1.log')) -match 'First boot finished') $true 'the live log gets FirstBoot.log'
     Assert-Equal (Sync-AgentFirstBootReport @fb) 'Done' 'sent once: a finished row is left alone'
     [ordered]@{ id = 'FB1'; serial = 'FB1'; state = 'Running'; phase = 'WinPE'; started = $now.AddMinutes(-5).ToString('o') } | ConvertTo-Json | Set-Content (Join-Path $status 'FB1.json')
     Assert-Equal (Sync-AgentFirstBootReport @fb) 'Done' 'a new deploy started after first boot finished: not touched'
-    Assert-Equal ((Get-Content -Raw (Join-Path $status 'FB1.json') | ConvertFrom-Json).phase) 'WinPE' 'the new deploy''s row is unchanged'
-    Remove-Item (Join-Path $status 'FB1.json')
+    Assert-Equal (((Read-DeployStatusRecord -Folder $status -Id 'FB1').Record).phase) 'WinPE' 'the new deploy''s row is unchanged'
+    Remove-Item (Join-Path $status 'FB1.json'), (Join-Path $status 'FB1.log')
     Assert-Equal (Sync-AgentFirstBootReport @fb) 'NoRow' 'no row for this PC: nothing to send'
     Assert-Equal (Sync-AgentFirstBootReport -ToolDir (Join-Path $root 'NoResult') -StatusFolder $status -Serial 'FB1') 'Done' 'no deploy-result.json: nothing to send'
     $agentScript = [IO.File]::ReadAllText((Join-Path $repo 'src/ImagingAgent.ps1'))
@@ -396,10 +396,16 @@ try {
     Assert-Equal @(Sync-AgentDeployChecks @re -Run $same).Count 0 'nothing changed: nothing written'
     $ch = @(Sync-AgentDeployChecks @re -Run $fixed)
     Assert-Equal "$($ch.Count)|$($ch[0].name)|$($ch[0].result)" '1|Device drivers|Passed' 'only the check that changed'
-    $saved = Get-Content -Raw (Join-Path $status 'GWHZLG3.json') | ConvertFrom-Json
+    $saved = (Read-DeployStatusRecord -Folder $status -Id 'GWHZLG3').Record
     Assert-Equal "$($saved.state)|$(@($saved.warnings).Count)" 'Succeeded|0' 'the Dashboard row is Ready again'
     Assert-Equal ((Get-Content -Raw $txt3) -like 'GWHZLG3 (Dell Inc. Latitude 5521) - Ready*') $true 'DeployResult.txt says Ready'
     Assert-Equal @(Sync-AgentDeployChecks @re -Run $fixed).Count 0 'everything passes: not run again'
+    # Results only first boot writes never change here: alone, they don't make the agent run the checks again.
+    $fbOnly = @($drvChecks[0], @{ name = 'BitLocker backup'; result = 'Failed'; detail = 'Required recovery key backup failed' },
+        @{ name = 'Enable local Administrator'; result = 'Failed'; detail = 'net user failed' }, @{ name = 'Task: Rename'; result = 'Failed'; detail = 'exit 1' })
+    Save-LocalDeployResult -Checks $fbOnly -Path (Join-Path $tool3 'deploy-result.json')
+    Assert-Equal @(Sync-AgentDeployChecks @re -Run ([pscustomobject]@{ Results = @([pscustomobject]@{ name = 'Domain join'; result = 'Failed'; detail = 'should not run' }) })).Count 0 'only first-boot results failed: the checks are not run again'
+    Save-LocalDeployResult -Checks @($drvChecks) -Path (Join-Path $tool3 'deploy-result.json')
     $incomplete = [pscustomobject]@{ name = 'Deployment verification'; result = 'Failed'; detail = 'Incomplete' }
     Assert-Equal (Get-DeployResultSummary -Deploy $dep2 -Checks @($incomplete)).Result 'NotReady' 'failed verification alone prevents Ready'
     $saved.checks = @($incomplete)
@@ -414,12 +420,13 @@ try {
     Assert-Equal (& $dashboard).ResultState 'Ready' 'a successful verification retry also updates the Dashboard'
     Assert-Equal ((Get-Content -Raw $txt3) -like 'GWHZLG3 (Dell Inc. Latitude 5521) - Ready*') $true 'verified result is Ready again'
     $agentScript = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/ImagingAgent.ps1')
-    Assert-Equal ($agentScript -match '(?s)nextRecheck = \(Get-Date\)\.AddHours\(24\).{0,80}Sync-AgentDeployChecks.{0,120}AddHours\(\(Get-AgentRecheckHours\)\)') $true 'the agent runs them once a day, or as Get-AgentRecheckHours says'
+    Assert-Equal ($agentScript -match '(?s)nextRecheck = \(Get-Date\)\.AddHours\(24\).{0,80}Sync-AgentDeployChecks.{0,300}Get-AgentRecheckHours.{0,200}AddMinutes\(10\).{0,40}AddHours\(\$hours\)') $true 'the agent runs them once a day, or every 10 minutes while BitLocker has not passed'
     $tool4 = Join-Path $root 'Recheck'; New-Item -ItemType Directory -Path $tool4 -Force | Out-Null
     $deployed = [pscustomobject]@{ computerName = 'PC1'; started = (Get-Date).AddHours(-2).ToString('o') }
     Save-LocalDeployResult -Deploy $deployed -Checks @([pscustomobject]@{ name = 'BitLocker'; result = 'Warning'; detail = 'Off (FullyDecrypted)' }) -Path (Join-Path $tool4 'deploy-result.json')
-    Assert-Equal (Get-AgentRecheckHours -ToolDir $tool4) 1 'BitLocker not passed yet: checked again every hour'
+    Assert-Equal (Get-AgentRecheckHours -ToolDir $tool4) 1 'BitLocker not passed yet: the short re-check (every 10 minutes)'
     Assert-Equal (Get-AgentRecheckHours -ToolDir $tool4 -Now (Get-Date).AddHours(23)) 24 'BitLocker still not passed a day after the deploy (no TPM): once a day again'
+    Assert-Equal ($agentScript -match 'nextRecheck = if \(.{0,30}Get-AgentRecheckHours.{0,30}\) -eq 1\) \{ \(Get-Date\)\.AddMinutes\(10\) \}') $true 'BitLocker not passed yet: the first re-check is 10 minutes after the agent starts, not an hour'
     Save-LocalDeployResult -Checks @([pscustomobject]@{ name = 'BitLocker'; result = 'Passed'; detail = 'On' }, [pscustomobject]@{ name = 'Device drivers'; result = 'Warning'; detail = 'x' }) -Path (Join-Path $tool4 'deploy-result.json')
     Assert-Equal (Get-AgentRecheckHours -ToolDir $tool4) 24 'other warnings: once a day'
 
@@ -436,7 +443,7 @@ try {
     Publish-AppRetryResults -Plan $retryPlan -Results @($okApp) -DataPath $retryData -ResultPath $txt3
     Assert-Equal (Read-LocalDeployResult -Path $retryData).pendingAppResults[0].name 'Zoom' 'the successful retry waits for a share acknowledgement'
     $null = Sync-AgentDeployChecks -ToolDir $tool3 -StatusFolder $status -Serial APP1 -ResultPath $txt3
-    $saved = Get-Content -Raw $retryRow | ConvertFrom-Json
+    $saved = (Read-DeployStatusRecord -Folder $status -Id 'APP1').Record
     Assert-Equal "$($saved.state)|$($saved.checkResult)|$($saved.checkSummary)" 'Succeeded|Passed|Passed 1/1' 'the retry reaches the share even when all local checks pass'
     Assert-Equal @((Read-LocalDeployResult -Path $retryData).pendingAppResults).Count 0 'acknowledged retries leave the queue'
     $runB = [pscustomobject]@{ started = $now.ToString('o'); computerName = 'PC1'; state = 'Running' }

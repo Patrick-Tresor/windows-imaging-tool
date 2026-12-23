@@ -77,16 +77,19 @@ function Read-JsonFile {
 
 function Get-JsonFileSnapshot {
     # Return parsed files and their metadata; a caller's cache can be shared across folders. Skip corrupt files.
-    param([Parameter(Mandatory)][string]$Folder, [hashtable]$Cache, [string]$Filter = '*.json')
+    # -Read: how a file is read (Read-JsonFile; the Dashboard reads Status\<id>.log with Read-StatusFile).
+    param([Parameter(Mandatory)][string]$Folder, [hashtable]$Cache, [string]$Filter = '*.json', [scriptblock]$Read)
     $dir = [IO.DirectoryInfo]::new($Folder)
     try { $files = @(if ($dir.Exists) { $dir.GetFiles($Filter) }) }
     catch [IO.IOException] { return }
     catch [UnauthorizedAccessException] { return }
-    if ($null -ne $Cache -and $Filter -eq '*.json') {
+    if ($null -ne $Cache -and $Filter -in '*.json', '*.log') {
+        # Only this listing's kind of file: the Dashboard lists *.log and *.json of one folder with one cache.
+        $ext = [IO.Path]::GetExtension($Filter)
         $present = @{}
         foreach ($file in $files) { $present[$file.FullName] = $true }
         foreach ($key in @($Cache.Keys)) {
-            if ($Cache[$key].Folder -eq $dir.FullName -and -not $present.ContainsKey($key)) { $Cache.Remove($key) }
+            if ($Cache[$key].Folder -eq $dir.FullName -and [IO.Path]::GetExtension($key) -eq $ext -and -not $present.ContainsKey($key)) { $Cache.Remove($key) }
         }
     }
     foreach ($file in $files) {
@@ -94,13 +97,57 @@ function Get-JsonFileSnapshot {
         $stamp = "$($file.Length):$($file.LastWriteTimeUtc.Ticks)"
         $entry = if ($null -ne $Cache) { $Cache[$key] }
         if (-not $entry -or $entry.Stamp -ne $stamp) {
-            $record = Read-JsonFile -Path $key
+            $record = if ($Read) { try { & $Read $key } catch { $null } } else { Read-JsonFile -Path $key }
             if (-not $record) { continue }
             $entry = [pscustomobject]@{ Folder = $dir.FullName; Stamp = $stamp; Record = $record }
             if ($null -ne $Cache) { $Cache[$key] = $entry }
         }
         [pscustomobject]@{ File = $file; Record = $entry.Record }
     }
+}
+
+function Set-HiddenFile {
+    # Hides a helper file (a lock, a lock guard, an image's check record) in Explorer, so the shared folders show only
+    # what the operator works with (Patrick, 2026-12-21). Writes still work: none of these files is opened with
+    # FileMode.Create, which Windows refuses on a hidden file. A file that is gone is skipped.
+    param([Parameter(Mandatory)][string]$Path)
+    try {
+        $attributes = [IO.File]::GetAttributes($Path)
+        if (-not ($attributes -band [IO.FileAttributes]::Hidden)) { [IO.File]::SetAttributes($Path, $attributes -bor [IO.FileAttributes]::Hidden) }
+    } catch { }
+}
+
+function Open-GuardFile {
+    # The empty <name>.guard file a job holds open (no sharing) while it changes <name>: two writers, on this PC or
+    # another, never change it at once. The file stays (a waiter must not open a different file), hidden.
+    param([Parameter(Mandatory)][string]$Path)
+    # Rethrown, so a guard that is taken stops the caller as the open did when it was written inline.
+    try { $guard = [IO.File]::Open($Path, 'OpenOrCreate', 'ReadWrite', 'None') } catch { throw }
+    Set-HiddenFile $Path
+    $guard
+}
+
+$script:TempSweeps = @{}
+function Remove-StaleTempFiles {
+    <#
+    .SYNOPSIS
+        Deletes the *.tmp files Save-AtomicTextFile left in -Folder: a writer that lost power, slept or lost the share
+        mid-write leaves its temporary file (and Windows its ~RF*.TMP backup of a replace), and the agents rewrite
+        their check-in every 30 seconds, so Status\Agents gathered dozens (Patrick, 2026-12-21). Only files older
+        than -OlderThanMinutes, so a write in progress is never touched; at most once an hour per folder (-Now for
+        tests). Returns how many were deleted.
+    #>
+    param([Parameter(Mandatory)][string]$Folder, [int]$OlderThanMinutes = 60, [datetime]$Now = (Get-Date))
+    $key = $Folder.TrimEnd('\', '/').ToUpperInvariant()
+    if ($script:TempSweeps.ContainsKey($key) -and ($Now - $script:TempSweeps[$key]).TotalMinutes -lt 60) { return 0 }
+    $script:TempSweeps[$key] = $Now
+    $deleted = 0
+    $files = try { @([IO.DirectoryInfo]::new($Folder).GetFiles('*.*') | Where-Object { $_.Extension -ieq '.tmp' }) } catch { @() }
+    foreach ($f in $files) {
+        if (($Now.ToUniversalTime() - $f.LastWriteTimeUtc).TotalMinutes -lt $OlderThanMinutes) { continue }
+        try { $f.Attributes = 'Normal'; $f.Delete(); $deleted++ } catch { }
+    }
+    $deleted
 }
 
 function ConvertFrom-IsoTime {
@@ -130,4 +177,4 @@ function Test-HardwareSerial {
     -not ($s -in $script:GenericSerials -or $s -match '^(.)\1+$')
 }
 
-Export-ModuleMember -Function Test-HardwareSerial, Save-JsonFile, Save-AtomicTextFile, Read-JsonFile, Get-JsonFileSnapshot, ConvertFrom-IsoTime
+Export-ModuleMember -Function Test-HardwareSerial, Save-JsonFile, Save-AtomicTextFile, Read-JsonFile, Get-JsonFileSnapshot, ConvertFrom-IsoTime, Set-HiddenFile, Open-GuardFile, Remove-StaleTempFiles

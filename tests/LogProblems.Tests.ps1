@@ -23,6 +23,7 @@ Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00   Zoom FAILED (Failed): exit 
 Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 Zoom FAILED (Failed): exit 1603').Severity 'Error' 'first boot FAILED line'
 Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 Installed 3 apps, none failed').Severity $null 'lower-case "failed" in a normal sentence is not a problem'
 Assert-Equal (Get-LogLineKind '2026-12-13 10:00:00 AD backup attempt 1 failed: no DC').Severity 'Warning' 'a retried attempt is a warning'
+Assert-Equal (Get-LogLineKind ('2026-12-23 09:00:00   AD backup attempt 1 refused by policy (normal right after the domain join): La strat{0}gie de groupe ne permet pas le stockage des informations de r{0}cup{0}ration dans Active Directory. L{1}op{0}ration n{1}a pas {0}t{0} tent{0}e.' -f [char]233, [char]0x2019)) $null 'first boot: the expected policy refusal before the local policy is not a problem'
 Assert-Equal (Get-LogLineKind '**********************') $null 'transcript header'
 Assert-Equal (Get-LogLineKind "WARNING: The names of some imported commands from the module 'ConsoleData' include unapproved verbs that might make them less discoverable.") $null 'PowerShell''s unapproved-verbs notice is noise'
 
@@ -57,6 +58,9 @@ Assert-Equal (Get-RuleTitle 'Dell Command Update FAILED: exit code 4') 'An app n
 Assert-Equal (Get-RuleTitle 'Copied 13264 MB, FAILED at the end') 'A program reported a failure' 'a size with 1326 in it is not a bad password'
 Assert-Equal (Get-RuleTitle 'Copied 21355 files, FAILED at the end') 'A program reported a failure' 'a count with 1355 in it is not a domain problem'
 Assert-Equal (Get-RuleTitle 'net use failed: System error 1326') 'The user name or password was refused' 'error 1326 is a bad password'
+Assert-Equal (Get-RuleTitle 'dism.exe exited with code 53') 'The network to the share dropped' 'DISM 53 is the share lost mid-apply (X1 Yoga, 2026-12-21)'
+Assert-Equal (Get-RuleTitle 'dism.exe exited with code 5') 'DISM stopped with an error' 'other DISM codes keep the general DISM rule'
+Assert-Equal (Get-RuleTitle 'dism.exe exited with code 530') 'DISM stopped with an error' 'a longer code starting with 53 is not the network'
 Assert-Equal ((Get-RuleTitle 'Oscdimg exit 5: the ISO file is open in Explorer') -eq 'The Windows ADK is missing or incomplete') $false 'an Oscdimg error is not "ADK missing" by itself'
 Assert-Equal (Get-RuleTitle 'copype failed') 'The Windows ADK is missing or incomplete' 'copype failed'
 Assert-Equal (Get-RuleTitle 'The Windows PE add-on for the ADK is not installed.') 'The Windows ADK is missing or incomplete' 'WinPE add-on not installed'

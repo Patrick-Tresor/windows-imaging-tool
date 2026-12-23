@@ -9,7 +9,6 @@ Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'TaskPack.psm1') -Fo
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'SecretVault.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'JsonFile.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'UpdateCatalog.psm1') -Force
-Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'FolderScan.psm1') -Force
 $script:consoleNotes = [Collections.Generic.HashSet[string]]::new()   # Write-ConsoleNote: written once per console start
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployCommon.psm1') -Function ConvertTo-NetUsePassword   # Deploy Settings: Test the share
 
@@ -312,18 +311,15 @@ function Write-ConsoleNote {
 function Get-FolderFileCount {
     # Files under a folder that match -Pattern, at any depth. .NET enumeration: on a share it is several times faster
     # than Get-ChildItem -Recurse, which made the Driver Library slow to open.
-    # The count is kept (Get-CachedFolderScan) and the files counted again only when the folder changed.
     param([Parameter(Mandatory)][string]$Folder, [string]$Pattern = '*')
-    [int](Get-CachedFolderScan -Folder $Folder -Kind "count $Pattern" -Scan {
-        try {
-            $n = 0
-            foreach ($f in [IO.Directory]::EnumerateFiles($Folder, $Pattern, [IO.SearchOption]::AllDirectories)) { $n++ }
-            $n
-        } catch {
-            # A folder it may not read: count what can be read, as before.
-            @(Get-ChildItem -LiteralPath $Folder -Filter $Pattern -Recurse -File -ErrorAction SilentlyContinue).Count
-        }
-    }.GetNewClosure())
+    try {
+        $n = 0
+        foreach ($f in [IO.Directory]::EnumerateFiles($Folder, $Pattern, [IO.SearchOption]::AllDirectories)) { $n++ }
+        $n
+    } catch {
+        # A folder it may not read: count what can be read, as before.
+        @(Get-ChildItem -LiteralPath $Folder -Filter $Pattern -Recurse -File -ErrorAction SilentlyContinue).Count
+    }
 }
 
 function Get-DriverCatalogRows {

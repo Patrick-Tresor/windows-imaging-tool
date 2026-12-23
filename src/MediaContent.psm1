@@ -4,7 +4,6 @@
 
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'ImageVersions.psm1')
-Import-Module (Join-Path $PSScriptRoot 'FolderScan.psm1')
 Import-Module (Join-Path $PSScriptRoot 'SecretVault.psm1')  # Get-TemplatePasswordProblems
 Import-Module (Join-Path $PSScriptRoot 'Format.psm1')     # Format-ByteSize
 
@@ -288,27 +287,18 @@ function Get-MediaDriverPacks {
         if (@($existing | Where-Object { $key.StartsWith("$($_.ToLowerInvariant())\") }).Count) { continue }
         $full = Join-ContentPath $ContentRoot (Join-MediaRelative $DriverRoot, $path)
         $base = (Get-Item -LiteralPath $full).FullName.TrimEnd('\', '/')
-        # Each folder's size under this one, kept (Get-CachedFolderScan) and walked again only when the folder changed.
-        $found = Get-CachedFolderScan -Folder $base -Kind 'sizes' -Scan {
-            $sub = @{ '' = [int64]0 }
-            # .NET enumeration: several times faster than Get-ChildItem -Recurse on a share (the Media tab opened slowly).
-            $files = try { @([IO.DirectoryInfo]::new($base).EnumerateFiles('*', [IO.SearchOption]::AllDirectories)) }
-                     catch { @(Get-ChildItem -LiteralPath $full -Recurse -File -ErrorAction SilentlyContinue) }
-            foreach ($file in $files) {
-                # The file's folder relative to this one, then each folder above it up to this one.
-                $rel = $file.DirectoryName.Substring($base.Length).Replace('/', '\').ToLowerInvariant()
-                while ($true) {
-                    if (-not $sub.ContainsKey($rel)) { $sub[$rel] = [int64]0 }
-                    $sub[$rel] += $file.Length
-                    if (-not $rel) { break }
-                    $rel = $rel.Substring(0, $rel.LastIndexOf('\'))
-                }
+        # .NET enumeration: several times faster than Get-ChildItem -Recurse on a share (the Media tab opened slowly).
+        $files = try { @([IO.DirectoryInfo]::new($base).EnumerateFiles('*', [IO.SearchOption]::AllDirectories)) }
+                 catch { @(Get-ChildItem -LiteralPath $full -Recurse -File -ErrorAction SilentlyContinue) }
+        foreach ($file in $files) {
+            # The file's folder relative to the driver root, then each folder above it up to this one.
+            $rel = $key + $file.DirectoryName.Substring($base.Length).Replace('/', '\').ToLowerInvariant()
+            while ($rel.Length -ge $key.Length) {
+                if ($sizes.ContainsKey($rel)) { $sizes[$rel] += $file.Length }
+                $cut = $rel.LastIndexOf('\')
+                if ($cut -lt 0) { break }
+                $rel = $rel.Substring(0, $cut)
             }
-            @(foreach ($k in $sub.Keys) { [pscustomobject]@{ Path = $k; Size = [int64]$sub[$k] } })
-        }.GetNewClosure()
-        foreach ($f in @($found)) {
-            $rel = $key + $f.Path
-            if ($sizes.ContainsKey($rel)) { $sizes[$rel] += [int64]$f.Size }
         }
     }
     foreach ($row in $byPath.Values) {

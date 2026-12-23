@@ -1,5 +1,5 @@
 # Unknown models report: PCs that were deployed without an exact driver pack, read from the dashboard's status
-# records (Status\<id>.json, which Deploy-Image.ps1 writes with the driver match), and the vendor pack that would
+# records (Status\<id>.log, which Deploy-Image.ps1 writes with the driver match), and the vendor pack that would
 # fix each model. No UI code here, so it can be tested without Windows.
 
 Import-Module (Join-Path $PSScriptRoot 'ConsoleData.psm1') -DisableNameChecking
@@ -9,6 +9,7 @@ Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployCommon.psm1')
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployStatus.psm1') -Function Get-StatusFolder
 # The same cached reader as the Dashboard: a status or check-in file that did not change is not read again.
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'JsonFile.psm1') -Function Get-JsonFileSnapshot, ConvertFrom-IsoTime
+Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployStatus.psm1') -Function Get-DeployStatusRecords
 $script:recordCache = @{}
 
 function Get-DriverReportDir {
@@ -54,7 +55,7 @@ function Get-DriverReportRecords {
     param([Parameter(Mandatory)][string]$ContentRoot, [string]$StatusFolder)
     if (-not $StatusFolder) { $StatusFolder = Get-DriverReportDir $ContentRoot }
     $all = @(
-        foreach ($entry in Get-JsonFileSnapshot -Folder $StatusFolder -Cache $script:recordCache) {
+        foreach ($entry in Get-DeployStatusRecords -Folder $StatusFolder -Cache $script:recordCache) {
             $s = $entry.Record
             if (-not $s.PSObject.Properties['driverStatus'] -or -not $s.driverStatus -or $s.state -eq 'Cancelled') { continue }
             $when = ConvertFrom-IsoTime $s.started -Local

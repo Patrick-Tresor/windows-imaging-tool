@@ -79,6 +79,11 @@ capture while updates are installing), and sysprep shuts the VM down. Then the t
 `src\Capture-VMImage.ps1 -DiskPath <disk file>` on the admin PC. VHD and VHDX files are
 mounted directly. A VMDK is first converted to a temporary VHD of the whole disk with qemu-img,
 so the admin PC needs free space for it. Other disk formats (VDI, qcow2, raw) are refused.
+When Windows Recovery is still turned on in the VM (`reagentc /disable` did not run), the
+capture copies `Winre.wim` from the disk's Recovery partition into `Windows\System32\Recovery`, so
+the image carries it and deployed PCs get Windows Recovery. The VM's disk is never changed: a VMDK
+is read from the temporary VHD, and a VHD or VHDX through a temporary differencing disk on top of
+it (in TEMP, deleted after the capture).
 Only one check or capture can use the mount folder at a time. Reuse requires a matching
 source chain and a nonempty temporary VHD with the recorded path, size and modification time.
 For a VMware disk with snapshots, select the disk descriptor. The tool looks for a single

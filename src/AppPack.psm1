@@ -41,6 +41,21 @@ function ConvertTo-AppDefinition {
         $list = if ($det -is [array]) { $det } elseif ($det.PSObject.Properties['rules']) { $det.rules } else { @($det) }
         $rules = @($list | Where-Object { $_ } | ForEach-Object { ConvertTo-DetectionRule $_ })
     }
+    # HP Support Assistant 9 added from the winget catalog before its package name was read: it installs as an MSIX
+    # app with no Programs and Features entry, so its old 'HP Support Assistant*' rule never found it.
+    $wingetId = if ("$(& $get 'notes' '')" -match 'From the winget catalog \(([^\s)]+)') { $Matches[1] } else { '' }
+    if ($wingetId -like 'HP.SupportAssistant*' -and $rules.Count -eq 1 -and $rules[0].type -eq 'uninstall' -and $rules[0].target -like 'HP Support Assistant*') {
+        $rules = @(ConvertTo-DetectionRule ([pscustomobject]@{ type = 'appx'; target = 'AD2F1837.HPSupportAssistant' }))
+    }
+    $command = & $get 'command' ''
+    $installer = & $get 'installer' ''
+    if ($wingetId -like 'HP.SupportAssistant*' -and $installer -match '^[\w.-]+\.exe$' -and
+        ($command -notmatch 'Add-AppxProvisionedPackage' -or $command -like '*\HPSA9x*')) {
+        # HP's installer, run as SYSTEM at first boot, registers the app only for the accounts already on the PC, so
+        # anyone who signs in later gets a blank shortcut (5CD5486G4X, 2026-12-21). Provisioned, every new user gets it.
+        # A command this tool wrote before (it names HPSA9x) is brought up to date; one written by hand is kept.
+        $command = Get-HPSupportAssistantCommand -Installer $installer
+    }
     [pscustomobject][ordered]@{
         name             = $Name
         displayName      = & $get 'displayName' $Name
@@ -52,7 +67,7 @@ function ConvertTo-AppDefinition {
         # SHA256 of the download (from the winget catalog); a different file is refused.
         downloadSha256   = & $get 'downloadSha256' ''
         installerType    = & $get 'installerType' ''
-        command          = & $get 'command' ''
+        command          = $command
         # Lists are wrapped in @() so an empty one stays []: Windows PowerShell 5.1 writes an if statement's
         # empty output as {} in JSON, and {} reads back as one blank maker or model.
         successCodes     = @(if ($Json.PSObject.Properties['successCodes'] -and @($Json.successCodes).Count) { & $ints $Json.successCodes } else { 0, 3010, 1641 })
@@ -69,6 +84,20 @@ function ConvertTo-AppDefinition {
         skipIfDetected   = [bool](& $get 'skipIfDetected' $true)
         notes            = & $get 'notes' ''
     }
+}
+
+function Get-HPSupportAssistantCommand {
+    # HP Support Assistant 9: HP's silent install, then the app it unpacked to C:\SWSetup\sp<n>\HPSA9x provisioned for
+    # every user who signs in later. The first word is not in quotes: cmd /c would strip the outer quotes of the line.
+    param([Parameter(Mandatory)][string]$Installer)
+    # HP's desktop shortcut is removed first (Patrick does not want it on the desktop; the Start menu keeps the app).
+    # Provisioning stays last, so its result is the command's exit code.
+    $provision = "Get-ChildItem 'C:\Users\Public\Desktop\HP Support Assistant*.lnk', 'C:\Users\Default\Desktop\HP Support Assistant*.lnk' -ErrorAction SilentlyContinue | Remove-Item -Force; " +
+        '$d=(Get-ChildItem C:\SWSetup\sp*\HPSA9x -Directory | Sort-Object LastWriteTime | Select-Object -Last 1).FullName; ' +
+        '$b=Get-ChildItem $d\*.appxbundle | Select-Object -First 1; ' +
+        "Add-AppxProvisionedPackage -Online -PackagePath `$b.FullName -LicensePath (`$b.FullName -replace '\.appxbundle$','_License1.xml') " +
+        '-DependencyPackagePath (Get-ChildItem $d\Dependencies\x64\*.appx).FullName | Out-Null'
+    "$Installer /s /a /s && powershell.exe -NoProfile -ExecutionPolicy Bypass -Command `"$provision`""
 }
 
 function ConvertTo-DetectionRule {
@@ -454,6 +483,9 @@ function ConvertFrom-WingetInstallerYaml {
             Silent          = & $pick $i 'InstallerSwitches.Silent'
             ProductCode     = & $pick $i 'ProductCode'
             DisplayName     = & $pick $i 'AppsAndFeaturesEntries.DisplayName'
+            # Set for an installer that puts a Store-style (MSIX) app on the PC, such as HP Support Assistant 9: that
+            # app has no Programs and Features entry, so it is detected by its package name.
+            PackageFamilyName = & $pick $i 'PackageFamilyName'
         }
     }
 }
@@ -492,7 +524,9 @@ function New-AppDefinitionFromWinget {
     $file = if ($leaf -match '^[\w.()+ -]+\.(exe|msi|msix|msixbundle|appx|appxbundle)$') { $leaf } else { ($Id -replace '[^A-Za-z0-9.-]', '-') + "-setup$ext" }
     $command = if ($type -ne 'msi' -and $type -ne 'msix' -and $i.Silent) { "`"$file`" $($i.Silent)" } else { Get-SilentInstallCommand -Installer $file -Type $type }
     $shown = if ($i.DisplayName) { $i.DisplayName } elseif ($DisplayName) { $DisplayName } else { $Id }
+    $family = "$($i.PackageFamilyName)"
     $rule = if ($type -eq 'msi' -and $i.ProductCode -match '^\{[0-9A-Fa-f-]{36}\}$') { @{ type = 'msi'; target = $i.ProductCode } }
+            elseif ($family -match '^([^_\s]+)_') { @{ type = 'appx'; target = $Matches[1] } }
             else {
                 # winget's name often carries the language or architecture, e.g. 'Mozilla Firefox (en-US)', which the
                 # real entry does not ('Mozilla Firefox (x64 en-US)'): look for the name without it.
@@ -711,7 +745,19 @@ function Get-AppDownload {
         [scriptblock]$Signature = {
             param($Path)
             $s = Get-AuthenticodeSignature -LiteralPath $Path
-            [pscustomobject]@{ Status = "$($s.Status)"; Subject = $(if ($s.SignerCertificate) { $s.SignerCertificate.Subject } else { '' }) }
+            if ("$($s.Status)" -in 'UnknownError', 'NotTrusted' -and $s.SignerCertificate) {
+                # A freshly deployed Windows may not have the publisher's newer root certificate yet (GWHZLG3, Chrome,
+                # 2026-12-23: UnknownError). Building the chain online lets Windows fetch it from Windows Update; then check again.
+                try {
+                    $chain = New-Object Security.Cryptography.X509Certificates.X509Chain
+                    $chain.ChainPolicy.RevocationMode = 'Online'
+                    $chain.ChainPolicy.UrlRetrievalTimeout = [TimeSpan]::FromSeconds(30)
+                    [void]$chain.Build($s.SignerCertificate)
+                    $chain.Reset()
+                } catch { }
+                $s = Get-AuthenticodeSignature -LiteralPath $Path
+            }
+            [pscustomobject]@{ Status = "$($s.Status)"; Subject = $(if ($s.SignerCertificate) { $s.SignerCertificate.Subject } else { '' }); Message = "$($s.StatusMessage)" }
         }
     )
     $d = $Definition
@@ -853,7 +899,9 @@ function Test-AppDownloadFile {
         & $Log "  New version from the publisher (SHA256 $hash, saved $($d.downloadSha256)); kept: signed by $(Get-SignerName $sig.Subject)"
         return ''
     }
-    & $Log "  Download refused: SHA256 $hash, expected $($d.downloadSha256); signature $($sig.Status) $($sig.Subject); expected signer: $(if ($expected.Count) { $expected -join ' / ' } else { 'none known' })"
+    $why = if ($sig.PSObject.Properties['Message'] -and $sig.Message) { " ($($sig.Message))" } else { '' }
+    & $Log "  Download refused: SHA256 $hash, expected $($d.downloadSha256); signature $($sig.Status)$why $($sig.Subject); expected signer: $(if ($expected.Count) { $expected -join ' / ' } else { 'none known' })"
+    if ($sig.Status -in 'UnknownError', 'NotTrusted') { return "download refused: the file changed and Windows could not check its signature ($($sig.Status)); the log has why" }
     if ($sig.Status -ne 'Valid') { return "download refused: the file changed and its signature is $($sig.Status)" }
     "download refused: the file changed and is signed by $(Get-SignerName $sig.Subject), not $(if ($expected.Count) { $expected[0] } else { 'a known publisher' })"
 }

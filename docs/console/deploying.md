@@ -36,6 +36,8 @@ doesn't have is skipped. Drivers for devices that show up only under Windows (au
 are always kept, and so is any `.inf` whose device IDs can't all be read. So are network, USB, SD card reader,
 Bluetooth and Thunderbolt drivers: a card turned off in the BIOS, or a Thunderbolt controller with nothing plugged in,
 is hidden from WinPE but still there. The log says how many were kept.
+A model pack on the network share is copied onto the new disk while the image is applied, so the driver step
+starts right after the apply.
 BitLocker, if set, starts at first boot.
 Cancel in the wizard ends the deploy with nothing changed and opens a command prompt (exit code 2); Erase this PC
 ends the same way as a deploy, with its result.

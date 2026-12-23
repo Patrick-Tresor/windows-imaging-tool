@@ -245,15 +245,32 @@ try {
         foreach ($copyCode in 0, 4, 8, 16) {
             Assert-Throws { Copy-NetworkDriverPack $pack 'local' } '*robocopy exit code*' 'driver staging: never inject an empty or partial copy'
         }
+
+        # Copy during the apply (Patrick 2026-12-22): used once done with exit 1, else deleted and copied again.
+        Assert-Equal (Get-DriverPrefetchArgs -Source 'Z:\Drivers\Dell\Latitude 5521\' -Destination 'W:\_D') ('"Z:\Drivers\Dell\Latitude 5521" "W:\_D" /E /MT:8 /XJ /R:1 /W:1 /NFL /NDL /NP /LOG:"' + [IO.Path]::Combine($env:TEMP, 'driver-copy.log') + '"') 'prefetch: paths quoted, no trailing backslash'
+        $script:DriverPrefetch = @{ Source = $pack; Destination = 'W:\_ImagingDrivers_x'; Process = [pscustomobject]@{ HasExited = $true; ExitCode = 1 } }
+        Assert-Equal (Complete-DriverPackPrefetch -Source $pack) 'W:\_ImagingDrivers_x' 'prefetch: a finished copy is used'
+        Assert-Equal $script:DriverPrefetch $null 'prefetch: used once'
+        $script:DriverPrefetch = @{ Source = 'other'; Destination = 'W:\_ImagingDrivers_x'; Process = [pscustomobject]@{ HasExited = $true; ExitCode = 1 } }
+        Assert-Equal (Complete-DriverPackPrefetch -Source $pack) $null 'prefetch: a copy of another pack is not used'
+        Reset-Records
+        $script:DriverPrefetch = @{ Source = $pack; Destination = (Join-Path $tmp 'partial'); Process = [pscustomobject]@{ HasExited = $true; ExitCode = 8 } }
+        Assert-Equal (Complete-DriverPackPrefetch -Source $pack) $null 'prefetch: a failed copy is not used'
+        Assert-Equal @(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*robocopy exit code 8*' }).Count 1 'prefetch: and the log says why'
+        $script:DriverPrefetch = $null
+        Start-DriverPackPrefetch -DeployPlan ([pscustomobject]@{ DriverPack = 'E:\Drivers\Dell\Latitude 5521.wim'; DriverMatch = $null; ImageBytes = 1GB })
+        Assert-Equal $script:DriverPrefetch $null 'prefetch: a stick .wim pack is unpacked after the apply, not copied'
+        Start-DriverPackPrefetch -DeployPlan ([pscustomobject]@{ DriverPack = $pack; DriverMatch = [pscustomobject]@{ WinPEFallback = $true }; ImageBytes = 1GB })
+        Assert-Equal $script:DriverPrefetch $null 'prefetch: WinPE fallback drivers are not copied'
     }
 
     # --- Writing the disk (Deploy-Image.Apply.ps1) --------------------------------------------------------------------
     $script:native = [Collections.Generic.List[string]]::new()
-    function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress)
+    function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress, [switch]$NoThrow)
         if ('/Apply-Image' -in $ArgumentList -and $env:OS -eq 'Windows_NT') {
             Assert-Throws { [IO.File]::Open($applyPlan.ImagePath, 'Open', 'Write', 'ReadWrite').Dispose() } '*' 'apply: source is held read-only throughout DISM'
         }
-        $script:native.Add("$FilePath $($ArgumentList -join ' ')"); throw 'dism.exe exited with code 2' }
+        $script:native.Add("$FilePath $($ArgumentList -join ' ')"); if ($NoThrow) { return 2 }; throw 'dism.exe exited with code 2' }
     Reset-Records
     Add-DeployDrivers -DriverPack 'E:\Drivers\_WinPE\Dell-WinPE' -DriverMatch ([pscustomobject]@{ WinPEFallback = $true }) -DriverPackName '_WinPE\Dell-WinPE' -Hardware $hw
     Assert-Equal @(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*Not every WinPE driver*' }).Count 1 'drivers: a DISM error on the WinPE fallback drivers only warns (the disk is already erased)'
@@ -370,6 +387,24 @@ try {
         Assert-DeployLetters -DiskNumber 0 -AfterPartition
         Assert-Equal ($script:partitionAsks.S -ge 3) $true 'apply: retry when the partition appears before the filesystem'
         Assert-Equal ($script:cacheRefreshes -ge 2) $true 'apply: the Storage cache is refreshed after partitioning'
+        # The Recovery partition under its free letter, same stale cache right after DiskPart (GWHZLG3, 2026-12-22:
+        # "No MSFT_Partition objects found with property 'DriveLetter' equal to 'T'" on every deploy).
+        $script:partitionAsks = @{}
+        function Get-Volume { [pscustomobject]@{ FileSystem = 'NTFS' } }
+        function Get-Partition {
+            param($DriveLetter, $DiskNumber)
+            if (-not $DriveLetter) { return }
+            $script:partitionAsks[$DriveLetter] = 1 + [int]$script:partitionAsks[$DriveLetter]
+            if ($script:partitionAsks[$DriveLetter] -lt 2) { throw "No MSFT_Partition objects found with property 'DriveLetter' equal to '$DriveLetter'" }
+            [pscustomobject]@{ DiskNumber=0; PartitionNumber=4; GptType='{de94bba4-06d1-4d40-a16a-bfd50179d6ac}' }
+        }
+        $re = @(Get-DeployLetterPartition -Letter 'T' -DiskNumber 0 -AfterPartition -Kind Recovery)
+        Assert-Equal "$($re.Count)|$($re[0].PartitionNumber)" '1|4' 'recovery: the Recovery partition is found once the cache catches up'
+        Assert-Equal (Test-DeployPartitionLayout $re[0] 'T' 'Recovery') $true 'recovery: partition 4, Recovery type, NTFS'
+        Assert-Equal (Test-DeployPartitionLayout ([pscustomobject]@{ PartitionNumber=3; GptType='ebd0a0a2-b9e5-4433-87c0-68b6b72699c7' }) 'T' 'Recovery') $false 'recovery: the Windows partition is not taken for it'
+        $fn = [IO.File]::ReadAllText((Join-Path $src 'Deploy-Image.Apply.ps1'))
+        Assert-Equal $fn.Contains('Get-DeployLetterPartition -Letter $letter -DiskNumber $DiskNumber -AfterPartition -Kind Recovery') $true 'recovery: Set-DeployRecovery asks again like S: and W:'
+        function Get-Volume { param($DriveLetter) [pscustomobject]@{ FileSystem = $(if ($DriveLetter -eq 'S') { 'FAT32' } else { 'NTFS' }) } }
         # Found by disk when the letter query still misses it.
         function Get-Partition {
             param($DriveLetter, $DiskNumber)
@@ -425,11 +460,40 @@ try {
         GptType=$(if ($DriveLetter -eq 'S') {'{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'} else {'{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'}) } }
     Assert-Throws { Install-DeployImage @install } '*exited with code 2*' 'apply: a DISM error stops the deploy'
     [IO.File]::Open($applyPlan.ImagePath, 'Open', 'ReadWrite', 'None').Dispose()
-    function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress) $script:native.Add("$FilePath $($ArgumentList -join ' ')") }
+    function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress, [switch]$NoThrow)
+        $script:native.Add("$FilePath $($ArgumentList -join ' ')"); if ($NoThrow) { 0 } }
     Reset-Records; $script:native.Clear()
     Install-DeployImage @install
     Assert-Equal @($script:native | Where-Object { $_ -like 'diskpart.exe*' }).Count 1 'apply: the confirmed disk is partitioned once'
     Assert-Equal @($script:native | Where-Object { $_ -like 'dism.exe /Apply-Image*' -and $_ -notlike '*/CheckIntegrity*' -and $_ -notlike '*/Verify*' }).Count 1 'apply: the image is applied once, without /CheckIntegrity or /Verify (checked at capture)'
+    # The share dropped at 91 % (X1 Yoga on a USB network adapter, 2026-12-21: DISM 53): reconnect, partition again,
+    # apply again, instead of throwing the deploy away.
+    & {
+        function Test-NetworkPath { $true }
+        $script:dismCodes = [Collections.Generic.Queue[int]]::new([int[]]@(53, 0))
+        function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress, [switch]$NoThrow)
+            $script:native.Add("$FilePath $($ArgumentList -join ' ')"); if ($NoThrow) { $script:dismCodes.Dequeue() } }
+        $script:reconnects = 0
+        Reset-Records; $script:native.Clear()
+        Install-DeployImage @install -Reconnect { $script:reconnects++; $true }
+        Assert-Equal "$($script:reconnects)|$(@($script:native | Where-Object { $_ -like 'diskpart.exe*' }).Count)|$(@($script:native | Where-Object { $_ -like 'dism.exe /Apply-Image*' }).Count)" '1|2|2' 'apply: a dropped share is reconnected, the disk partitioned and the image applied again'
+        Assert-Equal @(Get-LoggedAt 'WARN' | Where-Object { $_ -like '*network to the share dropped*DISM code 53*try 2 of 3*' }).Count 1 'apply: the drop is logged'
+        $script:dismCodes = [Collections.Generic.Queue[int]]::new([int[]]@(53, 64, 53))
+        Assert-Throws { Install-DeployImage @install -Reconnect { $true } } '*exited with code 53*dropped*3 times*' 'apply: three drops stop the deploy'
+        $script:dismCodes = [Collections.Generic.Queue[int]]::new([int[]]@(-2147024843))
+        Assert-Throws { Install-DeployImage @install -Reconnect { $false } } '*did not come back*' 'apply: a share that does not come back stops the deploy (HRESULT form of 53)'
+        $script:dismCodes = [Collections.Generic.Queue[int]]::new([int[]]@(112))
+        $script:reconnects = 0
+        Assert-Throws { Install-DeployImage @install -Reconnect { $script:reconnects++; $true } } 'dism.exe exited with code 112' 'apply: a disk error is not retried'
+        Assert-Equal $script:reconnects 0 'apply: no reconnect for a disk error'
+    }
+    Assert-Equal "$(Test-NetworkLossCode 53)|$(Test-NetworkLossCode 0x80070040)|$(Test-NetworkLossCode 2)|$(Test-NetworkLossCode $null)" 'True|True|False|False' 'apply: network loss codes'
+    $script:dismCodes = [Collections.Generic.Queue[int]]::new([int[]]@(53))
+    function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress, [switch]$NoThrow)
+        $script:native.Add("$FilePath $($ArgumentList -join ' ')"); if ($NoThrow) { $script:dismCodes.Dequeue() } }
+    Assert-Throws { Install-DeployImage @install -Reconnect { throw 'must not reconnect' } } 'dism.exe exited with code 53' 'apply: an image on the stick is not retried'
+    function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress, [switch]$NoThrow)
+        $script:native.Add("$FilePath $($ArgumentList -join ' ')"); if ($NoThrow) { 0 } }
     $script:targetNow = $blank.PSObject.Copy()
     $blankInstall.DeployPlan.TargetDisk = $blank
     Reset-Records; $script:native.Clear()

@@ -232,7 +232,45 @@ foreach ($plain in $plan.applications) {
     }
 }
 
+function Set-BitLockerADBackupPolicy {
+    # The local policy values of "Choose how BitLocker-protected operating system drives can be recovered" with
+    # "Save BitLocker recovery information to AD DS" ticked (recovery passwords and key packages). Returns $false,
+    # and changes nothing, when a policy already sets OSRecovery: that is the domain's choice.
+    $key = 'HKLM:\SOFTWARE\Policies\Microsoft\FVE'
+    if ($null -ne (Get-ItemProperty -LiteralPath $key -Name OSRecovery -ErrorAction SilentlyContinue)) { return $false }
+    if (-not (Test-Path -LiteralPath $key)) { New-Item -Path $key -Force | Out-Null }
+    $values = [ordered]@{ OSRecovery = 1; OSManageDRA = 1; OSRecoveryPassword = 2; OSRecoveryKey = 2; OSHideRecoveryPage = 0
+                          OSActiveDirectoryBackup = 1; OSActiveDirectoryInfoToStore = 1; OSRequireActiveDirectoryBackup = 0 }
+    foreach ($name in $values.Keys) { New-ItemProperty -LiteralPath $key -Name $name -Value $values[$name] -PropertyType DWord -Force | Out-Null }
+    $true
+}
+
 $script:backupFailure = $null
+function Invoke-ComputerGpupdate([int]$Seconds = 240) {
+    # gpupdate /force asks "OK to restart? (Y/N)" when a computer policy can only run at startup, then waits for an
+    # answer nobody types before the logon screen: 5CD5486G4X sat there from 15:55 to 09:32 the next morning
+    # (2026-12-22). "N" answers it, and past the time limit gpupdate is stopped, so first boot always carries on.
+    $dir = [IO.Path]::Combine($env:WINDIR, 'Temp')
+    $in = [IO.Path]::Combine($dir, 'FirstBoot-gpupdate-in.txt')
+    $out = [IO.Path]::Combine($dir, 'FirstBoot-gpupdate-out.txt')
+    [IO.File]::WriteAllText($in, "N`r`nN`r`n")
+    try {
+        $p = Start-Process -FilePath gpupdate.exe -ArgumentList '/target:computer', '/force', '/wait:180' -NoNewWindow -PassThru `
+            -RedirectStandardInput $in -RedirectStandardOutput $out -ErrorAction Stop
+        $null = $p.Handle   # Windows PowerShell 5.1 gives no ExitCode without it
+        if (-not $p.WaitForExit($Seconds * 1000)) {
+            try { $p.Kill() } catch { Write-RunLog "  Could not stop gpupdate: $($_.Exception.Message)" }
+            return [pscustomobject]@{ ExitCode = -1; Text = "no answer after $Seconds s, stopped" }
+        }
+        $text = if ([IO.File]::Exists($out)) { @([IO.File]::ReadAllLines($out) | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join ' ' } else { '' }
+        [pscustomobject]@{ ExitCode = $p.ExitCode; Text = $text }
+    } catch {
+        [pscustomobject]@{ ExitCode = -1; Text = $_.Exception.Message }
+    } finally {
+        foreach ($f in $in, $out) { if ([IO.File]::Exists($f)) { [IO.File]::Delete($f) } }
+    }
+}
+
 function Enable-DeployBitLocker($cfg) {
     $ErrorActionPreference = 'Stop'
     $script:protectorChangeStarted = $false
@@ -255,21 +293,39 @@ function Enable-DeployBitLocker($cfg) {
     $saved = @()
     if ($cfg.backupToAD) {
         # The network and domain controller may not be up yet this early; try for about a minute.
-        $policyRefreshed = $false
+        $policyRefreshed = $false; $policySetHere = $false
         for ($i = 1; $i -le 4 -and 'AD' -notin $saved; $i++) {
             try { Backup-BitLockerKeyProtector -MountPoint $mount -KeyProtectorId $rp.KeyProtectorId -ErrorAction Stop | Out-Null; $saved += 'AD' }
             catch {
                 $message = $_.Exception.Message
-                Write-RunLog "  AD backup attempt $i failed: $message"
                 # A policy refusal never attempted a network operation. Unknown errors still get retries.
-                if ($message -match 'Group Policy does not (permit|allow) (the )?storage of recovery information (to|in) Active Directory|strat\u00e9gie de groupe ne permet pas le stockage des informations de r\u00e9cup\u00e9ration dans Active Directory') {
+                $policyRefusal = $message -match 'Group Policy does not (permit|allow) (the )?storage of recovery information (to|in) Active Directory|strat\u00e9gie de groupe ne permet pas le stockage des informations de r\u00e9cup\u00e9ration dans Active Directory'
+                # The refusal is expected right after the domain join and handled below, so it is not worded as a
+                # failure: What happened and the Dashboard listed it as a warning on every deploy (5CD5486G4X,
+                # 2026-12-23). If the backup still can't be done, the lines after say so.
+                if ($policyRefusal) { Write-RunLog "  AD backup attempt $i refused by policy (normal right after the domain join): $message" }
+                else { Write-RunLog "  AD backup attempt $i failed: $message" }
+                if ($policyRefusal) {
                     # Right after the domain join (first boot runs before the logon screen) the computer has not
-                    # received its Group Policy yet, so the domain's BitLocker policy is not there. Fetch it once.
+                    # received its Group Policy yet, so the domain's BitLocker policy is not there. The answer file
+                    # asks for the AD backup, so the PC's own policy allows it now, as the domain policy "Choose how
+                    # BitLocker-protected operating system drives can be recovered" will (5CD5486G4X, 2026-12-18: the
+                    # domain has it, the key reached AD days later). Only when no policy sets it yet: a policy that
+                    # says no is left alone. This comes first: it takes a second, where gpupdate waited 3 minutes and
+                    # timed out (GWHZLG3, 2026-12-22).
+                    if (-not $policySetHere) {
+                        $policySetHere = $true
+                        if (Set-BitLockerADBackupPolicy) {
+                            Write-RunLog '  The domain''s BitLocker recovery policy is not on this PC yet: allowed the AD backup in this PC''s own policy, then trying again'
+                            continue
+                        }
+                    }
+                    # A policy is there and says no: it may be an old one, so fetch the domain's once.
                     if (-not $policyRefreshed) {
                         $policyRefreshed = $true
                         Write-RunLog '  Fetching the computer Group Policy (gpupdate), then trying again'
-                        $gp = & gpupdate.exe /target:computer /force /wait:180 2>&1
-                        Write-RunLog "  gpupdate exit $LASTEXITCODE$(if ($LASTEXITCODE -ne 0) { ": $(@($gp | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ' ')" })"
+                        $gp = Invoke-ComputerGpupdate
+                        Write-RunLog "  gpupdate exit $($gp.ExitCode)$(if ($gp.ExitCode -ne 0) { ": $($gp.Text)" })"
                         continue
                     }
                     Write-RunLog 'Check OS drive recovery policy: enable saving BitLocker recovery information to AD DS.'

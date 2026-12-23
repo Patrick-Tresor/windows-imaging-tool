@@ -26,9 +26,7 @@ WinPE, DISM, Sysprep) and driven by PowerShell. No third-party runtime.
 work lives in `ConsoleData.psm1` (with its image upkeep and Deploy Settings parts in
 `ConsoleData\`) so it is testable without a UI. Each page is a file in `Tabs\` (the Computers
 tab in two: the list and network check, then reimage, agent and PC actions); `Common\` holds the shared helpers,
-the agent check-ins and updates, and the content root bar. `ImagingConsole.ps1` itself only starts the console. The Driver Library's driver counts and the Media tab's pack sizes are kept in
-`%LOCALAPPDATA%\ImagingConsole\folder-scans.json` (`src/FolderScan.psm1`) and walked again only for a pack folder
-that changed (a folder added, removed or renamed, or a file added or removed anywhere in it) or once a day. The console
+the agent check-ins and updates, and the content root bar. `ImagingConsole.ps1` itself only starts the console. The console
 edits the content root directly, so a USB stick or the share is managed the
 same way. Media builds run `New-DeploymentMedia.ps1` hidden in the background, with a
 card in the Progress window, and with `-Force` (the console already confirmed the erase) and bake in the
@@ -126,6 +124,7 @@ All three use the same WinPE image and the same `Deploy-Image.ps1`. Only the
    installing the verified profile. It then renews DHCP. The temporary account and profile files are deleted
    after use. The media build always stages the root CA in the boot image (`config/wired-root.cer`, else the
    build PC's Trusted Root store; `Resolve-WiredRootCertificate`).
+   A port that does not ask for a sign-in ("Network does not support authentication") is logged as not needed, not as a warning.
 
 Media boot in UEFI mode only; the deploy stops on a PC that started WinPE in legacy BIOS mode.
 
@@ -143,7 +142,9 @@ Media boot in UEFI mode only; the deploy stops on a PC that started WinPE in leg
    "Getting ready" stops the deploy before the erase. Show a summary, then a 10 second
    countdown (none after the operator picked the template).
 3. `diskpart` (script from `New-DiskpartScript`): wipe the disk and create the GPT layout (see below).
-4. `DISM /Apply-Image` the WIM to `W:`.
+4. `DISM /Apply-Image` the WIM to `W:`. When the image is on the share and DISM stops with a network error (53, 64,
+   1231...: the share went away), `Restore-ContentShare` waits for the network, signs in again and maps `Z:` again; the
+   disk is checked and partitioned again and the image applied again, up to 3 tries in all.
 5. `DISM /Image:W:\ /Add-Driver /Driver:<pack> /Recurse` for the matched pack.
 6. Write `W:\Windows\Panther\unattend.xml`, built from the template in step 2: computer name,
    time zone, owner, product key, domain or workgroup join, locales, OOBE pages,
@@ -166,7 +167,7 @@ Media boot in UEFI mode only; the deploy stops on a PC that started WinPE in leg
    then removes the deployment plan and recovery task.
 8. Run POSTIMAGE tasks, then `bcdboot W:\Windows /s S: /f UEFI`.
 9. Write a log to `W:\Windows\Temp\Deploy.log` and the content root, then
-   reboot or shut down. The status record (`Status\<id>.json`) already holds
+   reboot or shut down. The status record (in `Status\<id>.log`) already holds
    which driver pack the PC got and how it was matched.
 
 ### UEFI only
@@ -208,8 +209,14 @@ Microsoft Entra key backup is not done: the PC is not Entra joined at first boot
 
 `DeployStatus.psm1` is shared by WinPE, first boot and the console. As soon as
 the content root is found, `Deploy-Image.ps1` starts a status record and
-rewrites `Status\<id>.json` (write to `.tmp`, then rename) plus `Status\<id>.log`
-at each step; `<id>` is the BIOS serial, or `MAC-<mac>` for placeholder serials.
+rewrites `Status\<id>.log` (write to `.tmp`, then swap) at each step; `<id>` is the
+BIOS serial, or `MAC-<mac>` for placeholder serials. It is one file per PC that people
+can open: a few summary lines (PC, model, state, times, template, image, drivers,
+warnings), the record the console reads (one line of JSON between
+`--- status (read by the console, do not edit) ---` and `--- log ---`), then the
+whole WinPE and first boot log. The Dashboard reads only up to `--- log ---`.
+Older sticks and agents write `<id>.json` plus a plain `<id>.log`; the console
+still reads those and merges a finished pair into one file.
 `Resolve-StatusTarget` picks the folder: the share's `Status` whenever
 `deploy-settings.json` names a share (a USB deploy maps it as `R:` with the share
 account, and falls back to the stick's `Status` when it can't), else the content

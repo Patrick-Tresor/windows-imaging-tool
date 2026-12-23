@@ -383,7 +383,7 @@ function New-AgentJob {
         # Which console key signed it (outside the signature, only for the PC's refusal message).
         $job | Add-Member -NotePropertyName keyId -NotePropertyValue (Get-AgentKeyId (ConvertTo-AgentPublicKey $PrivateKey)) -Force
         Save-JsonFile -Path (Join-ContentPath $dir 'job.json') -InputObject $job
-        $guard = [IO.File]::Open("$target.guard", 'OpenOrCreate', 'ReadWrite', 'None')
+        $guard = Open-GuardFile "$target.guard"
         try {
             if ([IO.File]::Exists((Join-ContentPath $target 'job.json'))) {
                 throw "Another job is pending or running for $serial."
@@ -464,7 +464,7 @@ function Remove-AgentJob {
           [switch]$JobFileOnly, [string]$RequestId)
     $dir = Get-AgentJobFolder -StatusFolder $StatusFolder -Serial $Serial
     if (-not [IO.Directory]::Exists($dir)) { return }
-    $guard = [IO.File]::Open("$dir.guard", 'OpenOrCreate', 'ReadWrite', 'None')
+    $guard = Open-GuardFile "$dir.guard"
     try {
         $current = Get-AgentJob -StatusFolder $StatusFolder -Serial $Serial
         if ($current -and $current.serial -and $current.serial -ne $Serial.Trim()) { return }
@@ -573,12 +573,13 @@ function Sync-AgentFirstBootReport {
     $status = if ($data.PSObject.Properties['status'] -and $data.status) { $data.status }
     $folder = if ($status -and $status.folder) { "$($status.folder)" } else { $StatusFolder }
     $id = if ($status -and $status.id) { "$($status.id)" } else { Get-StatusId -Serial $Serial }
-    $path = [IO.Path]::Combine($folder, "$(($id.Trim() -replace '[\\/:*?"<>|\s]', '_')).json")
-    if (-not [IO.File]::Exists($path)) {
+    # The row: Status\<id>.log (an older stick's <id>.json is read too).
+    try { $r = (Read-DeployStatusRecord -Folder $folder -Id $id).Record }
+    catch [IO.FileNotFoundException] {
         if (-not [IO.Directory]::Exists($folder)) { throw "$folder can't be reached" }
         return 'NoRow'
     }
-    $r = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+    catch [IO.DirectoryNotFoundException] { throw "$folder can't be reached" }
     if ("$($r.state)" -ne 'Running') { return 'Done' }
     # A row started after first boot finished is a new deploy of this PC: not this result.
     $started = if ($r.PSObject.Properties['started']) { ConvertFrom-IsoTime $r.started }
@@ -611,10 +612,9 @@ function Sync-AgentFirstBootReport {
     & $set 'state' $(if ($warnings) { 'Warning' } else { 'Succeeded' })
     & $set 'finished' $finished.ToString('o')
     & $set 'updated' $Now.ToString('o')
-    Save-JsonFile -Path $path -InputObject $r -Depth 8 -NoBom
     $text = @(foreach ($l in $LogPath) { try { if ([IO.File]::Exists($l)) { [IO.File]::ReadAllText($l) } } catch { } })
     $text += '{0:yyyy-MM-dd HH:mm:ss} [INFO] Agent: first boot could not reach the share; its result was sent by the agent' -f $Now
-    try { Save-AtomicTextFile -Path ([IO.Path]::ChangeExtension($path, '.log')) -Text (($text -join "`r`n") + "`r`n") -NoBom } catch { }
+    $null = Save-DeployStatusFile -Folder $folder -Id $id -Record $r -Log (($text -join "`r`n") + "`r`n") -NoBom
     'Sent'
 }
 
@@ -657,7 +657,10 @@ function Sync-AgentDeployChecks {
     }
     if (-not $data -or -not $data.PSObject.Properties['plan'] -or -not $data.plan) { return @() }
     $old = @(if ($data.PSObject.Properties['checks']) { @($data.checks) | Where-Object { $_ } })
-    if (-not @($old | Where-Object { "$($_.result)" -in 'Failed', 'Warning' })) { return @() }
+    # Results only first boot writes (the recovery key backup, the local Administrator, the restart limit, its task
+    # runs) come out the same from every run here: alone, they kept the agent running every check once a day for ever.
+    $firstBootOnly = { param($c) "$($c.name)" -in 'BitLocker backup', 'Enable local Administrator', 'First boot' -or "$($c.name)" -like 'Task: *' }
+    if (-not @($old | Where-Object { "$($_.result)" -in 'Failed', 'Warning' -and -not (& $firstBootOnly $_) })) { return @() }
     if (-not $PSBoundParameters.ContainsKey('Run')) {
         $Run = Start-PostDeployCheck -Plan $data.plan -AppResults @(if ($data.PSObject.Properties['appResults']) { $data.appResults }) `
             -TaskResults @(if ($data.PSObject.Properties['taskResults']) { $data.taskResults })
@@ -784,6 +787,8 @@ function Get-AgentCheckIns {
     #>
     param([Parameter(Mandatory)][string]$StatusFolder, [datetime]$Now = (Get-Date), [hashtable]$Cache)
     $dir = Get-AgentFolder $StatusFolder
+    # Temporary files check-ins left when a PC slept or lost the share mid-write (at most once an hour).
+    [void](Remove-StaleTempFiles -Folder $dir -Now $Now)
     $rows = @(foreach ($entry in Get-JsonFileSnapshot -Folder $dir -Cache $Cache) {
         $r = $entry.Record.PSObject.Copy()
         if (-not $r) { continue }

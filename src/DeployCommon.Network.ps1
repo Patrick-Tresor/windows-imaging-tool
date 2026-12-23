@@ -31,7 +31,37 @@ function Find-ContentRoot {
     }
     $script:NetworkStickRoot = $networkStick
     if ($networkStick) { Write-DeployLog "The USB stick at $networkStick is WinPE only: loading the templates, images, drivers and apps from the network" }
+    $used = Connect-ContentShare -SettingsPath $SettingsPath -Decrypt $Decrypt -NetworkStick $networkStick
+    # Kept so Restore-ContentShare can sign in and map Z: again when the network drops during the deploy.
+    $script:ContentShare = @{ SettingsPath = $SettingsPath; Decrypt = $Decrypt; NetworkStick = $networkStick }
+    Write-DeployLog "Using network content at Z:\ ($used)"
+    'Z:\'
+}
 
+function Restore-ContentShare {
+    <#
+    .SYNOPSIS
+        After the share dropped in the middle of the deploy (DISM 53 at 91 % on an X1 Yoga, 2026-12-21): waits for the
+        network, signs in to the wired network again when that is on, and maps Z: again. Returns whether Z: is back.
+        $false when the content is not on the share.
+    #>
+    param([scriptblock]$Connect = { param($a) Connect-ContentShare @a })
+    if (-not $script:ContentShare) { return $false }
+    try {
+        $used = & $Connect $script:ContentShare
+        Write-DeployLog "Network content back at Z:\ ($used)"
+        return $true
+    } catch {
+        Write-DeployLog "Could not reach the share again: $($_.Exception.Message)" -Level WARN
+        return $false
+    }
+}
+
+function Connect-ContentShare {
+    # Find-ContentRoot's network half: waits for an address, signs in to the wired network (802.1X) when Deploy
+    # Settings say so, and maps the share as Z:. Returns the path it mapped.
+    param([string]$SettingsPath, [scriptblock]$Decrypt, [string]$NetworkStick)
+    $networkStick = $NetworkStick
     if (-not $SettingsPath -or -not (Test-Path -LiteralPath $SettingsPath)) { throw 'No DEPLOY volume found and no settings file to locate a network share.' }
     $settings = Get-Content -Raw $SettingsPath | ConvertFrom-Json
     if (-not $settings.share.path) { throw 'No DEPLOY volume found and no share configured.' }
@@ -76,8 +106,7 @@ function Find-ContentRoot {
         }
         throw
     }
-    Write-DeployLog "Using network content at Z:\ ($used)"
-    'Z:\'
+    $used
 }
 
 function Get-ShareDomainHost {
@@ -241,6 +270,13 @@ function Mount-NetworkShare {
     # 53 has occurred.") into an exception of its own, without NetUseCode, so Connect-DeployShare gave up at once
     # instead of retrying and trying the server's full name and IP (seen on an HP Pavilion).
     $ErrorActionPreference = 'Continue'
+    # A deploy started again from the command prompt after a failed or cancelled one finds its own mapping from the
+    # first run still there: net use then fails with error 85 (letter in use) and the deploy could not start again.
+    $driveType = try { "$([IO.DriveInfo]::new($LocalName).DriveType)" } catch { '' }
+    if ($driveType -eq 'Network') {
+        Write-DeployLog "$LocalName is still mapped from an earlier run: mapping it again"
+        & net.exe use $LocalName /delete /y 2>&1 | Out-Null
+    }
     $out = @(& net.exe @netArgs 2>&1)
     if ($LASTEXITCODE -ne 0) {
         # The Windows error (System error 53 ...) in the message and in Data, for Connect-DeployShare's retries.

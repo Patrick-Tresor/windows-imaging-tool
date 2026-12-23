@@ -94,7 +94,8 @@ try {
     $settings = Get-Content -Raw $(if (Test-Path -LiteralPath $rootSettings) { $rootSettings } else { $SettingsPath }) | ConvertFrom-Json
 
     # Report to the dashboard from here on, so even the checks below show up as failures in the console.
-    $statusTarget = Connect-StatusFolder -Root $root -Settings $settings
+    # -SettingsPath: the share account's password is read from it (without it a stick deploy never reached the share).
+    $statusTarget = Connect-StatusFolder -Root $root -Settings $settings -SettingsPath $SettingsPath
     if ($statusTarget) {
         $net = Get-PrimaryNetworkAddress
         $statusId = Start-DeployStatus -Started $deployStarted -Folder $statusTarget.Local -Identity $hw -MacAddress $net.MacAddress -IpAddress $net.IpAddress

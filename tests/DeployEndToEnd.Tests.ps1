@@ -81,6 +81,9 @@ function Get-Partition { param($DriveLetter) [pscustomobject]@{ DiskNumber=0; Pa
         GptType=$(if ($DriveLetter -eq 'S') {'{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'} else {'{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'}) } }
 function Get-ContentDiskNumber { }   # a network share: no disk (no output, as the real one)
 function Connect-StatusFolder {
+    param([string]$Root, $Settings, [string]$SettingsPath)
+    # The share password is read from the settings file: a call without it never reached the share (2026-12-10 split).
+    if (-not $SettingsPath) { throw 'Connect-StatusFolder was called without -SettingsPath' }
     $folder = Join-Path $env:E2E_ROOT 'Status'
     [pscustomobject]@{ Local = $folder; Unc = $folder }
 }
@@ -94,7 +97,7 @@ function Get-Disk { param([int]$Number = -1)
     $d }
 function Add-E2ECall([string]$Text) { Add-Content -Path $env:E2E_CALLS -Value $Text }
 function Invoke-Native { param([string]$FilePath, [string[]]$ArgumentList, [switch]$NoThrow) Add-E2ECall ("$([IO.Path]::GetFileName($FilePath)) $($ArgumentList -join ' ')"); 0 }
-function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress)
+function Invoke-NativeWithProgress { param([string]$FilePath, [string[]]$ArgumentList, [scriptblock]$OnProgress, [switch]$NoThrow)
     Add-E2ECall ("$([IO.Path]::GetFileName($FilePath)) $($ArgumentList -join ' ')")
     if ($ArgumentList -contains '/Apply-Image' -and ($ArgumentList -match '^/ApplyDir:W:\\$')) {
         & $OnProgress 50
@@ -187,9 +190,9 @@ function Set-WindowsBootNext { param([string]$SystemDrive) Add-E2ECall "bootnext
     Assert-Equal (Test-Path 'W:\ProgramData\ImagingTool\ScriptLog.psm1') $true 'with the log writer it imports'
     Assert-Equal (@(Get-ChildItem (Join-Path $root 'Logs') -Filter "${serial}_*_OK.log").Count) 1 'Deploy.log copied to the content root''s Logs as OK'
 
-    $statusFile = @(Get-ChildItem $statusFolder -Filter *.json)[0]
+    $statusFile = @(Get-ChildItem $statusFolder -Filter *.log)[0]
     Assert-Equal ([bool]$statusFile) $true 'the deployment reported to the Status folder'
-    $status = Get-Content -Raw $statusFile.FullName | ConvertFrom-Json
+    $status = (Read-StatusFile -Path $statusFile.FullName).Record
     Assert-Equal "$($status.computerName)|$($status.driverPack)|$($status.driversAdded)" 'E2E-PC01|Dell\Latitude 5521|1' 'status record: name, driver pack, drivers added'
     Assert-Equal ($status.toolVersion -like 'e2e1234*') $true 'status record carries the tool version'
     Assert-Equal "$($status.state)|$($status.percent)|$($fb.status.id)" "Running|90|$($status.id)" 'WinPE leaves the deployment at 90 percent and gives first boot the same status record'

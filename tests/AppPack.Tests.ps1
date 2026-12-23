@@ -221,6 +221,44 @@ Installers:
     $md = New-AppDefinitionFromWinget -Installer $mi -Id 'Contoso.Tool' -Version '2.1' -DisplayName 'Contoso Tool'
     Assert-Equal "$($md.installer)|$($md.installerType)|$($md.detection.rules[0].type)|$($md.detection.rules[0].target)|$($md.downloadSha256)" 'Contoso.Tool-setup.msi|msi|msi|{12345678-1234-1234-1234-123456789ABC}|ABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCD' 'winget MSI: file name, product code detection, SHA256'
     Assert-Equal ($md.command -like 'msiexec /i "Contoso.Tool-setup.msi" /qn*') $true 'winget MSI: msiexec silent command'
+    # HP Support Assistant 9 (5CD5486G4X, 2026-12-18): the SoftPaq puts an MSIX app on the PC, with no Programs and
+    # Features entry, so 'HP Support Assistant*' was never found: exit 0 but not detected.
+    $hpsaYaml = @"
+PackageIdentifier: HP.SupportAssistant
+PackageVersion: 9.55.10.0
+InstallerType: exe
+InstallerSwitches:
+  Silent: /s /a /s
+  SilentWithProgress: /s /a /s
+PackageFamilyName: AD2F1837.HPSupportAssistant_v10z8vjag6ke6
+AppsAndFeaturesEntries:
+- InstallerType: msix
+Installers:
+- Architecture: x64
+  InstallerUrl: https://ftp.hp.com/pub/softpaq/sp174001-174500/sp174448.exe
+  InstallerSha256: 20ADEE89A8720497840F1706FA00FD84DF85BA393AF8081A16EEDD9D6EEA278C
+ManifestType: installer
+"@
+    $hi = Select-WingetInstaller -Installers @(ConvertFrom-WingetInstallerYaml -Text $hpsaYaml)
+    $hd = New-AppDefinitionFromWinget -Installer $hi -Id 'HP.SupportAssistant' -Version '9.55.10.0' -DisplayName 'HP Support Assistant'
+    Assert-Equal "$($hd.detection.rules[0].type)|$($hd.detection.rules[0].target)|$(@($hd.requirements.makers) -join ',')" 'appx|AD2F1837.HPSupportAssistant|HP' 'winget MSIX app: detected by its package name, not a Programs and Features entry'
+    # Installed as SYSTEM it was only registered for the accounts already there: a later domain user got a blank
+    # shortcut (2026-12-21). The command provisions the app HP unpacked, for every new user.
+    Assert-Equal ($hd.command -like 'sp174448.exe /s /a /s && powershell.exe *C:\SWSetup\sp*\HPSA9x*Add-AppxProvisionedPackage -Online*_License1.xml*Dependencies\x64\*.appx*') $true 'HP Support Assistant: HP''s install, then provisioned for every user'
+    Assert-Equal ($hd.command -like '*Public\Desktop\HP Support Assistant*.lnk*Remove-Item*Add-AppxProvisionedPackage*') $true 'HP Support Assistant: the desktop shortcut is removed, before provisioning (whose result is the exit code)'
+    $earlier = 'sp174448.exe /s /a /s && powershell.exe -NoProfile -Command "$d=(Get-ChildItem C:\SWSetup\sp*\HPSA9x -Directory).FullName; Add-AppxProvisionedPackage -Online"'
+    Assert-Equal ((ConvertTo-AppDefinition -Name 'HP-SupportAssistant' -Json @{ installer = 'sp174448.exe'; command = $earlier; notes = 'From the winget catalog (HP.SupportAssistant 9.55.10.0).' }).command -like '*Remove-Item*') $true 'HP Support Assistant: a command the tool wrote earlier is brought up to date'
+    Assert-Equal $hd.command.StartsWith('"') $false 'HP Support Assistant: the command does not start with a quote (cmd /c would strip the outer quotes)'
+    Assert-Equal ($hd.command -split '"').Count 3 'HP Support Assistant: the PowerShell part is one quoted argument'
+    $oldHpsa = ConvertTo-AppDefinition -Name 'HP-SupportAssistant' -Json @{ installer = 'sp174448.exe'; notes = 'From the winget catalog (HP.SupportAssistant 9.55.10.0). The PC downloads it.'; detection = @{ match = 'all'; rules = @(@{ type = 'uninstall'; target = 'HP Support Assistant*' }) } }
+    Assert-Equal "$($oldHpsa.detection.rules[0].type)|$($oldHpsa.detection.rules[0].target)" 'appx|AD2F1837.HPSupportAssistant' 'old HP Support Assistant pack: its uninstall rule becomes the package name when read'
+    $oldCmd = ConvertTo-AppDefinition -Name 'HP-SupportAssistant' -Json @{ installer = 'sp174448.exe'; command = '"sp174448.exe" /s /a /s'; notes = 'From the winget catalog (HP.SupportAssistant 9.55.10.0).' }
+    Assert-Equal ($oldCmd.command -like 'sp174448.exe /s /a /s && powershell.exe *Add-AppxProvisionedPackage*') $true 'old HP Support Assistant pack: its command provisions the app when read'
+    $ownCmd = ConvertTo-AppDefinition -Name 'HP-SupportAssistant' -Json @{ installer = 'sp174448.exe'; command = 'my.cmd Add-AppxProvisionedPackage'; notes = 'From the winget catalog (HP.SupportAssistant 9.55.10.0).' }
+    Assert-Equal $ownCmd.command 'my.cmd Add-AppxProvisionedPackage' 'HP Support Assistant pack that already provisions: command kept'
+    Assert-Equal (ConvertTo-AppDefinition -Name 'Other' -Json @{ installer = 'x.exe'; command = '"x.exe" /S' }).command '"x.exe" /S' 'other packs: command unchanged'
+    $handHpsa = ConvertTo-AppDefinition -Name 'HP-SupportAssistant' -Json @{ installer = 'x.exe'; notes = 'From the winget catalog (HP.SupportAssistant 9.55.10.0).'; detection = @{ rules = @(@{ type = 'file'; target = 'C:\x.exe' }) } }
+    Assert-Equal $handHpsa.detection.rules[0].type 'file' 'old HP Support Assistant pack: a rule changed by hand is kept'
     $zipOnly = "PackageIdentifier: X.Y`nInstallers:`n- Architecture: x64`n  InstallerType: zip`n  InstallerUrl: https://x.example/y.zip`n"
     Assert-Equal (@(Select-WingetInstaller -Installers @(ConvertFrom-WingetInstallerYaml -Text $zipOnly)).Count) 0 'winget manifest: zip files are not installers'
 
@@ -264,6 +302,11 @@ Installers:
     Assert-Throws { Get-AppDownload -Definition $hd -AppFolder $hf -Log { param($m) } -Downloader $abc -Signature $otherSigned } 'download refused: the file changed and is signed by Contoso Ltd, not Microsoft Corporation' 'another SHA256 signed by someone else fails'
     $badSig = { param($Path) [pscustomobject]@{ Status = 'HashMismatch'; Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation' } }
     Assert-Throws { Get-AppDownload -Definition $hd -AppFolder $hf -Log { param($m) } -Downloader $abc -Signature $badSig } '*signature is HashMismatch' 'another SHA256 with a broken signature fails'
+    # GWHZLG3, 2026-12-23: Chrome's new file gave UnknownError (Windows could not check the certificate chain).
+    $unknownSig = { param($Path) [pscustomobject]@{ Status = 'UnknownError'; Subject = 'CN=Google LLC, O=Google LLC'; Message = 'A certificate chain could not be built to a trusted root authority.' } }
+    $script:uLog = @()
+    Assert-Throws { Get-AppDownload -Definition $hd -AppFolder $hf -Log { param($m) $script:uLog += $m } -Downloader $abc -Signature $unknownSig } '*Windows could not check its signature (UnknownError)*' 'a signature Windows cannot check gives a short reason'
+    Assert-Equal (@($script:uLog | Where-Object { $_ -like '*UnknownError (A certificate chain could not be built*' }).Count) 1 'the log says why Windows could not check the signature'
     $hd.publisher = ''
     Assert-Throws { Get-AppDownload -Definition $hd -AppFolder $hf -Log { param($m) } -Downloader $abc -Signature $msSigned } '*signed by Microsoft Corporation, not a known publisher' 'with no publisher in the pack and an unknown site, a signature alone is not enough'
     Assert-Equal (Test-AppSignerMatch -Subject 'CN="Google LLC", O="Google LLC", L=Mountain View' -Publisher 'Google LLC') $true 'signer match: quoted names'

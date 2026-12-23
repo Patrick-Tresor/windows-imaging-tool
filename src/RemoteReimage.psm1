@@ -76,7 +76,7 @@ function New-ReimageJob {
         $job.expiresAt = ([datetime]$StartAt).AddHours($ExpiresHours).ToString('o')
     }
     $path = Join-ContentPath $dir "$key.json"
-    $guard = [IO.File]::Open("$path.guard", 'OpenOrCreate', 'ReadWrite', 'None')
+    $guard = Open-GuardFile "$path.guard"
     try {
         if ([IO.File]::Exists($path)) {
             $prior = [IO.File]::ReadAllText($path) | ConvertFrom-Json -ErrorAction Stop
@@ -100,7 +100,7 @@ function Remove-ReimageJob {
     param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$Serial, [string]$RequestId, $RequestedAt)
     $path = Join-ContentPath (Get-JobFolder $ContentRoot) "$(ConvertTo-SerialKey $Serial).json"
     if (-not [IO.File]::Exists($path)) { return }
-    $guard = [IO.File]::Open("$path.guard", 'OpenOrCreate', 'ReadWrite', 'None')
+    $guard = Open-GuardFile "$path.guard"
     try {
         if (-not [IO.File]::Exists($path)) { return }
         $record = [IO.File]::ReadAllText($path) | ConvertFrom-Json -ErrorAction Stop
@@ -130,7 +130,7 @@ function Receive-ReimageJob {
     $path = Join-ContentPath $dir "$key.json"
     # .NET, not Test-Path: WinPE maps the share as Z: through net use, which PowerShell may have no drive for.
     if (-not [IO.File]::Exists($path)) { return $null }
-    $guard = [IO.File]::Open("$path.guard", 'OpenOrCreate', 'ReadWrite', 'None')
+    $guard = Open-GuardFile "$path.guard"
     try {
         if (-not [IO.File]::Exists($path)) { return $null }
         $job = [IO.File]::ReadAllText($path) | ConvertFrom-Json -ErrorAction Stop
