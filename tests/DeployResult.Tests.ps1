@@ -81,7 +81,7 @@ try {
     $record = [ordered]@{ id = 'X1'; computerName = 'PC-0042'; maker = 'Dell Inc.'; model = 'Latitude 5521'; serial = 'ABC'; answerFile = 'W11-Staff'
         image = 'Images\Win11.wim'; driverPack = 'Dell\Latitude 5521'; driversAdded = 87; toolVersion = '853ca2f'; state = 'Succeeded'; percent = 100
         started = $deploy.started; updated = $deploy.finished; finished = $deploy.finished; checks = $checks; checkResult = 'Passed'; checkSummary = 'Passed 7/7' }
-    $record | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $folder 'X1.json') -Encoding utf8
+    Set-StatusFixture (Join-Path $folder 'X1.log') ($record | ConvertTo-Json -Depth 4)
     $row = @(Get-DeploymentStatus -Folder $folder -Now $now)[0]
     Assert-Equal $row.Result 'Ready' 'dashboard row: Result column'
     Assert-Equal $row.ResultState 'Ready' 'dashboard row: Result state for the colour'

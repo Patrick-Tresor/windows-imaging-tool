@@ -29,7 +29,7 @@ try {
     foreach ($dir in 'Images','config','Status','Logs') { [void][IO.Directory]::CreateDirectory((Join-Path $root $dir)) }
     foreach ($name in 'driver-catalog','deploy-settings') { Set-Content (Join-Path $root "config/$name.json") '{}' }
     $row = @{ id='Test'; serial='Test'; driverPack='Test'; state='Succeeded'; updated=(Get-Date).ToString('o') }
-    $row | ConvertTo-Json | Set-Content (Join-Path $root 'Status/Test.json')
+    Set-StatusFixture (Join-Path $root 'Status/Test.log') ($row | ConvertTo-Json)
     Start-DashboardRefresh
     $first = $script:pendingDashRefresh
     Update-Dashboard

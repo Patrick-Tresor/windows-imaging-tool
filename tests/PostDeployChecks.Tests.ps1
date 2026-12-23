@@ -152,7 +152,6 @@ try {
     Set-DeployStatus -Step 'Deployment complete' -Percent 100 -State Succeeded
     $row = @(Get-DeploymentStatus -Folder $folder)[0]
     Assert-Equal "$($row.State)|$($row.ResultState)|$(@($row.CheckResults).Count)" 'Not ready|NotReady|6' 'failed checks show on the dashboard and make the deployment Not ready'
-    $statusFile = Join-Path $folder 'ABC123.json'
     $saved = (Read-DeployStatusRecord -Folder $folder -Id 'ABC123').Record
     Assert-Equal $saved.checkSummary $fs.Text 'status records preserve the checks summary for existing consumers'
     $utc = { param($d) ([datetime]$d).ToUniversalTime().ToString('s') }    # PowerShell 7 reads ISO dates back as DateTime

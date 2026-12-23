@@ -313,7 +313,7 @@ try {
     Import-Module (Join-Path $repo 'src/DeployStatus.psm1')
     $rec = [ordered]@{ id = 'ABC123'; serial = 'ABC123'; state = 'Warning'; percent = 100; warnings = @('Google Chrome failed (Failed)', 'Post-deploy checks: 1 failed')
         checks = @(@{ name = 'App: Google Chrome'; result = 'Failed'; detail = 'Failed: exit 1603' }, @{ name = 'App: Zoom'; result = 'Passed'; detail = 'Installed' }) }
-    $rec | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $status 'ABC123.json')
+    Set-StatusFixture (Join-Path $status 'ABC123.log') ($rec | ConvertTo-Json -Depth 5)
     $up = Update-DeployAppResults -StatusFolder $status -Id 'ABC123' -By 'the agent' -Results @([pscustomobject]@{ name = 'Google Chrome'; ok = $true; status = 'Installed'; message = 'exit 0' }) -Now $now
     $saved = (Read-DeployStatusRecord -Folder $status -Id 'ABC123').Record
     Assert-Equal (@($saved.checks | Where-Object name -eq 'App: Google Chrome')[0].result) 'Passed' 'the app''s check passes now'
@@ -334,7 +334,7 @@ try {
     $dep1 = [pscustomobject]@{ computerName = 'GWHZLG3'; maker = 'Dell Inc.'; model = 'Latitude 5521'; driverPack = 'Dell\Latitude 5521'; state = 'Succeeded' }
     Save-LocalDeployResult -Deploy $dep1 -Checks $blChecks -Fields @{ plan = @{ bitLocker = 'Report' } } -Path (Join-Path $tool 'deploy-result.json')
     [ordered]@{ id = 'GWHZLG3'; serial = 'GWHZLG3'; driverPack = 'Dell\Latitude 5521'; state = 'Warning'; warnings = @('Post-deploy checks: Warning 1/2: BitLocker'); checks = $blChecks } |
-        ConvertTo-Json -Depth 5 | Set-Content (Join-Path $status 'GWHZLG3.json')
+        ConvertTo-Json -Depth 5 | ForEach-Object { Set-StatusFixture (Join-Path $status 'GWHZLG3.log') $_ }
     Set-Content $resultTxt ("GWHZLG3 (Dell Inc. Latitude 5521) - Ready, with warnings: BitLocker`r`n" + ('  {0,-8} {1,-13} {2}' -f 'OK', 'Domain join', 'Joined') + "`r`n" + ('  {0,-8} {1,-13} {2}' -f 'WARNING', 'BitLocker', 'Off (FullyDecrypted)'))
     $off = [pscustomobject]@{ Results = @([pscustomobject]@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, (Get-BitLockerCheck -BitLocker ([pscustomobject]@{ VolumeStatus = 'FullyDecrypted'; ProtectionStatus = 'Off'; EncryptionPercentage = 0; Protectors = @() }))) }
     $on = [pscustomobject]@{ Results = @([pscustomobject]@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, (Get-BitLockerCheck -BitLocker ([pscustomobject]@{ VolumeStatus = 'FullyEncrypted'; ProtectionStatus = 'On'; EncryptionPercentage = 100; Protectors = @('Tpm', 'RecoveryPassword') }))) }
@@ -365,7 +365,7 @@ try {
     $dep3 = [pscustomobject]@{ computerName = 'GWHZLG3'; state = 'Succeeded'; finished = $now.AddMinutes(-20).ToString('o') }
     Save-LocalDeployResult -Deploy $dep3 -Checks $fbChecks -Fields @{ status = [pscustomobject]@{ folder = $status; id = 'FB1' }; appResults = @([pscustomobject]@{ name = 'Zoom'; ok = $true; status = 'Installed' }) } -Path (Join-Path $tool3 'deploy-result.json')
     [ordered]@{ id = 'FB1'; serial = 'FB1'; state = 'Running'; phase = 'FirstBoot'; step = 'Waiting for first boot in Windows'; percent = 90; warnings = @(); started = $now.AddMinutes(-60).ToString('o') } |
-        ConvertTo-Json -Depth 5 | Set-Content (Join-Path $status 'FB1.json')
+        ConvertTo-Json -Depth 5 | ForEach-Object { Set-StatusFixture (Join-Path $status 'FB1.log') $_ }
     $fb = @{ ToolDir = $tool3; StatusFolder = $status; Serial = 'FB1'; LogPath = @($fbLog); Now = $now }
     Assert-Equal (Sync-AgentFirstBootReport @fb) 'Sent' 'first boot''s result is sent'
     $saved = (Read-DeployStatusRecord -Folder $status -Id 'FB1').Record
@@ -373,10 +373,10 @@ try {
     Assert-Equal (@($saved.warnings) -join ';') 'Post-deploy checks: Warning 2/3: BitLocker' 'and its warning'
     Assert-Equal ((Get-Content -Raw (Join-Path $status 'FB1.log')) -match 'First boot finished') $true 'the live log gets FirstBoot.log'
     Assert-Equal (Sync-AgentFirstBootReport @fb) 'Done' 'sent once: a finished row is left alone'
-    [ordered]@{ id = 'FB1'; serial = 'FB1'; state = 'Running'; phase = 'WinPE'; started = $now.AddMinutes(-5).ToString('o') } | ConvertTo-Json | Set-Content (Join-Path $status 'FB1.json')
+    [ordered]@{ id = 'FB1'; serial = 'FB1'; state = 'Running'; phase = 'WinPE'; started = $now.AddMinutes(-5).ToString('o') } | ConvertTo-Json | ForEach-Object { Set-StatusFixture (Join-Path $status 'FB1.log') $_ }
     Assert-Equal (Sync-AgentFirstBootReport @fb) 'Done' 'a new deploy started after first boot finished: not touched'
     Assert-Equal (((Read-DeployStatusRecord -Folder $status -Id 'FB1').Record).phase) 'WinPE' 'the new deploy''s row is unchanged'
-    Remove-Item (Join-Path $status 'FB1.json'), (Join-Path $status 'FB1.log')
+    Remove-Item (Join-Path $status 'FB1.log')
     Assert-Equal (Sync-AgentFirstBootReport @fb) 'NoRow' 'no row for this PC: nothing to send'
     Assert-Equal (Sync-AgentFirstBootReport -ToolDir (Join-Path $root 'NoResult') -StatusFolder $status -Serial 'FB1') 'Done' 'no deploy-result.json: nothing to send'
     $agentScript = [IO.File]::ReadAllText((Join-Path $repo 'src/ImagingAgent.ps1'))
@@ -389,7 +389,7 @@ try {
     $drvChecks = @(@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, @{ name = 'Device drivers'; result = 'Warning'; detail = '1 device without a driver' })
     Save-LocalDeployResult -Deploy $dep2 -Checks $drvChecks -Fields @{ plan = @{ drivers = $true } } -Path (Join-Path $tool3 'deploy-result.json')
     [ordered]@{ id = 'GWHZLG3'; serial = 'GWHZLG3'; state = 'Warning'; warnings = @('Post-deploy checks: Warning 1/2: Device drivers'); checks = $drvChecks } |
-        ConvertTo-Json -Depth 5 | Set-Content (Join-Path $status 'GWHZLG3.json')
+        ConvertTo-Json -Depth 5 | ForEach-Object { Set-StatusFixture (Join-Path $status 'GWHZLG3.log') $_ }
     $same = [pscustomobject]@{ Results = @([pscustomobject]@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, [pscustomobject]@{ name = 'Device drivers'; result = 'Warning'; detail = '1 device without a driver' }) }
     $fixed = [pscustomobject]@{ Results = @([pscustomobject]@{ name = 'Domain join'; result = 'Passed'; detail = 'Joined' }, [pscustomobject]@{ name = 'Device drivers'; result = 'Passed'; detail = 'Every device has a driver' }) }
     $re = @{ ToolDir = $tool3; ResultPath = $txt3; StatusFolder = $status; Serial = 'GWHZLG3'; Now = $now }
@@ -410,7 +410,7 @@ try {
     Assert-Equal (Get-DeployResultSummary -Deploy $dep2 -Checks @($incomplete)).Result 'NotReady' 'failed verification alone prevents Ready'
     $saved.checks = @($incomplete)
     $saved | Add-Member -NotePropertyName driverPack -NotePropertyValue $dep2.driverPack -Force
-    $saved | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $status 'GWHZLG3.json')
+    $saved | ConvertTo-Json -Depth 5 | ForEach-Object { Set-StatusFixture (Join-Path $status 'GWHZLG3.log') $_ }
     $dashboard = { Get-DeploymentStatus -Folder $status -Now $now | Where-Object Serial -eq 'GWHZLG3' }
     Assert-Equal (& $dashboard).ResultState 'NotReady' 'incomplete verification with a driver pack blocks Ready on the Dashboard'
     Save-LocalDeployResult -Checks @($incomplete) -Path (Join-Path $tool3 'deploy-result.json')
@@ -433,11 +433,11 @@ try {
     $failedApp = [pscustomobject]@{ name = 'App: Zoom'; result = 'Failed'; detail = 'Installer failed' }
     $okApp = [pscustomobject]@{ name = 'Zoom'; ok = $true; status = 'Installed'; message = 'OK' }
     $retryData = Join-Path $tool3 'deploy-result.json'
-    $retryRow = Join-Path $status 'APP1.json'
+    $retryRow = Join-Path $status 'APP1.log'
     $retryPlan = [pscustomobject]@{ deploy = $runA; status = @{ id = 'APP1'; folder = (Join-Path $root 'offline') } }
     Save-LocalDeployResult -Deploy $runA -Checks @($failedApp) -Fields @{ status = $retryPlan.status } -Path $retryData
     [ordered]@{ id = 'APP1'; started = $runA.started; state = 'Warning'; checks = @($failedApp); warnings = @('Zoom failed'); checkResult = 'Failed' } |
-        ConvertTo-Json -Depth 5 | Set-Content $retryRow
+        ConvertTo-Json -Depth 5 | ForEach-Object { Set-StatusFixture $retryRow $_ }
     Publish-AppRetryResults -Plan $retryPlan -Results @($okApp) -DataPath $retryData -ResultPath $txt3
     Assert-Equal (Read-LocalDeployResult -Path $retryData).pendingAppResults[0].name 'Zoom' 'the successful retry waits for a share acknowledgement'
     $null = Sync-AgentDeployChecks -ToolDir $tool3 -StatusFolder $status -Serial APP1 -ResultPath $txt3
@@ -445,7 +445,7 @@ try {
     Assert-Equal "$($saved.state)|$($saved.checkResult)|$($saved.checkSummary)" 'Succeeded|Passed|Passed 1/1' 'the retry reaches the share even when all local checks pass'
     Assert-Equal @((Read-LocalDeployResult -Path $retryData).pendingAppResults).Count 0 'acknowledged retries leave the queue'
     $runB = [pscustomobject]@{ started = $now.ToString('o'); computerName = 'PC1'; state = 'Running' }
-    $runB | ConvertTo-Json | Set-Content $retryRow
+    $runB | ConvertTo-Json | ForEach-Object { Set-StatusFixture $retryRow $_ }
     $oldText = Get-Content -Raw $retryRow
     $null = Update-DeployAppResults -StatusFolder $status -Id APP1 -Results @($okApp) -Deploy $runA
     Assert-Equal (Get-Content -Raw $retryRow) $oldText 'a delayed result cannot modify a later deployment'

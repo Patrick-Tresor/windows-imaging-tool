@@ -573,7 +573,7 @@ function Sync-AgentFirstBootReport {
     $status = if ($data.PSObject.Properties['status'] -and $data.status) { $data.status }
     $folder = if ($status -and $status.folder) { "$($status.folder)" } else { $StatusFolder }
     $id = if ($status -and $status.id) { "$($status.id)" } else { Get-StatusId -Serial $Serial }
-    # The row: Status\<id>.log (an older stick's <id>.json is read too).
+    # The row: Status\<id>.log.
     try { $r = (Read-DeployStatusRecord -Folder $folder -Id $id).Record }
     catch [IO.FileNotFoundException] {
         if (-not [IO.Directory]::Exists($folder)) { throw "$folder can't be reached" }

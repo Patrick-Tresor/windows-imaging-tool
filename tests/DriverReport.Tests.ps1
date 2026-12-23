@@ -30,7 +30,7 @@ try {
     foreach ($i in 1,2,3) {
         $name = if ($i -eq 3) { 'PC-B' } else { 'PC-A' }
         $row = @{ started="2026-01-01T12:20:0${i}Z"; computerName=$name; serial=''; maker='Dell'; model='Example'; driverStatus="pack$i" }
-        $row | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $reports "$i.json")
+        Set-StatusFixture (Join-Path $reports "$i.log") ($row | ConvertTo-Json)
     }
     $records = @(Get-DriverReportRecords -ContentRoot $root -StatusFolder $reports)
     Assert-Equal $records.Count 2 'same model with no serial keeps distinct computer names'
