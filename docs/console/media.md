@@ -30,7 +30,10 @@ kind of stick then takes everything from the server. **Update USB** copies only
 what changed to a stick this tool built and deletes what is no longer needed.
 When the selected stick was built with an older version of the tool or before the last change to a setting WinPE
 reads (share, account, password, wired sign-in), the title band says why. **Update the stick** on Home updates it
-with the templates and driver packs already on it.
+with the templates and driver packs already on it. A stick built before 2026-12-13 keeps its templates in an
+`AnswerFiles` folder that this version no longer reads: Home says so, and you update it here instead, picking its
+templates in the list. A stick not updated since 2026-12-22 writes its deploy results in a format the Dashboard no
+longer reads, so update every stick you use.
 
 ## Building from the command line
 

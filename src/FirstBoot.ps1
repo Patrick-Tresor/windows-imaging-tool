@@ -268,7 +268,7 @@ function Invoke-ComputerGpupdate([int]$Seconds = 240) {
         [pscustomobject]@{ ExitCode = -1; Text = $_.Exception.Message }
     } finally {
         # A file gpupdate still holds (stopped a moment ago) stays: its cleanup must never end the BitLocker step.
-        foreach ($f in $in, $out) { try { if ([IO.File]::Exists($f)) { [IO.File]::Delete($f) } } catch { } }
+        foreach ($f in $in, $out) { try { if ([IO.File]::Exists($f)) { [IO.File]::Delete($f) } } catch { Write-RunLog "  Could not delete ${f}: $($_.Exception.Message)" } }
     }
 }
 

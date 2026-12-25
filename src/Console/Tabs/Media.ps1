@@ -298,6 +298,10 @@ function Start-UsbMediaBuild {
         $packArgs = @{}
         if ($ExistingStickRoot) {
             $existing = Get-StickContentChoice -StickRoot $ExistingStickRoot
+            if ($existing.OldTemplateFolder) {
+                Show-Error "The USB stick $($disk.Label) was built before 2026-12-13: its templates are in a folder this version no longer reads, so it can't be updated with the same content. Open the Media tab, pick the stick and its templates, then click Update USB."
+                return
+            }
             $names = @($existing.AnswerFiles)
             $packs = @($existing.DriverPacks)
             $packArgs.DriverPacks = $packs

@@ -243,7 +243,7 @@ if ($env:CI -or $env:IMAGING_E2E) {
 $gpFn = $fb.Substring($fb.IndexOf('function Invoke-ComputerGpupdate'))
 $gpFn = $gpFn.Substring(0, $gpFn.IndexOf('function Enable-DeployBitLocker'))
 Assert-Equal ($gpFn -match '-RedirectStandardInput' -and $gpFn -match 'WaitForExit\(\$Seconds' -and $gpFn -match '\.Kill\(\)') $true 'gpupdate gets an answer on its input and a time limit'
-Assert-Equal ($gpFn -match '\.Kill\(\); \[void\]\$p\.WaitForExit\(' -and $gpFn -match 'try \{ if \(\[IO\.File\]::Exists\(\$f\)\) \{ \[IO\.File\]::Delete') $true 'a stopped gpupdate is waited for, and its file cleanup never throws'
+Assert-Equal ($gpFn -match '\.Kill\(\); \[void\]\$p\.WaitForExit\(' -and $gpFn -match 'try \{ if \(\[IO\.File\]::Exists\(\$f\)\) \{ \[IO\.File\]::Delete\(\$f\) \} \} catch \{ Write-RunLog') $true 'a stopped gpupdate is waited for, and its file cleanup never throws'
 Assert-Equal ([regex]::Matches($fb, '& gpupdate\.exe').Count) 0 'first boot never waits on gpupdate.exe without a time limit'
 
 # Run the real backup loop with no access to drives, AD or encryption.
