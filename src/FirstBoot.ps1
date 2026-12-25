@@ -259,7 +259,7 @@ function Invoke-ComputerGpupdate([int]$Seconds = 240) {
             -RedirectStandardInput $in -RedirectStandardOutput $out -ErrorAction Stop
         $null = $p.Handle   # Windows PowerShell 5.1 gives no ExitCode without it
         if (-not $p.WaitForExit($Seconds * 1000)) {
-            try { $p.Kill() } catch { Write-RunLog "  Could not stop gpupdate: $($_.Exception.Message)" }
+            try { $p.Kill(); [void]$p.WaitForExit(10000) } catch { Write-RunLog "  Could not stop gpupdate: $($_.Exception.Message)" }
             return [pscustomobject]@{ ExitCode = -1; Text = "no answer after $Seconds s, stopped" }
         }
         $text = if ([IO.File]::Exists($out)) { @([IO.File]::ReadAllLines($out) | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join ' ' } else { '' }
@@ -267,7 +267,8 @@ function Invoke-ComputerGpupdate([int]$Seconds = 240) {
     } catch {
         [pscustomobject]@{ ExitCode = -1; Text = $_.Exception.Message }
     } finally {
-        foreach ($f in $in, $out) { if ([IO.File]::Exists($f)) { [IO.File]::Delete($f) } }
+        # A file gpupdate still holds (stopped a moment ago) stays: its cleanup must never end the BitLocker step.
+        foreach ($f in $in, $out) { try { if ([IO.File]::Exists($f)) { [IO.File]::Delete($f) } } catch { Write-RunLog "  Could not delete ${f}: $($_.Exception.Message)" } }
     }
 }
 

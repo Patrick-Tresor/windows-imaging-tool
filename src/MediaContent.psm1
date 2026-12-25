@@ -325,7 +325,8 @@ function Get-StickContentChoice {
     .SYNOPSIS
         What a stick this tool built holds, to update it with the same content: the template names in its
         Templates folder, and the driver pack paths (Maker\Model) in its Drivers folder, as a folder or as the
-        one-file <Model>.wim. $null for a list that can't be read.
+        one-file <Model>.wim. $null for a list that can't be read. OldTemplateFolder: the stick has no Templates folder
+        but the one used before 2026-12-13 (AnswerFiles), which nothing reads any more.
     #>
     param([Parameter(Mandatory)][string]$StickRoot)
     $answers = Get-TemplateFolder -Root $StickRoot
@@ -340,7 +341,8 @@ function Get-StickContentChoice {
             foreach ($w in [IO.Directory]::GetFiles($maker, '*.wim')) { "$m\$([IO.Path]::GetFileNameWithoutExtension($w))" }
         }
     })
-    [pscustomobject]@{ AnswerFiles = $names; DriverPacks = @($packs | Sort-Object -Unique) }
+    $oldFolder = -not [IO.Directory]::Exists($answers) -and [IO.Directory]::Exists([IO.Path]::Combine($StickRoot, 'AnswerFiles'))
+    [pscustomobject]@{ AnswerFiles = $names; DriverPacks = @($packs | Sort-Object -Unique); OldTemplateFolder = $oldFolder }
 }
 
 function Test-NetworkStick {

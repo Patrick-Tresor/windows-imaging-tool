@@ -173,6 +173,14 @@ try {
     Assert-Equal ($on.AnswerFiles -join ',') 'Lab,Staff' 'old stick: its answer files'
     Assert-Equal ($on.DriverPacks -join ';') 'Dell\Latitude 5521;HP\EliteBook 840 G9' 'old stick: its driver packs, folder or .wim'
     Assert-Equal "$((Get-StickContentChoice -StickRoot (Join-Path $root 'nothing')).AnswerFiles.Count)" '0' 'a stick without the folders: empty lists'
+    Assert-Equal "$($on.OldTemplateFolder)" 'False' 'a stick with Templates: not the old folder'
+    # A stick built before 2026-12-13 keeps its templates in AnswerFiles, which nothing reads any more: the console
+    # says so instead of "Choose at least one template" (2026-12-25 review, item 3).
+    $oldStick = Join-Path $root 'oldstick'
+    New-Item -ItemType Directory -Path (Join-Path $oldStick 'AnswerFiles') -Force | Out-Null
+    Set-Content (Join-Path $oldStick 'AnswerFiles/Staff.xml') '<deployment/>'
+    $old = Get-StickContentChoice -StickRoot $oldStick
+    Assert-Equal "$($old.AnswerFiles.Count)|$($old.OldTemplateFolder)" '0|True' 'a stick with only AnswerFiles: no templates, old folder flagged'
 
     # A stick with WINPE and DEPLOY partitions was built by this tool: Build media updates it in place.
     Assert-Equal (Test-ToolStickLabels @('WINPE', 'DEPLOY')) $true 'WINPE + DEPLOY: built by this tool'

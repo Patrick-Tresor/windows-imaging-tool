@@ -157,8 +157,14 @@ function Install-DeployImage($Answer, $DeployPlan, [string]$Root, [int]$Tries = 
         }
         try {
             # Every try checks the disk and the image again, then partitions afresh: a cut-off apply leaves W: half full.
-            Assert-DeployTarget -Answer $Answer -DeployPlan $DeployPlan -Root $Root
-            Assert-DeployLetters -DiskNumber $answer.DiskNumber
+            try {
+                Assert-DeployTarget -Answer $Answer -DeployPlan $DeployPlan -Root $Root
+                Assert-DeployLetters -DiskNumber $answer.DiskNumber
+            } catch {
+                if ($try -eq 1) { throw }
+                # The first try already partitioned the disk: the check's "Nothing was erased" is no longer true.
+                throw ("$($_.Exception.Message)" -replace '\s*Nothing was erased[.:]?', '') + " The disk was already erased by the first try: deploy this PC again."
+            }
             Set-DeployStatus -LocalOnly -Step 'Partitioning the disk' -Percent 8
             Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
             Assert-DeployLetters -DiskNumber $answer.DiskNumber -AfterPartition

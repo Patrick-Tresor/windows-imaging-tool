@@ -502,6 +502,14 @@ try {
         $script:reconnects = 0
         Assert-Throws { Install-DeployImage @install -Reconnect { $script:reconnects++; $true } } 'dism.exe exited with code 112' 'apply: a disk error is not retried'
         Assert-Equal $script:reconnects 0 'apply: no reconnect for a disk error'
+        # A check that fails on a retry: the disk was already partitioned by the first try, so the message must not
+        # say "Nothing was erased" (2026-12-25 review, item 2).
+        $script:targetChecks = 0
+        function Assert-DeployTarget { $script:targetChecks++; if ($script:targetChecks -gt 1) { throw 'The selected image changed after confirmation. Nothing was erased.' } }
+        $script:dismCodes = [Collections.Generic.Queue[int]]::new([int[]]@(53))
+        $retryError = try { Install-DeployImage @install -Reconnect { $true }; '' } catch { $_.Exception.Message }
+        Assert-Equal ($retryError -like '*image changed after confirmation*' -and $retryError -like '*already erased*' -and $retryError -notlike '*Nothing was erased*') $true 'apply: a check that fails on a retry says the disk was already erased'
+        Remove-Item Function:\Assert-DeployTarget
     }
     Assert-Equal "$(Test-NetworkLossCode 53)|$(Test-NetworkLossCode 0x80070040)|$(Test-NetworkLossCode 2)|$(Test-NetworkLossCode $null)" 'True|True|False|False' 'apply: network loss codes'
     $script:dismCodes = [Collections.Generic.Queue[int]]::new([int[]]@(53))
