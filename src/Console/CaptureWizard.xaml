@@ -34,7 +34,7 @@
     </Border>
 
     <!-- Buttons -->
-    <Border DockPanel.Dock="Bottom" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,12">
+    <Border Style="{StaticResource EditorFooter}">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
         <Button x:Name="BtnBack" Content="Back"/>
         <Button x:Name="BtnNext" Content="Next" Style="{StaticResource Primary}"/>

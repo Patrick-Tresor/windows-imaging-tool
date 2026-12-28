@@ -2,12 +2,12 @@
 
 # Colours of the WinPE windows: the same palette as the admin console (src\Console\Styles.xaml).
 $script:ThemeColors = @{
-    Accent = '#0E6B5C'; AccentHover = '#0B5A4D'; AccentPressed = '#084638'; AccentOff = '#9CC9BE'; AccentSoft = '#E1EFEA'
-    Text = '#19252D'; Muted = '#586773'; Line = '#DAE2E6'; ControlBorder = '#BECBD1'
-    Hover = '#ECF1F3'; Pressed = '#E1E9ED'; Subtle = '#F7F9FA'; Track = '#DAE2E6'
-    Sidebar = '#191B1D'; SidebarSelected = '#2D3136'; SidebarText = '#FFFFFF'; SidebarDone = '#A3A5A9'; SidebarTodo = '#8A8D92'
+    Accent = '#006D67'; AccentHover = '#005C58'; AccentPressed = '#004844'; AccentOff = '#9CC9BE'; AccentSoft = '#DEF4F1'
+    Text = '#15253A'; Muted = '#50647B'; Line = '#D9E1EB'; ControlBorder = '#B9C7D7'
+    Hover = '#EAF0F7'; Pressed = '#DFE8F2'; Subtle = '#F7F9FC'; Track = '#D9E1EB'
+    Sidebar = '#112239'; SidebarSelected = '#20465A'; SidebarText = '#FFFFFF'; SidebarDone = '#B4C6D9'; SidebarTodo = '#A5B8CF'
     Good = '#196C38'; Warning = '#914D09'; Bad = '#B42318'
-    Window = '#F3F6F7'; SidebarAccent = '#4CC2A8'
+    Window = '#F2F5F9'; SidebarAccent = '#57DFCB'
 }
 
 function Get-ThemeColor {
@@ -201,7 +201,7 @@ function New-DeploySidebar {
         $panel.Controls.Add($l); $l
     }
     # The accent bar left of the current step (Set-DeploySidebarStep moves it), as in the console's side bar.
-    $bar = New-Object Windows.Forms.Panel -Property @{ Name = 'StepBar'; Width = 3; Left = 8; Visible = $false; BackColor = (Get-ThemeColor 'SidebarAccent') }
+    $bar = New-Object Windows.Forms.Panel -Property @{ Name = 'StepBar'; Width = 3; Left = 12; Visible = $false; BackColor = (Get-ThemeColor 'SidebarAccent') }
     $panel.Controls.Add($bar); $bar.BringToFront()
     $Form.Controls.Add($panel)
     $labels
@@ -360,7 +360,8 @@ function Set-DeploySidebarStep {
     }
     $bar = $Labels[0].Parent.Controls['StepBar']
     if ($bar -and $Current -ge 0 -and $Current -lt $Labels.Count -and $Labels[$Current].Visible) {
-        $bar.SetBounds($Labels[$Current].Left - 4, $Labels[$Current].Top + 6, 3, $Labels[$Current].Height - 12)
+        $step = $Labels[$Current]
+        $bar.SetBounds($step.Left, $step.Top + [int](($step.Height - 18) / 2), 3, 18)
         $bar.Visible = $true
     } elseif ($bar) { $bar.Visible = $false }
 }

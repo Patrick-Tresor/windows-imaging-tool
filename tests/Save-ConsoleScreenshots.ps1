@@ -151,6 +151,14 @@ $c['LstHomeDeploys'].ItemsSource = @(
 $c['TxtHomeNoDeploys'].Visibility = 'Collapsed'
 
 $win.Show()
+# The runner's desktop can be narrower than the requested console. Fit the full page
+# in the offscreen window, then compensate for that scale when rendering to PNG.
+$win.UpdateLayout()
+$scale = [Math]::Min(1.0, [Math]::Min($win.Content.ActualWidth / $Width, $win.Content.ActualHeight / $Height))
+$win.Content.HorizontalAlignment = 'Left'; $win.Content.VerticalAlignment = 'Top'
+$win.Content.Width = $Width; $win.Content.Height = $Height
+$win.Content.LayoutTransform = [Windows.Media.ScaleTransform]::new($scale, $scale)
+$renderDpi = 192 / $scale
 try {
     $c['GridImages'].SelectedIndex = 0
     $c['GridDrivers'].SelectedIndex = 0
@@ -168,7 +176,7 @@ try {
         $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
         $win.UpdateLayout()
         $w = [int]($win.Content.ActualWidth); $h = [int]($win.Content.ActualHeight)
-        $bmp = [Windows.Media.Imaging.RenderTargetBitmap]::new($w * 2, $h * 2, 192, 192, [Windows.Media.PixelFormats]::Pbgra32)
+        $bmp = [Windows.Media.Imaging.RenderTargetBitmap]::new($w * 2, $h * 2, $renderDpi, $renderDpi, [Windows.Media.PixelFormats]::Pbgra32)
         $bmp.Render($win)
         $png = [Windows.Media.Imaging.PngBitmapEncoder]::new()
         $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
@@ -185,7 +193,7 @@ try {
     Start-Sleep -Milliseconds 400
     $win.Dispatcher.Invoke([action]{ }, [Windows.Threading.DispatcherPriority]::ApplicationIdle); $win.UpdateLayout()
     $w = [int]($win.Content.ActualWidth); $h = [int]($win.Content.ActualHeight)
-    $bmp = [Windows.Media.Imaging.RenderTargetBitmap]::new($w * 2, $h * 2, 192, 192, [Windows.Media.PixelFormats]::Pbgra32)
+    $bmp = [Windows.Media.Imaging.RenderTargetBitmap]::new($w * 2, $h * 2, $renderDpi, $renderDpi, [Windows.Media.PixelFormats]::Pbgra32)
     $bmp.Render($win)
     $png = [Windows.Media.Imaging.PngBitmapEncoder]::new()
     $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))

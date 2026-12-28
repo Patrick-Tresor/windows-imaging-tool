@@ -42,7 +42,7 @@
   </Window.Resources>
 
   <DockPanel>
-    <Border DockPanel.Dock="Bottom" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,12">
+    <Border Style="{StaticResource EditorFooter}">
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
           <Button x:Name="BtnCopy" Content="Copy" ToolTip="Copy this report, to send it to someone"/>

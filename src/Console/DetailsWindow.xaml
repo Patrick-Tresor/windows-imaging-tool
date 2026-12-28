@@ -5,7 +5,7 @@
   <!-- What a lookup found (deploy history): text you
        can select and copy, never cut off like a message box. Show-DetailsWindow in DetailsWindow.ps1. -->
   <DockPanel>
-    <Border DockPanel.Dock="Bottom" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,12">
+    <Border Style="{StaticResource EditorFooter}">
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
           <Button x:Name="BtnCopy" Content="Copy all"/>

@@ -8,7 +8,7 @@ the details go to `%LOCALAPPDATA%\ImagingConsole\console-error.log`.
 Errors the console carries on after (a list that could not refresh, a check that could not run) are written
 there too, one line each with the time and the file and line they came from, so a click that seems to do nothing
 leaves a trace.
-The top menu shows the tool's version (under **Imaging Console**, beside the logo), `v1.NN`, where NN counts the pull requests merged since v1.00
+The navigation menu shows the tool's version (under **Imaging Console**, beside the logo), `v1.NN`, where NN counts the pull requests merged since v1.00
 (from `src\version.txt` in a downloaded zip, or git in a clone). The same number is written on every
 stick and network boot image, in WinPE and at the top of `Deploy.log`. When a plugged-in stick is older than
 the console, or was built before Deploy Settings last changed something WinPE reads, the Media tab's title band
@@ -17,12 +17,12 @@ rebuilt by **Reimage...** itself). USB stick and network boot image builds show 
 one **Progress** window; captures, image updates and rollbacks show in the image's row on the Images
 tab, driver downloads in the model's row on the Driver Library, and Reinstall agent and reimages in each
 PC's row on the Computers tab (right-click a row for **What happened** and **Clear the message**). A job that worked leaves it 10 seconds after it ends, and the window closes
-by itself once nothing is left; a failed job, or one with a failed row (such as an application not downloaded), stays, with its log. **Show progress** at the right of the top menu opens
+by itself once nothing is left; a failed job, or one with a failed row (such as an application not downloaded), stays, with its log. **Show progress** in the navigation menu opens
 it again after you close it.
 
 ## Getting around
 
-The top menu groups pages by task. **Home** summarizes the library and recent deployments.
+The menu groups pages by task. At 1200 by 660 or larger, the menu runs down the left side. In narrower or shorter windows it moves above the page, keeping the current selection. **Home** summarizes the library and recent deployments.
 While the console checks driver folders, Home shows **Checking driver packs**. If a folder is missing,
 empty or unreadable, open **Driver Library** to see which pack needs attention.
 

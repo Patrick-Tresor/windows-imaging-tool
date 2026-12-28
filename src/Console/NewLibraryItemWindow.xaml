@@ -3,7 +3,7 @@
         Title="New" Width="640" SizeToContent="Height" MinWidth="500" ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" FontSize="13" Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextBrush}">
   <DockPanel>
-    <Border DockPanel.Dock="Bottom" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,12">
+    <Border Style="{StaticResource EditorFooter}">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
         <Button x:Name="BtnNewAppGo" Content="Add" Style="{StaticResource Primary}" IsEnabled="False"/>
         <Button Content="Cancel" Margin="0" IsCancel="True"/>

@@ -5,7 +5,7 @@
   <!-- Computers tab, Reimage...: the selected PCs, the template, when, and what happens to them, in one window
        (Show-ReimageDialog in ReimageWindow.ps1). It replaces the tab's Reimage panel and the Yes/No question after it. -->
   <DockPanel>
-    <Border DockPanel.Dock="Bottom" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,12">
+    <Border Style="{StaticResource EditorFooter}">
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
           <Button x:Name="BtnReimageGo" Content="Erase and reimage" Style="{StaticResource Primary}" IsEnabled="False"/>
