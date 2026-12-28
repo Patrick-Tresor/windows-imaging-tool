@@ -163,6 +163,8 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
             Write-DeployLog "Image version $($Answer.ImageVersion): $imagePath"
         }
         if (-not (Test-Path -LiteralPath $imagePath -PathType Leaf)) { throw "Image not found: $imagePath" }
+        # At a site with its own copy (Deploy Settings > Site copies): that copy, when it is the same file.
+        $imagePath = Get-NearestCopy $imagePath
         $sizeKey = Assert-ImageFile -Path $imagePath -Index $Answer.ImageIndex
     }
 
@@ -263,7 +265,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
         ImagePath     = $imagePath
         MicrosoftImage = $microsoft
         DriverMatch   = $driverMatch
-        DriverPack    = $driverMatch.FullPath
+        DriverPack    = Get-NearestCopy "$($driverMatch.FullPath)"
         DriverRoot    = $driverRoot
         AppRoot       = $appRoot
         AvailableApps = $available
@@ -379,7 +381,8 @@ function Assert-EraseTargets([object[]]$Disks, [string]$Root, [switch]$Recheck) 
 function Get-DeployContent($Root, $Answer, $DeployPlan, $Hardware, [string]$ComputerName) {
     # What goes on the disk, all checked before it is wiped: the driver pack (its name for the dashboard), the
     # applications and tasks for this PC, the passwords and the unattend Windows Setup will read.
-    $driverMatch = $DeployPlan.DriverMatch; $driverPack = $DeployPlan.DriverPack; $driverRoot = $DeployPlan.DriverRoot
+    # The pack's name from its main share path: DeployPlan.DriverPack may be the site copy's.
+    $driverMatch = $DeployPlan.DriverMatch; $driverPack = "$($driverMatch.FullPath)"; $driverRoot = $DeployPlan.DriverRoot
     $driverPackName = if (-not $driverPack) { 'inbox only' } elseif ($driverPack.StartsWith($driverRoot.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { $driverPack.Substring($driverRoot.TrimEnd('\').Length).TrimStart('\') } else { $driverPack }
     Set-DeployStatus -Fields @{ driverPack = $driverPackName; driverStatus = "$($driverMatch.Status)" }   # driverStatus: the Unknown Models report
     if (-not $driverPack) { Set-DeployStatus -Warning "No driver pack for $($Hardware.Maker) $($Hardware.Model)" }

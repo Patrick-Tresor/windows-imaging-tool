@@ -117,7 +117,7 @@ function Copy-FirstBootContent([string]$Root, $Answer, [string]$ComputerName, $D
     }
     foreach ($app in $apps) {
         Write-DeployLog "Staging application $($app.name)"
-        $appSource = Join-Path $DeployPlan.AppRoot $app.name
+        $appSource = Get-NearestCopy (Join-Path $DeployPlan.AppRoot $app.name)
         Copy-Item -LiteralPath $appSource -Destination 'W:\Temp\Apps\' -Recurse -Force
     }
     # Library tasks: FIRSTBOOT ones next to the applications, FIRSTLOGON ones where the first user's logon finds them.

@@ -106,8 +106,125 @@ function Connect-ContentShare {
         }
         throw
     }
+    # A site with its own copy of the content (Deploy Settings > Site copies): the big files come from there, not
+    # over the WAN. Z: stays the main share for everything else (templates, status, jobs, logs). The share's own
+    # settings first: a site added in the console works without rebuilding the stick.
+    $siteSettings = try { [IO.File]::ReadAllText('Z:\config\deploy-settings.json') | ConvertFrom-Json } catch { $settings }
+    $null = Connect-SiteShare -Settings $siteSettings -User $cred.User -Password $cred.Password -Addresses @($net.Adapters | ForEach-Object { $_.Ips })
     $used
 }
+
+#region Site copies
+# Patrick, 2026-12-28: "copies of the content at each site, so remote sites don't pull the image over the WAN".
+# deploy-settings.json sites: [{ path: \\SITE2-SRV\Deploy, subnets: [10.20.0.0/16] }]. The console copies Images,
+# Drivers and Applications there (Sync-SiteContent.ps1, nightly and on Copy now). A PC whose address is in a site's
+# networks maps that share as Y: and takes each big file from it when the copy is the same as the main share's;
+# anything missing or out of date still comes from the main share, so a copy that is behind never breaks a deploy.
+
+$script:SiteShare = $null
+$script:SiteFingerprints = @{}
+
+function Get-SiteCopyFolders {
+    # What a site copy holds: the big files a deploy reads. Templates, config, Status, Logs and jobs stay on the main share.
+    @('Images', 'Drivers', 'Applications')
+}
+
+function Test-AddressInSubnet {
+    # Whether an IPv4 address is in a network written as 10.20.0.0/16 (a lone address = /32).
+    param([string]$Address, [string]$Subnet)
+    if ("$Subnet".Trim() -notmatch '^(\d{1,3}(?:\.\d{1,3}){3})(?:/(\d{1,2}))?$') { return $false }
+    $bits = if ($Matches[2]) { [int]$Matches[2] } else { 32 }
+    if ($bits -gt 32) { return $false }
+    $net = $null; $ip = $null
+    if (-not [Net.IPAddress]::TryParse($Matches[1], [ref]$net) -or -not [Net.IPAddress]::TryParse("$Address".Trim(), [ref]$ip)) { return $false }
+    if ("$($ip.AddressFamily)" -ne 'InterNetwork') { return $false }
+    $toInt = { param($a) $b = $a.GetAddressBytes(); [uint64]$b[0] * 16777216 + [uint64]$b[1] * 65536 + [uint64]$b[2] * 256 + [uint64]$b[3] }
+    $mask = [uint64]([math]::Pow(2, 32) - [math]::Pow(2, 32 - $bits))
+    ((& $toInt $ip) -band $mask) -eq ((& $toInt $net) -band $mask)
+}
+
+function Select-ContentSite {
+    # The first site whose networks hold one of this PC's addresses; $null when none does (the main share's own site).
+    param([object[]]$Sites, [string[]]$Addresses)
+    foreach ($site in @($Sites | Where-Object { $_ -and "$($_.path)".Trim() })) {
+        foreach ($subnet in @($site.subnets)) {
+            foreach ($a in @($Addresses | Where-Object { $_ })) {
+                if (Test-AddressInSubnet -Address $a -Subnet $subnet) { return $site }
+            }
+        }
+    }
+    $null
+}
+
+function Connect-SiteShare {
+    <#
+    .SYNOPSIS
+        Maps this PC's site copy as Y: when Deploy Settings list one for its network. Returns the path mapped, or
+        $null (no site for this network, or its server can't be reached: the main share then serves everything).
+    #>
+    param($Settings, [string]$User, [string]$Password, [string[]]$Addresses, [string]$LocalName = 'Y:', [int]$RetrySeconds = 15,
+        [scriptblock]$Mount, [scriptblock]$Sleep = { Start-Sleep -Seconds 5 })
+    $script:SiteShare = $null; $script:SiteFingerprints = @{}
+    $sites = @(if ($Settings -and $Settings.PSObject.Properties['sites']) { $Settings.sites })
+    if (-not $sites) { return $null }
+    $site = Select-ContentSite -Sites $sites -Addresses $Addresses
+    if (-not $site) { Write-DeployLog "No site copy for this PC's network ($(@($Addresses) -join ', ')): everything comes from the main share"; return $null }
+    $path = "$($site.path)".Trim().TrimEnd('\')
+    $hosts = @(Get-ShareDomainHost -SharePath $path -User $User)
+    $connect = @{ LocalName = $LocalName; SharePath = $path; OtherHosts = $hosts; User = $User; Password = $Password; RetrySeconds = $RetrySeconds; Sleep = $Sleep }
+    if ($Mount) { $connect.Mount = $Mount }
+    try { $used = Connect-DeployShare @connect }
+    catch {
+        Write-DeployLog "Site copy $path not reachable, so everything comes from the main share: $($_.Exception.Message)" -Level WARN
+        return $null
+    }
+    $script:SiteShare = @{ Root = "$LocalName\"; Path = $used; MainRoot = 'Z:\' }
+    Write-DeployLog "Site copy at $LocalName\ ($used): the image, drivers and applications come from there when they match the main share"
+    $used
+}
+
+function Get-ContentFingerprint {
+    # What tells two copies of a file or folder apart without reading them: size and last write time (robocopy keeps
+    # both); a folder adds up its files. $null when it is not there.
+    param([string]$Path)
+    if ([IO.File]::Exists($Path)) { $f = [IO.FileInfo]::new($Path); return "$($f.Length)|$($f.LastWriteTimeUtc.Ticks)" }
+    if (-not [IO.Directory]::Exists($Path)) { return $null }
+    $count = 0; [int64]$bytes = 0; [int64]$newest = 0
+    foreach ($f in [IO.DirectoryInfo]::new($Path).EnumerateFiles('*', [IO.SearchOption]::AllDirectories)) {
+        $count++; $bytes += $f.Length
+        if ($f.LastWriteTimeUtc.Ticks -gt $newest) { $newest = $f.LastWriteTimeUtc.Ticks }
+    }
+    "$count|$bytes|$newest"
+}
+
+function Get-NearestCopy {
+    <#
+    .SYNOPSIS
+        The site copy of a file or folder on the main share (Z:\Images\Win11.wim -> Y:\Images\Win11.wim) when this PC has
+        a site copy and it is the same as the main one; otherwise the path as given. Anything not under Images, Drivers
+        or Applications on the main share is never swapped.
+    #>
+    param([string]$Path, [scriptblock]$Fingerprint = { param($p) Get-ContentFingerprint $p })
+    $site = $script:SiteShare
+    if (-not $site -or -not $Path) { return $Path }
+    $main = $site.MainRoot
+    if (-not $Path.StartsWith($main, [StringComparison]::OrdinalIgnoreCase)) { return $Path }
+    $rel = $Path.Substring($main.Length).TrimStart('\', '/')
+    if (($rel -split '[\\/]')[0] -notin @(Get-SiteCopyFolders)) { return $Path }
+    $copy = [IO.Path]::Combine($site.Root, $rel)
+    try {
+        $key = $Path.ToLowerInvariant()
+        if (-not $script:SiteFingerprints.ContainsKey($key)) { $script:SiteFingerprints[$key] = @((& $Fingerprint $Path), (& $Fingerprint $copy)) }
+        $mainPrint, $copyPrint = $script:SiteFingerprints[$key]
+    } catch {
+        Write-DeployLog "Could not compare the site copy of $rel ($($_.Exception.Message)): using the main share" -Level WARN
+        return $Path
+    }
+    if ($mainPrint -and $copyPrint -eq $mainPrint) { Write-DeployLog "From the site copy: $rel"; return $copy }
+    Write-DeployLog "The site copy of $rel is $(if ($copyPrint) { 'not up to date' } else { 'missing' }): it comes from the main share over the network" -Level WARN
+    $Path
+}
+#endregion
 
 function Get-ShareDomainHost {
     # The share's short server name plus the DNS domain of the share account (DOMAIN.TLD\user or user@domain.tld).

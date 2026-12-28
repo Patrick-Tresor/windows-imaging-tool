@@ -938,6 +938,7 @@
                 <RowDefinition/><RowDefinition Height="14"/>
                 <RowDefinition/><RowDefinition Height="14"/>
                 <RowDefinition/><RowDefinition Height="14"/>
+                <RowDefinition/><RowDefinition Height="14"/>
                 <RowDefinition/>
               </Grid.RowDefinitions>
 
@@ -996,6 +997,22 @@
                 <CheckBox x:Name="ChkNetworkSignIn" Content="Sign in to the wired network with this account (802.1X)"/>
                 <!-- The RADIUS names and root CA come from this PC's own wired profile at Save (Patrick, 2026-12-17). -->
                 <TextBlock x:Name="TxtWiredTrust" Style="{StaticResource SettingsFeedback}"/>
+              </StackPanel>
+
+              <!-- Patrick, 2026-12-28: a copy of the content at each site, so remote sites don't pull the image over the WAN. -->
+              <StackPanel Grid.Row="8" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,7,0,0">
+                <TextBlock Style="{StaticResource SettingsName}" Text="Site copies"/>
+                <TextBlock Style="{StaticResource SettingsInfo}" AutomationProperties.Name="About site copies"
+                           ToolTip="One line per site: its server's share, then the networks of its PCs. PCs in those networks take the image, drivers and apps from that share; anything not copied yet comes from the content share. Copied every night at 22:00 with the account above."/>
+              </StackPanel>
+              <StackPanel Grid.Row="8" Grid.Column="1">
+                <DockPanel>
+                  <Button x:Name="BtnSiteCopyNow" DockPanel.Dock="Right" Content="Copy now" Margin="8,0,0,0" Padding="14,5" VerticalAlignment="Top"
+                          ToolTip="Copy the images, drivers and apps to every site now (only what changed). Save first."/>
+                  <TextBox x:Name="TxtSites" AutomationProperties.Name="Site copies" AcceptsReturn="True" TextWrapping="NoWrap" MinHeight="32" VerticalContentAlignment="Top"
+                           ToolTip="For example: \\SITE2-SRV\Deploy  10.20.0.0/16, 10.21.4.0/24"/>
+                </DockPanel>
+                <TextBlock x:Name="TxtSiteCopyState" Style="{StaticResource SettingsFeedback}"/>
               </StackPanel>
             </Grid>
           </Border>

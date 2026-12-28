@@ -34,7 +34,7 @@ $script:Requirements = @(
     # The admin console and the scripts it starts (capture, media build, driver and app downloads).
     New-Requirement 'Windows ADK'   Adk     Console 'Windows ADK (Deployment Tools)' 'build WinPE and the stick (copype, MakeWinPEMedia, oscdimg)'
     New-Requirement 'WinPE add-on'  Adk     Console 'Windows ADK WinPE add-on'       'the WinPE files and optional components the stick boots'
-    New-Requirement 'robocopy.exe'  Tool    Console 'Windows' 'copy driver packs'
+    New-Requirement 'robocopy.exe'  Tool    Console 'Windows' 'copy driver packs, copy the content to site copies'
     New-Requirement 'expand.exe'    Tool    Console 'Windows' 'open vendor driver catalogs (.cab)'
     New-Requirement 'takeown.exe'   Tool    Console 'Windows' 'put the logo wallpaper in WinPE'
     New-Requirement 'fsutil.exe'    Tool    Console 'Windows' 'make a VM disk copy mountable, turn off short names on the stick'
