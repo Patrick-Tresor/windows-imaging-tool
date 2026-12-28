@@ -191,7 +191,7 @@ function Start-MissingDriverDownloads {
     if (-not $Missing -or -not (Test-ContentRoot $script:root)) { return $false }
     foreach ($m in @($Missing.NotFound)) {
         $row = @($script:drivers | Where-Object { -not $_.DownloadJob -and $(if ($m.Path) { $_.Path -eq $m.Path } else { $_.UnknownModel -and $_.Maker -eq $m.Maker -and $_.Model -eq $m.Model }) })[0]
-        if ($row) { $row.StatusTip = "$($row.Status): $($m.PackText). Import the pack by hand (Import...)." }
+        if ($row) { $row.StatusTip = "$($row.Status): $($m.PackText). Publish a pack in DriverSources or use Import..." }
     }
     $busy = @($script:WindowlessJobs | Where-Object { $_.Packs -and -not ($_.View -and $_.View.Finished) } | ForEach-Object { @($_.Packs) } | ForEach-Object { "$($_.Url)" })
     $packs = @(Select-AutoDownloadPacks -Packs @(@($Missing.Packs | ForEach-Object { $_ }) | Where-Object { "$($_.Url)" -notin $busy }))

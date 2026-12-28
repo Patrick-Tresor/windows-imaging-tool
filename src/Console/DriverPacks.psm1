@@ -6,6 +6,8 @@ Import-Module (Join-Path $PSScriptRoot 'ConsoleData.psm1') -DisableNameChecking
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'JsonFile.psm1')
 $ErrorActionPreference = 'Stop'   # a failed download or extraction must stop that pack, not carry on
 
+Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployCommon.psm1') -Function ConvertTo-MakerName
+
 $script:VendorCatalogs = @{
     Dell   = @{ Url = 'https://downloads.dell.com/catalog/DriverPackCatalog.cab'; Xml = 'DriverPackCatalog.xml' }
     HP     = @{ Url = 'https://hpia.hpcloud.hp.com/downloads/driverpackcatalog/HPClientDriverPackCatalog.cab'; Xml = 'HPClientDriverPackCatalog.xml' }
@@ -820,6 +822,70 @@ function Invoke-VendorExtract {
     throw $msg
 }
 
+function Get-DriverSources {
+    # Read only administrator-published descriptors. Never build source paths or URLs from a PC report.
+    param([string]$ContentRoot)
+    $dir = Join-ContentPath $ContentRoot 'DriverSources'
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { return }
+    foreach ($file in Get-ChildItem -LiteralPath $dir -File -Filter '*.json') {
+        try {
+            $data = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($data.maker -isnot [string] -or $data.model -isnot [string]) { throw 'Expected maker and model.' }
+            $maker = ConvertTo-MakerName $data.maker
+            $model = $data.model.Trim()
+            if (-not $maker -or -not $model -or (Test-VirtualMachineModel -Maker $maker -Model $model)) { continue }
+            if ($null -ne $data.url) {
+                if ($data.url -isnot [string] -or $data.sha256 -isnot [string]) { throw 'Invalid download descriptor.' }
+                $uri = [uri]$data.url
+                if (-not $uri.IsAbsoluteUri -or $uri.Scheme -ne 'https' -or -not $uri.Host -or $uri.UserInfo -or
+                    $uri.AbsolutePath -notmatch '\.(zip|cab)$' -or "$($data.sha256)" -notmatch '^[a-f0-9]{64}$') {
+                    throw 'Expected an HTTPS ZIP or CAB and a SHA-256 digest.'
+                }
+                $source = $uri.AbsoluteUri
+                $stamp = $data.sha256
+            } else {
+                if ($file.BaseName -match '^[. ]*$|[. ]$') { throw 'Invalid source name.' }
+                $base = Join-Path $dir $file.BaseName
+                $paths = @($base, "$base.zip", "$base.cab" | Where-Object { Test-Path -LiteralPath $_ })
+                if ($paths.Count -ne 1) { throw 'Expected one matching folder, ZIP or CAB.' }
+                $source = $paths[0]
+                $stamp = (Get-Item -LiteralPath $source).LastWriteTimeUtc.Ticks
+            }
+            [pscustomobject]@{
+                Maker = $maker; Model = $model; Source = $source; Remote = [bool]$data.url
+                Hash = "$($data.sha256)"; Url = "source:$($file.FullName):$($file.LastWriteTimeUtc.Ticks):$stamp"
+            }
+        } catch { Write-Warning "$($file.Name): $($_.Exception.Message)" }
+    }
+}
+
+function Install-DriverSource {
+    param($ContentRoot, $Pack, $Stage)
+    $matchesForModel = @(Get-DriverSources -ContentRoot $ContentRoot | Where-Object {
+        $_.Maker -eq $Pack.Maker -and $_.Model -eq $Pack.Model
+    })
+    if ($matchesForModel.Count -ne 1 -or $matchesForModel[0].Url -cne $Pack.Url) {
+        throw 'Driver source changed or is ambiguous. Refresh the Driver Library.'
+    }
+    $item = $matchesForModel[0]
+    $source = $item.Source
+    $temp = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+    try {
+        if ($item.Remote) {
+            & $Stage 'download'
+            $source = Join-Path $temp ('pack' + [IO.Path]::GetExtension(([uri]$item.Source).AbsolutePath))
+            Save-WebFile -Url $item.Source -Destination $source -DisplayName $item.Model
+            & $Stage 'digest'
+            if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -ne $item.Hash) { throw 'Driver source SHA-256 mismatch.' }
+        }
+        & $Stage 'extract'
+        $result = Import-DriverPack -Automatic -ContentRoot $ContentRoot -Source $source -Maker $item.Maker -Model $item.Model -Sku $Pack.Sku -MachineType $Pack.MachineType
+        [pscustomobject]@{ Path = $result.Path; InfCount = $result.InfCount; Entries = 1 }
+    } finally {
+        if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
+    }
+}
+
 function Install-VendorDriverPack {
     # Downloads, checks, extracts and registers one pack. The old folder is only replaced once the new one extracted.
     param(
@@ -831,6 +897,7 @@ function Install-VendorDriverPack {
         [scriptblock]$OnStage
     )
     $stage = { param($s, $p = -1) if ($OnStage) { try { & $OnStage $s $p } catch { } } }
+    if ($Pack.Url -like 'source:*') { return Install-DriverSource $ContentRoot $Pack $stage }
     $relative = Get-DriverPackFolder $Pack
     $dest = Join-ContentPath $ContentRoot "Drivers\$relative"
     $file = Join-Path $DownloadDir $Pack.FileName
@@ -964,7 +1031,7 @@ function Find-DriverPackIds {
 function Format-DriverPackName {
     # "Lenovo ThinkPad T570", "HP EliteBook 840 G9" (HP names already start with HP).
     param([Parameter(Mandatory)]$Pack)
-    if ("$($Pack.Model)" -like "$($Pack.Maker)*") { "$($Pack.Model)" } else { "$($Pack.Maker) $($Pack.Model)" }
+    if (("$($Pack.Model)").StartsWith("$($Pack.Maker)", [StringComparison]::OrdinalIgnoreCase)) { "$($Pack.Model)" } else { "$($Pack.Maker) $($Pack.Model)" }
 }
 
 function Format-VendorDriverPack {
@@ -982,6 +1049,6 @@ function Format-VendorDriverPack {
 
 Export-ModuleMember -Function Invoke-VendorExtract, Get-InnoSetupFailure, Get-InnoSetupExtractFolder, Get-DriverPackCacheDir, ConvertFrom-DellDriverPackCatalog, ConvertFrom-DellWinPEDriverPacks, Save-WinPEDriverPack, Install-WinPEPackOrCached, Test-VmdDriverPresent, ConvertFrom-HpWinPEPage, Save-HpWinPEDriverPack, ConvertFrom-HpDriverPackCatalog,
     ConvertFrom-LenovoDriverPackCatalog, Select-LatestDriverPacks, Get-DownloadKind, Get-BitsPercent, Resolve-CatalogDownload, Update-VendorCatalog, Get-VendorDriverPacks,
-    Get-DriverPackFolder, Get-InstalledDriverPack, Add-DriverPackLibraryStatus, Get-DriverPackUpdates, Format-DriverPackUpdate, Register-DriverPack, Select-AutoDownloadPacks, Read-DriverPackJob,
+    Get-DriverSources, Get-DriverPackFolder, Get-InstalledDriverPack, Add-DriverPackLibraryStatus, Get-DriverPackUpdates, Format-DriverPackUpdate, Register-DriverPack, Select-AutoDownloadPacks, Read-DriverPackJob,
     Expand-VendorDriverPack, Install-VendorDriverPack,
     Find-VendorDriverPack, Find-VendorDriverPackOnline, Find-DriverPackIds, Format-DriverPackName, Format-VendorDriverPack

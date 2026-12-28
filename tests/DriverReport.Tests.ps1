@@ -124,7 +124,7 @@ try {
     $dellPack = $d.Pack
     Assert-Equal "$($d.Pack.Model)|$($d.PackText)" 'Latitude 5540|Latitude 5540 A07, 1536 MB' 'packs: Dell found by SKU'
     Assert-Equal (($withPacks | Where-Object Maker -eq HP).Pack.Release) '24H2' 'packs: HP found by platform ID'
-    Assert-Equal (($withPacks | Where-Object Maker -eq Acme).PackText) 'No vendor catalog for Acme; import a pack by hand' 'packs: other makers'
+    Assert-Equal (($withPacks | Where-Object Maker -eq Acme).PackText) 'No built-in catalog for Acme' 'packs: other makers'
     $lenovo = [pscustomobject]@{ Maker = 'Lenovo'; Model = 'ThinkPad T14 Gen 4'; Sku = $null; MachineType = '21HE' }
     $lp = Find-VendorPackForModel -Model $lenovo -Packs @(Get-VendorDriverPacks -Maker Lenovo -CatalogPath (Join-Path $fixtures 'catalogv2.xml'))
     Assert-Equal $lp.Model 'ThinkPad T14 Gen 4' 'packs: Lenovo found by machine type'

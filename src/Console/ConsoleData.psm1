@@ -402,7 +402,8 @@ function Import-DriverPack {
         [Parameter(Mandatory)][string]$Maker,
         [Parameter(Mandatory)][string]$Model,
         [string]$Sku,
-        [string]$MachineType
+        [string]$MachineType,
+        [switch]$Automatic
     )
     $Maker = ConvertTo-MakerName $Maker
     $Model = $Model.Trim()
@@ -418,21 +419,48 @@ function Import-DriverPack {
     }
     $relative = $parts -join '\'
     $dest = Join-ContentPath $ContentRoot "Drivers\$relative"
-    New-Item -ItemType Directory -Path $dest -Force | Out-Null
+    $target = $dest
+    if ($Automatic) { $dest = "$target.$([guid]::NewGuid()).partial" }
+    try {
+        New-Item -ItemType Directory -Path $dest -Force | Out-Null
 
-    if (Test-Path -LiteralPath $Source -PathType Container) {
-        Get-ChildItem -LiteralPath $Source -Force -ErrorAction Stop | Copy-Item -Destination $dest -Recurse -Force -ErrorAction Stop
-    } elseif ($Source -like '*.cab') {
-        & expand.exe $Source -F:* $dest | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "expand.exe failed on $Source" }
-    } elseif ($Source -like '*.zip') {
-        Expand-Archive -LiteralPath $Source -DestinationPath $dest -Force -ErrorAction Stop
-    } else {
-        throw 'Unsupported source. Use a folder, .cab or .zip. Extract vendor .exe packs first (HP: /e /s /f <folder>, Lenovo: /VERYSILENT /EXTRACT=YES /DIR=<folder>).'
+        if (Test-Path -LiteralPath $Source -PathType Container) {
+            Get-ChildItem -LiteralPath $Source -Force -ErrorAction Stop | Copy-Item -Destination $dest -Recurse -Force -ErrorAction Stop
+        } elseif ($Source -like '*.cab') {
+            & expand.exe $Source -F:* $dest | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "expand.exe failed on $Source" }
+        } elseif ($Source -like '*.zip') {
+            Expand-Archive -LiteralPath $Source -DestinationPath $dest -Force -ErrorAction Stop
+        } else {
+            throw 'Unsupported source. Use a folder, .cab or .zip. Extract vendor .exe packs first (HP: /e /s /f <folder>, Lenovo: /VERYSILENT /EXTRACT=YES /DIR=<folder>).'
+        }
+
+        $infs = @(Get-ChildItem -LiteralPath $dest -Filter *.inf -Recurse -File -ErrorAction Stop).Count
+        if ($infs -eq 0) { throw 'No .inf files found. Extract the driver pack before importing.' }
+
+        if ($Automatic) {
+            # Never merge partial imports or overwrite an existing pack, even after a slow download.
+            $existing = @(Get-DriverCatalogRows -ContentRoot $ContentRoot -DeferCount | Where-Object {
+                $_.Maker -eq $Maker -and $_.Model -eq $Model
+            })
+            foreach ($entry in $existing) {
+                if (-not $entry.Path -or $entry.ModelPattern -or "$($entry.Sku)" -ne "$Sku" -or "$($entry.MachineType)" -ne "$MachineType") {
+                    throw 'The catalog entry changed. Refresh the Driver Library.'
+                }
+                $old = Join-ContentPath $ContentRoot "Drivers\$($entry.Path)"
+                if ((Test-Path -LiteralPath $old) -and (Get-ChildItem -LiteralPath $old -Filter *.inf -Recurse -File -ErrorAction Stop | Select-Object -First 1)) {
+                    throw 'This model already has drivers.'
+                }
+            }
+            if (Test-Path -LiteralPath $target) {
+                # Delete only an empty directory. Directory.Delete fails if files were added concurrently.
+                [IO.Directory]::Delete($target)
+            }
+            [IO.Directory]::Move($dest, $target)
+        }
+    } finally {
+        if ($Automatic -and (Test-Path -LiteralPath $dest)) { Remove-Item -LiteralPath $dest -Recurse -Force }
     }
-
-    $infs = @(Get-ChildItem -LiteralPath $dest -Filter *.inf -Recurse -File -ErrorAction Stop).Count
-    if ($infs -eq 0) { throw 'No .inf files found. Extract the driver pack before importing.' }
 
     # An earlier inbox-only or missing row must not shadow a newly imported model.
     $rows = @(Get-DriverCatalogRows -ContentRoot $ContentRoot -DeferCount)

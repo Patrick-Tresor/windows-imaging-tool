@@ -2,6 +2,36 @@
 
 [Back to the README](../../README.md)
 
+## Automatic import for any manufacturer
+
+Opening or refreshing **Driver Library** looks for sources in `DriverSources` under the content root.
+Restrict write access to trusted administrators. Anyone who can change this folder can supply drivers
+to deployed PCs. Use signed x64 drivers for the target Windows version.
+
+- **From a working PC** — Run the following once per model from an elevated Windows PowerShell
+  prompt in the project folder on a clean reference PC with access to the share.
+  ```powershell
+  .\src\Export-DriverSource.ps1 -ContentRoot '\\CONSOLE\Imager'
+  ```
+  This publishes the PC's manufacturer, model and entire third-party driver store, including unused
+  and peripheral drivers. Review the export before refreshing the console.
+- **From a local pack** — Put a folder named `book`, `book.zip` or `book.cab` in `DriverSources`.
+  Add `book.json` alongside it containing `{"maker":"Acer","model":"Example Book"}`.
+  Use the exact manufacturer and model reported by the PC. Choose a unique filename per model.
+- **From a download** — Put only the JSON file in that folder. Include a direct HTTPS ZIP or CAB
+  link and the expected SHA-256 from a trusted source. Replace the example values below.
+  ```json
+  {"maker":"Acer","model":"Example Book","url":"https://example.org/book.zip","sha256":"<64 hexadecimal characters>"}
+  ```
+
+Each valid source queues its model even before a PC checks in. A source takes priority over a built-in
+catalog. Keep one source per manufacturer and model. Existing installed packs, inbox-only rows and VMs
+are skipped. A failed attempt is normally retried after 24 hours. The console checks the digest of
+downloads and requires INF files before registration. It does not run installers or verify every
+driver's signature during import. Rebuild offline media after import.
+
+## Manual import and vendor search
+
 **Add a driver pack...** opens one window with two choices. **From Dell, HP or Lenovo** searches the
 vendors' driver pack catalogs for a model, SKU or machine type (type it, **Search** or Enter); pick the
 pack and **Download**: it downloads, checks, extracts and registers it, with the progress in its row.
