@@ -1,7 +1,7 @@
 # Windows imaging tool
 
 Capture one hardware-independent Windows 10/11 image and deploy it to compatible x64 UEFI PCs.
-[Automatically import drivers for any manufacturer](docs/console/driver-library.md#automatic-import-for-any-manufacturer) or use the built-in Dell, HP and Lenovo catalogs. Deploy from an offline USB stick or a network share, on UEFI PCs, or
+Deploys PCs from [any manufacturer](docs/console/driver-library.md#pcs-from-any-manufacturer): a model with no driver pack gets its drivers from Windows Update at first boot. [Automatically import drivers for any manufacturer](docs/console/driver-library.md#automatic-import-for-any-manufacturer) or use the built-in Dell, HP and Lenovo catalogs. Deploy from an offline USB stick or a network share, on UEFI PCs, or
 reimage PCs whose agent checks in with nobody at them. Built on the Windows ADK, WinPE and DISM with
 PowerShell.
 

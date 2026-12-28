@@ -41,6 +41,7 @@ Import-Module (Join-Path $PSScriptRoot 'RemoteReimage.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImagingAgent.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'FirstBootState.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ToolVersion.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'WindowsUpdateDrivers.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Requirements.psm1') -Force
 
 # The deploy's parts. Dot-sourced, not modules: they share this script's scope (its $script: state and the end-to-end

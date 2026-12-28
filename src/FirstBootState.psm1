@@ -12,7 +12,7 @@ $script:BeforeLogonMinutes = 45   # apps installed from SetupComplete.cmd before
 # What Deploy-Image stages in <Windows>\Temp for first boot. One list for the copy, the admins-only lock and
 # FirstBoot.ps1's cleanup, so a file added here is copied, locked and deleted alike.
 $script:FirstBootScripts = @('FirstBoot.ps1', 'FirstBootState.psm1', 'DeployStatus.psm1', 'PostDeployChecks.psm1',
-    'AppPack.psm1', 'TaskPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1', 'JsonFile.psm1')
+    'AppPack.psm1', 'TaskPack.psm1', 'LibraryPack.psm1', 'ScriptLog.psm1', 'JsonFile.psm1', 'WindowsUpdateDrivers.psm1')
 $script:FirstBootDataFiles = @('firstboot.json', 'firstboot-progress.json', 'firstboot.lock')
 
 function Get-FirstBootFileNames {

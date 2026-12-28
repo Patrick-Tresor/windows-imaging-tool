@@ -159,11 +159,58 @@ function Resolve-DriverPack {
             # The deploy only warns when DISM can't add all of these: they are made for WinPE, not for this model.
             $m | Add-Member -NotePropertyName WinPEFallback -NotePropertyValue $true -Force
             Write-DeployLog "Using the WinPE storage and network drivers instead: $pe"
+        } elseif ($m.Status -eq 'None' -and [IO.Directory]::Exists($WinPEDriverRoot) -and
+                  [IO.Directory]::GetFiles($WinPEDriverRoot, '*.inf', [IO.SearchOption]::AllDirectories).Count) {
+            # Any other maker (Acer, ASUS, Microsoft, Fujitsu...): WinPE may have found this PC's disk with one of the
+            # stick's WinPE drivers (Intel RST/VMD). Windows needs that same driver or it can't boot from the disk, so
+            # the deploy adds the WinPE drivers made for a device this PC has, and only those (MatchingOnly).
+            $m.Status = 'Fallback'
+            $m.MatchedBy = 'fallback'
+            $full = $WinPEDriverRoot.TrimEnd('\', '/')
+            $m.Path = $full
+            $m | Add-Member -NotePropertyName WinPEFallback -NotePropertyValue $true -Force
+            $m | Add-Member -NotePropertyName MatchingOnly -NotePropertyValue $true -Force
+            Write-DeployLog "No driver pack for $($Identity.Maker) '$($Identity.Model)': adding only the WinPE drivers that match this PC's hardware; Windows Update adds the rest at first boot"
         }
     }
     if ($m.Status -eq 'None') { Write-DeployLog "No driver pack for $($Identity.Maker) '$($Identity.Model)'; Windows inbox drivers only" -Level WARN }
     if (-not $Detailed) { return $full }
     $m | Add-Member -NotePropertyName FullPath -NotePropertyValue $full -PassThru
+}
+
+function Copy-MatchingDrivers {
+    <#
+    .SYNOPSIS
+        Copies into $Destination only the drivers of $Source made for a device this PC has (one of the .inf's IDs is
+        in $DeviceIds): each such .inf's folder, then every other .inf in the copy is deleted so DISM /Recurse adds
+        only the matching ones. Returns how many .inf files were kept (0: nothing copied). For the WinPE drivers a PC
+        with no driver pack gets. .NET calls only: in WinPE the stick may have no PowerShell drive.
+    #>
+    param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Destination,
+        [Parameter(Mandatory)][AllowEmptyCollection()]$DeviceIds)
+    $src = [IO.Path]::GetFullPath($Source).TrimEnd('\', '/')
+    $keep = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($inf in [IO.Directory]::GetFiles($src, '*.inf', [IO.SearchOption]::AllDirectories)) {
+        $read = try { Get-InfHardwareIds -Path $inf } catch { $null }
+        if (-not $read) { continue }
+        foreach ($id in @($read.Ids)) { if ($DeviceIds.Contains($id)) { [void]$keep.Add($inf.Substring($src.Length + 1)); break } }
+    }
+    if ($keep.Count -eq 0) { return 0 }
+    $sep = [IO.Path]::DirectorySeparatorChar
+    $dirs = @($keep | ForEach-Object { [IO.Path]::GetDirectoryName($_) } | Sort-Object -Unique)
+    # A folder inside one already copied comes with it.
+    $dirs = @($dirs | Where-Object { $d = $_; -not @($dirs | Where-Object { $_ -ne $d -and ($_ -eq '' -or $d.StartsWith("$_$sep", [StringComparison]::OrdinalIgnoreCase)) }).Count })
+    foreach ($rel in $dirs) {
+        $from = if ($rel) { [IO.Path]::Combine($src, $rel) } else { $src }
+        foreach ($file in [IO.Directory]::GetFiles($from, '*', [IO.SearchOption]::AllDirectories)) {
+            $relFile = $file.Substring($src.Length + 1)
+            if ($relFile -like '*.inf' -and -not $keep.Contains($relFile)) { continue }
+            $to = [IO.Path]::Combine($Destination, $relFile)
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
+            [IO.File]::Copy($file, $to, $true)
+        }
+    }
+    $keep.Count
 }
 
 # Driver classes kept whatever WinPE sees (Test-InfForOtherHardware): devices the BIOS or an empty port can hide.

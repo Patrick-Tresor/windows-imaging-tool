@@ -97,6 +97,24 @@ Intel = "Intel"
     [IO.File]::Copy($chipsetThis, (Join-Path $only 'a.inf'))
     $other = [Collections.Generic.HashSet[string]]::new(); [void]$other.Add('PCI\VEN_1234&DEV_0001')
     Assert-Equal (Remove-OtherHardwareInfs -Root $only -DeviceIds $other).Removed 0 'trim: never removes every .inf'
+
+    # Any other maker with no pack (Copy-MatchingDrivers): only the WinPE drivers for a device this PC has.
+    $pe = Join-Path $tmp 'pe'
+    foreach ($d in 'Dell-WinPE/x64/storage/vmd', 'Dell-WinPE/x64/network/nic', 'HP-WinPE/storage/vmd') { [void][IO.Directory]::CreateDirectory((Join-Path $pe $d)) }
+    $vmdInf = "[Manufacturer]`r`n%I% = Intel, NTamd64`r`n[Intel.NTamd64]`r`n%V% = Vmd, PCI\VEN_8086&DEV_A77F`r`n"
+    [IO.File]::WriteAllText((Join-Path $pe 'Dell-WinPE/x64/storage/vmd/iaStorVD.inf'), $vmdInf)
+    [IO.File]::WriteAllText((Join-Path $pe 'Dell-WinPE/x64/storage/vmd/iaStorVD.sys'), 'sys')
+    [IO.File]::WriteAllText((Join-Path $pe 'Dell-WinPE/x64/storage/vmd/other.inf'), "[Manufacturer]`r`n%I% = I, NTamd64`r`n[I.NTamd64]`r`n%X% = X, PCI\VEN_8086&DEV_0001`r`n")
+    [IO.File]::WriteAllText((Join-Path $pe 'Dell-WinPE/x64/network/nic/e1d.inf'), "[Manufacturer]`r`n%I% = I, NTamd64`r`n[I.NTamd64]`r`n%N% = N, PCI\VEN_8086&DEV_15F3`r`n")
+    [IO.File]::WriteAllText((Join-Path $pe 'HP-WinPE/storage/vmd/iaStorVD.inf'), $vmdInf)
+    $pcIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase); [void]$pcIds.Add('PCI\VEN_8086&DEV_A77F')
+    $dest = Join-Path $tmp 'matched'
+    Assert-Equal (Copy-MatchingDrivers -Source $pe -Destination $dest -DeviceIds $pcIds) 2 'matching: the VMD driver from both WinPE packs'
+    $copied = @([IO.Directory]::GetFiles($dest, '*', [IO.SearchOption]::AllDirectories) | ForEach-Object { $_.Substring($dest.Length + 1).Replace('\', '/') } | Sort-Object)
+    Assert-Equal ($copied -join ',') 'Dell-WinPE/x64/storage/vmd/iaStorVD.inf,Dell-WinPE/x64/storage/vmd/iaStorVD.sys,HP-WinPE/storage/vmd/iaStorVD.inf' 'matching: its files come along, other .inf files and the network driver stay out'
+    $none = [Collections.Generic.HashSet[string]]::new(); [void]$none.Add('PCI\VEN_1022&DEV_0001')
+    Assert-Equal (Copy-MatchingDrivers -Source $pe -Destination (Join-Path $tmp 'nothing') -DeviceIds $none) 0 'matching: none for an AMD PC'
+    Assert-Equal ([IO.Directory]::Exists((Join-Path $tmp 'nothing'))) $false 'matching: and nothing copied'
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
