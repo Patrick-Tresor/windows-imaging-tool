@@ -15,15 +15,15 @@
       <TextBlock Style="{StaticResource Title}" Text="Add a driver pack"/>
       <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
         <RadioButton x:Name="RdoOnline" GroupName="From" Content="From Dell, HP or Lenovo" IsChecked="True" Margin="0,0,20,0"/>
-        <RadioButton x:Name="RdoHave" GroupName="From" Content="One I already have (folder, .cab or .zip)"/>
+        <RadioButton x:Name="RdoHave" GroupName="From" Content="Import from any manufacturer"/>
       </StackPanel>
       <Grid Margin="0,12,0,0">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-        <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
+        <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
         <Label Content="Model"/>
         <DockPanel Grid.Column="1">
           <Button x:Name="BtnFind" DockPanel.Dock="Right" Content="Search" Margin="8,0,0,0" ToolTip="Searches the Dell, HP and Lenovo driver pack catalogs"/>
-          <TextBox x:Name="TxtModel" ToolTip="The PC model (Latitude 5521, EliteBook 840 G9, ThinkPad T14 Gen 4), or online also a Dell or HP SKU or a Lenovo machine type. For a pack you have, start with the maker (Dell Latitude 5521): its SKUs or machine types are read from the maker's catalog."/>
+          <TextBox x:Name="TxtModel" ToolTip="The PC model (Latitude 5521, EliteBook 840 G9, ThinkPad T14 Gen 4), or online also a Dell or HP SKU or a Lenovo machine type. For local imports, enter the exact Windows model, for example Surface Laptop 5."/>
         </DockPanel>
         <Label x:Name="LblFound" Grid.Row="2" Content="Pack"/>
         <ComboBox x:Name="CmbFound" Grid.Row="2" Grid.Column="1" IsEnabled="False"
@@ -32,9 +32,12 @@
         <DockPanel x:Name="PnlSource" Grid.Row="2" Grid.Column="1" Visibility="Collapsed">
           <Button x:Name="BtnSourceFile" DockPanel.Dock="Right" Content="File..." Margin="8,0,0,0"/>
           <Button x:Name="BtnSourceFolder" DockPanel.Dock="Right" Content="Folder..." Margin="8,0,0,0"/>
-          <TextBox x:Name="TxtSource" ToolTip="An extracted folder, a .cab (Dell, Lenovo) or a .zip. It is copied to Drivers\Maker\Model and added to the library."/>
+          <TextBox x:Name="TxtSource" ToolTip="An extracted folder, .cab or .zip with Windows INF drivers. It is copied to Drivers\Maker\Model and added to the library."/>
         </DockPanel>
-        <TextBlock x:Name="TxtProblem" Grid.Row="4" Grid.Column="1" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"/>
+        <Label x:Name="LblMaker" Grid.Row="3" Content="Manufacturer" Target="{Binding ElementName=TxtMaker}" Margin="0,8,0,0" Visibility="Collapsed"/>
+        <TextBox x:Name="TxtMaker" Grid.Row="3" Grid.Column="1" Margin="0,8,0,0" Visibility="Collapsed"
+                 AutomationProperties.Name="Manufacturer" ToolTip="Enter the manufacturer shown in Computers or by Win32_ComputerSystem, for example Microsoft Corporation. Leave blank to detect Dell, HP or Lenovo."/>
+        <TextBlock x:Name="TxtProblem" Grid.Row="4" Margin="0,8,0,0" Grid.Column="1" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"/>
       </Grid>
     </StackPanel>
   </DockPanel>

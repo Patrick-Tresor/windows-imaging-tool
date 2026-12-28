@@ -46,4 +46,13 @@ $identity = Get-TestHardware @{
 }
 Assert-Equal "$($identity.Maker)|$($identity.Sku)|$($identity.Serial)" 'HP|SKU456|BIOS456' 'HP keeps its reported SKU when the board product is absent and prefers a present BIOS serial'
 
+$identity = Get-TestHardware @{
+    Win32_ComputerSystem = [pscustomobject]@{ Manufacturer = ' '; Model = '' }
+    Win32_ComputerSystemProduct = [pscustomobject]@{ Vendor = ' Microsoft Corporation '; Name = ' Surface Laptop 5 ' }
+    Win32_BIOS = [pscustomobject]@{}
+}
+Assert-Equal "$($identity.Maker)|$($identity.Model)" 'Microsoft Corporation|Surface Laptop 5' 'product vendor and name fill missing system fields'
+Assert-Equal (ConvertTo-MakerName 'HP Inc.') 'HP' 'HP corporate name matches its catalog'
+Assert-Equal (ConvertTo-MakerName 'Della Systems') 'Della Systems' 'unrelated names retain their own driver and app scope'
+
 Complete-Tests

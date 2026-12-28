@@ -481,7 +481,7 @@
               <StackPanel>
                 <DockPanel>
                   <Button x:Name="BtnDriverImport" DockPanel.Dock="Right" Content="Add a driver pack..." Style="{StaticResource HeaderAction}"
-                          ToolTip="From Dell, HP or Lenovo (search by model, SKU or machine type, then download), or a pack you already have: an extracted folder, a .cab (Dell, Lenovo) or a .zip"/>
+                          ToolTip="From Dell, HP or Lenovo (search by model, SKU or machine type, then download), or import INF drivers from any manufacturer as a folder, .cab or .zip"/>
                   <TextBox x:Name="TxtFilterDrivers" DockPanel.Dock="Right" Style="{StaticResource FilterBox}" Margin="16,0,0,0"
                            ToolTip="Type to keep only the rows that contain the text (any column, case-insensitive). Press Esc to clear."/>
                   <StackPanel Orientation="Horizontal">

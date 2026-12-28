@@ -5,11 +5,25 @@
 **Add a driver pack...** opens one window with two choices. **From Dell, HP or Lenovo** searches the
 vendors' driver pack catalogs for a model, SKU or machine type (type it, **Search** or Enter); pick the
 pack and **Download**: it downloads, checks, extracts and registers it, with the progress in its row.
-**One I already have** imports a pack you have (folder, .cab or .zip). Type in the cells to change how PCs are matched (SKU, machine type, model,
+**Import from any manufacturer** accepts a folder, .cab or .zip containing extracted Windows drivers.
+
+1. On a representative PC, run `Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer, Model` in PowerShell.
+2. Enter both values exactly, including corporate suffixes. For example, use **Microsoft Corporation**
+   and **Surface Laptop 5** if those are the reported values. For missing fields, check **Vendor** and **Name**
+   in `Win32_ComputerSystemProduct`.
+3. Select the manufacturer's signed x64 INF drivers for the target Windows version. Extract installer packages
+   before import. Rebuild offline USB media with the model selected.
+4. If WinPE needs network or storage drivers, put suitable boot drivers in `Drivers\_WinPE\<Manufacturer>-WinPE`
+   and rebuild the media. Without a model entry or configured fallback, only a matching manufacturer folder
+   is considered for Windows injection. Otherwise Windows uses its built-in drivers.
+5. For vendor utilities, check the **Makers** field in Apps and Tasks. Use the name shown in the console
+   or a specific wildcard such as `ASUSTeK*`. Test a representative PC before wider deployment.
+
+Type in the cells to change how PCs are matched (SKU, machine type, model,
 pattern): a row is saved by itself when you press Enter or click another row (there is no Save button).
 Right-click a row for **Remove row** (or press Delete; the driver files stay on disk), and while a
 download shows in its model's row, **What happened** or **Clear the message** (the same menu as on
-Images and Computers). To import, type the model (Latitude 5521, HP EliteBook 840 G8): the maker is
+Images and Computers). For Dell, HP and Lenovo you can leave Manufacturer blank and enter a model such as Latitude 5521 or HP EliteBook 840 G8. The maker is
 read from the model or the pack's name, and its SKUs (Dell, HP) or machine types
 (Lenovo, `20FR`) from the maker's catalog. A model the catalog doesn't know is
 matched by name.

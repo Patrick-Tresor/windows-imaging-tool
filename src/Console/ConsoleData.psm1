@@ -10,7 +10,7 @@ Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'SecretVault.psm1') 
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'JsonFile.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'UpdateCatalog.psm1') -Force
 $script:consoleNotes = [Collections.Generic.HashSet[string]]::new()   # Write-ConsoleNote: written once per console start
-Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployCommon.psm1') -Function ConvertTo-NetUsePassword   # Deploy Settings: Test the share
+Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'DeployCommon.psm1') -Function ConvertTo-NetUsePassword, ConvertTo-MakerName   # Deploy Settings: Test the share
 
 function Get-ConsoleConfigPath {
     $base = if ($env:APPDATA) { $env:APPDATA } else { Join-Path $HOME '.config' }
@@ -379,7 +379,8 @@ function Save-DriverCatalog {
 function Get-DriverPackMaker {
     # Works out the maker (Dell, HP, Lenovo) for an imported pack: from the model name first (maker word or
     # product line), then from the source file or folder name. Returns '' when it cannot tell.
-    param([string]$Model, [string]$Source)
+    param([string]$Model, [string]$Source, [string]$Manufacturer)
+    if ($Manufacturer.Trim()) { return ConvertTo-MakerName $Manufacturer }
     $lines = [ordered]@{
         Dell   = '\b(dell|latitude|optiplex|precision|vostro|xps|inspiron|alienware)\b'
         HP     = '\b(hp|hewlett|elitebook|probook|zbook|elitedesk|prodesk|elite\s?one|elitepad|pro\s?one|z[0-9]+ g[0-9]+|sp[0-9]{5,6})\b'
@@ -403,27 +404,47 @@ function Import-DriverPack {
         [string]$Sku,
         [string]$MachineType
     )
-    $safeModel = $Model -replace '[\\/:*?"<>|]', '_'
-    $relative = "$Maker\$safeModel"
+    $Maker = ConvertTo-MakerName $Maker
+    $Model = $Model.Trim()
+    # Keep the firmware strings in the catalog. Only folder names need Windows-safe spelling.
+    $parts = foreach ($value in $Maker, $Model) {
+        if (-not $value -or $value -match '^\.+$|[\x00-\x1f]' -or $value -eq '_WinPE') { throw 'Invalid driver manufacturer or model.' }
+        $part = [regex]::Replace($value, '[%\\/:*?"<>|\[\]]|\.+$', {
+            param($match)
+            ($match.Value.ToCharArray() | ForEach-Object { '%{0:X2}' -f [int]$_ }) -join ''
+        })
+        if ($part -match '^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)') { $part = '%5F' + $part }
+        $part
+    }
+    $relative = $parts -join '\'
     $dest = Join-ContentPath $ContentRoot "Drivers\$relative"
     New-Item -ItemType Directory -Path $dest -Force | Out-Null
 
     if (Test-Path -LiteralPath $Source -PathType Container) {
-        Copy-Item -Path (Join-Path $Source '*') -Destination $dest -Recurse -Force
+        Get-ChildItem -LiteralPath $Source -Force -ErrorAction Stop | Copy-Item -Destination $dest -Recurse -Force -ErrorAction Stop
     } elseif ($Source -like '*.cab') {
         & expand.exe $Source -F:* $dest | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "expand.exe failed on $Source" }
     } elseif ($Source -like '*.zip') {
-        Expand-Archive -Path $Source -DestinationPath $dest -Force
+        Expand-Archive -LiteralPath $Source -DestinationPath $dest -Force -ErrorAction Stop
     } else {
         throw 'Unsupported source. Use a folder, .cab or .zip. Extract vendor .exe packs first (HP: /e /s /f <folder>, Lenovo: /VERYSILENT /EXTRACT=YES /DIR=<folder>).'
     }
 
-    $infs = @(Get-ChildItem -Path $dest -Filter *.inf -Recurse -File).Count
-    if ($infs -eq 0) { Write-Warning "No .inf files found in $dest. The pack may still be compressed." }
+    $infs = @(Get-ChildItem -LiteralPath $dest -Filter *.inf -Recurse -File -ErrorAction Stop).Count
+    if ($infs -eq 0) { throw 'No .inf files found. Extract the driver pack before importing.' }
 
-    $rows = @(Get-DriverCatalogRows -ContentRoot $ContentRoot) + [pscustomobject]@{
-        Maker = $Maker; Model = $Model; Sku = $Sku; MachineType = $MachineType; ModelPattern = $null; Path = $relative
+    # An earlier inbox-only or missing row must not shadow a newly imported model.
+    $rows = @(Get-DriverCatalogRows -ContentRoot $ContentRoot -DeferCount)
+    $row = $rows | Where-Object {
+        $_.Maker -eq $Maker -and $_.Model -eq $Model -and -not $_.ModelPattern -and
+        "$($_.Sku)" -eq "$Sku" -and "$($_.MachineType)" -eq "$MachineType"
+    } | Select-Object -First 1
+    if ($row) { $row.Path = $relative }
+    else {
+        $rows += [pscustomobject]@{
+            Maker = $Maker; Model = $Model; Sku = $Sku; MachineType = $MachineType; ModelPattern = $null; Path = $relative
+        }
     }
     Save-DriverCatalog -ContentRoot $ContentRoot -Rows $rows
     [pscustomobject]@{ Path = $relative; InfCount = $infs }

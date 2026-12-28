@@ -505,6 +505,9 @@ function Get-VendorToolMaker {
     # other app. Such a tool added from the catalog is limited to that maker, so a Dell never gets Lenovo System Update.
     param([Parameter(Mandatory)][string]$Id)
     $tools = [ordered]@{
+        'Acer.CareCenter' = 'Acer*'; 'Acer.AcerSense' = 'Acer*'
+        'ASUS.MyASUS' = 'ASUS*'; 'ASUS.ASUSLiveUpdate' = 'ASUS*'
+        'Samsung.SamsungUpdate' = 'Samsung*'; 'Panasonic.PCSettingsUtility' = 'Panasonic*'
         'Dell.CommandUpdate*' = 'Dell'; 'Dell.CommandConfigure*' = 'Dell'; 'Dell.SupportAssist*' = 'Dell'
         'Lenovo.SystemUpdate*' = 'Lenovo'; 'Lenovo.*Vantage*' = 'Lenovo'; 'Lenovo.UpdateRetriever*' = 'Lenovo'
         'HP.ImageAssistant*' = 'HP'; 'HP.SupportAssistant*' = 'HP'; 'HP.ClientManagementScriptLibrary*' = 'HP'

@@ -187,6 +187,9 @@ ManifestVersion: 1.9.0
     $lenovoPC = [pscustomobject]@{ Maker = 'Lenovo'; Model = 'ThinkPad T14'; MachineType = '21HD' }
     $dellPC = [pscustomobject]@{ Maker = 'Dell'; Model = 'Latitude 5521'; MachineType = $null }
     Assert-Equal "$(Test-PackRequirement -Definition (ConvertTo-AppDefinition -Name x -Json ($lsu | ConvertTo-Json -Depth 8 | ConvertFrom-Json)) -Identity $dellPC)|$(Test-PackRequirement -Definition $lsu -Identity $lenovoPC)" 'False|True' 'winget app: Lenovo System Update is skipped on a Dell, kept on a Lenovo'
+    $asus = New-AppDefinitionFromWinget -Installer $ffInst -Id 'ASUS.MyASUS' -Version '1'
+    Assert-Equal (Test-PackRequirement -Definition $asus -Identity @{ Maker = 'ASUSTeK COMPUTER INC.' }) $true 'ASUS utility matches the firmware manufacturer'
+    Assert-Equal (Test-PackRequirement -Definition $asus -Identity $dellPC) $false 'ASUS utility is skipped on Dell'
     $oldLsu = ConvertTo-AppDefinition -Name 'Lenovo-SystemUpdate' -Json @{ installer = 'x.exe'; notes = 'From the winget catalog (Lenovo.SystemUpdate 5.08.03.59). The PC downloads it.'; requirements = @{ makers = @(); models = @() } }
     $oldDcu = ConvertTo-AppDefinition -Name 'Dell-CommandUpdate' -Json @{ installer = 'x.exe'; requirements = @{ makers = @(); models = @() } }
     $setByHand = ConvertTo-AppDefinition -Name 'Lenovo-SystemUpdate' -Json @{ installer = 'x.exe'; requirements = @{ makers = @('LENOVO*'); models = @() } }

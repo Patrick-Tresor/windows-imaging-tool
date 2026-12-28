@@ -6,11 +6,11 @@ function ConvertTo-MakerName {
     # LENOVO -> Lenovo; any other maker as WMI gives it.
     param([string]$Manufacturer)
     $m = "$Manufacturer".Trim()
-    switch -Wildcard ($m) {
-        'Dell*'    { 'Dell' }
-        'HP'       { 'HP' }
-        'Hewlett*' { 'HP' }
-        'LENOVO'   { 'Lenovo' }
+    switch -Regex ($m) {
+        '^Dell(?:\s|$)' { 'Dell' }
+        '^HP(?: Inc\.?)?$' { 'HP' }
+        '^Hewlett[- ]Packard(?:\s|$)' { 'HP' }
+        '^Lenovo$' { 'Lenovo' }
         default    { $m }
     }
 }
@@ -27,7 +27,9 @@ function Get-HardwareIdentity {
     # Some firmware does not supply all the SMBIOS strings. An absent identifier must not stop deployment.
     $maker = ConvertTo-MakerName ([string]$cs.Manufacturer)
 
+    if (-not $maker) { $maker = ConvertTo-MakerName ([string]$csp.Vendor) }
     $model = ([string]$cs.Model).Trim()
+    if (-not $model) { $model = ([string]$csp.Name).Trim() }
     $machineType = $null
     if ($maker -eq 'Lenovo') {
         # Lenovo puts the machine type (e.g. 21HDS0AB00) in Model and the friendly name in Version.
@@ -88,7 +90,7 @@ function Find-DriverCatalogMatch {
         $status = if ($match.path) { 'Matched' } else { 'InboxOnly' }
         return [pscustomobject]@{ Status = $status; MatchedBy = $by; Path = $match.path }
     }
-    if ($catalog.fallbacks -and $catalog.fallbacks.PSObject.Properties[$Identity.Maker]) {
+    if ($Identity.Maker -and $catalog.fallbacks -and $catalog.fallbacks.PSObject.Properties[$Identity.Maker]) {
         return [pscustomobject]@{ Status = 'Fallback'; MatchedBy = 'fallback'; Path = $catalog.fallbacks.($Identity.Maker) }
     }
     [pscustomobject]@{ Status = 'None'; MatchedBy = $null; Path = $null }
@@ -103,13 +105,14 @@ function Find-WinPEFallbackPack {
         without the RST/VMD driver Windows can't boot from an SSD behind VMD. $null when there are no WinPE drivers.
         .NET calls only: in WinPE the stick may have no PowerShell drive.
     #>
-    param([string]$Maker, [Parameter(Mandatory)][string]$WinPEDriverRoot)
+    param([string]$Maker, [Parameter(Mandatory)][string]$WinPEDriverRoot, [switch]$MakerOnly)
     if (-not [IO.Directory]::Exists($WinPEDriverRoot)) { return $null }
     $packs = @([IO.Directory]::GetDirectories($WinPEDriverRoot) | Sort-Object -Descending)
     if ($Maker) {
-        $own = $packs | Where-Object { [IO.Path]::GetFileName($_) -like "$Maker-WinPE*" } | Select-Object -First 1
+        $own = $packs | Where-Object { [IO.Path]::GetFileName($_).StartsWith("$Maker-WinPE", [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
         if ($own) { return $own }
     }
+    if ($MakerOnly) { return $null }
     $hasInf = @([IO.Directory]::GetFiles($WinPEDriverRoot, '*.inf', [IO.SearchOption]::AllDirectories)).Count -gt 0
     if ($hasInf) { return $WinPEDriverRoot.TrimEnd('\', '/') }
     $null
@@ -132,7 +135,6 @@ function Resolve-DriverPack {
         'Matched'   { Write-DeployLog "Driver catalog match: $($m.Path)" }
         'InboxOnly' { Write-DeployLog "Catalog says Windows inbox drivers only for '$($Identity.Model)'" }
         'Fallback'  { Write-DeployLog "No exact driver pack for '$($Identity.Model)'; using maker fallback $($m.Path)" -Level WARN }
-        'None'      { Write-DeployLog "No driver pack for $($Identity.Maker) '$($Identity.Model)'; Windows inbox drivers only" -Level WARN }
     }
 
     $full = $null
@@ -146,10 +148,12 @@ function Resolve-DriverPack {
             if ($m.Status -eq 'Matched') { $m.Status = 'MissingFolder' }
         }
     }
-    if ($m.Status -eq 'Fallback' -and -not $full) {
-        # No fallback folder: the vendor WinPE packs every stick carries (storage, network) stand in for it.
-        $pe = Find-WinPEFallbackPack -Maker $Identity.Maker -WinPEDriverRoot $WinPEDriverRoot
+    if ($m.Status -in 'Fallback', 'None' -and -not $full) {
+        # Without a configured fallback, only use a WinPE folder explicitly named for this maker.
+        $pe = Find-WinPEFallbackPack -Maker $Identity.Maker -WinPEDriverRoot $WinPEDriverRoot -MakerOnly:($m.Status -eq 'None')
         if ($pe) {
+            $m.Status = 'Fallback'
+            $m.MatchedBy = 'fallback'
             $full = $pe
             $m.Path = $pe
             # The deploy only warns when DISM can't add all of these: they are made for WinPE, not for this model.
@@ -157,6 +161,7 @@ function Resolve-DriverPack {
             Write-DeployLog "Using the WinPE storage and network drivers instead: $pe"
         }
     }
+    if ($m.Status -eq 'None') { Write-DeployLog "No driver pack for $($Identity.Maker) '$($Identity.Model)'; Windows inbox drivers only" -Level WARN }
     if (-not $Detailed) { return $full }
     $m | Add-Member -NotePropertyName FullPath -NotePropertyValue $full -PassThru
 }

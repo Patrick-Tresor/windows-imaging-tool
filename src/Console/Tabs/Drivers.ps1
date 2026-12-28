@@ -269,11 +269,10 @@ $ui.BtnDriverImport.Add_Click({ Invoke-Safely {
     try {
         # The SKUs / machine types come from the maker's catalog; without them the pack matches by model name.
         $ids = Find-DriverPackIds -Maker $maker -Model $model
-        $result = Import-DriverPack -ContentRoot $script:root -Source $pick.Source -Maker $maker -Model $model `
+        $null = Import-DriverPack -ContentRoot $script:root -Source $pick.Source -Maker $maker -Model $model `
             -Sku "$($ids.Sku)" -MachineType "$($ids.MachineType)"
     } finally { $window.Cursor = $null }
     Update-Drivers
-    if ($result.InfCount -eq 0) { Show-Error 'No .inf files were found after import. The pack may need extracting first.' }
 } })
 
 # The search box: narrows the grid as you type (the full list stays in $script:rowsDrivers); Esc clears it, as on every tab.
