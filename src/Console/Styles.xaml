@@ -1128,34 +1128,15 @@
       </Setter.Value>
     </Setter>
   </Style>
-  <!-- Buttons on the accent banner of Home: white filled, and outlined. -->
-  <Style x:Key="OnAccentButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-    <Setter Property="Background" Value="{StaticResource OnAccentBrush}"/>
-    <Setter Property="BorderBrush" Value="{StaticResource OnAccentBrush}"/>
-    <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
-    <Setter Property="FontWeight" Value="SemiBold"/>
-    <Setter Property="Margin" Value="10,0,0,0"/>
-    <Setter Property="Padding" Value="18,8"/>
-    <Style.Triggers>
-      <Trigger Property="IsMouseOver" Value="True">
-        <Setter Property="Background" Value="{StaticResource AccentSoftBrush}"/>
-        <Setter Property="BorderBrush" Value="{StaticResource AccentSoftBrush}"/>
-      </Trigger>
-    </Style.Triggers>
+  <!-- Shared action bar for editors and dialogs. -->
+  <Style x:Key="EditorFooter" TargetType="Border">
+    <Setter Property="DockPanel.Dock" Value="Bottom"/>
+    <Setter Property="Background" Value="{DynamicResource SubtleBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+    <Setter Property="BorderThickness" Value="0,1,0,0"/>
+    <Setter Property="Padding" Value="20,14"/>
   </Style>
-  <Style x:Key="OnAccentOutline" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-    <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="BorderBrush" Value="#80FFFFFF"/>
-    <Setter Property="Foreground" Value="{StaticResource OnAccentBrush}"/>
-    <Setter Property="Margin" Value="10,0,0,0"/>
-    <Setter Property="Padding" Value="18,8"/>
-    <Style.Triggers>
-      <Trigger Property="IsMouseOver" Value="True">
-        <Setter Property="Background" Value="#1AFFFFFF"/>
-        <Setter Property="BorderBrush" Value="{StaticResource OnAccentBrush}"/>
-      </Trigger>
-    </Style.Triggers>
-  </Style>
+
   <!-- A white card with no inner padding: a heading row and lines with a rule between them (Home). -->
   <Style x:Key="ListCard" TargetType="Border" BasedOn="{StaticResource Card}">
     <Setter Property="Padding" Value="0"/>
@@ -1184,8 +1165,8 @@
   </DataTemplate>
   <!-- A small coloured tag (Tone: Success, Warning, Error, Accent, else grey). -->
   <Style x:Key="ToneTag" TargetType="Border">
-    <Setter Property="CornerRadius" Value="4"/>
-    <Setter Property="Padding" Value="7,2"/>
+    <Setter Property="CornerRadius" Value="6"/>
+    <Setter Property="Padding" Value="8,2"/>
     <Setter Property="Background" Value="{StaticResource SubtleBrush}"/>
     <Setter Property="HorizontalAlignment" Value="Left"/>
     <Setter Property="VerticalAlignment" Value="Center"/>

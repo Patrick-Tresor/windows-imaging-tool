@@ -201,7 +201,7 @@ function New-DeploySidebar {
         $panel.Controls.Add($l); $l
     }
     # The accent bar left of the current step (Set-DeploySidebarStep moves it), as in the console's side bar.
-    $bar = New-Object Windows.Forms.Panel -Property @{ Name = 'StepBar'; Width = 3; Left = 8; Visible = $false; BackColor = (Get-ThemeColor 'SidebarAccent') }
+    $bar = New-Object Windows.Forms.Panel -Property @{ Name = 'StepBar'; Width = 3; Left = 12; Visible = $false; BackColor = (Get-ThemeColor 'SidebarAccent') }
     $panel.Controls.Add($bar); $bar.BringToFront()
     $Form.Controls.Add($panel)
     $labels
@@ -360,7 +360,8 @@ function Set-DeploySidebarStep {
     }
     $bar = $Labels[0].Parent.Controls['StepBar']
     if ($bar -and $Current -ge 0 -and $Current -lt $Labels.Count -and $Labels[$Current].Visible) {
-        $bar.SetBounds($Labels[$Current].Left - 4, $Labels[$Current].Top + 6, 3, $Labels[$Current].Height - 12)
+        $step = $Labels[$Current]
+        $bar.SetBounds($step.Left, $step.Top + [int](($step.Height - 18) / 2), 3, 18)
         $bar.Visible = $true
     } elseif ($bar) { $bar.Visible = $false }
 }

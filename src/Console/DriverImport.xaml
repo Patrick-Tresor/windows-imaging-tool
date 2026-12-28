@@ -5,7 +5,7 @@
   <!-- Driver Library tab, Add a pack...: from Dell, HP or Lenovo (searched online) or one you already have (a folder,
        .cab or .zip). -->
   <DockPanel>
-    <Border DockPanel.Dock="Bottom" Background="{DynamicResource SubtleBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="16,12">
+    <Border Style="{StaticResource EditorFooter}">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
         <Button x:Name="BtnImport" Content="Download" Style="{StaticResource Primary}"/>
         <Button x:Name="BtnCancel" Content="Cancel" Margin="0" IsCancel="True"/>
