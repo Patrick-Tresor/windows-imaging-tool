@@ -231,12 +231,16 @@ if ([Environment]::OSVersion.Platform -ne 'Win32NT') {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $module = Get-Module DeployWizard
     $shown = @{}
-    $timer = New-Object Windows.Forms.Timer -Property @{ Interval = 500 }
+    # A timer started before ShowDialog can tick before the Shown handler calls GoNext.
+    # Observe the transition without advancing the wizard ourselves.
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    $timer = New-Object Windows.Forms.Timer -Property @{ Interval = 100 }
     $timer.Add_Tick({
-        $timer.Stop()
         $shown.Page = & $module { $script:wiz.Page }
         $shown.Template = & $module { "$($script:wiz.Answer.Name)" }
         $shown.Error = & $module { "$($script:wiz.Error.Text)" }
+        if ($shown.Page -eq 0 -and -not $shown.Error -and $deadline.Elapsed.TotalSeconds -lt 10) { return }
+        $timer.Stop()
         foreach ($f in @([Windows.Forms.Application]::OpenForms)) { $f.Close() }
     })
     $timer.Start()
