@@ -14,7 +14,7 @@ $pc = Get-HardwareIdentity
 if (-not $pc.Maker -or -not $pc.Model -or (Test-VirtualMachineModel -Maker $pc.Maker -Model $pc.Model)) {
     throw 'Use a physical reference PC with a manufacturer and model.'
 }
-$dir = Join-ContentPath $ContentRoot 'DriverSources'
+$dir = Join-Path $ContentRoot 'DriverSources'
 $id = [guid]::NewGuid().ToString()
 $folder = Join-Path $dir $id
 New-Item -ItemType Directory -Path $folder -Force | Out-Null
