@@ -8,6 +8,7 @@ $consoleDir = Join-Path $src 'Console'
 Import-Module (Join-Path $consoleDir 'ConsoleData.psm1') -Force
 Import-Module (Join-Path $consoleDir 'XamlWindow.psm1') -Force
 Import-Module (Join-Path $src 'NetworkSignIn.psm1') -Force
+Import-Module (Join-Path $src 'SiteCopy.psm1') -Force
 $form = New-ConsoleWindow 'MainWindow.xaml'
 $window = $form.Window
 $ui = $form.Controls

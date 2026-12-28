@@ -17,9 +17,30 @@ function Update-Settings {
     if (Test-WiredSignInEnabled $s) {
         try { $script:savedWiredTrust = Get-WiredSignInTrust -ServerNames @($s.network.serverNames) -TrustedRootThumbprint "$($s.network.trustedRootThumbprint)" } catch { Write-ConsoleNote $_ }
     }
+    $script:savedSites = ConvertTo-SiteCopyText (Get-DeploySites $s)
+    $ui.TxtSites.Text = $script:savedSites
     Update-SettingsState
     Update-WiredTrustText
+    Update-SiteCopyState
 }
+
+function Update-SiteCopyState {
+    # Under the Site copies box: the last copy to each site (Logs\SiteCopy\site-copy.json).
+    if (-not (Test-ContentRoot $script:root)) { return }
+    $sites = @(Get-DeploySites (Get-DeploySettings -ContentRoot $script:root))
+    $ui.TxtSiteCopyState.Text = if ($sites) { Format-SiteCopyStatus -Status @(Get-SiteCopyStatus -ContentRoot $script:root) -Sites $sites } else { '' }
+}
+
+$ui.BtnSiteCopyNow.Add_Click({ Invoke-Safely {
+    if (-not (Test-RootReady)) { return }
+    if ($ui.TxtSites.Text.Trim() -ne "$($script:savedSites)".Trim()) { $ui.TxtSiteCopyState.Text = 'Save the site copies first.'; return }
+    $sites = @(Get-DeploySites (Get-DeploySettings -ContentRoot $script:root))
+    if (-not $sites) { $ui.TxtSiteCopyState.Text = 'Add a site first: its share, then its networks.'; return }
+    if ($script:selfTest) { Write-SelfTestLine 'ASKED: site copy'; return }
+    try { Set-SiteCopyTask -ContentRoot $script:root -ScriptPath (Join-Path $srcDir 'Sync-SiteContent.ps1') -Enabled $true -Start }
+    catch { Write-ConsoleNote $_; $ui.TxtSiteCopyState.Text = "Could not start the copy: $($_.Exception.Message)"; return }
+    $ui.TxtSiteCopyState.Text = "Copying to $($sites.Count) site(s) in the background. Only what changed is sent. Open Deploy Settings again to see the result."
+} })
 
 function Update-SettingsState {
     # A password edit can leave every other field unchanged. Invalidate by
@@ -98,6 +119,9 @@ function Save-ConsoleSettings($WiredProfile) {
     if (-not (Test-RootReady)) { return }
     $problems = @(Get-DeploySettingsProblems -SharePath $ui.TxtSharePath.Text -ShareUser $ui.TxtShareUser.Text `
         -PasswordSaved $script:sharePwSaved -NewPassword $ui.PwdShare.Password | Where-Object { $_ })
+    $sites = ConvertFrom-SiteCopyText -Text $ui.TxtSites.Text -MainShare $ui.TxtSharePath.Text
+    $problems += @($sites.Problems)
+    if ($sites.Sites -and -not $ui.TxtSharePath.Text.Trim()) { $problems += 'Site copies need a content share: they are copies of it.' }
     if ($problems) { $ui.TxtSettingsProblem.Text = $problems[0]; return }
     $ui.TxtSettingsProblem.Text = ''
     $network = $null
@@ -137,9 +161,14 @@ function Save-ConsoleSettings($WiredProfile) {
         }
         $network = [pscustomobject]@{ signIn = $true; serverNames = @(if ($trust) { $trust.ServerNames }); trustedRootThumbprint = $(if ($trust) { $trust.TrustedRootThumbprint } else { '' }) }
     }
-    $options = @{ Network = $network }
+    $options = @{ Network = $network; Sites = @($sites.Sites) }
     $r = Save-DeploySettingsPage -ContentRoot $script:root -SharePath $ui.TxtSharePath.Text -ShareUser $ui.TxtShareUser.Text `
         -NewPassword $ui.PwdShare.Password -Options $options
+    # The nightly copy to the sites (22:00, as SYSTEM): there while sites are listed, gone when none are.
+    if (-not $script:selfTest) {
+        try { Set-SiteCopyTask -ContentRoot $script:root -ScriptPath (Join-Path $srcDir 'Sync-SiteContent.ps1') -Enabled ([bool]$sites.Sites) }
+        catch { Write-ConsoleNote $_; $ui.TxtSettingsProblem.Text = "Saved, but the nightly site copy could not be set up: $($_.Exception.Message)"; return }
+    }
 
     # The Computers tab uses this account and share: show the change there too.
     Update-Answers; Update-Settings; Update-Dashboard; Update-Computers

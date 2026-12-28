@@ -1,7 +1,7 @@
 # Windows imaging tool
 
 Capture one hardware-independent Windows 10/11 image and deploy it to compatible x64 UEFI PCs.
-Deploys PCs from [any manufacturer](docs/console/driver-library.md#pcs-from-any-manufacturer): a model with no driver pack gets its drivers from Windows Update at first boot. [Automatically import drivers for any manufacturer](docs/console/driver-library.md#automatic-import-for-any-manufacturer) or use the built-in Dell, HP and Lenovo catalogs. Deploy from an offline USB stick or a network share, on UEFI PCs, or
+Deploys PCs from [any manufacturer](docs/console/driver-library.md#pcs-from-any-manufacturer): a model with no driver pack gets its drivers from Windows Update at first boot. [Automatically import drivers for any manufacturer](docs/console/driver-library.md#automatic-import-for-any-manufacturer) or use the built-in Dell, HP and Lenovo catalogs. Deploy from an offline USB stick or a network share (with a [copy at each site](docs/console/deploy-settings.md#site-copies), so remote sites don't pull the image over the WAN), on UEFI PCs, or
 reimage PCs whose agent checks in with nobody at them. Built on the Windows ADK, WinPE and DISM with
 PowerShell.
 
@@ -52,7 +52,7 @@ ImagingConsole.cmd   double-click to open the admin console
 src/                 the scripts and modules that run in WinPE, at first boot and behind the console:
                      Deploy-Image.ps1 (deploy, with its steps in Deploy-Image.<step>.ps1), FirstBoot.ps1 (first start), New-DeploymentMedia.ps1 (USB stick
                      and network boot image), Capture-VMImage.ps1 + Prepare-Reference.ps1 (capture),
-                     Update-OfflineImage.ps1, Start-RemoteReimage.ps1, ImagingAgent.ps1 (the agent on imaged
+                     Update-OfflineImage.ps1, Sync-SiteContent.ps1 (site copies), Start-RemoteReimage.ps1, ImagingAgent.ps1 (the agent on imaged
                      PCs), Install-RemoteAgent.ps1, Invoke-SysprepAtDeploy.ps1, Get-DriverPacks.ps1,
                      and their *.psm1 modules; Assets\ (logo)
 src/Console/         ImagingConsole.ps1 (WPF GUI, MainWindow.xaml) with one file per page in Tabs\ and shared parts

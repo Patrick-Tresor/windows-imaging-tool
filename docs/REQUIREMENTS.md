@@ -16,7 +16,7 @@ is `src/Requirements.psm1` (`Get-ToolRequirements`). `tests/Requirements.Tests.p
 | --- | --- |
 | dism.exe | capture images, add updates, build WinPE, pack driver folders |
 | reg.exe | read a captured image's registry |
-| robocopy.exe | copy driver packs |
+| robocopy.exe | copy driver packs, copy the content to site copies |
 | expand.exe | open vendor driver catalogs (.cab) |
 | takeown.exe, icacls.exe | put the logo wallpaper in WinPE, limit files to administrators |
 | fsutil.exe, compact.exe, mountvol.exe | make a VM disk copy mountable for capture, turn off short names on the stick |

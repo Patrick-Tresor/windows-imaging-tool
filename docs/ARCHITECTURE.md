@@ -125,6 +125,13 @@ All three use the same WinPE image and the same `Deploy-Image.ps1`. Only the
    after use. The media build always stages the root CA in the boot image (`config/wired-root.cer`, else the
    build PC's Trusted Root store; `Resolve-WiredRootCertificate`).
    A port that does not ask for a sign-in ("Network does not support authentication") is logged as not needed, not as a warning.
+4. **Site copies**: `deploy-settings.json` `sites` (`[{ path, subnets }]`, Deploy Settings > Site copies). After
+   Z: is mapped, `Connect-SiteShare` reads the sites from `Z:\config\deploy-settings.json` (the stick's copy if
+   that fails), picks the first site whose networks hold one of the PC's addresses (`Select-ContentSite`) and maps
+   its share as Y: (15 s of retries, then it is skipped). `Get-NearestCopy` swaps a path under `Images`, `Drivers`
+   or `Applications` on Z: for its Y: copy only when size and last write time match (folders: file count, bytes,
+   newest time). The image, the driver pack and each staged application go through it. `Sync-SiteContent.ps1`
+   (`src/SiteCopy.psm1`) mirrors those folders to each site with robocopy, from the nightly SYSTEM task or Copy now.
 
 Media boot in UEFI mode only; the deploy stops on a PC that started WinPE in legacy BIOS mode.
 

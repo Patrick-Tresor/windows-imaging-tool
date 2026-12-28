@@ -145,6 +145,11 @@ function Save-DeploySettingsPage {
 
     & $set $s.share 'path' $SharePath
     & $set $s.share 'user' $(if ($SharePath) { "$ShareUser".Trim() } else { '' })
+    if ($Options.ContainsKey('Sites')) {
+        # WinPE reads them from the share itself (Connect-ContentShare): no stick update for a site change.
+        if (@($Options.Sites).Count) { & $set $s 'sites' @($Options.Sites) }
+        else { $s.PSObject.Properties.Remove('sites') }
+    }
     if ($Options.ContainsKey('Network')) {
         if ($Options.Network) { & $set $s 'network' $Options.Network }
         else { $s.PSObject.Properties.Remove('network') }

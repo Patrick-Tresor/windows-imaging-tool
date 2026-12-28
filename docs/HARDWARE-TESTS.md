@@ -120,6 +120,9 @@ The Latitude 5521 with Intel VMD was used previously. Each new candidate needs f
 | 2.25 | Deploy Settings, Network share and account: on a PC with the network's Group Policy wired profile, tick **Wired sign-in** and save (the line under it names the RADIUS server), rebuild the WinPE-only stick, deploy on a bench port where WinPE got a restricted address before | Deploy.log: "Network sign-in on Ethernet as ...: trusted profile added, account set", "Network sign-in succeeded", "Network after sign-in:" with a normal address, then "Using network content at Z:\" |
 | 2.26 | Same, with a wrong password for the account | Deploy.log: "Network sign-in did not succeed ..."; the deploy goes on and fails on the share as before (no hang) |
 | 2.27 | Deploy Settings: a share account whose password has a `"` or ends with `\`; build the stick and deploy | WinPE maps the share; **Test** on Deploy Settings connects too |
+| 2.28 | Deploy Settings: add a site copy (another server's share and its network), Save, **Copy now** | Task `\ImagingTool\SiteCopy` exists (daily 22:00); the line under the box says "copying", then "up to date at ..." on reopening the page; the site share has `Images`, `Drivers`, `Applications` |
+| 2.29 | Deploy a PC on that site's network (WinPE-only stick or reimage) | Deploy.log: "Site copy at Y:\", "From the site copy: Images\...", the driver pack and apps too; the apply is as fast as a local deploy; the Dashboard shows the PC as usual |
+| 2.30 | Same, with the site server off, then with a newer image on the content share not copied yet | First: "Site copy ... not reachable", the deploy goes on from the content share. Then: "The site copy of Images\... is not up to date", the image comes from the content share |
 
 ## 3. Features on the deployed PC
 

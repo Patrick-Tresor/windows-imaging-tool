@@ -46,6 +46,32 @@ The lines under the content root are the server, the account and the wired netwo
   Wired sign-in requires a share and an account with a password. Save the settings and rebuild existing boot media before
   using it on ports that require 802.1X. `Deploy.log` shows the sign-in results.
 
+## Site copies
+
+For PCs at other sites, so they don't pull the image over the WAN. One line per site in **Site copies**: the
+site server's share, then the networks its PCs are on.
+
+```
+\\SITE2-SRV\Deploy  10.20.0.0/16, 10.21.4.0/24
+\\SITE3-SRV\Imager  192.168.5.0/24
+```
+
+- **What is copied**: `Images` (not the earlier versions in `Images\Previous`), `Drivers` and `Applications`, with
+  robocopy, only what changed. Templates, settings, `Status`, `Logs` and reimage jobs stay on the content share,
+  so the Dashboard and the Computers tab work as before.
+- **When**: every night at 22:00 (task `\ImagingTool\SiteCopy` on this PC, run as SYSTEM, made by **Save** and
+  removed when the box is emptied), and at once with **Copy now**. The line under the box shows each site's
+  last copy; each site's robocopy log is in `Logs\SiteCopy`.
+- **Account**: the account above signs in to each site share, for the copy and for WinPE. Give it **Modify** on
+  each site share (share and folder).
+- **At deploy**: WinPE maps the content share as usual (Z:), then, when the PC's address is in a site's networks,
+  that site's share as Y:. The image, the driver pack and each application come from Y: when the site's file is
+  the same as the content share's (same size and time); anything missing or not copied yet comes from the content
+  share. A site server that does not answer only costs 15 seconds: the deploy goes on from the content share.
+  `Deploy.log` says which: "From the site copy: Images\..." or "... comes from the main share".
+- WinPE reads the sites from the share itself, so adding or changing one needs no stick or network boot image
+  rebuild (sticks and boot images built before this version need one update).
+
 Removed on 2026-12-12 to keep the page short: **PCs at once** (no limit now), **Ignore devices** for the driver
 check (a driver problem is only a warning), mail messages, and **Versions to keep**: each image keeps its
 newest 2 earlier versions (see [Image versions and rollback](images.md#image-versions-and-rollback)). The Teams
@@ -66,7 +92,7 @@ Templates\     Default.xml, W11-Office-FR.xml, ...
 Applications\  Zoom\app.json + installer, Teams\app.json + installer, ...
 Tasks\         Set-Wallpaper\task.json + script.ps1, ... (scripts templates run)
 config\        deploy-settings.json, driver-catalog.json, secrets\ (answer-key.txt)
-Logs\          one log per deployed PC or capture; Erase\ the erase reports
+Logs\          one log per deployed PC or capture; Erase\ the erase reports; SiteCopy\ the copies to the sites
 Reports\       Drivers\<serial>.json: which drivers each deployed PC got (for the Driver Library)
 Status\        <serial>.json + <serial>.log per PC, for the Dashboard
 Boot\          boot.wim + boot.json: the network boot image
