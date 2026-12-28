@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Cut from Microsoft's Windows 11 25H2 products.xml (Download Center, 2025-09-30). -->
+<PublishedMedia id="" release="">
+  <Files>
+    <File id="">
+      <FileName>26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCHINA_RET_x64FRE_zh-cn.esd</FileName>
+      <LanguageCode>zh-cn</LanguageCode>
+      <Language>Chinese (China)</Language>
+      <Edition>CoreCountrySpecific</Edition>
+      <Architecture>x64</Architecture>
+      <Size>5077718825</Size>
+      <Sha256>47fa7f1b2f4ed62137774973125cc344ec0105e4cb12e221f8ddc05436d60352</Sha256>
+      <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/df5616de-45b9-4720-8b92-67fe65840380/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCHINA_RET_x64FRE_zh-cn.esd</FilePath>
+      <IsRetailOnly>False</IsRetailOnly>
+    </File>
+    <File id="">
+      <FileName>26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_A64FRE_fr-ca.esd</FileName>
+      <LanguageCode>fr-ca</LanguageCode>
+      <Language>French (Canada)</Language>
+      <Edition>Professional</Edition>
+      <Architecture>ARM64</Architecture>
+      <Size>5034423335</Size>
+      <Sha256>238e815c27a02f9e15187d522e1c9f6fe2c4f4e87caafcda83c84c125512454a</Sha256>
+      <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/1ee230d9-1953-458e-8fae-ef99a3d37437/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_A64FRE_fr-ca.esd</FilePath>
+      <IsRetailOnly>True</IsRetailOnly>
+    </File>
+    <File id="">
+      <FileName>26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_A64FRE_fr-ca.esd</FileName>
+      <LanguageCode>fr-ca</LanguageCode>
+      <Language>French (Canada)</Language>
+      <Edition>ProfessionalN</Edition>
+      <Architecture>ARM64</Architecture>
+      <Size>5034423335</Size>
+      <Sha256>238e815c27a02f9e15187d522e1c9f6fe2c4f4e87caafcda83c84c125512454a</Sha256>
+      <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/1ee230d9-1953-458e-8fae-ef99a3d37437/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_A64FRE_fr-ca.esd</FilePath>
+      <IsRetailOnly>True</IsRetailOnly>
+    </File>
+    <File id="">
+      <FileName>26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_A64FRE_fr-ca.esd</FileName>
+      <LanguageCode>fr-ca</LanguageCode>
+      <Language>French (Canada)</Language>
+      <Edition>Education</Edition>
+      <Architecture>ARM64</Architecture>
+      <Size>5034423335</Size>
+      <Sha256>238e815c27a02f9e15187d522e1c9f6fe2c4f4e87caafcda83c84c125512454a</Sha256>
+      <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/1ee230d9-1953-458e-8fae-ef99a3d37437/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_A64FRE_fr-ca.esd</FilePath>
+      <IsRetailOnly>True</IsRetailOnly>
+    </File>
+    <File id="">
+      <FileName>26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_fr-ca.esd</FileName>
+      <LanguageCode>fr-ca</LanguageCode>
+      <Language>French (Canada)</Language>
+      <Edition>Professional</Edition>
+      <Architecture>x64</Architecture>
+      <Size>5062528945</Size>
+      <Sha256>2f9d8b5153dd18bb97851810f9fd0b3f29ef7ee27cb45064d78984b6fcf20cf4</Sha256>
+      <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/bd4a1642-3e17-4c7b-a1a7-0d95d24c9bf0/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_fr-ca.esd</FilePath>
+      <IsRetailOnly>False</IsRetailOnly>
+    </File>
+    <File id="">
+      <FileName>26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_fr-ca.esd</FileName>
+      <LanguageCode>fr-ca</LanguageCode>
+      <Language>French (Canada)</Language>
+      <Edition>ProfessionalN</Edition>
+      <Architecture>x64</Architecture>
+      <Size>5062528945</Size>
+      <Sha256>2f9d8b5153dd18bb97851810f9fd0b3f29ef7ee27cb45064d78984b6fcf20cf4</Sha256>
+      <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/bd4a1642-3e17-4c7b-a1a7-0d95d24c9bf0/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_fr-ca.esd</FilePath>
+      <IsRetailOnly>False</IsRetailOnly>
+    </File>
+    <File id="">
+      <FileName>26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_fr-ca.esd</FileName>
+      <LanguageCode>fr-ca</LanguageCode>
+      <Language>French (Canada)</Language>
+      <Edition>Education</Edition>
+      <Architecture>x64</Architecture>
+      <Size>5062528945</Size>
+      <Sha256>2f9d8b5153dd18bb97851810f9fd0b3f29ef7ee27cb45064d78984b6fcf20cf4</Sha256>
+      <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/bd4a1642-3e17-4c7b-a1a7-0d95d24c9bf0/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_fr-ca.esd</FilePath>
+      <IsRetailOnly>False</IsRetailOnly>
+    </File>
+    <File id="">
+      <FileName>26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_A64FRE_en-us.esd</FileName>
+      <LanguageCode>en-us</LanguageCode>
+      <Language>English (United States)</Language>
+      <Edition>Professional</Edition>
+      <Architecture>ARM64</Architecture>
+      <Size>5082137607</Size>
+      <Sha256>5837b73eea7d8403da10748ad67ccc6e8f07d27f588031dae2992c794d439891</Sha256>
+      <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/16d6894f-1811-4a50-be26-089dfc9fa5cf/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_A64FRE_en-us.esd</FilePath>
+      <IsRetailOnly>True</IsRetailOnly>
+    </File>
+    <File id="">
+      <FileName>26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_A64FRE_en-us.esd</FileName>
+      <LanguageCode>en-us</LanguageCode>
+      <Language>English (United States)</Language>
+      <Edition>ProfessionalN</Edition>
+      <Architecture>ARM64</Architecture>
+      <Size>5082137607</Size>
+      <Sha256>5837b73eea7d8403da10748ad67ccc6e8f07d27f588031dae2992c794d439891</Sha256>
+      <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/16d6894f-1811-4a50-be26-089dfc9fa5cf/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_A64FRE_en-us.esd</FilePath>
+      <IsRetailOnly>True</IsRetailOnly>
+    </File>
+    <File id="">
+      <FileName>26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_A64FRE_en-us.esd</FileName>
+      <LanguageCode>en-us</LanguageCode>
+      <Language>English (United States)</Language>
+      <Edition>Education</Edition>
+      <Architecture>ARM64</Architecture>
+      <Size>5082137607</Size>
+      <Sha256>5837b73eea7d8403da10748ad67ccc6e8f07d27f588031dae2992c794d439891</Sha256>
+      <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/16d6894f-1811-4a50-be26-089dfc9fa5cf/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_A64FRE_en-us.esd</FilePath>
+      <IsRetailOnly>True</IsRetailOnly>
+    </File>
+    <File id="">
+      <FileName>26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_en-us.esd</FileName>
+      <LanguageCode>en-us</LanguageCode>
+      <Language>English (United States)</Language>
+      <Edition>Professional</Edition>
+      <Architecture>x64</Architecture>
+      <Size>5229633836</Size>
+      <Sha256>12fd7f1dd9a93244dd0f0aa55b9cea1f71697f183b6e20aa3fcf798383f28039</Sha256>
+      <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/21e11ad2-318a-44c8-ba9d-a732655fcc35/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_en-us.esd</FilePath>
+      <IsRetailOnly>False</IsRetailOnly>
+    </File>
+    <File id="">
+      <FileName>26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_en-us.esd</FileName>
+      <LanguageCode>en-us</LanguageCode>
+      <Language>English (United States)</Language>
+      <Edition>ProfessionalN</Edition>
+      <Architecture>x64</Architecture>
+      <Size>5229633836</Size>
+      <Sha256>12fd7f1dd9a93244dd0f0aa55b9cea1f71697f183b6e20aa3fcf798383f28039</Sha256>
+      <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/21e11ad2-318a-44c8-ba9d-a732655fcc35/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_en-us.esd</FilePath>
+      <IsRetailOnly>False</IsRetailOnly>
+    </File>
+    <File id="">
+      <FileName>26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_en-us.esd</FileName>
+      <LanguageCode>en-us</LanguageCode>
+      <Language>English (United States)</Language>
+      <Edition>Education</Edition>
+      <Architecture>x64</Architecture>
+      <Size>5229633836</Size>
+      <Sha256>12fd7f1dd9a93244dd0f0aa55b9cea1f71697f183b6e20aa3fcf798383f28039</Sha256>
+      <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/21e11ad2-318a-44c8-ba9d-a732655fcc35/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTCONSUMER_RET_x64FRE_en-us.esd</FilePath>
+      <IsRetailOnly>False</IsRetailOnly>
+    </File>
+    <File id="">
+      <FileName>26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTBUSINESS_VOL_A64FRE_fr-ca.esd</FileName>
+      <LanguageCode>fr-ca</LanguageCode>
+      <Language>French (Canada)</Language>
+      <Edition>Enterprise</Edition>
+      <Architecture>ARM64</Architecture>
+      <Size>4986938209</Size>
+      <Sha256>ccbab5d33f57996326160ac28a09282fee9fc90d21375f0900697d4d34466b44</Sha256>
+      <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/6087c709-6e14-4dcd-a47c-43f0cce9598c/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTBUSINESS_VOL_A64FRE_fr-ca.esd</FilePath>
+      <IsRetailOnly>True</IsRetailOnly>
+    </File>
+    <File id="">
+      <FileName>26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTBUSINESS_VOL_A64FRE_en-us.esd</FileName>
+      <LanguageCode>en-us</LanguageCode>
+      <Language>English (United States)</Language>
+      <Edition>Enterprise</Edition>
+      <Architecture>ARM64</Architecture>
+      <Size>5015799524</Size>
+      <Sha256>67813992e7db06f39652ca4e6c824a8def4c8b29ac3444432429fe0bd9bff9ec</Sha256>
+      <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/75ebe212-2d63-4da5-80d2-24b2561cd700/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTBUSINESS_VOL_A64FRE_en-us.esd</FilePath>
+      <IsRetailOnly>True</IsRetailOnly>
+    </File>
+    <File id="">
+      <FileName>26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTBUSINESS_VOL_x64FRE_fr-ca.esd</FileName>
+      <LanguageCode>fr-ca</LanguageCode>
+      <Language>French (Canada)</Language>
+      <Edition>Enterprise</Edition>
+      <Architecture>x64</Architecture>
+      <Size>5010573308</Size>
+      <Sha256>7daafc79363ea175bb1cbfcef27d93861e0648e97aa4640714397e0ae24fc85b</Sha256>
+      <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/95096662-2cde-43c7-90a8-f0a640981bad/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTBUSINESS_VOL_x64FRE_fr-ca.esd</FilePath>
+      <IsRetailOnly>True</IsRetailOnly>
+    </File>
+    <File id="">
+      <FileName>26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTBUSINESS_VOL_x64FRE_en-us.esd</FileName>
+      <LanguageCode>en-us</LanguageCode>
+      <Language>English (United States)</Language>
+      <Edition>Enterprise</Edition>
+      <Architecture>x64</Architecture>
+      <Size>5145890680</Size>
+      <Sha256>478bd91a6cd7e6657276cfdd66490a49cd2e522e1e88121fd223175e1d4d46fc</Sha256>
+      <FilePath>http://dl.delivery.mp.microsoft.com/filestreamingservice/files/90b1515d-71eb-457d-a3ad-eed9e51f7376/26200.6584.250915-1905.25h2_ge_release_svc_refresh_CLIENTBUSINESS_VOL_x64FRE_en-us.esd</FilePath>
+      <IsRetailOnly>True</IsRetailOnly>
+    </File>
+  </Files>
+</PublishedMedia>

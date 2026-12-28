@@ -4,6 +4,7 @@
 $script:RepoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'AnswerFile.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'ImageVersions.psm1') -Force
+Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'MicrosoftImage.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'AppPack.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'TaskPack.psm1') -Force
 Import-Module (Join-Path (Split-Path $PSScriptRoot -Parent) 'SecretVault.psm1') -Force
@@ -528,7 +529,8 @@ function Get-AnswerFileIssues {
         "$($m.Label) was saved with another console's key ($($m.KeyId)), so the stick cannot read it: type it again in the editor and Save."
     }
     $local = { param($p) $p -and -not [IO.Path]::IsPathRooted($p) -and -not $p.StartsWith('\\') -and $p -notmatch '^[A-Za-z]:' }
-    if ((& $local $a.ImageFile) -and $a.ImageVersion -and (Test-ImageVersionName $a.ImageVersion)) {
+    if ($a.ImageSource -eq 'Microsoft') { }   # downloaded from Microsoft at deploy: no file to look for
+    elseif ((& $local $a.ImageFile) -and $a.ImageVersion -and (Test-ImageVersionName $a.ImageVersion)) {
         try { Get-ImageVersionPath -ImagePath (Join-ContentPath $ContentRoot $a.ImageFile) -Version $a.ImageVersion | Out-Null }
         catch { "Version $($a.ImageVersion) of $($a.ImageFile) is no longer in Images\Previous." }
     }
@@ -586,7 +588,7 @@ function Get-AnswerFileRows {
             $a = Read-AnswerFile -Path $_.FullName -SkipValidation -ReadCache $ReadCache
             $issues = @(Get-AnswerFileIssues -ContentRoot $ContentRoot -Answer $a -Checks $checks)
             $row.Mode   = $a.Mode
-            $row.Image  = if ($a.ImageVersion) { "$($a.ImageFile) (version $($a.ImageVersion))" } else { $a.ImageFile }
+            $row.Image  = if ($a.ImageSource -eq 'Microsoft') { "$(Get-MicrosoftEditionLabel $a.ImageEdition) (Microsoft)" } elseif ($a.ImageVersion) { "$($a.ImageFile) (version $($a.ImageVersion))" } else { $a.ImageFile }
             $row.Apps   = $a.Applications.Count
             $row.Joins  = if ($a.Membership -eq 'Domain') { $a.Domain } else { "Workgroup $($a.Workgroup)" }
             $row.Issues = $issues
@@ -844,7 +846,7 @@ function Save-Task {
 function Get-ImageUsage {
     # Image file name -> names of the answer files that deploy it, for the Images tab.
     param([Parameter(Mandatory)][string]$ContentRoot, [hashtable]$ReadCache)
-    Get-AnswerFileUsage -ContentRoot $ContentRoot -ReadCache $ReadCache -Keys { param($a) Split-Path ($a.ImageFile -replace '\\', '/') -Leaf } -Label {
+    Get-AnswerFileUsage -ContentRoot $ContentRoot -ReadCache $ReadCache -Keys { param($a) if ($a.ImageSource -ne 'Microsoft' -and $a.ImageFile) { Split-Path ($a.ImageFile -replace '\\', '/') -Leaf } } -Label {
         param($a, $f) if ($a.ImageVersion) { "$($f.BaseName) (version $($a.ImageVersion))" } else { $f.BaseName }
     }
 }

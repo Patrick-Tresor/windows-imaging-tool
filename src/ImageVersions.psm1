@@ -240,7 +240,7 @@ function Get-ImageVersionUsage {
     # Version -> names of the answer files deploying it, for one image. '' is the current image.
     param([Parameter(Mandatory)][string]$ContentRoot, [Parameter(Mandatory)][string]$ImageName)
     Get-AnswerFileUsage -ContentRoot $ContentRoot -RequireComplete -Keys {
-        param($a) if ((Split-Path ($a.ImageFile -replace '\\', '/') -Leaf) -eq $ImageName) { "$($a.ImageVersion)" }
+        param($a) if ($a.ImageFile -and $a.ImageSource -ne 'Microsoft' -and (Split-Path ($a.ImageFile -replace '\\', '/') -Leaf) -eq $ImageName) { "$($a.ImageVersion)" }
     }.GetNewClosure()
 }
 

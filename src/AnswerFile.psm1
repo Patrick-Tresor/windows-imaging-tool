@@ -5,6 +5,7 @@
 $script:Phases = 'POSTIMAGE', 'FIRSTBOOT', 'FIRSTLOGON'
 Import-Module (Join-Path $PSScriptRoot 'JsonFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'AppPack.psm1')
+Import-Module (Join-Path $PSScriptRoot 'MicrosoftImage.psm1')
 
 function Get-XmlText {
     # Inner text of the first node matching an XPath, trimmed; $Default when missing or empty.
@@ -83,6 +84,10 @@ function Read-AnswerFile {
         Name                 = [IO.Path]::GetFileNameWithoutExtension($Path)
         Path                 = $Path
         Mode                 = Get-XmlText $d 'mode' 'Unattended'
+        # Library: an image in the Images folder. Microsoft: Windows 11 downloaded from Microsoft at deploy, in
+        # ImageEdition and the template's system language (MicrosoftImage.psm1), no golden image.
+        ImageSource          = $(if ((Get-XmlText $d 'image/@source') -eq 'Microsoft') { 'Microsoft' } else { 'Library' })
+        ImageEdition         = Get-XmlText $d 'image/edition' 'Professional'
         ImageFile            = Get-XmlText $d 'image/file'
         ImageIndex           = [int](Get-XmlText $d 'image/index' '1')
         ImageVersion         = Get-XmlText $d 'image/version'
@@ -150,7 +155,12 @@ function Test-AnswerFile {
     param([Parameter(Mandatory)]$Answer)
     $a = $Answer
     if ($a.Mode -notin 'Interactive', 'Unattended') { "mode must be Interactive or Unattended, not '$($a.Mode)'." }
-    if (-not $a.ImageFile) { 'image/file is required.' }
+    $fromMicrosoft = $a.PSObject.Properties['ImageSource'] -and $a.ImageSource -eq 'Microsoft'
+    if ($fromMicrosoft) {
+        if ($a.ImageEdition -notin @(Get-MicrosoftEditions | ForEach-Object Edition)) { "image/edition '$($a.ImageEdition)' must be one of $(@(Get-MicrosoftEditions | ForEach-Object Edition) -join ', ')." }
+        if ($a.ImageVersion) { 'image/version is not used with Windows from Microsoft: leave it empty.' }
+    }
+    elseif (-not $a.ImageFile) { 'image/file is required.' }
     if ($a.ImageIndex -lt 1) { 'image/index must be 1 or more.' }
     if ($a.ImageVersion -and $a.ImageVersion -notmatch '^\d{8}-\d{4}(-\d+)?$') { "image/version '$($a.ImageVersion)' must be a version time stamp such as 20261022-1530, or empty for the current image." }
     if ($a.DiskOption -ne 'Recreate') { "disk/option '$($a.DiskOption)' is not supported yet; only Recreate (wipe the disk and recreate partitions)." }
@@ -653,8 +663,9 @@ function Export-AnswerFile {
 <!-- Template. See config\templates\Default.xml in the repo for what each setting does. -->
 <deployment version="1.0">
   <mode>$(& $x $a.Mode)</mode>
-  <image>
+  <image$(if ($a.PSObject.Properties['ImageSource'] -and $a.ImageSource -eq 'Microsoft') { ' source="Microsoft"' })>
     <file>$(& $x $a.ImageFile)</file>
+    <edition>$(& $x $(if ($a.PSObject.Properties['ImageEdition'] -and $a.ImageEdition) { $a.ImageEdition } else { 'Professional' }))</edition>
     <index>$($a.ImageIndex)</index>
     <version>$(& $x $a.ImageVersion)</version>
   </image>

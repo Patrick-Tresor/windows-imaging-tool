@@ -12,8 +12,12 @@
        disk and applications, then Confirm. -->
   <mode>Unattended</mode>
 
+  <!-- source="Microsoft" instead of a file: no golden image. The deploy downloads the newest Windows 11 for
+       <edition> (Professional, Education, Enterprise or Core = Home) from Microsoft, in the system language set
+       under <regional> (falls back to en-us), and checks its hash. The PC needs internet in WinPE. -->
   <image>
     <file>Images\Win11-Enterprise.wim</file>
+    <edition>Professional</edition>
     <index>1</index>
     <!-- Empty: the current image. A version (e.g. 20261022-1530) pins this template to an earlier copy
          kept in Images\Previous\, which the console's Images > Versions... lists. -->

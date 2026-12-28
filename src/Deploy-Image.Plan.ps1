@@ -96,23 +96,79 @@ function Assert-JoinAccount($Answer) {
         throw "The domain refused the join account $account ($($check.Reason)). Fix it in the template." }
 }
 
+function Get-DeployImageName($Answer) {
+    # What the dashboard and deployed.json call the image.
+    if ($Answer.ImageSource -eq 'Microsoft') { "$(Get-MicrosoftEditionLabel $Answer.ImageEdition) (Microsoft)" } else { "$($Answer.ImageFile)" }
+}
+
+$script:MicrosoftImages = @{}   # Resolve-MicrosoftImage results by edition and language, once per WinPE start
+
+function Resolve-MicrosoftImage([string]$Root, $Answer) {
+    # Windows from Microsoft (MicrosoftImage.psm1): the newest Windows 11 install file for the template's edition and
+    # system language, from the live catalog or the copy the console saved (content root, then this boot image).
+    # Stops the deploy, with nothing erased, when there is no catalog or this PC can't reach Microsoft's download
+    # server (no network, a proxy, a firewall).
+    $language = Get-MicrosoftImageLanguage $Answer
+    $key = "$($Answer.ImageEdition)|$language"
+    if ($script:MicrosoftImages.ContainsKey($key)) { return $script:MicrosoftImages[$key] }
+    $label = Get-MicrosoftEditionLabel $Answer.ImageEdition
+    $catalog = try {
+        Get-WindowsCatalog -CachePaths @([IO.Path]::Combine($Root, 'config', 'windows-catalog.xml'), [IO.Path]::Combine($PSScriptRoot, 'config', 'windows-catalog.xml')) `
+            -Live { if (-not (Get-Command expand.exe -ErrorAction SilentlyContinue)) { throw 'this WinPE has no expand.exe' }; Get-LiveWindowsCatalog -WorkFolder $env:TEMP }
+    } catch {
+        Write-DeployLog $_.Exception.Message -Level ERROR
+        throw "No list of Windows downloads from Microsoft. Nothing was erased: check this PC's network, or update the stick from the console."
+    }
+    foreach ($p in @($catalog.Problems)) { Write-DeployLog $p -Level WARN }
+    $pick = Select-WindowsCatalogFile -Entries $catalog.Entries -Edition $Answer.ImageEdition -Language $language
+    if (-not $pick) { throw "Microsoft's catalog has no $label download. Nothing was erased." }
+    if ($pick.Fallback) { Write-DeployLog "Microsoft has no $label download in $language`: using $($pick.Language)" -Level WARN }
+    $file = $pick.File
+    $reach = Test-WindowsFileReachable -File $file
+    if (-not $reach.Ok) {
+        Write-DeployLog "Microsoft's download server ($(([uri]$file.Url).Host)) can't be reached from this PC: $($reach.Problem)" -Level ERROR
+        throw "This PC can't download Windows from Microsoft. Nothing was erased: check its network (internet, proxy, firewall)."
+    }
+    $build = "$($file.Build.Build).$($file.Build.Revision)"
+    Write-DeployLog ("Windows from Microsoft: {0} {1}, build {2}, {3} ({4:N1} GB), catalog from {5}" -f $label, $pick.Language, $build, $file.FileName, ($file.Size / 1GB), $catalog.Source)
+    $result = [pscustomobject]@{
+        File        = $file
+        Edition     = $Answer.ImageEdition
+        Language    = $pick.Language
+        # The disk holds the download and Windows applied from it: about three times the download, plus the download.
+        NeededBytes = [int64]($file.Size * 4)
+        Text        = "{0} {1}, build {2}, downloaded from Microsoft ({3:N1} GB)" -f $label, $pick.Language, $build, ($file.Size / 1GB)
+    }
+    $script:MicrosoftImages[$key] = $result
+    $result
+}
+
 function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
     # Everything that must be found before the disk is wiped. The wizard calls this each time an answer file is picked,
     # so a problem (missing image, no disk, a wrong join password) shows there.
     # No Windows 11 hardware check: Windows is installed on any PC.
     # Passwords not on the media were typed on the wizard's Passwords page; Get-DeploySecret says which one is missing.
-    $imagePath = Resolve-ContentPath $Root $Answer.ImageFile
-    if ($Answer.ImageVersion) {
-        # Pinned to an earlier version kept in Images\Previous.
-        $imagePath = Get-ImageVersionPath -ImagePath $imagePath -Version $Answer.ImageVersion
-        Write-DeployLog "Image version $($Answer.ImageVersion): $imagePath"
+    $microsoft = $null
+    if ($Answer.ImageSource -eq 'Microsoft') {
+        # No golden image: Windows is downloaded from Microsoft after the disk is partitioned. Which file, and that
+        # this PC can reach it, is settled now, before anything is erased.
+        $microsoft = Resolve-MicrosoftImage -Root $Root -Answer $Answer
+        $imagePath = ''
+        $sizeKey = "Microsoft|$($microsoft.File.FileName)"
+    } else {
+        $imagePath = Resolve-ContentPath $Root $Answer.ImageFile
+        if ($Answer.ImageVersion) {
+            # Pinned to an earlier version kept in Images\Previous.
+            $imagePath = Get-ImageVersionPath -ImagePath $imagePath -Version $Answer.ImageVersion
+            Write-DeployLog "Image version $($Answer.ImageVersion): $imagePath"
+        }
+        if (-not (Test-Path -LiteralPath $imagePath -PathType Leaf)) { throw "Image not found: $imagePath" }
+        $sizeKey = Assert-ImageFile -Path $imagePath -Index $Answer.ImageIndex
     }
-    if (-not (Test-Path -LiteralPath $imagePath -PathType Leaf)) { throw "Image not found: $imagePath" }
-    $sizeKey = Assert-ImageFile -Path $imagePath -Index $Answer.ImageIndex
 
     # The disk Windows goes on: the first internal disk, never the USB stick or the disk holding the content.
     # The wizard preselects it; the operator can still pick another (kept here on the next pass).
-    $exclude = @(Get-ContentDiskNumber $Root; Get-ContentDiskNumber $imagePath)
+    $exclude = @(Get-ContentDiskNumber $Root; if ($imagePath) { Get-ContentDiskNumber $imagePath })
     # Thunderbolt/USB4 drives report bus NVMe like the SSD inside: Windows' media type tells them apart.
     $external = @(Get-ExternalDiskNumbers)
     $target = Resolve-TargetDisk -Disks @(Get-Disk) -Requested $Answer.DiskNumber -Exclude $exclude -External $external
@@ -120,7 +176,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
         # No internal disk: load the storage drivers on the stick or share (Drivers\_WinPE) and look again, once.
         $script:PeDriversLoaded = $true
         if (Import-WinPEDrivers -Folder (Join-Path $Root 'Drivers\_WinPE')) {
-            $exclude = @(Get-ContentDiskNumber $Root; Get-ContentDiskNumber $imagePath)
+            $exclude = @(Get-ContentDiskNumber $Root; if ($imagePath) { Get-ContentDiskNumber $imagePath })
             $external = @(Get-ExternalDiskNumbers)
             $target = Resolve-TargetDisk -Disks @(Get-Disk) -Requested $Answer.DiskNumber -Exclude $exclude -External $external
         }
@@ -157,7 +213,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
     # No TPM or other Windows 11 check.
     if ($null -eq $script:RamBytes) { $script:RamBytes = try { [int64](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory } catch { [int64]0 } }
     if (-not $script:ImageSizes.ContainsKey($sizeKey)) {
-        $script:ImageSizes[$sizeKey] = Get-ImageAppliedSize -ImagePath $imagePath -Index $Answer.ImageIndex
+        $script:ImageSizes[$sizeKey] = if ($microsoft) { $microsoft.NeededBytes } else { Get-ImageAppliedSize -ImagePath $imagePath -Index $Answer.ImageIndex }
     }
     # In the wizard this is only a default. Let the operator select a larger disk before checking capacity.
     if (-not $ChoosingDisk) {
@@ -190,7 +246,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
         if ($target.Disk.Number -in $external) { 'Windows reports external or removable media. Select the disk explicitly.' }
     ) -join ' '
     $details = @(
-        if (-not $script:ImageChecks[$sizeKey]) { 'Warning: No integrity table. Only image readability can be checked.' }
+        if (-not $microsoft -and -not $script:ImageChecks[$sizeKey]) { 'Warning: No integrity table. Only image readability can be checked.' }
         "BitLocker:    $(if ($bl.Enabled) { "TPM, XtsAes256, at first boot" } else { 'off' })"
     )
 
@@ -205,6 +261,7 @@ function Get-DeployPlan($Root, $Answer, $Hardware, [switch]$ChoosingDisk) {
         ImageBytes    = $script:ImageSizes[$sizeKey]
         RamBytes      = $script:RamBytes
         ImagePath     = $imagePath
+        MicrosoftImage = $microsoft
         DriverMatch   = $driverMatch
         DriverPack    = $driverMatch.FullPath
         DriverRoot    = $driverRoot
@@ -241,14 +298,19 @@ function Assert-DeployTarget($Answer, $DeployPlan, [string]$Root) {
         throw 'The target disk does not match the deployment plan. Nothing was erased.'
     }
     $path = $DeployPlan.ImagePath
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Image no longer available: $path. Nothing was erased." }
-    $key = Assert-ImageFile -Path $path -Index $Answer.ImageIndex
-    if ($key -ne $DeployPlan.ImageKey) { throw 'The selected image changed after confirmation. Nothing was erased.' }
-    $imageBytes = Get-ImageAppliedSize -ImagePath $path -Index $Answer.ImageIndex -VerifyIndex
-    if ($imageBytes -le 0) {
-        throw 'The selected image size can no longer be verified. Nothing was erased.'
+    if ($DeployPlan.MicrosoftImage) {
+        # Downloaded after partitioning: the file and the room it needs were settled by Resolve-MicrosoftImage.
+        $imageBytes = $DeployPlan.ImageBytes
+    } else {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Image no longer available: $path. Nothing was erased." }
+        $key = Assert-ImageFile -Path $path -Index $Answer.ImageIndex
+        if ($key -ne $DeployPlan.ImageKey) { throw 'The selected image changed after confirmation. Nothing was erased.' }
+        $imageBytes = Get-ImageAppliedSize -ImagePath $path -Index $Answer.ImageIndex -VerifyIndex
+        if ($imageBytes -le 0) {
+            throw 'The selected image size can no longer be verified. Nothing was erased.'
+        }
     }
-    $exclude = @(Get-ContentDiskNumber $Root -Verify; Get-ContentDiskNumber $path -Verify)
+    $exclude = @(Get-ContentDiskNumber $Root -Verify; if ($path) { Get-ContentDiskNumber $path -Verify })
     $all = @(Get-Disk -ErrorAction Stop)
     $current = @(Select-TargetDisks -Disks @($all | Where-Object { $_ -and $_.Number -eq $number }) -Exclude $exclude)
     if ($current.Count -ne 1 -or $current[0].Number -ne $number -or $current[0].IsOffline -or $current[0].IsReadOnly) {

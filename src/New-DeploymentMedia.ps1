@@ -128,6 +128,7 @@ Import-Module (Join-Path $PSScriptRoot 'SecretVault.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'AppPack.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ToolVersion.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ImagingAgent.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'MicrosoftImage.psm1') -Force
 # Get-TemplateFolder and the template readers. Other modules import it too, but only for themselves.
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')
 
@@ -434,6 +435,15 @@ try {
     $shareKey = if ($ContentFromShare -or $Target -eq 'Wim') { Get-ShareAnswerKey -SharePath "$($stagedSettings.share.path)" } else { '' }
     if ($shareKey -eq $answerKey) { $shareKey = '' }
     $useShare = $ContentFromShare -or ($Target -eq 'Wim' -and $stagedSettings.share.path)
+    # Templates with Windows from Microsoft: a copy of Microsoft's Windows catalog goes in this boot image, so WinPE
+    # knows which file to download even when it can't read the live catalog. A failure only warns.
+    $catalogRoots = @($secretRoot, "$($stagedSettings.share.path)") | Where-Object { $_ } | Select-Object -Unique
+    if (@($catalogRoots | Where-Object { Test-MicrosoftTemplates -ContentRoot $_ }).Count) {
+        try {
+            $catalog = Get-WindowsCatalog -SaveTo "$deployDir\config\windows-catalog.xml" -CachePaths @($catalogRoots | ForEach-Object { [IO.Path]::Combine($_, 'config', 'windows-catalog.xml') })
+            Write-Host "Windows catalog for templates with Windows from Microsoft: $($catalog.Source)"
+        } catch { Write-Warning "No Windows catalog in WinPE: templates with Windows from Microsoft need it live at deploy. $($_.Exception.Message)" }
+    }
     if ($useShare -or (Test-WiredSignInEnabled $stagedSettings)) {
         $issues = @(Get-DeployShareProblems -Settings $stagedSettings)
         if ($issues) { throw $issues[0] }

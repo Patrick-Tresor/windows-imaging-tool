@@ -43,6 +43,7 @@ Import-Module (Join-Path $PSScriptRoot 'FirstBootState.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'ToolVersion.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'WindowsUpdateDrivers.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'Requirements.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'MicrosoftImage.psm1') -Force
 
 # The deploy's parts. Dot-sourced, not modules: they share this script's scope (its $script: state and the end-to-end
 # test's stand-ins), and each can be dot-sourced on its own by a test.
@@ -234,7 +235,7 @@ try {
     $nameSource = if ($givenName -and $ComputerName -eq $givenName) { 'parameter' }
                   elseif ($ComputerName -eq $deployPlan.DefaultName) { $deployPlan.NameSource } else { 'typed by the operator' }
     Write-DeployLog "Template: $($answer.Name) ($($answer.Mode)), name $ComputerName ($nameSource), disk $($answer.DiskNumber)"
-    Set-DeployStatus -Step 'Checking the template' -Percent 6 -Fields @{ answerFile = $answer.Name; image = $answer.ImageFile; computerName = $ComputerName; toolVersion = $toolVersion.Text }
+    Set-DeployStatus -Step 'Checking the template' -Percent 6 -Fields @{ answerFile = $answer.Name; image = (Get-DeployImageName $answer); computerName = $ComputerName; toolVersion = $toolVersion.Text }
 
     $content = Get-DeployContent -Root $root -Answer $answer -DeployPlan $deployPlan -Hardware $hw -ComputerName $ComputerName
     $deployPlan.StagingBytes = Get-DeployStagingBytes -Content $content -AppRoot $deployPlan.AppRoot

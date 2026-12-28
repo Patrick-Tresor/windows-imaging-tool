@@ -31,7 +31,10 @@ function Show-AnswerEditor {
 
     # --- Choices -------------------------------------------------------------------------------------------
     $images = @(Get-ImageList -ContentRoot $ContentRoot -SkipRelease)
-    $e.CmbImage.ItemsSource = @($images | ForEach-Object { "Images\$($_.Name)" })
+    # Windows from Microsoft (no golden image) is the first choice; the Images folder's images follow.
+    $msChoice = 'Windows 11 from Microsoft (downloaded at deploy)'
+    $e.CmbImage.ItemsSource = @(@($msChoice) + @($images | ForEach-Object { "Images\$($_.Name)" }))
+    $e.CmbMsEdition.ItemsSource = @(Get-MicrosoftEditions)
     $e.CmbTimeZone.ItemsSource = @([TimeZoneInfo]::GetSystemTimeZones() | ForEach-Object Id)
     $cultures = @([Globalization.CultureInfo]::GetCultures('SpecificCultures') | Sort-Object Name | ForEach-Object Name)
     foreach ($c in 'CmbLanguage', 'CmbFallback') { $e[$c].ItemsSource = $cultures }
@@ -49,6 +52,13 @@ function Show-AnswerEditor {
         if ($one) { $e.CmbIndex.Text = "$($e.CmbIndex.Items[0])" }
         foreach ($c in $e.LblIndex, $e.CmbIndex) { $c.Visibility = if ($one) { 'Collapsed' } else { 'Visible' } }
     }
+    $showSource = {
+        # Windows from Microsoft has an edition, no version and no index.
+        $ms = $e.CmbImage.Text -eq $msChoice
+        foreach ($c in $e.LblMsEdition, $e.CmbMsEdition, $e.TxtMsHint) { $c.Visibility = if ($ms) { 'Visible' } else { 'Collapsed' } }
+        if ($ms) { foreach ($c in $e.LblVersion, $e.CmbVersion, $e.LblIndex, $e.CmbIndex) { $c.Visibility = 'Collapsed' } }
+        else { foreach ($c in $e.LblVersion, $e.CmbVersion) { $c.Visibility = 'Visible' } }
+    }
     $updateIndexes = {
         # Editions from the selected image, as "index: name". A pinned version lists that copy's editions.
         # Falls back to typing a number.
@@ -64,6 +74,7 @@ function Show-AnswerEditor {
         }
         if (-not $e.CmbIndex.Items.Count -and $previous -match '^\s*(\d+)') { $e.CmbIndex.Text = $Matches[1] }
         & $showIndex
+        & $showSource
     }
     $updateVersions = {
         # Current plus the versions kept in Images\Previous for an image in the Images folder, with $Want selected.
@@ -92,10 +103,15 @@ function Show-AnswerEditor {
     $e.RbUnattended.IsChecked = $a.Mode -ne 'Interactive'
     $e.RbInteractive.IsChecked = $a.Mode -eq 'Interactive'
 
-    $e.CmbImage.Text = $a.ImageFile
+    $fromMicrosoft = $a.PSObject.Properties['ImageSource'] -and $a.ImageSource -eq 'Microsoft'
+    $e.CmbImage.Text = if ($fromMicrosoft) { $msChoice } else { $a.ImageFile }
+    $edition = if ($a.PSObject.Properties['ImageEdition'] -and $a.ImageEdition) { $a.ImageEdition } else { 'Professional' }
+    $e.CmbMsEdition.SelectedItem = @($e.CmbMsEdition.ItemsSource | Where-Object Edition -eq $edition) | Select-Object -First 1
+    if (-not $e.CmbMsEdition.SelectedItem) { $e.CmbMsEdition.SelectedIndex = 0 }
     & $updateVersions "$($a.ImageVersion)"
     $e.CmbIndex.Text = $a.ImageIndex
     & $showIndex
+    & $showSource
 
     $selected = [Collections.ObjectModel.ObservableCollection[string]]::new()
     foreach ($n in $a.Applications) { $selected.Add($n) }
@@ -215,9 +231,16 @@ function Show-AnswerEditor {
         # The PC always restarts into Windows when the deploy is done (the result screen still has Shut down).
         $a.Reboot        = $true
         $a.Shutdown      = $false
-        $a.ImageFile     = $e.CmbImage.Text.Trim()
-        $a.ImageIndex    = if ($e.CmbIndex.Text -match '^\s*(\d+)') { [int]$Matches[1] } else { 0 }
-        $a.ImageVersion  = if ($e.CmbVersion.SelectedItem) { $e.CmbVersion.SelectedItem.Version } else { '' }
+        if ($e.CmbImage.Text -eq $msChoice) {
+            $a | Add-Member -NotePropertyName ImageSource -NotePropertyValue 'Microsoft' -Force
+            $a | Add-Member -NotePropertyName ImageEdition -NotePropertyValue $(if ($e.CmbMsEdition.SelectedItem) { $e.CmbMsEdition.SelectedItem.Edition } else { 'Professional' }) -Force
+            $a.ImageFile = ''; $a.ImageIndex = 1; $a.ImageVersion = ''
+        } else {
+            $a | Add-Member -NotePropertyName ImageSource -NotePropertyValue 'Library' -Force
+            $a.ImageFile     = $e.CmbImage.Text.Trim()
+            $a.ImageIndex    = if ($e.CmbIndex.Text -match '^\s*(\d+)') { [int]$Matches[1] } else { 0 }
+            $a.ImageVersion  = if ($e.CmbVersion.SelectedItem) { $e.CmbVersion.SelectedItem.Version } else { '' }
+        }
         $a.Applications  = @($selected)
         $a.FullName      = $e.TxtFullName.Text.Trim()
         $a.Organization  = $e.TxtOrg.Text.Trim()
