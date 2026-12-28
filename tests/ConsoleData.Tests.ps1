@@ -69,6 +69,20 @@ try {
     $pack = Resolve-DriverPack -Identity $hw -CatalogPath (Join-Path $root 'config/driver-catalog.json') -DriverRoot (Join-Path $root 'Drivers') 6>$null
     Assert-Equal ([IO.Path]::GetFileName($pack)) 'ProBook 450 G10' 'deploy matches the imported pack by SKU'
 
+    # Exercise the real folder import, JSON round trip and WinPE lookup. Identical models must stay isolated.
+    foreach ($maker in 'Microsoft Corporation', 'ASUSTeK COMPUTER INC.', 'Acer', 'Samsung Electronics', 'Micro-Star International Co., Ltd.', 'Panasonic', 'Example Systems') {
+        $result = Import-DriverPack -ContentRoot $root -Source $src -Maker $maker -Model 'Model 5'
+        $hw = [pscustomobject]@{ Maker = $maker; Model = 'Model 5'; Sku = ''; MachineType = '' }
+        $match = Resolve-DriverPack -Identity $hw -CatalogPath $catPath -DriverRoot (Join-Path $root 'Drivers') -Detailed 6>$null
+        Assert-Equal "$($match.Status)|$($match.Path)" "Matched|$($result.Path)" "$maker matches only its own imported pack"
+        Assert-Equal (Test-Path -LiteralPath (Join-Path $match.FullPath 'net/e1d.inf')) $true "$maker drivers present on disk"
+    }
+    $null = Import-DriverPack -ContentRoot $root -Source $src -Maker 'Example Systems' -Model 'Model 5'
+    Assert-Equal @((Get-DriverCatalog -ContentRoot $root).entries | Where-Object maker -eq 'Example Systems').Count 1 'repeat import keeps one mapping'
+    $hw.Maker = 'Other vendor'
+    Assert-Equal (Find-DriverCatalogMatch -Identity $hw -CatalogPath $catPath).Status 'None' 'same model on an unlisted manufacturer stays inbox-only'
+    Assert-Throws { Import-DriverPack -ContentRoot $root -Source $src -Maker '..' -Model 'X' } '*Invalid driver*' 'a manufacturer cannot traverse the driver root'
+
     # Disk layout: GPT with an EFI partition (UEFI only).
     $gpt = New-DiskpartScript -DiskNumber 1
     Assert-Equal (($gpt -match 'convert gpt') -and ($gpt -match 'create partition efi') -and ($gpt -notmatch 'active')) $true 'UEFI layout is GPT with an EFI partition'

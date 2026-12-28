@@ -42,6 +42,7 @@ $onStage = {
     switch ($stage) {
         'download' { Set-BuildStepProgress $script:step -Percent $pct -Detail "Downloading$($script:sizeText)" }
         'check'    { Set-BuildStepProgress $script:step -Detail 'Checking the file (hash and vendor signature)' }
+        'digest'   { Set-BuildStepProgress $script:step -Detail 'Checking SHA-256' }
         'extract'  { Set-BuildStepProgress $script:step -Detail 'Extracting the drivers' }
         'register' { Set-BuildStepProgress $script:step -Detail 'Adding it to the driver library' }
     }

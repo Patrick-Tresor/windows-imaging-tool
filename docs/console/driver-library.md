@@ -2,14 +2,58 @@
 
 [Back to the README](../../README.md)
 
+## Automatic import for any manufacturer
+
+Opening or refreshing **Driver Library** looks for sources in `DriverSources` under the content root.
+Restrict write access to trusted administrators. Anyone who can change this folder can supply drivers
+to deployed PCs. Use signed x64 drivers for the target Windows version.
+
+- **From a working PC** — Run the following once per model from an elevated Windows PowerShell
+  prompt in the project folder on a clean reference PC with access to the share.
+  ```powershell
+  .\src\Export-DriverSource.ps1 -ContentRoot '\\CONSOLE\Imager'
+  ```
+  This publishes the PC's manufacturer, model and entire third-party driver store, including unused
+  and peripheral drivers. Review the export before refreshing the console.
+- **From a local pack** — Put a folder named `book`, `book.zip` or `book.cab` in `DriverSources`.
+  Add `book.json` alongside it containing `{"maker":"Acer","model":"Example Book"}`.
+  Use the exact manufacturer and model reported by the PC. Choose a unique filename per model.
+- **From a download** — Put only the JSON file in that folder. Include a direct HTTPS ZIP or CAB
+  link and the expected SHA-256 from a trusted source. Replace the example values below.
+  ```json
+  {"maker":"Acer","model":"Example Book","url":"https://example.org/book.zip","sha256":"<64 hexadecimal characters>"}
+  ```
+
+Each valid source queues its model even before a PC checks in. A source takes priority over a built-in
+catalog. Keep one source per manufacturer and model. Existing installed packs, inbox-only rows and VMs
+are skipped. A failed attempt is normally retried after 24 hours. The console checks the digest of
+downloads and requires INF files before registration. It does not run installers or verify every
+driver's signature during import. Rebuild offline media after import.
+
+## Manual import and vendor search
+
 **Add a driver pack...** opens one window with two choices. **From Dell, HP or Lenovo** searches the
 vendors' driver pack catalogs for a model, SKU or machine type (type it, **Search** or Enter); pick the
 pack and **Download**: it downloads, checks, extracts and registers it, with the progress in its row.
-**One I already have** imports a pack you have (folder, .cab or .zip). Type in the cells to change how PCs are matched (SKU, machine type, model,
+**Import from any manufacturer** accepts a folder, .cab or .zip containing extracted Windows drivers.
+
+1. On a representative PC, run `Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer, Model` in PowerShell.
+2. Enter both values exactly, including corporate suffixes. For example, use **Microsoft Corporation**
+   and **Surface Laptop 5** if those are the reported values. For missing fields, check **Vendor** and **Name**
+   in `Win32_ComputerSystemProduct`.
+3. Select the manufacturer's signed x64 INF drivers for the target Windows version. Extract installer packages
+   before import. Rebuild offline USB media with the model selected.
+4. If WinPE needs network or storage drivers, put suitable boot drivers in `Drivers\_WinPE\<Manufacturer>-WinPE`
+   and rebuild the media. Without a model entry or configured fallback, only a matching manufacturer folder
+   is considered for Windows injection. Otherwise Windows uses its built-in drivers.
+5. For vendor utilities, check the **Makers** field in Apps and Tasks. Use the name shown in the console
+   or a specific wildcard such as `ASUSTeK*`. Test a representative PC before wider deployment.
+
+Type in the cells to change how PCs are matched (SKU, machine type, model,
 pattern): a row is saved by itself when you press Enter or click another row (there is no Save button).
 Right-click a row for **Remove row** (or press Delete; the driver files stay on disk), and while a
 download shows in its model's row, **What happened** or **Clear the message** (the same menu as on
-Images and Computers). To import, type the model (Latitude 5521, HP EliteBook 840 G8): the maker is
+Images and Computers). For Dell, HP and Lenovo you can leave Manufacturer blank and enter a model such as Latitude 5521 or HP EliteBook 840 G8. The maker is
 read from the model or the pack's name, and its SKUs (Dell, HP) or machine types
 (Lenovo, `20FR`) from the maker's catalog. A model the catalog doesn't know is
 matched by name.

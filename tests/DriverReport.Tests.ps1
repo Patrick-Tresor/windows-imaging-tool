@@ -67,6 +67,13 @@ try {
         New-Item -ItemType Directory -Path (Join-Path $pe $d) -Force | Out-Null
         Set-Content (Join-Path (Join-Path $pe $d) 'drv.inf') 'inf'
     }
+    $otherPc = New-Pc 'Example Systems' 'Notebook' '' '' 'SN-E'
+    $m = Resolve-DriverPack -Identity $otherPc -CatalogPath $catalog -DriverRoot $drivers -WinPEDriverRoot $pe -Detailed 6>$null
+    Assert-Equal "$($m.Status)|$([bool]$m.FullPath)" 'None|False' 'unlisted maker does not borrow unrelated WinPE drivers'
+    $own = New-Item -ItemType Directory -Path (Join-Path $pe 'Example Systems-WinPE')
+    Set-Content (Join-Path $own.FullName 'net.inf') 'inf'
+    $m = Resolve-DriverPack -Identity $otherPc -CatalogPath $catalog -DriverRoot $drivers -WinPEDriverRoot $pe -Detailed 6>$null
+    Assert-Equal "$($m.Status)|$($m.WinPEFallback)|$($m.FullPath)" "Fallback|True|$($own.FullName)" 'uncatalogued maker can supply its own WinPE fallback'
     $dellPc = New-Pc Dell 'Latitude 9999' 'FFF1' $null 'SN-D'
     $m = Resolve-DriverPack -Identity $dellPc -CatalogPath $catalog -DriverRoot $drivers -WinPEDriverRoot $pe -Detailed 6>$null
     Assert-Equal "$($m.Status) $([IO.Path]::GetFileName($m.FullPath))" 'Fallback Dell-WinPE11-A11' 'fallback folder missing: Dell WinPE pack instead'
@@ -117,7 +124,7 @@ try {
     $dellPack = $d.Pack
     Assert-Equal "$($d.Pack.Model)|$($d.PackText)" 'Latitude 5540|Latitude 5540 A07, 1536 MB' 'packs: Dell found by SKU'
     Assert-Equal (($withPacks | Where-Object Maker -eq HP).Pack.Release) '24H2' 'packs: HP found by platform ID'
-    Assert-Equal (($withPacks | Where-Object Maker -eq Acme).PackText) 'No vendor catalog for Acme; import a pack by hand' 'packs: other makers'
+    Assert-Equal (($withPacks | Where-Object Maker -eq Acme).PackText) 'No built-in catalog for Acme' 'packs: other makers'
     $lenovo = [pscustomobject]@{ Maker = 'Lenovo'; Model = 'ThinkPad T14 Gen 4'; Sku = $null; MachineType = '21HE' }
     $lp = Find-VendorPackForModel -Model $lenovo -Packs @(Get-VendorDriverPacks -Maker Lenovo -CatalogPath (Join-Path $fixtures 'catalogv2.xml'))
     Assert-Equal $lp.Model 'ThinkPad T14 Gen 4' 'packs: Lenovo found by machine type'

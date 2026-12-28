@@ -1,7 +1,7 @@
 # Windows imaging tool
 
-Capture one hardware-independent Windows 10/11 image, then deploy it to any Dell, HP or Lenovo PC with the
-right drivers added automatically. Deploy from an offline USB stick or a network share, on UEFI PCs, or
+Capture one hardware-independent Windows 10/11 image and deploy it to compatible x64 UEFI PCs.
+[Automatically import drivers for any manufacturer](docs/console/driver-library.md#automatic-import-for-any-manufacturer) or use the built-in Dell, HP and Lenovo catalogs. Deploy from an offline USB stick or a network share, on UEFI PCs, or
 reimage PCs whose agent checks in with nobody at them. Built on the Windows ADK, WinPE and DISM with
 PowerShell.
 
@@ -22,8 +22,7 @@ PowerShell.
    on the **Images** tab click **Capture an image...** and follow the wizard
    ([Images tab](docs/console/images.md)).
 3. **Add drivers.** On the **Driver Library** tab, **Add a driver pack...** for each model you have
-   ([Driver Library tab](docs/console/driver-library.md)). Models deployed later without a pack get theirs by
-   themselves.
+   ([Driver Library tab](docs/console/driver-library.md)). Automatic downloads cover supported catalog models only.
 4. **Make a template.** On the **Templates** tab click **New template...**: pick the image, the computer name,
    the domain, the applications and tasks ([Templates tab](docs/console/templates.md),
    [Apps and Tasks tab](docs/console/apps-and-tasks.md)).

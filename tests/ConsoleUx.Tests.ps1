@@ -113,7 +113,9 @@ try {
     Assert-Equal (Get-DriverImportProblem -Model 'Dell Latitude 5521' -Source '') 'Pick the pack: an extracted folder, a .cab or a .zip.' 'import: the source is needed'
     Assert-Equal ((Get-DriverImportProblem -Model 'Dell Latitude 5521' -Source (Join-Path $tmp 'nope')) -like '*does not exist.') $true 'import: a missing source is refused'
     Assert-Equal (Get-DriverImportProblem -Model 'Dell Latitude 5521' -Source $tmp) '' 'import: model and folder are enough'
-    Assert-Equal ((Get-DriverImportProblem -Model 'Model 5' -Source $tmp) -like 'Could not tell the maker*') $true 'import: an unknown maker is refused'
+    Assert-Equal ((Get-DriverImportProblem -Model 'Model 5' -Source $tmp) -like 'Could not tell the maker*') $true 'import: an ambiguous model needs a manufacturer'
+    Assert-Equal (Get-DriverImportProblem -Model 'Model 5' -Source $tmp -Manufacturer 'Example Systems') '' 'local imports accept any explicit manufacturer'
+    Assert-Equal (Get-DriverPackMaker -Model 'Precision' -Manufacturer 'Example Systems') 'Example Systems' 'an explicit manufacturer overrides product line guesses'
 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 Assert-Equal ($code -match 'Show-DriverImportDialog -Owner \$window') $true 'Import... opens the import window'
 

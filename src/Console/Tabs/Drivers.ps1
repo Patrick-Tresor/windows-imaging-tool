@@ -191,7 +191,7 @@ function Start-MissingDriverDownloads {
     if (-not $Missing -or -not (Test-ContentRoot $script:root)) { return $false }
     foreach ($m in @($Missing.NotFound)) {
         $row = @($script:drivers | Where-Object { -not $_.DownloadJob -and $(if ($m.Path) { $_.Path -eq $m.Path } else { $_.UnknownModel -and $_.Maker -eq $m.Maker -and $_.Model -eq $m.Model }) })[0]
-        if ($row) { $row.StatusTip = "$($row.Status): $($m.PackText). Import the pack by hand (Import...)." }
+        if ($row) { $row.StatusTip = "$($row.Status): $($m.PackText). Publish a pack in DriverSources or use Import..." }
     }
     $busy = @($script:WindowlessJobs | Where-Object { $_.Packs -and -not ($_.View -and $_.View.Finished) } | ForEach-Object { @($_.Packs) } | ForEach-Object { "$($_.Url)" })
     $packs = @(Select-AutoDownloadPacks -Packs @(@($Missing.Packs | ForEach-Object { $_ }) | Where-Object { "$($_.Url)" -notin $busy }))
@@ -269,11 +269,10 @@ $ui.BtnDriverImport.Add_Click({ Invoke-Safely {
     try {
         # The SKUs / machine types come from the maker's catalog; without them the pack matches by model name.
         $ids = Find-DriverPackIds -Maker $maker -Model $model
-        $result = Import-DriverPack -ContentRoot $script:root -Source $pick.Source -Maker $maker -Model $model `
+        $null = Import-DriverPack -ContentRoot $script:root -Source $pick.Source -Maker $maker -Model $model `
             -Sku "$($ids.Sku)" -MachineType "$($ids.MachineType)"
     } finally { $window.Cursor = $null }
     Update-Drivers
-    if ($result.InfCount -eq 0) { Show-Error 'No .inf files were found after import. The pack may need extracting first.' }
 } })
 
 # The search box: narrows the grid as you type (the full list stays in $script:rowsDrivers); Esc clears it, as on every tab.

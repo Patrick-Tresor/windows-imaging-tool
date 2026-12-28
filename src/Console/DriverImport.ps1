@@ -14,7 +14,7 @@ function Show-DriverImportDialog {
     $setKind = {
         $on = & $online
         foreach ($c in $d.LblFound, $d.CmbFound, $d.BtnFind) { $c.Visibility = if ($on) { 'Visible' } else { 'Collapsed' } }
-        foreach ($c in $d.LblSource, $d.PnlSource) { $c.Visibility = if ($on) { 'Collapsed' } else { 'Visible' } }
+        foreach ($c in $d.LblSource, $d.PnlSource, $d.LblMaker, $d.TxtMaker) { $c.Visibility = if ($on) { 'Collapsed' } else { 'Visible' } }
         $d.BtnImport.Content = if ($on) { 'Download' } else { 'Import' }
         $d.TxtProblem.Text = ''
     }
@@ -50,11 +50,13 @@ function Show-DriverImportDialog {
         }
         $model = $d.TxtModel.Text.Trim()
         $source = $d.TxtSource.Text.Trim()
-        $problem = Get-DriverImportProblem -Model $model -Source $source
+        $manufacturer = $d.TxtMaker.Text.Trim()
+        $problem = Get-DriverImportProblem -Model $model -Source $source -Manufacturer $manufacturer
         if ($problem) { $d.TxtProblem.Text = $problem; return }
-        $maker = Get-DriverPackMaker -Model $model -Source $source
-        # 'Dell Latitude 5521' is stored as maker Dell, model Latitude 5521.
-        $state.Result = [pscustomobject]@{ Kind = 'Import'; Maker = $maker; Model = ($model -replace "^(?i)(dell|hp|hewlett[- ]packard|lenovo)\s+", '').Trim(); Source = $source }
+        $maker = Get-DriverPackMaker -Model $model -Source $source -Manufacturer $manufacturer
+        # Preserve the exact firmware model when the manufacturer was entered separately.
+        if (-not $manufacturer) { $model = ($model -replace '^(dell|hp|hewlett[- ]packard|lenovo)\s+', '').Trim() }
+        $state.Result = [pscustomobject]@{ Kind = 'Import'; Maker = $maker; Model = $model; Source = $source }
         $dlg.DialogResult = $true
     })
     $dlg.Add_ContentRendered({ [void]$d.TxtModel.Focus() })
@@ -64,12 +66,12 @@ function Show-DriverImportDialog {
 
 function Get-DriverImportProblem {
     # One short line on what is missing before a driver pack can be imported, or '' when it can be.
-    param([string]$Model, [string]$Source)
+    param([string]$Model, [string]$Source, [string]$Manufacturer)
     if (-not $Model) { return 'Type the model, for example Dell Latitude 5521.' }
     if (-not $Source) { return 'Pick the pack: an extracted folder, a .cab or a .zip.' }
     if (-not (Test-Path -LiteralPath $Source)) { return "$Source does not exist." }
-    $maker = Get-DriverPackMaker -Model $Model -Source $Source
-    if (-not $maker) { return 'Could not tell the maker. Start the model with Dell, HP or Lenovo, for example Dell Latitude 5521.' }
-    if (-not ($Model -replace "^(?i)(dell|hp|hewlett[- ]packard|lenovo)\s+", '').Trim()) { return 'Type the model after the maker, for example Dell Latitude 5521.' }
+    $maker = Get-DriverPackMaker -Model $Model -Source $Source -Manufacturer $Manufacturer
+    if (-not $maker) { return 'Could not tell the maker. Enter the manufacturer shown by Windows.' }
+    if (-not $Manufacturer -and -not ($Model -replace "^(?i)(dell|hp|hewlett[- ]packard|lenovo)\s+", '').Trim()) { return 'Type the model after the maker, for example Dell Latitude 5521.' }
     ''
 }

@@ -180,7 +180,7 @@ function Add-UnknownModelPacks {
     }
     foreach ($m in $Models) {
         $pack = $null
-        $text = if ($m.Maker -notin 'Dell', 'HP', 'Lenovo') { "No vendor catalog for $($m.Maker); import a pack by hand" }
+        $text = if ($m.Maker -notin 'Dell', 'HP', 'Lenovo') { "No built-in catalog for $($m.Maker)" }
                 elseif ($errors[$m.Maker]) { "Could not read the $($m.Maker) catalog: $($errors[$m.Maker])" }
                 else {
                     $pack = Find-VendorPackForModel -Model $m -Packs $packs[$m.Maker]
@@ -218,6 +218,25 @@ function Get-MissingDriverPacks {
     # A List, not an ordered hashtable: Windows PowerShell 5.1 kept @($dict.Values) as ONE item, so three packs
     # went to the downloader as a single pack with list properties.
     $packs = [Collections.Generic.List[object]]::new(); $urls = @{}; $notFound = @(); $errors = @()
+    # Explicit sources take precedence over vendor lookups. Preserve inbox-only and installed rows.
+    $claimed = @{}
+    foreach ($group in @(Get-DriverSources -ContentRoot $ContentRoot | Group-Object { "$($_.Maker)`0$($_.Model)" })) {
+        $p = $group.Group[0]
+        $key = "$($p.Maker)`0$($p.Model)"
+        $claimed[$key] = $true
+        $rowsForModel = @($Rows | Where-Object { $_.Maker -eq $p.Maker -and $_.Model -eq $p.Model })
+        if ($rowsForModel | Where-Object { $_.Status -notin 'Missing folder', 'No .inf files' }) { continue }
+        if ($group.Count -ne 1 -or $rowsForModel.Count -gt 1) {
+            $errors += "Ambiguous driver sources or catalog rows for $($p.Maker) $($p.Model)"
+            continue
+        }
+        if ($rowsForModel) {
+            $p | Add-Member NoteProperty Sku $rowsForModel[0].Sku
+            $p | Add-Member NoteProperty MachineType $rowsForModel[0].MachineType
+        }
+        $packs.Add($p)
+    }
+    $want = @($want | Where-Object { -not $claimed["$($_.Maker)`0$($_.Model)"] })
     if ($want) {
         foreach ($m in @(Add-UnknownModelPacks -Models $want -CatalogPaths $CatalogPaths)) {
             if ($m.Pack) { if (-not $urls.ContainsKey("$($m.Pack.Url)")) { $urls["$($m.Pack.Url)"] = 1; $packs.Add($m.Pack) } }
