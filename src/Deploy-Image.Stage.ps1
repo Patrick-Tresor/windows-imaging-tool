@@ -147,6 +147,12 @@ function Copy-FirstBootContent([string]$Root, $Answer, [string]$ComputerName, $D
     # What the post-deploy checks expect at the end of first boot (deploy-settings "checks" turns them off or tunes them).
     $checks = New-PostDeployCheckPlan -Answer $answer -ComputerName $ComputerName -AppDefinitions $apps -Settings $settings
     if ($checks) { $plan | Add-Member -NotePropertyName checks -NotePropertyValue $checks }
+    # No driver pack made for this model (any maker the library has no pack for): first boot gets its drivers from
+    # Windows Update.
+    if (Test-WindowsUpdateDriversNeeded -DriverMatch $DeployPlan.DriverMatch) {
+        $plan | Add-Member -NotePropertyName windowsUpdateDrivers -NotePropertyValue $true
+        Write-DeployLog 'No driver pack for this model: first boot adds the drivers from Windows Update'
+    }
     # What WinPE did, for the end-of-deploy summary first boot writes (also without a status folder).
     $plan | Add-Member -NotePropertyName deploy -NotePropertyValue ([pscustomobject]@{
         started = $Started.ToString('o'); toolVersion = $ToolVersionText; answerFile = $answer.Name; image = $answer.ImageFile

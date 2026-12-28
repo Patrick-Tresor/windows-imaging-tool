@@ -135,6 +135,7 @@ The Latitude 5521 with Intel VMD was used previously. Each new candidate needs f
 | 3.8 | Deploy a template with applications (Office among them) on a domain PC; watch the screen after Windows setup | "Just a moment" stays up while the applications install, then the logon screen; `FirstBoot.log` starts with "Started by the SetupComplete.cmd, before the logon screen" and every application is installed before anyone signs in |
 | 3.9 | Same, and restart the PC by hand while an application installs | After the restart, the logon screen comes up; about 5 minutes later `FirstBoot.log` says "Started again by the first-boot task after a restart" and carries on after the last finished step |
 | 3.10 | Template with Advanced > **Built-in Administrator** ticked, on a PC where it can't be enabled (rename or delete it by a POSTIMAGE task) | The Dashboard and `DeployResult.txt` show "Enable local Administrator: Failed"; after a restart it is not tried again and the restart limit is not given as the reason |
+| 3.11 | PC from a maker with no pack in the library (Acer, ASUS, Surface...), with internet at first boot | It deploys and starts Windows (Intel VMD disk too: `Deploy.log` says how many WinPE drivers match this PC); `FirstBoot.log` says "Windows Update drivers: N of N installed" before the applications; Device Manager shows no unknown devices after the next restart |
 
 ## 4. Capture and image upkeep
 

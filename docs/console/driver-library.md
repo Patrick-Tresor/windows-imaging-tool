@@ -2,6 +2,21 @@
 
 [Back to the README](../../README.md)
 
+## PCs from any manufacturer
+
+Every PC deploys, whatever its maker (Acer, ASUS, Microsoft Surface, Fujitsu, Dynabook...), even with no pack in
+the library:
+
+- **Its disk** — WinPE finds the disk with the stick's WinPE drivers (`Drivers\_WinPE`, such as Intel RST/VMD).
+  When the model has no pack, the deploy adds to Windows only the WinPE drivers made for a device this PC has,
+  so Windows can start from that disk. Nothing else from other makers' packs goes in.
+- **Everything else** — First boot asks Windows Update for the PC's missing drivers (chipset, graphics, network,
+  audio...) and installs them before the applications, for up to 20 minutes. It searches Windows Update itself,
+  not a WSUS server, so the PC needs internet access then. The result is in `C:\Windows\Temp\FirstBoot.log`.
+  A PC with its own pack in the library skips this.
+
+For a model Windows Update doesn't cover well, add a pack as below: the pack is then used instead.
+
 ## Automatic import for any manufacturer
 
 Opening or refreshing **Driver Library** looks for sources in `DriverSources` under the content root.
@@ -44,8 +59,8 @@ pack and **Download**: it downloads, checks, extracts and registers it, with the
 3. Select the manufacturer's signed x64 INF drivers for the target Windows version. Extract installer packages
    before import. Rebuild offline USB media with the model selected.
 4. If WinPE needs network or storage drivers, put suitable boot drivers in `Drivers\_WinPE\<Manufacturer>-WinPE`
-   and rebuild the media. Without a model entry or configured fallback, only a matching manufacturer folder
-   is considered for Windows injection. Otherwise Windows uses its built-in drivers.
+   and rebuild the media. Without a model entry or configured fallback, that folder is added to Windows whole;
+   otherwise only the WinPE drivers for this PC's devices are, and Windows Update adds the rest at first boot.
 5. For vendor utilities, check the **Makers** field in Apps and Tasks. Use the name shown in the console
    or a specific wildcard such as `ASUSTeK*`. Test a representative PC before wider deployment.
 

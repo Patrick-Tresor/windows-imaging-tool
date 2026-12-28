@@ -320,6 +320,16 @@ try {
         Add-DeployDrivers -DriverPack '\\srv\Content\Drivers\Dell\Latitude 5521' -DriverMatch ([pscustomobject]@{ Status = 'Matched' }) -DriverPackName 'Dell\Latitude 5521' -Hardware $hw
         Assert-Equal "$($script:trimmed.Count)|$($script:trimmed[0] -like '*_ImagingDrivers_*')" '1|True' 'drivers: the copy on the new disk is trimmed'
         Assert-Equal (@($script:native | Where-Object { $_ -like '*Add-Driver*' -and $_ -like '*_ImagingDrivers_*' }).Count) 1 'drivers: added from the copy'
+
+        # Any other maker with no pack: only the WinPE drivers for this PC's hardware, never the whole folder.
+        $peMatch = [pscustomobject]@{ Status = 'Fallback'; WinPEFallback = $true; MatchingOnly = $true }
+        function Copy-MatchingDrivers { param($Source, $Destination, $DeviceIds) $script:matchedFrom = $Source; 0 }
+        $script:native.Clear(); $script:trimmed.Clear()
+        Add-DeployDrivers -DriverPack 'E:\Drivers\_WinPE' -DriverMatch $peMatch -DriverPackName '_WinPE' -Hardware $hw
+        Assert-Equal "$($script:matchedFrom)|$($script:native.Count)" 'E:\Drivers\_WinPE|0' 'drivers: no WinPE driver for this PC, no DISM'
+        function Copy-MatchingDrivers { param($Source, $Destination, $DeviceIds) 1 }
+        Add-DeployDrivers -DriverPack 'E:\Drivers\_WinPE' -DriverMatch $peMatch -DriverPackName '_WinPE' -Hardware $hw
+        Assert-Equal "$(@($script:native | Where-Object { $_ -like '*Add-Driver*' -and $_ -like '*_ImagingDrivers_*' }).Count)|$($script:trimmed.Count)" '1|0' 'drivers: the matching WinPE drivers are added from their copy'
     } } finally { Pop-Location; $script:native.Clear() }
 
     # Windows Recovery: an image without winre.wim only warns, and nothing runs (2026-12-15 list, item 8).

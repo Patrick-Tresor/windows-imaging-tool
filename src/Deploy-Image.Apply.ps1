@@ -340,7 +340,18 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
         $driverSource = $driverPack
         $unpacked = $null
         try {
-            if ($driverPack -like '*.wim') {
+            if ($matchingOnly) {
+                # Any other maker with no pack: only the WinPE drivers for a device this PC has (its disk controller).
+                $unpacked = New-DriverStagingFolder
+                $matchedInfs = try { Copy-MatchingDrivers -Source $driverPack -Destination $unpacked -DeviceIds (Get-PCDeviceIds) }
+                        catch { Write-DeployLog "Could not pick the WinPE drivers for this PC ($($_.Exception.Message))" -Level WARN; 0 }
+                if (-not $matchedInfs) {
+                    Write-DeployLog 'None of the WinPE drivers is for this PC: Windows uses its own drivers, Windows Update adds the rest at first boot'
+                    return
+                }
+                Write-DeployLog "$matchedInfs WinPE driver(s) match this PC's hardware"
+                $driverSource = $unpacked
+            } elseif ($driverPack -like '*.wim') {
                 # The stick carries the pack as one file (fast to copy): unpack it onto the new Windows
                 # partition, add the drivers from there, then delete the copy.
                 $unpacked = New-DriverStagingFolder
@@ -371,7 +382,7 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
                 if ($unpacked) { Set-DeployStatus -Step 'Injecting drivers' -Percent 72 }
             }
             # Not after a failed copy: the drivers then come from the pack itself, and the half copy is only deleted.
-            if ($unpacked -and $driverSource -eq $unpacked -and -not $fallback) {
+            if ($unpacked -and $driverSource -eq $unpacked -and -not $fallback -and -not $matchingOnly) {
                 # Only this PC's drivers (Patrick 2026-12-18): the whole 5521 pack took 5.7 min to add.
                 try {
                     $trim = Remove-OtherHardwareInfs -Root $unpacked -DeviceIds (Get-PCDeviceIds)
@@ -391,6 +402,7 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
         } finally { Remove-DriverCopy $unpacked }
     }
     $fallback = [bool]($driverMatch -and $driverMatch.PSObject.Properties['WinPEFallback'] -and $driverMatch.WinPEFallback)
+    $matchingOnly = [bool]($fallback -and $driverMatch.PSObject.Properties['MatchingOnly'] -and $driverMatch.MatchingOnly)
     if ($fallback) {
         # A model with no driver pack gets the WinPE packs' storage and network drivers. They are a bonus, made
         # for WinPE: a DISM error on them must not stop a deploy whose disk is already erased.

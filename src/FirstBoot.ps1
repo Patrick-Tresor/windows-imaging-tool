@@ -181,6 +181,21 @@ function Set-Progress([string]$Step, [int]$Percent, [string]$Warning) {
     }
     if ($script:reporting) { Set-DeployStatus -Step $Step -Percent $progress.percent -Phase 'FirstBoot' -Warning $Warning -Fields @{ computerName = $env:COMPUTERNAME } }
 }
+# A PC deployed with no driver pack of its own (any maker the Driver Library has no pack for): its drivers from
+# Windows Update, before the applications (some need the right graphics or network driver). Never fails the deploy.
+if ($plan.PSObject.Properties['windowsUpdateDrivers'] -and $plan.windowsUpdateDrivers -and -not $giveUp) {
+    $driverState = Get-FirstBootStepState -Progress $progress -Step 'wudrivers'
+    if ($driverState -eq 'Interrupted') { Write-RunLog 'Windows Update drivers: the PC restarted during the install; not run again' }
+    elseif ($driverState -eq 'New') {
+        Start-FirstBootStep -Progress $progress -Step 'wudrivers'; Save-Progress
+        Set-Progress 'Adding drivers from Windows Update' 90
+        Import-Module (Join-Path $deployDir 'WindowsUpdateDrivers.psm1') -Force
+        Write-RunLog 'No driver pack for this model: searching Windows Update for its drivers'
+        $wu = Invoke-WindowsUpdateDrivers -TimeoutMinutes 20 -Log { param($m) Write-RunLog $m }
+        Write-RunLog $wu.Summary
+    }
+    if ($driverState -ne 'Done') { Complete-FirstBootStep -Progress $progress -Step 'wudrivers'; Save-Progress }
+}
 Set-Progress 'Windows setup done; installing applications' 91
 # Each app is skipped when its detection rules find it already installed, and checked again after it runs.
 # No sleep until first boot ends: a laptop left at the logon screen went to sleep in the middle of the Office install.

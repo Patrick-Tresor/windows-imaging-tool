@@ -180,7 +180,7 @@ function Add-UnknownModelPacks {
     }
     foreach ($m in $Models) {
         $pack = $null
-        $text = if ($m.Maker -notin 'Dell', 'HP', 'Lenovo') { "No built-in catalog for $($m.Maker)" }
+        $text = if ($m.Maker -notin 'Dell', 'HP', 'Lenovo') { "No built-in catalog for $($m.Maker): Windows Update adds its drivers at first boot" }
                 elseif ($errors[$m.Maker]) { "Could not read the $($m.Maker) catalog: $($errors[$m.Maker])" }
                 else {
                     $pack = Find-VendorPackForModel -Model $m -Packs $packs[$m.Maker]
