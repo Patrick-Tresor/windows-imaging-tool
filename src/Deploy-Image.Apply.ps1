@@ -198,7 +198,8 @@ function Install-DeployImage($Answer, $DeployPlan, [string]$Root, [int]$Tries = 
         Set-DeployStatus -LocalOnly -Step "Network lost: reconnecting (try $($try + 1) of $Tries)" -Percent 10
         if (-not (& $Reconnect)) { throw "dism.exe exited with code $code. The network to the share dropped while applying the image and did not come back." }
     }
-    Assert-AppliedWindows -Root 'W:\Windows'
+    try { Assert-AppliedWindows -Root 'W:\Windows' }
+    catch { Stop-DriverPackPrefetch; throw }
 }
 
 function Test-DriverCacheSpace([string]$Source, [long]$FreeBytes) {
@@ -232,10 +233,13 @@ function Test-NetworkDriverCache([string]$Source, [long]$ReservedBytes = 0) {
     return Test-DriverCacheSpace -Source $Source -FreeBytes $free
 }
 
+# Keep foreground and background copies on the same retry, junction and concurrency settings.
+$script:DriverCopyOptions = '/E', '/MT:8', '/XJ', '/R:1', '/W:1', '/NFL', '/NDL', '/NP'
+
 function Get-DriverPrefetchArgs([string]$Source, [string]$Destination) {
     # One command line for Start-Process: both paths quoted (a model folder has spaces), no trailing backslash.
-    '"{0}" "{1}" /E /MT:8 /XJ /R:1 /W:1 /NFL /NDL /NP /LOG:"{2}"' -f $Source.TrimEnd('\'), $Destination.TrimEnd('\'),
-        [IO.Path]::Combine($env:TEMP, 'driver-copy.log')
+    '"{0}" "{1}" {2} /LOG:"{3}"' -f $Source.TrimEnd('\'), $Destination.TrimEnd('\'),
+        ($script:DriverCopyOptions -join ' '), [IO.Path]::Combine($env:TEMP, 'driver-copy.log')
 }
 
 function Stop-DriverPackPrefetch {
@@ -243,8 +247,13 @@ function Stop-DriverPackPrefetch {
     $pf = $script:DriverPrefetch
     $script:DriverPrefetch = $null
     if (-not $pf) { return }
-    try { if (-not $pf.Process.HasExited) { $pf.Process.Kill(); [void]$pf.Process.WaitForExit(10000) } }
-    catch { Write-DeployLog "Could not stop the driver copy: $($_.Exception.Message)" -Level WARN }
+    # Never repartition the target while a previous copy could still write to it.
+    try {
+        if (-not $pf.Process.HasExited) {
+            try { $pf.Process.Kill() } catch { if (-not $pf.Process.HasExited) { throw } }
+            if (-not $pf.Process.WaitForExit(10000)) { throw 'Driver copy did not stop. Cannot safely retry the deployment.' }
+        }
+    } finally { if ($pf.Process -is [IDisposable]) { $pf.Process.Dispose() } }
     Remove-DriverCopy $pf.Destination
 }
 
@@ -265,15 +274,17 @@ function Start-DriverPackPrefetch($DeployPlan) {
     if (-not $pack -or $pack -like '*.wim') { return }
     $match = $DeployPlan.DriverMatch
     if ($match -and $match.PSObject.Properties['WinPEFallback'] -and $match.WinPEFallback) { return }
+    $dest = $null
     try {
         $reserved = if ($DeployPlan.PSObject.Properties['ImageBytes']) { [long]$DeployPlan.ImageBytes } else { 0 }
         if ($reserved -le 0 -or -not (Test-NetworkDriverCache -Source $pack -ReservedBytes $reserved)) { return }
         $dest = New-DriverStagingFolder
-        $proc = Start-Process -FilePath "$env:SystemRoot\System32\robocopy.exe" -ArgumentList (Get-DriverPrefetchArgs -Source $pack -Destination $dest) -WindowStyle Hidden -PassThru
-        $null = $proc.Handle   # Windows PowerShell 5.1 loses ExitCode unless the handle is opened while it runs
+        $proc = Start-Process -FilePath "$env:SystemRoot\System32\robocopy.exe" -ArgumentList (Get-DriverPrefetchArgs -Source $pack -Destination $dest) -WindowStyle Hidden -PassThru -ErrorAction Stop
         $script:DriverPrefetch = @{ Source = $pack; Destination = $dest; Process = $proc }
+        $null = $proc.Handle  # Keep ExitCode available in Windows PowerShell 5.1.
         Write-DeployLog 'Copying the driver pack onto the disk while the image is applied'
     } catch {
+        if ($script:DriverPrefetch) { Stop-DriverPackPrefetch } elseif ($dest) { Remove-DriverCopy $dest }
         Write-DeployLog "Driver pack not copied during the apply ($($_.Exception.Message)); it is copied after" -Level WARN
     }
 }
@@ -284,23 +295,30 @@ function Complete-DriverPackPrefetch([string]$Source) {
     $pf = $script:DriverPrefetch
     if (-not $pf) { return $null }
     if ($pf.Source -ne $Source) { Stop-DriverPackPrefetch; return $null }
-    $script:DriverPrefetch = $null
-    if (-not $pf.Process.HasExited) {
-        Set-DeployStatus -Step 'Copying network drivers' -Percent 72
-        $pf.Process.WaitForExit()
-    }
-    $code = $pf.Process.ExitCode
-    # A fresh, empty destination should only report files copied (1). Anything else: a partial copy, never used.
-    if ("$code" -eq '1') { return $pf.Destination }
-    Write-DeployLog "Driver pack copy during the apply ended with robocopy exit code $code; copying it again" -Level WARN
-    Remove-DriverCopy $pf.Destination
-    $null
+    try {
+        if (-not $pf.Process.HasExited) {
+            Set-DeployStatus -Step 'Copying network drivers' -Percent 72
+            while (-not $pf.Process.WaitForExit(2000)) { Update-NativeStepStatus }
+        }
+        $code = $pf.Process.ExitCode
+        if ("$code" -ne '1') {
+            Write-DeployLog "Driver pack copy during the apply ended with robocopy exit code $code; copying it again" -Level WARN
+            return $null
+        }
+        if ($pf.Process -is [IDisposable]) { $pf.Process.Dispose() }
+        $script:DriverPrefetch = $null
+        return $pf.Destination
+    } catch {
+        Write-DeployLog "Driver copy could not finish ($($_.Exception.Message)); copying it again" -Level WARN
+        return $null
+    } finally { if ($script:DriverPrefetch) { Stop-DriverPackPrefetch } }
 }
 
 function Copy-NetworkDriverPack([string]$Source, [string]$Destination) {
     Set-DeployStatus -Step 'Copying network drivers' -Percent 72
     $code = Invoke-NativeWithProgress -FilePath "$env:SystemRoot\System32\robocopy.exe" -ArgumentList @(
-        $Source, $Destination, '/E', '/MT:8', '/XJ', '/R:1', '/W:1', '/NFL', '/NDL', '/NP'
+        $Source, $Destination
+        $script:DriverCopyOptions
     ) -NoThrow -OnProgress { Update-NativeStepStatus }
     # A fresh, empty destination should only report files copied. Reject mismatches and partial copies.
     if ("$code" -ne '1') { throw "Unexpected robocopy exit code $code" }

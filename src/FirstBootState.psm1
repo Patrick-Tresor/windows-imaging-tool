@@ -153,6 +153,30 @@ function Get-RecoveryKeyFileName {
     if ($s) { "{0}_{1}.txt" -f $name, $s } else { "$name.txt" }
 }
 
+function Save-RecoveryKeyFile {
+    param([string]$Folder, [string]$FileName, [string]$Serial, $Protector)
+    if ("$($Protector.RecoveryPassword)" -notmatch '^[0-9]{6}(-[0-9]{6}){7}\z') {
+        throw 'Missing or incomplete recovery password.'
+    }
+    # Create exclusively, including on write-only shares. Preserve older keys on a redeploy.
+    $path = [IO.Path]::Combine($Folder, $FileName)
+    try { $stream = [IO.File]::Open($path, 'CreateNew', 'Write', 'None') }
+    catch [IO.IOException] {
+        if (($_.Exception.HResult -band 65535) -notin 17, 80, 183) { throw }
+        $name = [IO.Path]::GetFileNameWithoutExtension($FileName)
+        $path = [IO.Path]::Combine($Folder, "$($name)_$([guid]::NewGuid().ToString('N')).txt")
+        $stream = [IO.File]::Open($path, 'CreateNew', 'Write', 'None')
+    }
+    try {
+        $lines = @("Computer: $env:COMPUTERNAME", "Serial: $Serial", "Date: $(Get-Date -Format s)",
+            "Recovery key ID: $($Protector.KeyProtectorId)", "Recovery password: $($Protector.RecoveryPassword)")
+        $bytes = [Text.Encoding]::UTF8.GetBytes(($lines -join [Environment]::NewLine) + [Environment]::NewLine)
+        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Flush($true)
+    } finally { $stream.Dispose() }
+    $path
+}
+
 function Test-BeforeLogonTimeUp {
     # True when first boot, run by SetupComplete.cmd while Windows shows "Just a moment", has used its time before the
     # logon screen: the apps left go to the startup task after the logon screen, so nobody powers off a PC that looks
@@ -161,6 +185,6 @@ function Test-BeforeLogonTimeUp {
     -not $FromTask -and $Elapsed.TotalMinutes -ge $Minutes
 }
 
-Export-ModuleMember -Function Get-RecoveryKeyFileName, Get-FirstBootFileNames, New-AppRetryPlan, New-FirstBootProgress, Read-FirstBootProgress, Save-FirstBootProgress, Get-FirstBootStepState,
+Export-ModuleMember -Function Save-RecoveryKeyFile, Get-RecoveryKeyFileName, Get-FirstBootFileNames, New-AppRetryPlan, New-FirstBootProgress, Read-FirstBootProgress, Save-FirstBootProgress, Get-FirstBootStepState,
     Start-FirstBootStep, Complete-FirstBootStep, Test-FirstBootRunsLeft, Get-InterruptedAppResult, Get-InterruptedTaskResult,
     Get-FirstBootLock, Get-AdminOnlyAclArgs, Test-BeforeLogonTimeUp

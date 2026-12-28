@@ -276,6 +276,10 @@ try {
     $sec.BitLocker = $default.BitLocker.PSObject.Copy()
     $sec.BitLocker.Enabled = $true; $sec.BitLocker.RecoveryKeyFolder = 'keys'
     Assert-Equal @(Test-AnswerFile $sec).Count 1 'validation catches the key folder'
+    foreach ($badFolder in '\\.\C:\Keys', '\\?\C:\Keys', '\\srv\Keys\..\public', '\\srv\Keys\*') {
+        $sec.BitLocker.RecoveryKeyFolder = $badFolder
+        Assert-Equal @(Test-AnswerFile $sec).Count 1 'a recovery folder must be an unambiguous share path'
+    }
     $ws = $default.PSObject.Copy(); $ws.BitLocker = $default.BitLocker.PSObject.Copy(); $ws.BitLocker.Enabled = $true
     Assert-Equal (@(Test-AnswerFile $ws) -join '|') 'bitlocker/backupToAD needs domain membership; use recoveryKeyFolder for workgroup PCs.' 'AD key backup needs a domain'
     $ws.BitLocker.BackupToAD = $false
