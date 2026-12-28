@@ -246,6 +246,27 @@ try {
             Assert-Throws { Copy-NetworkDriverPack $pack 'local' } '*robocopy exit code*' 'driver staging: never inject an empty or partial copy'
         }
 
+        & {
+            function Test-NetworkDriverCache { $true }
+            function New-DriverStagingFolder { 'mock-staging' }
+            function Start-Process { throw 'cannot launch' }
+            $removed = [Collections.Generic.List[string]]::new()
+            function Remove-DriverCopy($Path) { $removed.Add($Path) }
+            Start-DriverPackPrefetch ([pscustomobject]@{ DriverPack = $pack; DriverMatch = $null; ImageBytes = 1GB })
+            Assert-Equal $removed[0] 'mock-staging' 'failed launch removes staging directory'
+            $proc = [pscustomobject]@{ HasExited = $false }
+            $proc | Add-Member ScriptMethod Kill { $this.HasExited = $true }
+            $proc | Add-Member ScriptMethod WaitForExit { param($ms) if ($ms -eq 2000) { throw 'interrupted wait' }; $true }
+            $script:DriverPrefetch = @{ Source = $pack; Destination = 'partial'; Process = $proc }
+            Assert-Equal (Complete-DriverPackPrefetch $pack) $null 'interrupted copy never used'
+            Assert-Equal "$($proc.HasExited)|$($removed[1])" 'True|partial' 'interrupted wait stops copy before cleanup'
+            $proc = [pscustomobject]@{ HasExited = $false }
+            $proc | Add-Member ScriptMethod Kill { }
+            $proc | Add-Member ScriptMethod WaitForExit { $false }
+            $script:DriverPrefetch = @{ Source = $pack; Destination = 'active'; Process = $proc }
+            Assert-Throws { Stop-DriverPackPrefetch } '*did not stop*' 'a live copy blocks repartitioning'
+            Assert-Equal $removed.Count 2 'no deletion while a copy is still writing'
+        }
         # Copy during the apply (Patrick 2026-12-22): used once done with exit 1, else deleted and copied again.
         Assert-Equal (Get-DriverPrefetchArgs -Source 'Z:\Drivers\Dell\Latitude 5521\' -Destination 'W:\_D') ('"Z:\Drivers\Dell\Latitude 5521" "W:\_D" /E /MT:8 /XJ /R:1 /W:1 /NFL /NDL /NP /LOG:"' + [IO.Path]::Combine($env:TEMP, 'driver-copy.log') + '"') 'prefetch: paths quoted, no trailing backslash'
         $script:DriverPrefetch = @{ Source = $pack; Destination = 'W:\_ImagingDrivers_x'; Process = [pscustomobject]@{ HasExited = $true; ExitCode = 1 } }

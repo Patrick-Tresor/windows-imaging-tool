@@ -16,9 +16,23 @@ function Write-ScriptLog {
 function Remove-UnattendPasswordText([string]$Text) {
     # Every <Value> and <Password> element (local accounts, AutoLogon, AdministratorPassword, domain join Credentials)
     # keeps its tags and loses its content. Returns the new text and how many were changed.
-    $found = [regex]::Matches($Text, '(?s)<(Value|Password)(\s[^>]*)?>(.*?)</\1>') | Where-Object { $_.Groups[3].Value -ne '*removed*' }
-    $new = [regex]::Replace($Text, '(?s)(<(Value|Password)(\s[^>]*)?>)(.*?)(</\2>)', '$1*removed*$5')
-    [pscustomobject]@{ Text = $new; Count = @($found).Count }
+    # Match XML local names even with namespace prefixes, CDATA or whitespace in end tags.
+    # Never copy malformed input or put XML parser diagnostics (possibly secrets) in the log.
+    $doc = [Xml.XmlDocument]::new()
+    $doc.PreserveWhitespace = $true
+    $doc.XmlResolver = $null
+    $reader = [Xml.XmlReader]::Create([IO.StringReader]::new($Text))
+    try { $doc.Load($reader) }
+    catch { throw 'Cannot safely redact invalid answer file XML.' }
+    finally { $reader.Dispose() }
+    $count = 0
+    # Snapshot before replacing a parent element detaches its children.
+    foreach ($node in @($doc.SelectNodes('//*'))) {
+        if ($node.LocalName -notin 'Password','Value' -or -not $node.ParentNode -or $node.InnerXml -eq '*removed*') { continue }
+        $node.InnerText = '*removed*'
+        $count++
+    }
+    [pscustomobject]@{ Text = $doc.OuterXml; Count = $count }
 }
 
 Export-ModuleMember -Function Write-ScriptLog, Remove-UnattendPasswordText

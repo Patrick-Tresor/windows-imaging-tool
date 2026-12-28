@@ -111,12 +111,15 @@ Assert-Equal ($fb.Contains('Win32_UserAccount')) $false 'first boot reads local 
 Assert-Equal ($adminOn -gt 0 -and $adminOn -lt $fb.IndexOf('Resume-DeployStatus')) $true 'the built-in Administrator is enabled before the status share wait'
 # One unattend.xml password remover (ScriptLog.psm1) for Clear-UnattendPasswords.ps1 and FirstBoot's kept copy.
 Import-Module (Join-Path $repo 'src/ScriptLog.psm1') -Force
-$xml = '<Password><Value>Adm1n</Value><PlainText>true</PlainText></Password><Credentials><Password>J0in</Password></Credentials><Value wcm:action="add">X</Value>'
+$xml = '<unattend xmlns:wcm="urn:test"><Password><Value>Adm1n</Value><PlainText>true</PlainText></Password><Credentials><Password>J0in</Password></Credentials><Value wcm:action="add">X</Value></unattend>'
 $r = Remove-UnattendPasswordText $xml
 Assert-Equal ($r.Text -match 'Adm1n|J0in|>X<') $false 'unattend: every Value and Password emptied, with or without attributes'
 Assert-Equal $r.Count 3 'unattend: counts what it removed'
 Assert-Equal (Remove-UnattendPasswordText $r.Text).Count 0 'unattend: nothing left the second time'
 Assert-Equal ($fb.Contains('Remove-UnattendPasswordText (Get-Content -Raw $unattend)')) $true 'first boot keeps its unattend copy with the shared remover'
+$redacted = Remove-UnattendPasswordText '<u xmlns:d="urn:test"><d:Password><![CDATA[secret]]></d:Password ><d:Value>secret</d:Value><Other>ok</Other></u>'
+Assert-Equal "$($redacted.Count)|$($redacted.Text -match 'secret')|$(([xml]$redacted.Text).u.Other)" '2|False|ok' 'namespace and CDATA credentials redacted'
+Assert-Throws { Remove-UnattendPasswordText '<Password>secret' } '*invalid answer file*' 'invalid XML cannot be copied as if redacted'
 # A failed Administrator enable is recorded once (options-failed), reported after a restart too, and not retried
 # at every restart until the restart limit hides the real reason.
 Assert-Equal ($fb -match "(?s)catch \{\s+\`$adminFailure = .+?Complete-FirstBootStep -Progress \`$progress -Step 'options-failed'") $true 'admin failure recorded as options-failed'
@@ -246,6 +249,35 @@ Assert-Equal ($gpFn -match '-RedirectStandardInput' -and $gpFn -match 'WaitForEx
 Assert-Equal ($gpFn -match '\.Kill\(\); \[void\]\$p\.WaitForExit\(' -and $gpFn -match 'try \{ if \(\[IO\.File\]::Exists\(\$f\)\) \{ \[IO\.File\]::Delete\(\$f\) \} \} catch \{ Write-RunLog') $true 'a stopped gpupdate is waited for, and its file cleanup never throws'
 Assert-Equal ([regex]::Matches($fb, '& gpupdate\.exe').Count) 0 'first boot never waits on gpupdate.exe without a time limit'
 
+& {
+    $loop = [scriptblock]::Create($fb).Ast.Find({
+        param($node)
+        $node -is [Management.Automation.Language.ForEachStatementAst] -and $node.Extent.Text.StartsWith('foreach ($delay in')
+    }, $true)
+    $probe = [scriptblock]::Create($loop.Extent.Text)
+    $plan = @{ status = @{ folder = 'test'; id = 'test' } }
+    function Resume-DeployStatus { $trial.calls++; $trial.calls -eq $trial.ready }
+    function Start-Sleep { param($Seconds) $trial.wait += $Seconds }
+    foreach ($ready in 1, 2, 99) {
+        $trial = @{ calls = 0; wait = 0; ready = $ready }
+        & $probe
+        Assert-Equal "$($trial.calls)|$($trial.wait)" (@{ 1 = '1|0'; 2 = '2|2'; 99 = '6|50' }[$ready]) 'status retry waits only between probes'
+    }
+}
+& {
+    $folder = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))))
+    try {
+        $rp = @{ KeyProtectorId = 'new'; RecoveryPassword = '' }
+        Assert-Throws { Save-RecoveryKeyFile $folder.FullName 'pc.txt' '' $rp } '*incomplete*' 'empty recovery password cannot count as escrow'
+        $rp.RecoveryPassword = (@('000011') * 8) -join '-'
+        $first = Save-RecoveryKeyFile $folder.FullName 'pc.txt' '' $rp
+        $rp.KeyProtectorId = 'second'
+        $next = Save-RecoveryKeyFile $folder.FullName 'pc.txt' '' $rp
+        Assert-Equal ([IO.File]::ReadAllText($first) -match 'ID: new') $true 'redeploy preserves previous recovery record'
+        Assert-Equal ([IO.File]::ReadAllText($next) -match 'ID: second') $true 'redeploy stores the second protector separately'
+    } finally { $folder.Delete($true) }
+}
+
 # Run the real backup loop with no access to drives, AD or encryption.
 & {
     $fn = [scriptblock]::Create($fb).Ast.Find({
@@ -306,6 +338,18 @@ Assert-Equal ([regex]::Matches($fb, '& gpupdate\.exe').Count) 0 'first boot neve
     $trial = @{ calls = 0; sleeps = 0; removed = 0; enabled = 0; failures = 1; message = 'network down'; gp = 0; gpExit = 0; local = $false; localSet = 0 }
     Enable-DeployBitLocker $cfg
     Assert-Equal "$($trial.calls)|$($trial.sleeps)|$($trial.enabled)" '2|1|1' 'transient failure recovers before enabling'
+    $old = [pscustomobject]@{ KeyProtectorType = 'RecoveryPassword'; KeyProtectorId = 'old' }
+    $new = [pscustomobject]@{ KeyProtectorType = 'RecoveryPassword'; KeyProtectorId = 'new' }
+    function Get-BitLockerVolume { @{ VolumeStatus = 'FullyDecrypted'; KeyProtector = @($old) } }
+    function Add-BitLockerKeyProtector { @{ KeyProtector = $returned } }
+    function Backup-BitLockerKeyProtector { param($KeyProtectorId) $trial.id = $KeyProtectorId }
+    $returned = @($new, $old)
+    Enable-DeployBitLocker $cfg
+    Assert-Equal $trial.id 'new' 'the new protector is selected even when the old one is last'
+    $returned = @($old)
+    $trial.enabled = 0
+    Assert-Throws { Enable-DeployBitLocker $cfg } '*unique new*' 'an existing protector is never mistaken for a new one'
+    Assert-Equal "$($trial.enabled)|$($trial.removed)|$($script:backupFailure.result)" '0|0|Failed' 'no encryption or removal on ambiguous result'
 }
 
 # Exercise first boot's checkpoint logic without invoking encryption cmdlets.

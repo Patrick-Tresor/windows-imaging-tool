@@ -158,10 +158,11 @@ if (-not $adminFailure -and (Get-FirstBootStepState -Progress $progress -Step 'o
 $reporting = $false
 if ($plan.PSObject.Properties['status'] -and $plan.status.folder) {
     Import-Module (Join-Path $deployDir 'DeployStatus.psm1') -Force
-    # The network can take a moment after setup; retry for about a minute before giving up on reporting.
-    for ($i = 0; $i -lt 6 -and -not $reporting; $i++) {
+    # Probe early for a network that is almost ready. Keep six attempts over 50 seconds.
+    foreach ($delay in 0, 2, 4, 8, 16, 20) {
+        if ($delay) { Start-Sleep -Seconds $delay }
         $reporting = Resume-DeployStatus -Deploy $plan.deploy -Folder $plan.status.folder -Id $plan.status.id -LogPath @("$env:WINDIR\Temp\Deploy.log", $log) 3>$null
-        if (-not $reporting) { Start-Sleep -Seconds 10 }
+        if ($reporting) { break }
     }
     Write-RunLog $(if ($reporting) { "Reporting status to $($plan.status.folder)" } else { "Status folder $($plan.status.folder) unreachable; not reporting" })
 }
@@ -288,9 +289,18 @@ function Enable-DeployBitLocker($cfg) {
     if (-not $tpm.TpmPresent -or -not $tpm.TpmReady) {
         throw "BitLocker NOT enabled: TPM present $($tpm.TpmPresent), ready $($tpm.TpmReady). Turn the TPM on (BIOS settings) and redeploy."
     }
+    # KeyProtector is not ordered. Never back up or roll back an older protector.
+    $existing = @($vol.KeyProtector | ForEach-Object { $_.KeyProtectorId })
+    if ($cfg.requireBackup) {
+        $script:backupFailure = [pscustomobject]@{ name = 'BitLocker backup'; result = 'Failed'; detail = 'Required recovery key backup failed. Check FirstBoot.log and verify escrow before handoff.' }
+    }
     $script:protectorChangeStarted = $true
     $vol = Add-BitLockerKeyProtector -MountPoint $mount -RecoveryPasswordProtector -WarningAction SilentlyContinue
-    $rp = $vol.KeyProtector | Where-Object KeyProtectorType -eq 'RecoveryPassword' | Select-Object -Last 1
+    $added = @($vol.KeyProtector | Where-Object {
+        $_.KeyProtectorType -eq 'RecoveryPassword' -and -not [string]::IsNullOrWhiteSpace($_.KeyProtectorId) -and $_.KeyProtectorId -notin $existing
+    })
+    if ($added.Count -ne 1) { throw 'BitLocker NOT enabled: could not identify a unique new recovery protector. Check protectors before retrying.' }
+    $rp = $added[0]
     $saved = @()
     if ($cfg.backupToAD) {
         # The network and domain controller may not be up yet this early; try for about a minute.
@@ -338,21 +348,17 @@ function Enable-DeployBitLocker($cfg) {
     }
     if ($cfg.recoveryKeyFolder) {
         # As SYSTEM the share sees the computer account, so Domain Computers need write access to the folder.
-        # Some boards and VMs have no serial: the file is still written, named by the computer alone.
-        $serial = "$((Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue).SerialNumber)".Trim()
-        $fileName = Get-RecoveryKeyFileName -ComputerName $env:COMPUTERNAME -Serial $serial
-        $file = Join-Path $cfg.recoveryKeyFolder $fileName
         try {
-            @("Computer: $env:COMPUTERNAME", "Serial: $serial", "Date: $(Get-Date -Format s)",
-              "Recovery key ID: $($rp.KeyProtectorId)", "Recovery password: $($rp.RecoveryPassword)") |
-                Set-Content -LiteralPath $file -ErrorAction Stop
+            $serial = "$((Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue).SerialNumber)".Trim()
+            $fileName = Get-RecoveryKeyFileName -ComputerName $env:COMPUTERNAME -Serial $serial
+            $file = Save-RecoveryKeyFile -Folder $cfg.recoveryKeyFolder -FileName $fileName -Serial $serial -Protector $rp
             $saved += 'folder'
+            Write-RunLog "  Recovery key file: $file"
         } catch { Write-RunLog "  Could not write the recovery key to $($cfg.recoveryKeyFolder): $($_.Exception.Message)" }
     }
+    if ($saved) { $script:backupFailure = $null }
     Write-RunLog "BitLocker recovery key $($rp.KeyProtectorId) saved to: $(if ($saved) { $saved -join ', ' } else { 'nowhere' })"
     if (-not $saved -and $cfg.requireBackup) {
-        # Encryption status alone cannot prove escrow, even if a later task turns protection on.
-        $script:backupFailure = [pscustomobject]@{ name = 'BitLocker backup'; result = 'Failed'; detail = 'Required recovery key backup failed. Check FirstBoot.log and verify escrow before handoff.' }
         Remove-BitLockerKeyProtector -MountPoint $mount -KeyProtectorId $rp.KeyProtectorId | Out-Null
         throw 'BitLocker NOT enabled: the recovery key could not be backed up (bitlocker/requireBackup).'
     }

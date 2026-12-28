@@ -22,9 +22,24 @@ and required recovery backup enabled.
 - Verify domain join, recovery key escrow, protection status and application results.
   A fast deployment with a failed required backup does not pass.
 
+Run at least three times per model. Record each duration and any failure, including
+retries. A model meets the target only if every run finishes successfully within
+30 minutes. Confirm each vendor utility is installed only on its intended hardware.
+
+| Model | Run 1 | Run 2 | Run 3 | Slowest | Recovery ID verified |
+|---|---|---|---|---|---|
+| Dell Latitude 5521 | Pending | Pending | Pending | Pending | Pending |
+| HP (record model) | Pending | Pending | Pending | Pending | Pending |
+| Lenovo (record model) | Pending | Pending | Pending | Pending | Pending |
+
+For a separate failure test, deny backup to a dedicated lab share with AD backup
+disabled and required backup enabled. Confirm the result is Not ready. Restore
+access and redeploy twice with the same name. Check that both records survive and
+the latest protector has a matching key. Keep recovery passwords out of test logs.
+
 ## Release validation
 
-Use the same candidate ZIP for all three runs. Verify its SHA-256, then record the commit,
+Use the same candidate ZIP for every run. Verify its SHA-256, then record the commit,
 test date, exact model, storage controller mode, firmware, boot method and image build.
 The Latitude 5521 with Intel VMD was used previously. Each new candidate needs fresh results.
 

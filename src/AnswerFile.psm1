@@ -187,7 +187,9 @@ function Test-AnswerFile {
     $bl = $a.BitLocker
     if ($bl -and $bl.Enabled) {
         if ($bl.BackupToAD -and $a.Membership -ne 'Domain') { 'bitlocker/backupToAD needs domain membership; use recoveryKeyFolder for workgroup PCs.' }
-        if ($bl.RecoveryKeyFolder -and $bl.RecoveryKeyFolder -notmatch '^\\\\[^\\]+\\.+') { "bitlocker/recoveryKeyFolder '$($bl.RecoveryKeyFolder)' must be a \\server\share path." }
+        # A device path or a relative segment must never count as a recovery share.
+        if ($bl.RecoveryKeyFolder -and ($bl.RecoveryKeyFolder -notmatch '^\\\\[^\\\s]+\\[^\\]+(\\[^\\]+)*\\?$' -or
+            $bl.RecoveryKeyFolder -match '[/:*?"<>|\x00-\x1F]|[. ](\\|$)')) { "bitlocker/recoveryKeyFolder '$($bl.RecoveryKeyFolder)' must be a \\server\share path." }
         if ($bl.RequireBackup -and -not $bl.BackupToAD -and -not $bl.RecoveryKeyFolder) { 'bitlocker/requireBackup needs backupToAD or recoveryKeyFolder.' }
     }
 }

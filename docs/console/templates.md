@@ -62,7 +62,11 @@ again; a policy that says no is left alone. Use one task to manage encryption
 and confirm the matching recovery key ID in AD before handing over the PC.
 A required backup failure stays in the deployment record even if a later task
 turns on protection. A recovery key folder (`\\server\share\BitLocker`)
-needs write access for Domain Computers and tight read access. BitLocker always
+needs create and write permissions for computer accounts. Restrict read access to
+recovery administrators and prevent computers from modifying other records.
+The first file uses the computer name and optional serial. If that name exists,
+first boot adds a unique suffix instead of overwriting the previous key. Match
+the recovery key ID inside the file to the protector on the device. BitLocker always
 stays off when no backup worked, so no PC is encrypted without a saved key.
 There is no startup PIN: the TPM unlocks the drive. When Windows 11 already
 started its own device encryption (protection off, key not saved anywhere),
