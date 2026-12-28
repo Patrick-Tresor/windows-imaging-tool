@@ -63,11 +63,16 @@
             <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
             <Label Content="Image"/>
             <ComboBox x:Name="CmbImage" Grid.Column="1" IsEditable="True" ToolTip="An image in the Images folder."/>
-            <Label Grid.Row="1" Content="Version"/>
+            <Label x:Name="LblVersion" Grid.Row="1" Content="Version"/>
             <ComboBox x:Name="CmbVersion" Grid.Row="1" Grid.Column="1" Width="420" HorizontalAlignment="Left" DisplayMemberPath="Display"
                       ToolTip="Current follows the image as it is updated or rolled back. An earlier version keeps this template on that copy from Images\Previous."/>
             <Label x:Name="LblIndex" Grid.Row="2" Content="Edition (index)"/>
             <ComboBox x:Name="CmbIndex" Grid.Row="2" Grid.Column="1" IsEditable="True" Width="420" HorizontalAlignment="Left"/>
+            <Label x:Name="LblMsEdition" Grid.Row="3" Content="Edition" Visibility="Collapsed"/>
+            <ComboBox x:Name="CmbMsEdition" Grid.Row="3" Grid.Column="1" Width="420" HorizontalAlignment="Left" DisplayMemberPath="Label" Visibility="Collapsed"
+                      ToolTip="The newest Windows 11 of this edition, in the system language on the Regional page (English if Microsoft has none)."/>
+            <TextBlock x:Name="TxtMsHint" Grid.Row="4" Grid.Column="1" Style="{StaticResource Hint}" Visibility="Collapsed"
+                       Text="No golden image: each PC downloads Windows (about 5 GB) from Microsoft after its disk is erased, so it needs internet in WinPE. Drivers, applications, tasks and settings come from this template as usual."/>
           </Grid>
         </StackPanel>
       </ScrollViewer>

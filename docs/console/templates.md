@@ -22,6 +22,14 @@ the console; the format is documented in the commented
   asked) or `Interactive` (the wizard asks for the name, disk and applications,
   then Confirm).
 - **image** and index (the first internal disk is always erased and partitioned again; drivers come from `Drivers`).
+  Or **Windows 11 from Microsoft (downloaded at deploy)**, with an **Edition** (Pro, Education, Enterprise or Home):
+  no golden image. After the disk is partitioned, the PC downloads the newest Windows 11 of that edition (about
+  5 GB) from Microsoft's download servers, in the template's system language (English if Microsoft has none),
+  checks its SHA-256 against Microsoft's catalog (the one the Media Creation Tool uses), applies it and deletes
+  the download. Before anything is erased the deploy checks that the PC can reach Microsoft, so a PC with no
+  internet in WinPE (or behind a proxy) stops with nothing erased. Each media build puts a copy of the catalog in
+  the boot image, for a WinPE that can't read the live one. Drivers, applications, tasks and settings come from
+  the template as for any image; nothing is copied to the stick for it.
 - **applications** installed in order at first boot (see below).
 - **product key**, **user information**, **regional** settings (time zone and
   locales such as `fr-CA`), and **Add language packs** (`fr-CA; en-US`): WinPE adds each language's `.cab`

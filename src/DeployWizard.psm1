@@ -47,7 +47,8 @@ function Get-DeploySummary {
         "domain $($Answer.Domain)$(if ($Answer.OrganizationalUnit) { " ($($Answer.OrganizationalUnit))" })$(if ($as) { " as $as" })"
     } else { "workgroup $($Answer.Workgroup)" }
     "Template:     $($Answer.Name)"
-    "Image:        $($Plan.ImagePath) (index $($Answer.ImageIndex))"
+    if ($Plan.PSObject.Properties['MicrosoftImage'] -and $Plan.MicrosoftImage) { "Image:        $($Plan.MicrosoftImage.Text)" }
+    else { "Image:        $($Plan.ImagePath) (index $($Answer.ImageIndex))" }
     "Drivers:      $(if ($Plan.DriverPack) { $Plan.DriverPack } else { 'inbox only' })"
     "Applications: $(if ($Applications) { $Applications -join ', ' } else { 'none' })"
     # Tasks from the Tasks tab by name and when they run.
@@ -303,7 +304,7 @@ function Show-DeployWizard {
             $a = & $w.ReadAnswer $w.List.SelectedItem
             $w.Answer = $a
             Set-KeyValueRows -Panel $w.About -Heading "$($w.List.SelectedItem)" -Lines @(
-                "Image: $($a.ImageFile) (index $($a.ImageIndex))",
+                $(if ($a.PSObject.Properties['ImageSource'] -and $a.ImageSource -eq 'Microsoft') { "Image: Windows 11 $($a.ImageEdition), downloaded from Microsoft" } else { "Image: $($a.ImageFile) (index $($a.ImageIndex))" }),
                 "Naming: $($a.NamingMode)$(if ($a.Prefix) { ", prefix $($a.Prefix)" })",
                 $(if ($a.Membership -eq 'Domain') { "Joins: domain $($a.Domain)" } else { "Joins: workgroup $($a.Workgroup)" }),
                 "Applications: $(if ($a.Applications) { $a.Applications.Count } else { 'none' })",

@@ -144,13 +144,15 @@ function Test-NetworkPath([string]$Path) {
 function Install-DeployImage($Answer, $DeployPlan, [string]$Root, [int]$Tries = 3,
     [scriptblock]$Reconnect = { Restore-ContentShare }) {
     $imagePath = $DeployPlan.ImagePath
+    $microsoft = $DeployPlan.MicrosoftImage
+    $index = $answer.ImageIndex
     $dp = Join-Path $env:TEMP 'diskpart.txt'
     New-DiskpartScript -DiskNumber $answer.DiskNumber | Set-Content -LiteralPath $dp -Encoding ascii
     for ($try = 1; ; $try++) {
         $code = $null
         # Share read access with DISM and other PCs, but prohibit writers, replacement and rollback until apply ends.
         Set-DeployStatus -Step 'Checking the disk' -Percent 7
-        try { $source = [IO.File]::Open($imagePath, 'Open', 'Read', 'Read') }
+        try { $source = if ($microsoft) { $null } else { [IO.File]::Open($imagePath, 'Open', 'Read', 'Read') } }
         catch {
             if ($try -eq 1) { throw "Cannot hold the selected image open. Nothing was erased. $($_.Exception.Message)" }
             throw "The share came back, but the image could not be opened again. $($_.Exception.Message)"
@@ -169,22 +171,30 @@ function Install-DeployImage($Answer, $DeployPlan, [string]$Root, [int]$Tries = 
             Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
             Assert-DeployLetters -DiskNumber $answer.DiskNumber -AfterPartition
             Start-DriverPackPrefetch -DeployPlan $DeployPlan
+            # Windows from Microsoft: downloaded onto the new Windows partition, applied from there, then deleted.
+            $applyFrom = 10
+            if ($microsoft) {
+                $imagePath = Save-MicrosoftImage -Image $microsoft
+                $index = Find-WindowsEditionIndex -ImagePath $imagePath -Edition $microsoft.Edition
+                Write-DeployLog "Applying $([IO.Path]::GetFileName($imagePath)) index $index ($($microsoft.Edition))"
+                $applyFrom = 40
+            }
 
             # 2. Apply the image.
             # No /CheckIntegrity: DISM would read the whole image before copying anything (25 min for 15 GB on a 100 Mbit
             # link). Patrick (2026-12-17): just apply the image. No /Verify either: its extra error and duplicate checks
             # slow every file; the image is fully checked when it is captured or updated (Patrick 2026-12-18: 15-20 min).
-            $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\')
+            $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$index", '/ApplyDir:W:\')
             # The longest step: DISM's percentage maps to 10-70 % overall. The window on this PC follows every few seconds;
             # the dashboard gets a write at most every 15 s (Update-NativeStepStatus).
-            Set-DeployStatus -Step 'Applying the image' -Percent 10
+            Set-DeployStatus -Step 'Applying the image' -Percent $applyFrom
             $code = Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList $applyArgs -NoThrow -OnProgress {
                 param($pct)
-                if ($null -ne $pct) { Update-NativeStepStatus -Step "Applying the image: $pct %" -Percent (10 + [int]($pct * 0.6)) }
+                if ($null -ne $pct) { Update-NativeStepStatus -Step "Applying the image: $pct %" -Percent ($applyFrom + [int]($pct * (70 - $applyFrom) / 100)) }
                 else { Update-NativeStepStatus }
             }
         } finally {
-            $source.Dispose()
+            if ($source) { $source.Dispose() }
             # A failed or cut-off apply: the driver copy started this try must not go on writing to a disk that the
             # next try partitions again (or that a failed deploy leaves behind).
             if ($code -ne 0) { Stop-DriverPackPrefetch }
@@ -198,8 +208,33 @@ function Install-DeployImage($Answer, $DeployPlan, [string]$Root, [int]$Tries = 
         Set-DeployStatus -LocalOnly -Step "Network lost: reconnecting (try $($try + 1) of $Tries)" -Percent 10
         if (-not (& $Reconnect)) { throw "dism.exe exited with code $code. The network to the share dropped while applying the image and did not come back." }
     }
+    if ($microsoft) { Remove-MicrosoftImageDownload }
     try { Assert-AppliedWindows -Root 'W:\Windows' }
     catch { Stop-DriverPackPrefetch; throw }
+}
+
+$script:MicrosoftDownloadFolder = 'W:\_ImagingDownload'
+
+function Save-MicrosoftImage($Image) {
+    # 10-40 % overall. A dropped connection picks up where it stopped (Save-WindowsFile); the file is used only once
+    # its SHA-256 matches Microsoft's catalog.
+    $file = $Image.File
+    $label = Get-MicrosoftEditionLabel $Image.Edition
+    Set-DeployStatus -Step "Downloading $label from Microsoft" -Percent 10
+    $started = Get-Date
+    $path = Save-WindowsFile -File $file -Folder $script:MicrosoftDownloadFolder -OnProgress {
+        param($pct)
+        Update-NativeStepStatus -Step "Downloading $label from Microsoft: $pct %" -Percent (10 + [int]($pct * 0.3))
+    }
+    $seconds = [math]::Max(((Get-Date) - $started).TotalSeconds, 1)
+    Write-DeployLog ("Downloaded {0} ({1:N1} GB) in {2:N0} min, {3:N0} MB/s, hash checked" -f $file.FileName, ($file.Size / 1GB), ($seconds / 60), ($file.Size / 1MB / $seconds))
+    $path
+}
+
+function Remove-MicrosoftImageDownload {
+    # The download is not left in the new Windows.
+    try { if ([IO.Directory]::Exists($script:MicrosoftDownloadFolder)) { [IO.Directory]::Delete($script:MicrosoftDownloadFolder, $true) } }
+    catch { Write-DeployLog "Could not delete $($script:MicrosoftDownloadFolder): $($_.Exception.Message)" -Level WARN }
 }
 
 function Test-DriverCacheSpace([string]$Source, [long]$FreeBytes) {

@@ -155,7 +155,7 @@ function Copy-FirstBootContent([string]$Root, $Answer, [string]$ComputerName, $D
     }
     # What WinPE did, for the end-of-deploy summary first boot writes (also without a status folder).
     $plan | Add-Member -NotePropertyName deploy -NotePropertyValue ([pscustomobject]@{
-        started = $Started.ToString('o'); toolVersion = $ToolVersionText; answerFile = $answer.Name; image = $answer.ImageFile
+        started = $Started.ToString('o'); toolVersion = $ToolVersionText; answerFile = $answer.Name; image = (Get-DeployImageName $answer)
         maker = $Hardware.Maker; model = $Hardware.Model; serial = $Hardware.Serial; computerName = $ComputerName
         driverPack = $driverPackName; driversAdded = $script:DriversInjected })
     # The new Windows can keep reporting only to a UNC path (as the computer account), not to WinPE's drive letters.

@@ -125,6 +125,7 @@ Import-Module (Join-Path $srcDir 'ImagingAgent.psm1') -Force
 Import-Module (Join-Path $srcDir 'ToolVersion.psm1') -Force
 Import-Module (Join-Path $srcDir 'LogProblems.psm1') -Force      # What happened windows (ProblemWindow.ps1)
 Import-Module (Join-Path $srcDir 'NetworkSignIn.psm1') -Force   # Deploy Settings wired sign-in
+Import-Module (Join-Path $srcDir 'MicrosoftImage.psm1') -Force  # Templates: Windows from Microsoft
 . (Join-Path $PSScriptRoot 'CaptureWizard.ps1')
 . (Join-Path $PSScriptRoot 'AnswerEditor.ps1')
 . (Join-Path $PSScriptRoot 'ImageVersions.ps1')

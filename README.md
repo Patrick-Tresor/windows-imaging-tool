@@ -20,7 +20,8 @@ PowerShell.
    folder gets its content folders at once. After an update, download the zip again.
 2. **Capture the image.** Prepare the reference VM as [docs/REFERENCE-PC.md](docs/REFERENCE-PC.md) says, then
    on the **Images** tab click **Capture an image...** and follow the wizard
-   ([Images tab](docs/console/images.md)).
+   ([Images tab](docs/console/images.md)). No golden image? A template can take **Windows 11 from Microsoft**
+   instead: each PC downloads Windows from Microsoft at deploy ([Templates tab](docs/console/templates.md)).
 3. **Add drivers.** On the **Driver Library** tab, **Add a driver pack...** for each model you have
    ([Driver Library tab](docs/console/driver-library.md)). Automatic downloads cover supported catalog models only.
 4. **Make a template.** On the **Templates** tab click **New template...**: pick the image, the computer name,

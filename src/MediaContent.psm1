@@ -6,6 +6,7 @@ Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'ImageVersions.psm1')
 Import-Module (Join-Path $PSScriptRoot 'SecretVault.psm1')  # Get-TemplatePasswordProblems
 Import-Module (Join-Path $PSScriptRoot 'Format.psm1')     # Format-ByteSize
+Import-Module (Join-Path $PSScriptRoot 'MicrosoftImage.psm1')   # Get-MicrosoftEditionLabel
 
 function Get-MediaBuildMode {
     # Interpret the existing CLI switches before the builder opens a password file or touches a disk.
@@ -92,7 +93,12 @@ function Read-MediaAnswer {
 
     $image = "$($a.ImageFile)"
     $size = [int64]0
-    if (-not $image) { $problems += "Template $name names no image. Choose one on its Image page." }
+    if ($a.ImageSource -eq 'Microsoft') {
+        # Nothing to copy: Windows is downloaded from Microsoft at deploy.
+        $image = "$(Get-MicrosoftEditionLabel $a.ImageEdition) (Microsoft)"
+        $notes += "Template $name downloads Windows from Microsoft at deploy (about 5 GB): each PC needs internet in WinPE."
+    }
+    elseif (-not $image) { $problems += "Template $name names no image. Choose one on its Image page." }
     elseif (Test-MediaRooted $image) {
         $notes += "Template $name reads its image from $image, which is not copied: the PC needs that path at deploy time."
     } else {
@@ -359,6 +365,8 @@ function Get-ReimageSourceStamp {
     $path = [IO.Path]::Combine((Get-TemplateFolder -Root $Share), "$Name.xml")
     $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash
     $answer = Read-AnswerFile -Path $path
+    # Windows from Microsoft: no image file on the share to pin.
+    if ($answer.ImageSource -eq 'Microsoft') { return "$hash|Microsoft|$($answer.ImageEdition)" }
     $image = Join-ContentPath $Share $answer.ImageFile
     if ($answer.ImageVersion) { $image = Get-ImageVersionPath -ImagePath $image -Version $answer.ImageVersion }
     $key = Get-ImageFileKey $image
