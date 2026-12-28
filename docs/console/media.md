@@ -30,7 +30,10 @@ kind of stick then takes everything from the server. **Update USB** copies only
 what changed to a stick this tool built and deletes what is no longer needed.
 When the selected stick was built with an older version of the tool or before the last change to a setting WinPE
 reads (share, account, password, wired sign-in), the title band says why. **Update the stick** on Home updates it
-with the templates and driver packs already on it.
+with the templates and driver packs already on it. A stick built before 2026-12-13 keeps its templates in an
+`AnswerFiles` folder that this version no longer reads: Home says so, and you update it here instead, picking its
+templates in the list. A stick not updated since 2026-12-22 writes its deploy results in a format the Dashboard no
+longer reads, so update every stick you use.
 
 ## Building from the command line
 
@@ -39,13 +42,13 @@ Use the console's Media tab on a PC with the ADK and WinPE add-on, or build from
 (`-Target Wim -OutputPath <root>\Boot` builds the network boot image;
 `-ContentFromShare` instead of `-ContentSource` builds a WinPE-only stick that loads everything from the share in
 `-SettingsPath`, and turns a full stick into one with `-UpdateOnly`, deleting its old content).
-Add `-AnswerFiles Staff-W11,Lab` to put only those templates and their images on the stick.
+Add `-Templates Staff-W11,Lab` to put only those templates and their images on the stick.
 On the Media tab, uncheck the driver packs for models the stick won't image to keep it small
 (`-DriverPacks 'Dell\Latitude 5440|Dell\_Generic WinPE-Storage-Net'`, or `-NoDriverPacks`). A PC whose
 pack is left off gets its maker's fallback pack if that is on the stick, otherwise Windows inbox drivers.
 A stick you built before (it has WINPE and DEPLOY partitions) is refreshed without erasing it
 (`-UpdateOnly`); to start one fresh, format it in File Explorer first. WinPE is replaced, only files whose size or date changed are copied, and
-files the new content no longer has are deleted from `Templates` (and `AnswerFiles` on a stick built before the rename), `Images`, `Drivers`,
+files the new content no longer has are deleted from `Templates`, `Images`, `Drivers`,
 `Applications`, `Tasks`, `Tools` and `config` (the stick's `Logs` folder is kept). When part of the content root
 could not be read (access denied, a path too long, a share that dropped), the build warns and deletes nothing
 from the stick that time; a folder the content root lacks keeps its copy on the stick. Each changed file is

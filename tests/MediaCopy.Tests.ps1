@@ -32,14 +32,14 @@ $dst = Join-Path $base 'stick'
 try {
     New-TestFile (Join-T $src 'Images\Win11-Staff.wim') 300000
     New-TestFile (Join-T $src 'Images\Unused.wim') 10
-    New-TestFile (Join-T $src 'AnswerFiles\Staff.xml') 100
+    New-TestFile (Join-T $src 'Templates\Staff.xml') 100
     New-TestFile (Join-T $src 'Drivers\Dell\Latitude 5521\a.inf') 2000
     New-TestFile (Join-T $src 'config\deploy-settings.json') 50
     New-Item -ItemType Directory -Path (Join-T $src 'Drivers\Empty') -Force | Out-Null
     New-Item -ItemType Directory -Path $dst -Force | Out-Null
 
-    $plan = Get-MediaCopyPlan -ContentRoot $src -Folders 'config', 'Drivers', 'Gone' -Files 'AnswerFiles\Staff.xml', 'Images\Win11-Staff.wim'
-    Assert-Equal (@($plan.Items | ForEach-Object Relative) -join ';') 'config\deploy-settings.json;Drivers\Dell\Latitude 5521\a.inf;AnswerFiles\Staff.xml;Images\Win11-Staff.wim' 'plan: every file in the folders, then the files'
+    $plan = Get-MediaCopyPlan -ContentRoot $src -Folders 'config', 'Drivers', 'Gone' -Files 'Templates\Staff.xml', 'Images\Win11-Staff.wim'
+    Assert-Equal (@($plan.Items | ForEach-Object Relative) -join ';') 'config\deploy-settings.json;Drivers\Dell\Latitude 5521\a.inf;Templates\Staff.xml;Images\Win11-Staff.wim' 'plan: every file in the folders, then the files'
     Assert-Equal $plan.TotalBytes (50 + 2000 + 100 + 300000) 'plan: total size'
     Assert-Equal $plan.FileCount 4 'plan: file count'
     Assert-Equal ($plan.Missing -join ';') 'Gone' 'plan: missing folder reported'
@@ -50,12 +50,12 @@ try {
     if (Test-Path $dst) { Remove-Item $dst -Recurse -Force }
     New-Item -ItemType Directory -Path $dst | Out-Null
     # A read-only source (driver files out of a vendor cab often are) must not give a read-only file on the stick.
-    [IO.File]::SetAttributes((Join-T $src 'AnswerFiles\Staff.xml'), [IO.FileAttributes]::ReadOnly)
+    [IO.File]::SetAttributes((Join-T $src 'Templates\Staff.xml'), [IO.FileAttributes]::ReadOnly)
     # LineEvery10PercentFrom 1000 makes the image count as a big file: it reports at its start and end.
     $result = Copy-MediaContent -Plan $plan -Destination $dst -LineEvery10PercentFrom 1000 -Quiet -OnProgress { param($s) [void]$updates.Add($s) }
     Assert-Equal $result.FileCount 4 "copy: files copied"
     Assert-Equal $result.Bytes $plan.TotalBytes "copy: bytes copied"
-    foreach ($rel in 'config\deploy-settings.json', 'Drivers\Dell\Latitude 5521\a.inf', 'AnswerFiles\Staff.xml', 'Images\Win11-Staff.wim') {
+    foreach ($rel in 'config\deploy-settings.json', 'Drivers\Dell\Latitude 5521\a.inf', 'Templates\Staff.xml', 'Images\Win11-Staff.wim') {
         $a = [IO.File]::ReadAllBytes((Join-T $src $rel)); $b = [IO.File]::ReadAllBytes((Join-T $dst $rel))
         Assert-Equal ([Convert]::ToBase64String($a) -ceq [Convert]::ToBase64String($b)) $true "copy: $rel is identical"
     }
@@ -83,7 +83,7 @@ try {
     $copySource = Get-Content -Raw (Join-Path $repo 'src/MediaCopy.psm1')
     Assert-Equal ($copySource -match 'CopyFileEx\(source, copyPath, callback, IntPtr\.Zero, IntPtr\.Zero, 0\)') $true 'copy: CopyFileEx with no flags (buffered, as Explorer)'
     Assert-Equal ($copySource -match '0x1000|CopyFileNoBuffering|FileOptions\.WriteThrough') $false 'copy: no unbuffered or write-through copy (slow on USB sticks)'
-    Assert-Equal ([IO.File]::GetAttributes((Join-T $dst 'AnswerFiles\Staff.xml')).HasFlag([IO.FileAttributes]::ReadOnly)) $false 'copy: a read-only source gives a plain file on the stick'
+    Assert-Equal ([IO.File]::GetAttributes((Join-T $dst 'Templates\Staff.xml')).HasFlag([IO.FileAttributes]::ReadOnly)) $false 'copy: a read-only source gives a plain file on the stick'
 
     # Copying over an older, bigger file on the stick leaves exactly the new file.
     New-TestFile (Join-T $dst 'config\deploy-settings.json') 9000
@@ -136,7 +136,7 @@ try {
     $mixed = [pscustomobject]@{ Items = @(
             [pscustomobject]@{ Relative = 'config\deploy-settings.json'; Source = (Join-T $src 'config\deploy-settings.json'); Length = 50 },
             [pscustomobject]@{ Relative = 'Drivers\Gone.inf'; Source = (Join-T $src 'Drivers\Gone.inf'); Length = 5 },
-            [pscustomobject]@{ Relative = 'AnswerFiles\Staff.xml'; Source = (Join-T $src 'AnswerFiles\Staff.xml'); Length = 100 })
+            [pscustomobject]@{ Relative = 'Templates\Staff.xml'; Source = (Join-T $src 'Templates\Staff.xml'); Length = 100 })
         Directories = @(); TotalBytes = 155 }
     $msg = ''
     try { Copy-MediaContent -Plan $mixed -Destination $dst -Quiet | Out-Null } catch { $msg = $_.Exception.Message }

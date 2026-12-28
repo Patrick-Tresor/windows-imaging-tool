@@ -19,10 +19,10 @@ $base = Join-Path ([IO.Path]::GetTempPath()) ("imaging-update-" + [guid]::NewGui
 $src = Join-Path $base 'src'; $stick = Join-Path $base 'stick'
 try {
     New-File (Join-Path $src 'Images/Win11.wim') 'image-v1'
-    New-File (Join-Path $src 'AnswerFiles/Staff.xml') '<a/>'
+    New-File (Join-Path $src 'Templates/Staff.xml') '<a/>'
     New-File (Join-Path $src 'Drivers/Dell/5521/a.inf') 'drv'
     New-File (Join-Path $src 'config/deploy-settings.json') '{}'
-    $plan = Get-MediaCopyPlan -ContentRoot $src -Folders 'Drivers', 'config' -Files 'AnswerFiles\Staff.xml', 'Images\Win11.wim'
+    $plan = Get-MediaCopyPlan -ContentRoot $src -Folders 'Drivers', 'config' -Files 'Templates\Staff.xml', 'Images\Win11.wim'
     New-Item -ItemType Directory -Path $stick -Force | Out-Null
 
     # An empty stick: everything is copied.
@@ -40,7 +40,7 @@ try {
     New-File (Join-Path $stick 'config/secrets/join.txt') 'pw'
     New-File (Join-Path $stick 'Drivers/_WinPE/Dell/iaStorVD.inf') 'pe'
     New-File (Join-Path $stick 'Logs/PC1/Deploy.log') 'log'
-    $plan = Get-MediaCopyPlan -ContentRoot $src -Folders 'Drivers', 'config' -Files 'AnswerFiles\Staff.xml', 'Images\Win11.wim'
+    $plan = Get-MediaCopyPlan -ContentRoot $src -Folders 'Drivers', 'config' -Files 'Templates\Staff.xml', 'Images\Win11.wim'
     $u = Get-MediaUpdatePlan -Plan $plan -Destination $stick
     Assert-Equal ($u.Copy.Items.Relative -join ';') 'Images\Win11.wim' 'changed image: only it is copied'
     Assert-Equal (@($u.Stale.Relative | Sort-Object) -join ';') 'config\secrets\join.txt;Drivers\HP\Old\b.inf' 'dropped pack and old password files are deleted'
@@ -76,13 +76,13 @@ $light = Join-Path ([IO.Path]::GetTempPath()) ("imaging-light-" + [guid]::NewGui
 try {
     New-File (Join-Path $light 'Images/Win11.wim') '12345'
     New-File (Join-Path $light 'Drivers/Dell/5521.wim') '123'
-    New-File (Join-Path $light 'AnswerFiles/Staff.xml') '<a/>'
+    New-File (Join-Path $light 'Templates/Staff.xml') '<a/>'
     New-File (Join-Path $light 'Logs/PC1/Deploy.log') 'log'
     New-File (Join-Path $light 'tool-version.json') '{}'
     (Get-Item -LiteralPath (Join-Path $light 'Drivers/Dell/5521.wim')).IsReadOnly = $true
     $freed = Clear-StickContent -Destination $light
     Assert-Equal $freed ([int64]12) 'bytes freed: every content file'
-    Assert-Equal ([IO.Directory]::Exists((Join-Path $light 'Images')) -or [IO.Directory]::Exists((Join-Path $light 'Drivers')) -or [IO.Directory]::Exists((Join-Path $light 'AnswerFiles'))) $false 'images, drivers and answer files deleted'
+    Assert-Equal ([IO.Directory]::Exists((Join-Path $light 'Images')) -or [IO.Directory]::Exists((Join-Path $light 'Drivers')) -or [IO.Directory]::Exists((Join-Path $light 'Templates'))) $false 'images, drivers and answer files deleted'
     Assert-Equal ((Test-Path (Join-Path $light 'Logs/PC1/Deploy.log')) -and (Test-Path (Join-Path $light 'tool-version.json'))) $true 'logs and the version file stay'
     Assert-Equal (Clear-StickContent -Destination $light) ([int64]0) 'nothing left: nothing freed'
 }
@@ -107,7 +107,7 @@ function Get-BoundMediaMode {
     Get-MediaBuildMode -Target Wim -Options $PSBoundParameters
 }
 Assert-Equal (Get-BoundMediaMode) 'Network' 'network WIM accepts the CLI parameter dictionary'
-# Media tab: a network stick gets -ContentFromShare and no -AnswerFiles (empty there, Start-Process refused the
+# Media tab: a network stick gets -ContentFromShare and no -Templates (empty there, Start-Process refused the
 # empty argument); an offline stick always gets its content.
 $mediaTab = Get-Content -Raw (Join-Path $repo 'src/Console/Tabs/Media.ps1')
 Assert-Equal ($mediaTab -match "if \(\`$fromShare\) \{ \`$buildArgs \+= '-ContentFromShare' \}\s*else \{ \`$buildArgs \+= @\('-ContentSource'") $true 'Media tab: content arguments only for an offline stick'

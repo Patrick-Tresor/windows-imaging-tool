@@ -40,7 +40,7 @@ try {
     Assert-Equal (($c.Notes -join ' ') -like '*Template Default uses image Images\Win11-Enterprise.wim (not checked yet): run Images > Check image*') $true 'never-checked image: the build warns, no problem'
     & (Get-Module MediaContent) { param($file) Save-ImageCheckRecord $file $true 'all chunks' } (Join-Path $images 'Win11-Enterprise.wim')
     Assert-Equal (((Get-MediaContent -ContentRoot $root).Notes -join ' ') -like '*Check image*') $false 'checked image: no warning'
-    Remove-Item -LiteralPath (Join-Path $images 'Win11-Enterprise.wim.check.json') -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Join-Path $images 'Win11-Enterprise.wim.check.json') -Force -ErrorAction SilentlyContinue
 
     $stamp = Get-ReimageSourceStamp -Share $root -Name Default
     $image = Join-Path $images 'Win11-Enterprise.wim'
@@ -49,7 +49,7 @@ try {
     Assert-Equal ((Get-MediaContent -ContentRoot $root).Problems[0] -like '*failed its last full check*') $true 'USB build refuses failed image'
     Set-Content $image 'new replacement'
     Assert-Equal ((Get-ReimageSourceStamp -Share $root -Name Default) -ne $stamp) $true 'the reimage source stamp follows an image change'
-    Remove-Item -LiteralPath "$image.check.json"
+    Remove-Item -LiteralPath "$image.check.json" -Force
 
     # Two answer files: only the checked one and its image go on the stick.
     Copy-Item (Join-Path $answers 'Default.xml') (Join-Path $answers 'Lab.xml')
@@ -163,16 +163,24 @@ try {
     Remove-Item (Join-Path $answers '*.xml')
     Assert-Equal ((Get-MediaContent -ContentRoot $root).Problems[0] -like 'There are no templates*') $true 'no answer files at all'
 
-    # Update the stick: what an old stick holds (answer files, driver packs as folders or one .wim each).
+    # Update the stick: what a stick holds (templates, driver packs as folders or one .wim each).
     $stick = Join-Path $root 'stick'
-    New-Item -ItemType Directory -Path (Join-Path $stick 'AnswerFiles'), (Join-Path $stick 'Drivers/Dell/Latitude 5521'), (Join-Path $stick 'Drivers/HP') -Force | Out-Null
-    Set-Content (Join-Path $stick 'AnswerFiles/Staff.xml') '<deployment/>'
-    Set-Content (Join-Path $stick 'AnswerFiles/Lab.xml') '<deployment/>'
+    New-Item -ItemType Directory -Path (Join-Path $stick 'Templates'), (Join-Path $stick 'Drivers/Dell/Latitude 5521'), (Join-Path $stick 'Drivers/HP') -Force | Out-Null
+    Set-Content (Join-Path $stick 'Templates/Staff.xml') '<deployment/>'
+    Set-Content (Join-Path $stick 'Templates/Lab.xml') '<deployment/>'
     Set-Content (Join-Path $stick 'Drivers/HP/EliteBook 840 G9.wim') 'x'
     $on = Get-StickContentChoice -StickRoot $stick
     Assert-Equal ($on.AnswerFiles -join ',') 'Lab,Staff' 'old stick: its answer files'
     Assert-Equal ($on.DriverPacks -join ';') 'Dell\Latitude 5521;HP\EliteBook 840 G9' 'old stick: its driver packs, folder or .wim'
     Assert-Equal "$((Get-StickContentChoice -StickRoot (Join-Path $root 'nothing')).AnswerFiles.Count)" '0' 'a stick without the folders: empty lists'
+    Assert-Equal "$($on.OldTemplateFolder)" 'False' 'a stick with Templates: not the old folder'
+    # A stick built before 2026-12-13 keeps its templates in AnswerFiles, which nothing reads any more: the console
+    # says so instead of "Choose at least one template" (2026-12-25 review, item 3).
+    $oldStick = Join-Path $root 'oldstick'
+    New-Item -ItemType Directory -Path (Join-Path $oldStick 'AnswerFiles') -Force | Out-Null
+    Set-Content (Join-Path $oldStick 'AnswerFiles/Staff.xml') '<deployment/>'
+    $old = Get-StickContentChoice -StickRoot $oldStick
+    Assert-Equal "$($old.AnswerFiles.Count)|$($old.OldTemplateFolder)" '0|True' 'a stick with only AnswerFiles: no templates, old folder flagged'
 
     # A stick with WINPE and DEPLOY partitions was built by this tool: Build media updates it in place.
     Assert-Equal (Test-ToolStickLabels @('WINPE', 'DEPLOY')) $true 'WINPE + DEPLOY: built by this tool'

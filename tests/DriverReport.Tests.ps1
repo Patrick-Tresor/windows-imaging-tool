@@ -30,7 +30,7 @@ try {
     foreach ($i in 1,2,3) {
         $name = if ($i -eq 3) { 'PC-B' } else { 'PC-A' }
         $row = @{ started="2026-01-01T12:20:0${i}Z"; computerName=$name; serial=''; maker='Dell'; model='Example'; driverStatus="pack$i" }
-        $row | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $reports "$i.json")
+        Set-StatusFixture (Join-Path $reports "$i.log") ($row | ConvertTo-Json)
     }
     $records = @(Get-DriverReportRecords -ContentRoot $root -StatusFolder $reports)
     Assert-Equal $records.Count 2 'same model with no serial keeps distinct computer names'
@@ -88,7 +88,7 @@ try {
     Assert-Equal (@(Get-DriverReportRecords -ContentRoot $root).Count) 6 'one record per PC'
     $r = Get-DriverReportRecords -ContentRoot $root | Where-Object serial -eq 'SN-1'
     Assert-Equal "$($r.computerName)|$($r.driverStatus)|$($r.sku)|$($r.date -match '^\d{4}-\d\d-\d\d \d\d:\d\d$')" 'PC-1|Fallback|0B0C|True' 'record fields'
-    $s = Get-Content -Raw (Join-Path $reports 'SN-1.json') | ConvertFrom-Json
+    $s = (Read-DeployStatusRecord -Folder $reports -Id 'SN-1').Record
     Assert-Equal "$($s.sku)|$($s.machineType)|$($s.driverStatus)" '0B0C||Fallback' 'the status record holds the SKU and the driver match'
 
     # A cancelled deployment and one stopped before the driver match are left out.

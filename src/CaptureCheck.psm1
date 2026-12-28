@@ -303,6 +303,32 @@ function Test-SlowImageTarget {
     ($DriveType -in 'Removable', 'Network') -or ($BusType -in 'USB', 'SD', 'MMC', 'iSCSI')
 }
 
-Export-ModuleMember -Function Lock-CaptureMount, New-ConversionPath, Test-SlowImageTarget, Get-DiskSourceFiles, Get-DiskSourceSignature, Save-ConvertedDiskSource,
+function Copy-WinreIntoWindows {
+    # Windows Recovery (Winre.wim) sits on the Recovery partition while it is turned on, so a capture of the Windows
+    # partition leaves it out. This copies it from a Recovery partition opened at $PartitionRoot into
+    # Windows\System32\Recovery under $WindowsRoot, where 'reagentc /disable' would have put it, so the image carries
+    # it and each deploy can set it up again. Returns the copied file's path, or $null when the partition has none.
+    param([Parameter(Mandatory)][string]$PartitionRoot, [Parameter(Mandatory)][string]$WindowsRoot)
+    $source = [IO.Path]::Combine($PartitionRoot, 'Recovery', 'WindowsRE', 'Winre.wim')
+    if (-not [IO.File]::Exists($source)) { return $null }
+    $folder = [IO.Path]::Combine($WindowsRoot, 'Windows', 'System32', 'Recovery')
+    [void][IO.Directory]::CreateDirectory($folder)
+    $target = [IO.Path]::Combine($folder, 'Winre.wim')
+    [IO.File]::Copy($source, $target, $true)
+    $target
+}
+
+function Get-OverlayDiskPlan {
+    # A VM's own VHD or VHDX is never written to. To change what the capture reads (Windows Recovery, see
+    # Copy-WinreIntoWindows) the capture mounts a temporary differencing disk on top of it instead: every write goes
+    # to that small file, which is deleted afterwards. Returns the child's path (same format as the parent: .vhd for
+    # a .vhd, .vhdx for a .vhdx or a Hyper-V checkpoint .avhdx) and the diskpart script that creates it.
+    param([Parameter(Mandatory)][string]$ParentPath, [string]$Folder = [IO.Path]::GetTempPath())
+    $ext = if ([IO.Path]::GetExtension($ParentPath) -ieq '.vhd') { '.vhd' } else { '.vhdx' }
+    $child = [IO.Path]::Combine($Folder, "capture-overlay-$([guid]::NewGuid().ToString('N'))$ext")
+    [pscustomobject]@{ Path = $child; Script = "create vdisk file=`"$child`" parent=`"$ParentPath`"" }
+}
+
+Export-ModuleMember -Function Lock-CaptureMount, New-ConversionPath, Test-SlowImageTarget, Copy-WinreIntoWindows, Get-OverlayDiskPlan, Get-DiskSourceFiles, Get-DiskSourceSignature, Save-ConvertedDiskSource,
     Test-ConvertedDiskReusable, Remove-ConvertedDisk, Get-CaptureDiskChecklist, ConvertFrom-RegQuery, Get-WindowsDisplayName,
     Write-CaptureCheckResult, Read-CaptureCheckResult, Get-CaptureCheckView

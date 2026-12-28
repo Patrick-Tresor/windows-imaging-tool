@@ -28,7 +28,7 @@ try {
     $id = Start-DeployStatus -Folder $dash -Identity $hw -LogPath @()
     Set-DeployStatus -LocalOnly -Fields @{ countdown = 7 }
     Assert-Equal (Read-ProgressFile -Path $path).countdown 7 '-LocalOnly updates the local file'
-    $saved = Get-Content -Raw (Join-Path $dash "$id.json") | ConvertFrom-Json
+    $saved = (Read-DeployStatusRecord -Folder $dash -Id $id).Record
     Assert-Equal ($saved.PSObject.Properties['countdown'] -eq $null) $true '-LocalOnly leaves the dashboard record alone'
 
     Set-DeployStatus -Warning 'No driver pack for Dell Inc. Latitude 7440'

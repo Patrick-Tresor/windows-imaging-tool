@@ -4,7 +4,7 @@
 .DESCRIPTION
     Launched by startnet.cmd. Finds content on a USB volume labelled DEPLOY, or on the network share in
     deploy-settings.json (ISO or network boot). Reads an answer file
-    from <content root>\Templates (AnswerFiles on older media): image, applications, disk, regional settings, naming,
+    from <content root>\Templates: image, applications, disk, regional settings, naming,
     domain join, tasks and BitLocker.
     A reimage started from the console's Computers tab left a job for this PC's BIOS serial in Reimage\ on the
     share (RemoteReimage.psm1): its answer file and OU (and its computer name when the job keeps it) are used without asking, after a countdown.
@@ -94,7 +94,8 @@ try {
     $settings = Get-Content -Raw $(if (Test-Path -LiteralPath $rootSettings) { $rootSettings } else { $SettingsPath }) | ConvertFrom-Json
 
     # Report to the dashboard from here on, so even the checks below show up as failures in the console.
-    $statusTarget = Connect-StatusFolder -Root $root -Settings $settings
+    # -SettingsPath: the share account's password is read from it (without it a stick deploy never reached the share).
+    $statusTarget = Connect-StatusFolder -Root $root -Settings $settings -SettingsPath $SettingsPath
     if ($statusTarget) {
         $net = Get-PrimaryNetworkAddress
         $statusId = Start-DeployStatus -Started $deployStarted -Folder $statusTarget.Local -Identity $hw -MacAddress $net.MacAddress -IpAddress $net.IpAddress
@@ -213,7 +214,7 @@ try {
     if (-not $confirmed) {
         Set-DeployStatus -Step $waitStep -Percent 5
         $choice = Show-DeployWizard -Hardware $hw -AnswerFiles $names -Default $AnswerFile -ComputerName $ComputerName `
-            -ReadAnswer $readAnswer -PreparePlan $preparePlan -MissingSecrets $missingSecrets -SaveSecrets $saveSecrets -Disks @(& $targetDisks) -Notice $wizardNotice
+            -ReadAnswer $readAnswer -PreparePlan $preparePlan -MissingSecrets $missingSecrets -SaveSecrets $saveSecrets -Disks @(& $targetDisks) -Notice $wizardNotice -TemplatePicked:$pickedTemplate
         # Not "return" here: that would also skip the end of this script (the window's result, the console coming back,
         # the exit code startnet.cmd reads).
         if (-not $choice) { Write-DeployLog 'Cancelled by operator' -Level WARN; $status = 'CANCELLED' }

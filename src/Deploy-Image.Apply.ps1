@@ -45,15 +45,16 @@ function Get-DeployLetterFileSystem([string]$Letter) {
     $fs
 }
 
-function Test-DeployPartitionLayout($Partition, [string]$Letter) {
-    $expected = if ($Letter -eq 'S') { 1 } else { 3 }
-    $fs = if ($Letter -eq 'S') { 'FAT32' } else { 'NTFS' }
-    $type = if ($Letter -eq 'S') { 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b' } else { 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7' }
+function Test-DeployPartitionLayout($Partition, [string]$Letter, [string]$Kind) {
+    # -Kind Recovery: the Recovery partition (4, NTFS) under a free letter; else S: = EFI (1, FAT32), W: = Windows (3, NTFS).
+    $expected = if ($Kind -eq 'Recovery') { 4 } elseif ($Letter -eq 'S') { 1 } else { 3 }
+    $fs = if ($Kind -ne 'Recovery' -and $Letter -eq 'S') { 'FAT32' } else { 'NTFS' }
+    $type = if ($Kind -eq 'Recovery') { 'de94bba4-06d1-4d40-a16a-bfd50179d6ac' } elseif ($Letter -eq 'S') { 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b' } else { 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7' }
     $Partition.PartitionNumber -eq $expected -and "$($Partition.GptType)".Trim('{}') -eq $type -and
         (Get-DeployLetterFileSystem $Letter) -eq $fs
 }
 
-function Get-DeployLetterPartition([string]$Letter, [int]$DiskNumber, [switch]$AfterPartition, [int]$Tries = 5) {
+function Get-DeployLetterPartition([string]$Letter, [int]$DiskNumber, [switch]$AfterPartition, [int]$Tries = 5, [string]$Kind) {
     # Right after DiskPart, the Storage cache in WinPE can still hold the old layout, so Get-Partition does not see the
     # new S: and W: yet (HP 5CD5486G4X, 2026-12-17: "Cannot verify S: on disk 0" on a correctly partitioned disk).
     # After partitioning, refresh the cache and ask again a few times before giving up.
@@ -76,7 +77,7 @@ function Get-DeployLetterPartition([string]$Letter, [int]$DiskNumber, [switch]$A
             }
         }
         if ($parts.Count -eq 1 -and $null -ne $parts[0].DiskNumber -and $parts[0].DiskNumber -eq $DiskNumber) {
-            if (-not $AfterPartition -or (Test-DeployPartitionLayout $parts[0] $Letter)) { return $parts }
+            if (-not $AfterPartition -or (Test-DeployPartitionLayout $parts[0] $Letter $Kind)) { return $parts }
         }
         if ($try -lt $Tries) { Start-Sleep -Seconds 2 }
     }
@@ -123,35 +124,80 @@ function Assert-AppliedWindows([string]$Root) {
     }
 }
 
-function Install-DeployImage($Answer, $DeployPlan, [string]$Root) {
-    $imagePath = $DeployPlan.ImagePath
-    # Share read access with DISM and other PCs, but prohibit writers, replacement and rollback until apply ends.
-    Set-DeployStatus -Step 'Checking the disk' -Percent 7
-    try { $source = [IO.File]::Open($imagePath, 'Open', 'Read', 'Read') }
-    catch { throw "Cannot hold the selected image open. Nothing was erased. $($_.Exception.Message)" }
-    try {
-        $dp = Join-Path $env:TEMP 'diskpart.txt'
-        New-DiskpartScript -DiskNumber $answer.DiskNumber | Set-Content -LiteralPath $dp -Encoding ascii
-        Assert-DeployTarget -Answer $Answer -DeployPlan $DeployPlan -Root $Root
-        Assert-DeployLetters -DiskNumber $answer.DiskNumber
-        Set-DeployStatus -LocalOnly -Step 'Partitioning the disk' -Percent 8
-        Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
-        Assert-DeployLetters -DiskNumber $answer.DiskNumber -AfterPartition
+function Test-NetworkLossCode($Code) {
+    # DISM exit codes that mean the share went away under it: 53 network path not found, 59 unexpected network error,
+    # 64 network name no longer available, 67, 121 timeout, 1231 network unreachable, 1236 connection aborted, 2250 not
+    # connected. Also as HRESULTs (0x80070035).
+    if ($null -eq $Code) { return $false }
+    $c = [int64]$Code
+    if ($c -lt 0) { $c += 4294967296 }
+    # 0x8007xxxx (Win32 error xxxx); plain numbers, since 0x80070000 is a negative Int32 in PowerShell.
+    if ([math]::Floor($c / 65536) -eq 32775) { $c = $c % 65536 }
+    $c -in 53, 59, 64, 67, 121, 1231, 1236, 2250
+}
 
-        # 2. Apply the image.
-        # No /CheckIntegrity: DISM would read the whole image before copying anything (25 min for 15 GB on a 100 Mbit
-        # link). Patrick (2026-12-17): just apply the image. No /Verify either: its extra error and duplicate checks
-        # slow every file; the image is fully checked when it is captured or updated (Patrick 2026-12-18: 15-20 min).
-        $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\')
-        # The longest step: DISM's percentage maps to 10-70 % overall. The window on this PC follows every few seconds;
-        # the dashboard gets a write at most every 15 s (Update-NativeStepStatus).
-        Set-DeployStatus -Step 'Applying the image' -Percent 10
-        Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList $applyArgs -OnProgress {
-            param($pct)
-            if ($null -ne $pct) { Update-NativeStepStatus -Step "Applying the image: $pct %" -Percent (10 + [int]($pct * 0.6)) }
-            else { Update-NativeStepStatus }
+function Test-NetworkPath([string]$Path) {
+    if ($Path -like '\\*') { return $true }
+    try { "$([IO.DriveInfo]::new([IO.Path]::GetPathRoot($Path)).DriveType)" -eq 'Network' } catch { $false }
+}
+
+function Install-DeployImage($Answer, $DeployPlan, [string]$Root, [int]$Tries = 3,
+    [scriptblock]$Reconnect = { Restore-ContentShare }) {
+    $imagePath = $DeployPlan.ImagePath
+    $dp = Join-Path $env:TEMP 'diskpart.txt'
+    New-DiskpartScript -DiskNumber $answer.DiskNumber | Set-Content -LiteralPath $dp -Encoding ascii
+    for ($try = 1; ; $try++) {
+        $code = $null
+        # Share read access with DISM and other PCs, but prohibit writers, replacement and rollback until apply ends.
+        Set-DeployStatus -Step 'Checking the disk' -Percent 7
+        try { $source = [IO.File]::Open($imagePath, 'Open', 'Read', 'Read') }
+        catch {
+            if ($try -eq 1) { throw "Cannot hold the selected image open. Nothing was erased. $($_.Exception.Message)" }
+            throw "The share came back, but the image could not be opened again. $($_.Exception.Message)"
         }
-    } finally { $source.Dispose() }
+        try {
+            # Every try checks the disk and the image again, then partitions afresh: a cut-off apply leaves W: half full.
+            try {
+                Assert-DeployTarget -Answer $Answer -DeployPlan $DeployPlan -Root $Root
+                Assert-DeployLetters -DiskNumber $answer.DiskNumber
+            } catch {
+                if ($try -eq 1) { throw }
+                # The first try already partitioned the disk: the check's "Nothing was erased" is no longer true.
+                throw ("$($_.Exception.Message)" -replace '\s*Nothing was erased[.:]?', '') + " The disk was already erased by the first try: deploy this PC again."
+            }
+            Set-DeployStatus -LocalOnly -Step 'Partitioning the disk' -Percent 8
+            Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
+            Assert-DeployLetters -DiskNumber $answer.DiskNumber -AfterPartition
+            Start-DriverPackPrefetch -DeployPlan $DeployPlan
+
+            # 2. Apply the image.
+            # No /CheckIntegrity: DISM would read the whole image before copying anything (25 min for 15 GB on a 100 Mbit
+            # link). Patrick (2026-12-17): just apply the image. No /Verify either: its extra error and duplicate checks
+            # slow every file; the image is fully checked when it is captured or updated (Patrick 2026-12-18: 15-20 min).
+            $applyArgs = @('/Apply-Image', "/ImageFile:$imagePath", "/Index:$($answer.ImageIndex)", '/ApplyDir:W:\')
+            # The longest step: DISM's percentage maps to 10-70 % overall. The window on this PC follows every few seconds;
+            # the dashboard gets a write at most every 15 s (Update-NativeStepStatus).
+            Set-DeployStatus -Step 'Applying the image' -Percent 10
+            $code = Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList $applyArgs -NoThrow -OnProgress {
+                param($pct)
+                if ($null -ne $pct) { Update-NativeStepStatus -Step "Applying the image: $pct %" -Percent (10 + [int]($pct * 0.6)) }
+                else { Update-NativeStepStatus }
+            }
+        } finally {
+            $source.Dispose()
+            # A failed or cut-off apply: the driver copy started this try must not go on writing to a disk that the
+            # next try partitions again (or that a failed deploy leaves behind).
+            if ($code -ne 0) { Stop-DriverPackPrefetch }
+        }
+        if ($code -eq 0) { break }
+        # X1 Yoga on a USB network adapter, 2026-12-21: the share went away at 91 % after half an hour (DISM 53). The
+        # adapter came back by itself; one drop no longer throws the whole deploy away.
+        if (-not (Test-NetworkLossCode $code) -or -not (Test-NetworkPath $imagePath)) { throw "dism.exe exited with code $code" }
+        if ($try -ge $Tries) { throw "dism.exe exited with code $code. The network to the share dropped while applying the image, $Tries times." }
+        Write-DeployLog "The network to the share dropped while applying the image (DISM code $code). Reconnecting, then applying the image again (try $($try + 1) of $Tries)." -Level WARN
+        Set-DeployStatus -LocalOnly -Step "Network lost: reconnecting (try $($try + 1) of $Tries)" -Percent 10
+        if (-not (& $Reconnect)) { throw "dism.exe exited with code $code. The network to the share dropped while applying the image and did not come back." }
+    }
     Assert-AppliedWindows -Root 'W:\Windows'
 }
 
@@ -173,10 +219,82 @@ function Test-DriverCacheSpace([string]$Source, [long]$FreeBytes) {
     return $budget -gt 0
 }
 
-function Test-NetworkDriverCache([string]$Source) {
+$script:DriverCacheRoomyBytes = 60GB
+
+function Test-NetworkDriverCache([string]$Source, [long]$ReservedBytes = 0) {
     if (-not [IO.File]::Exists("$env:SystemRoot\System32\robocopy.exe")) { return $false }
-    if (-not $Source.StartsWith('\\') -and [IO.DriveInfo]::new([IO.Path]::GetPathRoot($Source)).DriveType -ne 'Network') { return $false }
-    return Test-DriverCacheSpace -Source $Source -FreeBytes ([IO.DriveInfo]::new('W:\').AvailableFreeSpace)
+    if (-not (Test-NetworkPath $Source)) { return $false }
+    $free = [IO.DriveInfo]::new('W:\').AvailableFreeSpace - $ReservedBytes
+    # With room for far more than any driver pack, the pack is not listed a first time just to add up its size (a
+    # few thousand files over the network): robocopy lists it anyway, and /XJ leaves out links. Only a small disk
+    # has each file counted first.
+    if ($free -ge $script:DriverCacheRoomyBytes) { return $true }
+    return Test-DriverCacheSpace -Source $Source -FreeBytes $free
+}
+
+function Get-DriverPrefetchArgs([string]$Source, [string]$Destination) {
+    # One command line for Start-Process: both paths quoted (a model folder has spaces), no trailing backslash.
+    '"{0}" "{1}" /E /MT:8 /XJ /R:1 /W:1 /NFL /NDL /NP /LOG:"{2}"' -f $Source.TrimEnd('\'), $Destination.TrimEnd('\'),
+        [IO.Path]::Combine($env:TEMP, 'driver-copy.log')
+}
+
+function Stop-DriverPackPrefetch {
+    # Ends a driver copy Start-DriverPackPrefetch started and deletes what it copied. Nothing when there is none.
+    $pf = $script:DriverPrefetch
+    $script:DriverPrefetch = $null
+    if (-not $pf) { return }
+    try { if (-not $pf.Process.HasExited) { $pf.Process.Kill(); [void]$pf.Process.WaitForExit(10000) } }
+    catch { Write-DeployLog "Could not stop the driver copy: $($_.Exception.Message)" -Level WARN }
+    Remove-DriverCopy $pf.Destination
+}
+
+function Remove-DriverCopy([string]$Path) {
+    # rd, not Remove-Item: W: was made by diskpart after PowerShell started, so it has no PowerShell drive.
+    if (-not $Path -or -not [IO.Directory]::Exists($Path)) { return }
+    try { & cmd.exe /c "rd /s /q `"$Path`"" 2>&1 | Out-Null } catch { }
+    # Left behind, the copy stays on the new PC's disk (several GB): say so in the log.
+    if ([IO.Directory]::Exists($Path)) { Write-DeployLog "Could not remove the driver copy $Path; delete that folder on the PC" -Level WARN }
+}
+
+function Start-DriverPackPrefetch($DeployPlan) {
+    # A model pack on the share is copied onto the new disk while DISM applies the image (Patrick 2026-12-22: "super
+    # faster"): the apply leaves most of the network link free, so the copy no longer adds a minute after it.
+    # Add-DeployDrivers waits for it. Any doubt (stick .wim, WinPE fallback drivers, no room): copied after, as before.
+    Stop-DriverPackPrefetch
+    $pack = "$($DeployPlan.DriverPack)"
+    if (-not $pack -or $pack -like '*.wim') { return }
+    $match = $DeployPlan.DriverMatch
+    if ($match -and $match.PSObject.Properties['WinPEFallback'] -and $match.WinPEFallback) { return }
+    try {
+        $reserved = if ($DeployPlan.PSObject.Properties['ImageBytes']) { [long]$DeployPlan.ImageBytes } else { 0 }
+        if ($reserved -le 0 -or -not (Test-NetworkDriverCache -Source $pack -ReservedBytes $reserved)) { return }
+        $dest = New-DriverStagingFolder
+        $proc = Start-Process -FilePath "$env:SystemRoot\System32\robocopy.exe" -ArgumentList (Get-DriverPrefetchArgs -Source $pack -Destination $dest) -WindowStyle Hidden -PassThru
+        $null = $proc.Handle   # Windows PowerShell 5.1 loses ExitCode unless the handle is opened while it runs
+        $script:DriverPrefetch = @{ Source = $pack; Destination = $dest; Process = $proc }
+        Write-DeployLog 'Copying the driver pack onto the disk while the image is applied'
+    } catch {
+        Write-DeployLog "Driver pack not copied during the apply ($($_.Exception.Message)); it is copied after" -Level WARN
+    }
+}
+
+function Complete-DriverPackPrefetch([string]$Source) {
+    # The local copy Start-DriverPackPrefetch made of $Source, once robocopy is done; $null when there is none or it
+    # failed (the partial copy is deleted, and the caller copies or reads the pack itself).
+    $pf = $script:DriverPrefetch
+    if (-not $pf) { return $null }
+    if ($pf.Source -ne $Source) { Stop-DriverPackPrefetch; return $null }
+    $script:DriverPrefetch = $null
+    if (-not $pf.Process.HasExited) {
+        Set-DeployStatus -Step 'Copying network drivers' -Percent 72
+        $pf.Process.WaitForExit()
+    }
+    $code = $pf.Process.ExitCode
+    # A fresh, empty destination should only report files copied (1). Anything else: a partial copy, never used.
+    if ("$code" -eq '1') { return $pf.Destination }
+    Write-DeployLog "Driver pack copy during the apply ended with robocopy exit code $code; copying it again" -Level WARN
+    Remove-DriverCopy $pf.Destination
+    $null
 }
 
 function Copy-NetworkDriverPack([string]$Source, [string]$Destination) {
@@ -186,6 +304,13 @@ function Copy-NetworkDriverPack([string]$Source, [string]$Destination) {
     ) -NoThrow -OnProgress { Update-NativeStepStatus }
     # A fresh, empty destination should only report files copied. Reject mismatches and partial copies.
     if ("$code" -ne '1') { throw "Unexpected robocopy exit code $code" }
+}
+
+function New-DriverStagingFolder {
+    # A new folder on the new Windows partition for this run's copy of the drivers (deleted after DISM adds them).
+    $path = 'W:\_ImagingDrivers_' + [guid]::NewGuid().ToString('N')
+    [void][IO.Directory]::CreateDirectory($path)
+    $path
 }
 
 function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPackName, $Hardware) {
@@ -200,8 +325,7 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
             if ($driverPack -like '*.wim') {
                 # The stick carries the pack as one file (fast to copy): unpack it onto the new Windows
                 # partition, add the drivers from there, then delete the copy.
-                $unpacked = 'W:\_ImagingDrivers_' + [guid]::NewGuid().ToString('N')
-                [void][IO.Directory]::CreateDirectory($unpacked)
+                $unpacked = New-DriverStagingFolder
                 Set-DeployStatus -Step 'Unpacking drivers' -Percent 72
                 Invoke-NativeWithProgress -FilePath 'dism.exe' -ArgumentList @('/Apply-Image', "/ImageFile:$driverPack", '/Index:1', "/ApplyDir:$unpacked") -OnProgress {
                     param($pct)
@@ -211,20 +335,25 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
                 $driverSource = $unpacked
                 Set-DeployStatus -Step 'Injecting drivers' -Percent 72
             } else {
-                # DISM reopens many small files. Copy once over SMB and let it work locally.
-                try {
-                    if (Test-NetworkDriverCache -Source $driverPack) {
-                        $unpacked = 'W:\_ImagingDrivers_' + [guid]::NewGuid().ToString('N')
-                        [void][IO.Directory]::CreateDirectory($unpacked)
-                        Copy-NetworkDriverPack -Source $driverPack -Destination $unpacked
-                        $driverSource = $unpacked
+                # DISM reopens many small files. Copy once over SMB and let it work locally (usually already done
+                # during the apply, see Start-DriverPackPrefetch).
+                $unpacked = Complete-DriverPackPrefetch -Source $driverPack
+                if ($unpacked) { $driverSource = $unpacked }
+                else {
+                    try {
+                        if (Test-NetworkDriverCache -Source $driverPack) {
+                            $unpacked = New-DriverStagingFolder
+                            Copy-NetworkDriverPack -Source $driverPack -Destination $unpacked
+                            $driverSource = $unpacked
+                        }
+                    } catch {
+                        Write-DeployLog "Driver staging unavailable ($($_.Exception.Message)). Using the original pack." -Level WARN
                     }
-                } catch {
-                    Write-DeployLog "Driver staging unavailable ($($_.Exception.Message)). Using the original pack." -Level WARN
                 }
                 if ($unpacked) { Set-DeployStatus -Step 'Injecting drivers' -Percent 72 }
             }
-            if ($unpacked -and -not $fallback) {
+            # Not after a failed copy: the drivers then come from the pack itself, and the half copy is only deleted.
+            if ($unpacked -and $driverSource -eq $unpacked -and -not $fallback) {
                 # Only this PC's drivers (Patrick 2026-12-18): the whole 5521 pack took 5.7 min to add.
                 try {
                     $trim = Remove-OtherHardwareInfs -Root $unpacked -DeviceIds (Get-PCDeviceIds)
@@ -241,14 +370,7 @@ function Add-DeployDrivers([string]$DriverPack, $DriverMatch, [string]$DriverPac
                     Update-NativeStepStatus -Step "Injecting drivers: $($info.Done) of $($info.Total) ($pct %)" -Percent (72 + [int]($pct * 0.07))
                 } else { Update-NativeStepStatus }
             }
-        } finally {
-            # rd, not Remove-Item: W: was made by diskpart after PowerShell started, so it has no PowerShell drive.
-            if ($unpacked) {
-                try { & cmd.exe /c "rd /s /q `"$unpacked`"" 2>&1 | Out-Null } catch { }
-                # Left behind, the unpacked drivers stay on the new PC's disk (several GB): say so in the log.
-                if ([IO.Directory]::Exists($unpacked)) { Write-DeployLog "Could not remove the unpacked drivers in $unpacked; delete that folder on the PC" -Level WARN }
-            }
-        }
+        } finally { Remove-DriverCopy $unpacked }
     }
     $fallback = [bool]($driverMatch -and $driverMatch.PSObject.Properties['WinPEFallback'] -and $driverMatch.WinPEFallback)
     if ($fallback) {
@@ -312,10 +434,11 @@ function Set-DeployRecovery([int]$DiskNumber) {
         New-RecoveryLetterScript -DiskNumber $DiskNumber -Letter $letter | Set-Content -LiteralPath $dp -Encoding ascii
         Invoke-Native -FilePath 'diskpart.exe' -ArgumentList @('/s', $dp)
         $assigned = $true
-        $owner = @(Get-Partition -DriveLetter $letter -ErrorAction Stop)
-        if ($owner.Count -ne 1 -or $owner[0].DiskNumber -ne $DiskNumber -or $owner[0].PartitionNumber -ne 4 -or
-            "$($owner[0].GptType)".Trim('{}') -ne 'de94bba4-06d1-4d40-a16a-bfd50179d6ac' -or
-            (Get-Volume -DriveLetter $letter -ErrorAction Stop).FileSystem -ne 'NTFS') {
+        # The same refresh-and-ask-again as for S: and W:: right after DiskPart, WinPE's Storage cache does not know
+        # the new letter yet (GWHZLG3, 2026-12-22: "No MSFT_Partition objects found with property 'DriveLetter' equal
+        # to 'T'", so every deploy warned "Windows Recovery not set up").
+        $owner = @(Get-DeployLetterPartition -Letter $letter -DiskNumber $DiskNumber -AfterPartition -Kind Recovery)
+        if ($owner.Count -ne 1 -or $owner[0].DiskNumber -ne $DiskNumber -or -not (Test-DeployPartitionLayout $owner[0] $letter 'Recovery')) {
             throw 'Cannot verify the recovery partition.'
         }
         $reDir = "${letter}:\Recovery\WindowsRE"

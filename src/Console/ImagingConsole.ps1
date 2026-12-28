@@ -192,7 +192,6 @@ $script:dashboardLive = @(); $script:dashboardHistory = @()
 . (Join-Path $PSScriptRoot 'Tabs\Home.ps1')        # after the others: Home reads their rows
 . (Join-Path $PSScriptRoot 'Common\Layout.ps1')    # details panels, motion
 
-Update-TemplateFolder   # AnswerFiles -> Templates, once
 Update-All
 
 if ($script:selfTest) {

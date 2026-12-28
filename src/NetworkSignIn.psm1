@@ -296,6 +296,7 @@ function Connect-WiredSignIn {
     if (-not $configured) { return $false }
     # The switch answers in a few seconds; then DHCP again for the address on the normal network.
     $ok = $false
+    $state = ''
     for ($t = 0; $t -lt $WaitSeconds -and -not $ok; $t += 3) {
         & $Sleep 3
         $state = (& $Run 'netsh.exe' @('lan', 'show', 'interfaces')).Text
@@ -305,7 +306,12 @@ function Connect-WiredSignIn {
     }
     Write-DeployLog "Network sign-in state: $((& $Run 'netsh.exe' @('lan', 'show', 'interfaces')).Text -replace '\s*\r?\n\s*', ' | ')"
     [void](& $Run 'ipconfig.exe' @('/renew'))
-    if ($ok) { Write-DeployLog 'Network sign-in succeeded' } else { Write-DeployLog "Network sign-in did not succeed for ${Account}: check that this account may sign in to the wired network" -Level WARN }
+    if ($ok) { Write-DeployLog 'Network sign-in succeeded' }
+    elseif ($state -match 'does not support authentication' -and $state -notmatch 'Authentication failed') {
+        # A bench port or switch with no 802.1X (X1 Yoga on a USB adapter, 2026-12-21): nothing to sign in to, and the
+        # network works as it is. Not a warning: the What happened window listed it as a problem next to the real one.
+        Write-DeployLog 'Network sign-in not needed: this network port does not ask for one'
+    } else { Write-DeployLog "Network sign-in did not succeed for ${Account}: check that this account may sign in to the wired network" -Level WARN }
     $ok
 }
 

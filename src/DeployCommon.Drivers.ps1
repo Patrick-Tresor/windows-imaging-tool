@@ -161,16 +161,21 @@ function Resolve-DriverPack {
     $m | Add-Member -NotePropertyName FullPath -NotePropertyValue $full -PassThru
 }
 
+# Driver classes kept whatever WinPE sees (Test-InfForOtherHardware): devices the BIOS or an empty port can hide.
+$script:KeepDriverClasses = 'Net', 'USB', 'SDHost', 'Bluetooth', 'Modem', 'Ports'
+
 function Get-InfHardwareIds {
     <#
     .SYNOPSIS
         The device IDs an .inf installs on, read from its [Manufacturer] model sections:
-        @{ Ids = 'PCI\VEN_8086&DEV_A0E8', ...; Unknown = $true when an ID can't be read (a %string%, no models) }.
+        @{ Ids = 'PCI\VEN_8086&DEV_A0E8', ...; Unknown = $true when an ID can't be read (a %string%, no models);
+           Class = its [Version] Class; Thunderbolt = $true when it names Thunderbolt or USB4 anywhere }.
         .NET reads only: in WinPE the driver folder may have no PowerShell drive.
     #>
     param([Parameter(Mandatory)][string]$Path)
     $sections = @{}
     $current = $null
+    $thunderbolt = $false
     $reader = [IO.StreamReader]::new($Path, [Text.Encoding]::UTF8, $true)
     try {
         while ($null -ne ($line = $reader.ReadLine())) {
@@ -178,6 +183,7 @@ function Get-InfHardwareIds {
             if ($semi -ge 0 -and $line.Substring(0, $semi).Split('"').Count % 2 -eq 1) { $line = $line.Substring(0, $semi) }
             $line = $line.Trim()
             if (-not $line) { continue }
+            if (-not $thunderbolt -and $line -match '(?i)thunderbolt|usb4') { $thunderbolt = $true }
             if ($line -match '^\[(.+)\]$') {
                 $current = $Matches[1].Trim().ToLowerInvariant()
                 if (-not $sections.ContainsKey($current)) { $sections[$current] = [Collections.Generic.List[string]]::new() }
@@ -189,7 +195,11 @@ function Get-InfHardwareIds {
 
     $ids = [Collections.Generic.List[string]]::new()
     $unknown = $false
-    if (-not $sections.ContainsKey('manufacturer')) { return @{ Ids = @(); Unknown = $true } }
+    $class = ''
+    if ($sections.ContainsKey('version')) {
+        foreach ($entry in $sections['version']) { if ($entry -match '^(?i)class\s*=\s*"?([^"\s]+)') { $class = $Matches[1] } }
+    }
+    if (-not $sections.ContainsKey('manufacturer')) { return @{ Ids = @(); Unknown = $true; Class = $class; Thunderbolt = $thunderbolt } }
     $models = [Collections.Generic.HashSet[string]]::new()
     foreach ($entry in $sections['manufacturer']) {
         $eq = $entry.IndexOf('=')
@@ -216,7 +226,7 @@ function Get-InfHardwareIds {
         }
     }
     if (-not $found -or $ids.Count -eq 0) { $unknown = $true }
-    @{ Ids = @($ids); Unknown = $unknown }
+    @{ Ids = @($ids); Unknown = $unknown; Class = $class; Thunderbolt = $thunderbolt }
 }
 
 function Get-PCDeviceIds {
@@ -235,9 +245,13 @@ function Test-InfForOtherHardware {
         ACPI device, so such a driver can never be used here. Drivers for devices that appear only once Windows runs
         a parent driver (audio codecs, touchpads, sensors, software components: HDAUDIO\, HID\, SWC\, ...) are
         always kept, as is any .inf whose IDs can't all be read.
+        Also always kept: hardware WinPE may not see although the PC has it. Network cards and SD readers can be
+        turned off in the BIOS, and USB/Thunderbolt controllers (Dell's Thunderbolt controller) often appear only
+        once something is plugged into the port.
     #>
     param([Parameter(Mandatory)]$Inf, [Parameter(Mandatory)][AllowEmptyCollection()]$DeviceIds)
     if ($Inf.Unknown -or @($Inf.Ids).Count -eq 0) { return $false }
+    if ($Inf.Thunderbolt -or "$($Inf.Class)" -in $script:KeepDriverClasses) { return $false }
     foreach ($id in $Inf.Ids) {
         if ($id -notlike 'PCI\*' -and $id -notlike 'ACPI\*') { return $false }
         if ($DeviceIds.Contains($id)) { return $false }

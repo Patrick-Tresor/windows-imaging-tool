@@ -13,11 +13,6 @@ boxes and saved in the template, encrypted (see Passwords below). Right-click **
 template has a problem.
 
 
-The folder was called `AnswerFiles` before 2026-12-13. The console renames it to `Templates` the first time it
-opens the content root, and a stick build does too. A USB stick with its own copy keeps
-deploying from its `AnswerFiles` until you update it. A WinPE-only stick or network boot image built before the
-rename looks for `AnswerFiles` on the share, so update it once.
-
 A template (`Templates\<name>.xml`) is one deployment profile (it used to be called an answer file). Edit it in
 the console; the format is documented in the commented
 [config/templates/Default.xml](../../config/templates/Default.xml). It sets:
@@ -60,7 +55,10 @@ Directory needs a domain join and permission to write recovery information on
 the computer object. Check the effective computer policy under **Windows Components >
 BitLocker Drive Encryption > Operating System Drives > Choose how BitLocker-protected
 operating system drives can be recovered**. Enable saving recovery information to
-AD DS. Verify that the policy applies at first boot. Use one task to manage encryption
+AD DS. When that policy has not reached the PC yet at first boot (it still gets
+"Group Policy does not permit the storage of recovery information" after fetching
+its policy), first boot allows the AD backup in the PC's own policy and tries
+again; a policy that says no is left alone. Use one task to manage encryption
 and confirm the matching recovery key ID in AD before handing over the PC.
 A required backup failure stays in the deployment record even if a later task
 turns on protection. A recovery key folder (`\\server\share\BitLocker`)

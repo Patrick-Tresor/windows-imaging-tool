@@ -110,11 +110,26 @@ function Start-DashboardRefresh {
     }
 }
 
+function Format-DashboardUpdatedTime([datetime]$UpdatedAt, [datetime]$Now = (Get-Date)) {
+    # Live: the console's timer calls this every second, so the age counts up between reads.
+    $age = [math]::Max(0, [int][math]::Floor(($Now - $UpdatedAt).TotalSeconds))
+    $ago = if ($age -lt 60) { "$age s ago" } else { "$([int][math]::Floor($age / 60)) min ago" }
+    'Updated {0:HH:mm:ss} ({1})' -f $UpdatedAt, $ago
+}
+
+function Show-DashboardUpdatedTime {
+    # A failed read keeps its 'Refresh failed' text until the next read that works.
+    if (-not $script:dashUpdatedAt) { $ui.TxtDashRefresh.Text = ''; return }
+    if ($ui.TxtDashRefresh.ToolTip) { return }
+    $ui.TxtDashRefresh.Text = Format-DashboardUpdatedTime -UpdatedAt $script:dashUpdatedAt
+}
+
 function Show-DashboardData($data) {
     $script:dashboardLive = $data.Live
     $script:dashboardHistory = $data.History
-    $ui.TxtDashRefresh.Text = if ($script:root) { 'Updated {0:HH:mm:ss}' -f (Get-Date) } else { '' }
+    $script:dashUpdatedAt = if ($script:root) { Get-Date } else { $null }
     $ui.TxtDashRefresh.ToolTip = $null
+    Show-DashboardUpdatedTime
     $sum = Get-DeploymentSummary -Rows $data.Live
     $counts = @{ Running = $sum.Running; Succeeded = $sum.Succeeded; Warning = $sum.Warning; Attention = $sum.Failed
         All = $sum.Total; History = $data.History.Count }
@@ -403,12 +418,13 @@ $script:consoleRefreshTimer.Add_Tick({
         }
         # Read in the background (Start-DashboardRefresh): a slow status share no longer freezes the console.
         if ($tab -eq $ui.TabDashboard -and $script:nextConsoleRefresh.Dashboard -le $now) {
-            $script:nextConsoleRefresh.Dashboard = $now.AddSeconds(10)
+            $script:nextConsoleRefresh.Dashboard = $now.AddSeconds(5)
             Start-DashboardRefresh
         } elseif ($tab -ne $ui.TabDashboard -and $script:nextConsoleRefresh.Notices -le $now) {
             $script:nextConsoleRefresh.Notices = $now.AddSeconds(30)
             Start-DashboardRefresh -NoticesOnly
         }
+        if ($tab -eq $ui.TabDashboard) { Show-DashboardUpdatedTime }
         if ($tab -in @($ui.TabDashboard, $ui.TabComputers) -and $script:nextConsoleRefresh.Agents -le $now) {
             $script:nextConsoleRefresh.Agents = $now.AddSeconds(3)
             Start-ConsoleAgentRefresh
@@ -431,7 +447,7 @@ $ui.Tabs.Add_SelectionChanged({
         $tab = $ui.Tabs.SelectedItem
         try {
             if ($tab -eq $ui.TabDashboard) {
-                $script:nextConsoleRefresh.Dashboard = (Get-Date).AddSeconds(10)
+                $script:nextConsoleRefresh.Dashboard = (Get-Date).AddSeconds(5)
                 Update-Dashboard
             }
             elseif ($tab -eq $ui.TabImages) { Start-InventoryRefresh -Pages Images -OnOpen }

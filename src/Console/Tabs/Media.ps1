@@ -298,6 +298,10 @@ function Start-UsbMediaBuild {
         $packArgs = @{}
         if ($ExistingStickRoot) {
             $existing = Get-StickContentChoice -StickRoot $ExistingStickRoot
+            if ($existing.OldTemplateFolder) {
+                Show-Error "The USB stick $($disk.Label) was built before 2026-12-13: its templates are in a folder this version no longer reads, so it can't be updated with the same content. Open the Media tab, pick the stick and its templates, then click Update USB."
+                return
+            }
             $names = @($existing.AnswerFiles)
             $packs = @($existing.DriverPacks)
             $packArgs.DriverPacks = $packs
@@ -328,7 +332,7 @@ function Start-UsbMediaBuild {
     $buildArgs += @('-Target', 'Usb', '-UsbDiskNumber', $disk.Number, '-UsbDiskUniqueId', (ConvertTo-Arg $disk.UniqueId), '-UsbDiskFingerprint', $disk.Fingerprint, '-Force')
     if ($disk.Ours) { $buildArgs += '-UpdateOnly' }
     if ($fromShare) { $buildArgs += '-ContentFromShare' }
-    else { $buildArgs += @('-ContentSource', (ConvertTo-Arg $script:root), '-AnswerFiles', ($names -join ',')) }
+    else { $buildArgs += @('-ContentSource', (ConvertTo-Arg $script:root), '-Templates', ($names -join ',')) }
     if (-not $fromShare -and $packArgs.ContainsKey('DriverPacks')) {
         if ($packs) { $buildArgs += @('-DriverPacks', (ConvertTo-Arg ($packs -join '|'))) } else { $buildArgs += '-NoDriverPacks' }
     }

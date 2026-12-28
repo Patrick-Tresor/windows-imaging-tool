@@ -796,48 +796,9 @@ function Join-ContentPath {
 }
 
 function Get-TemplateFolder {
-    # The folder of a content root, stick or share that holds the templates (<name>.xml): Templates, or AnswerFiles
-    # on content made before the folder was renamed and not moved yet: an old stick, a share or
-    # content root the console has not opened since. Templates when neither is there.
+    # The folder of a content root, stick or share that holds the templates (<name>.xml).
     param([Parameter(Mandatory)][string]$Root)
-    $dir = [IO.Path]::Combine($Root, 'Templates')
-    if (-not [IO.Directory]::Exists($dir)) {
-        $old = [IO.Path]::Combine($Root, 'AnswerFiles')
-        if ([IO.Directory]::Exists($old)) { return $old }
-    }
-    $dir
-}
-
-function Get-TemplateFolderName {
-    # Get-TemplateFolder's folder name alone (Templates or AnswerFiles), for paths relative to the root.
-    param([Parameter(Mandatory)][string]$Root)
-    [IO.Path]::GetFileName((Get-TemplateFolder -Root $Root))
-}
-
-function Move-LegacyTemplateFolder {
-    # Renames <root>\AnswerFiles (the templates' folder before 2026-12-13) to Templates. With both folders, moves the
-    # files Templates doesn't have and deletes AnswerFiles once it is empty (a file Templates has too stays). True
-    # when something moved. Throws when the folder can't be moved (a file open in another program): callers say so
-    # and go on, since Get-TemplateFolder still finds AnswerFiles.
-    param([Parameter(Mandatory)][string]$Root)
-    $old = [IO.Path]::Combine($Root, 'AnswerFiles')
-    if (-not [IO.Directory]::Exists($old)) { return $false }
-    $new = [IO.Path]::Combine($Root, 'Templates')
-    if (-not [IO.Directory]::Exists($new)) { [IO.Directory]::Move($old, $new); return $true }
-    $moved = $false
-    $conflicts = @()
-    foreach ($f in [IO.Directory]::GetFiles($old)) {
-        $to = [IO.Path]::Combine($new, [IO.Path]::GetFileName($f))
-        if (-not [IO.File]::Exists($to)) { [IO.File]::Move($f, $to); $moved = $true }
-        elseif ($f -like '*.xml' -and [IO.File]::ReadAllText($f) -cne [IO.File]::ReadAllText($to)) {
-            $conflicts += [IO.Path]::GetFileName($f)
-        }
-    }
-    if ($conflicts) {
-        throw "Different templates share a name in $old and $new. Both copies were kept. Templates is active. Rename the older copies to import them on next open. Affected files: $($conflicts -join ', ')"
-    }
-    if (-not [IO.Directory]::GetFileSystemEntries($old).Count) { [IO.Directory]::Delete($old); $moved = $true }
-    $moved
+    [IO.Path]::Combine($Root, 'Templates')
 }
 
 function Get-AnswerFileNames {
@@ -905,7 +866,7 @@ function Get-DeployShareProblems {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-LanguageList, Get-LanguagePackPlan, Get-DeployShareProblems, Read-AnswerFile, Get-ComputerNameExample, Get-TemplateFolder, Get-TemplateFolderName, Move-LegacyTemplateFolder, Get-AnswerFileNames, Get-AnswerFileUsage, Join-ContentPath, Test-AnswerFile, Resolve-ComputerName, Get-WmiNamingValue, Test-UsableSerial, Select-UsableSerial, Get-PcSerial,
+Export-ModuleMember -Function ConvertTo-LanguageList, Get-LanguagePackPlan, Get-DeployShareProblems, Read-AnswerFile, Get-ComputerNameExample, Get-TemplateFolder, Get-AnswerFileNames, Get-AnswerFileUsage, Join-ContentPath, Test-AnswerFile, Resolve-ComputerName, Get-WmiNamingValue, Test-UsableSerial, Select-UsableSerial, Get-PcSerial,
     Protect-SecretFolder, Resolve-JoinAccount, New-UnattendXml, Test-UnattendXml, Test-UnattendComputerName,
     Test-ProductKeyValue, Test-TimeZoneId, Get-FirstBootTaskCommand, New-FirstBootPlan, Get-AppDefinition, Export-AnswerFile,
     Join-InputLocale, Get-DefaultKeyboardId, Get-RegionalSettings

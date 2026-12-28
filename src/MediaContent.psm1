@@ -4,7 +4,6 @@
 
 Import-Module (Join-Path $PSScriptRoot 'AnswerFile.psm1')
 Import-Module (Join-Path $PSScriptRoot 'ImageVersions.psm1')
-Import-Module (Join-Path $PSScriptRoot 'FolderScan.psm1')
 Import-Module (Join-Path $PSScriptRoot 'SecretVault.psm1')  # Get-TemplatePasswordProblems
 Import-Module (Join-Path $PSScriptRoot 'Format.psm1')     # Format-ByteSize
 
@@ -12,7 +11,7 @@ function Get-MediaBuildMode {
     # Interpret the existing CLI switches before the builder opens a password file or touches a disk.
     param([Parameter(Mandatory)][ValidateSet('Usb', 'Wim')][string]$Target, [Parameter(Mandatory)][System.Collections.IDictionary]$Options)
     if ($Target -eq 'Wim') {
-        $usbOnly = @('UsbDiskNumber', 'UsbDiskUniqueId', 'UsbDiskFingerprint', 'AnswerFiles', 'DriverPacks', 'NoDriverPacks', 'UpdateOnly', 'ContentFromShare', 'Force', 'VerifyContent')
+        $usbOnly = @('UsbDiskNumber', 'UsbDiskUniqueId', 'UsbDiskFingerprint', 'Templates', 'DriverPacks', 'NoDriverPacks', 'UpdateOnly', 'ContentFromShare', 'Force', 'VerifyContent')
         foreach ($name in $usbOnly) {
             if ($Options.Keys -contains $name) { throw "-$name is only for -Target Usb." }
         }
@@ -21,7 +20,7 @@ function Get-MediaBuildMode {
     }
     if ($Options.Keys -contains 'OutputPath') { throw '-OutputPath is only for -Target Wim.' }
     if ($Options.ContentFromShare -and $Options.ContentSource) { throw 'Pass -ContentFromShare or -ContentSource, not both.' }
-    if ($Options.AnswerFiles -and -not $Options.ContentSource) { throw '-AnswerFiles needs -ContentSource.' }
+    if ($Options.Templates -and -not $Options.ContentSource) { throw '-Templates needs -ContentSource.' }
     if (($Options.DriverPacks -or $Options.NoDriverPacks) -and -not $Options.ContentSource) { throw '-DriverPacks and -NoDriverPacks need -ContentSource.' }
     if ($Options.DriverPacks -and $Options.NoDriverPacks) { throw 'Pass -DriverPacks or -NoDriverPacks, not both.' }
     if ($Options.VerifyContent -and -not ($Options.UpdateOnly -and $Options.ContentSource)) { throw '-VerifyContent needs an offline USB update.' }
@@ -83,9 +82,7 @@ function Read-MediaAnswer {
     $packs = @($Packs | Where-Object { $_ })
     $folders = @(); $files = @(); $problems = @(); $notes = @(); $driverRoots = @(); $packsCopied = @(); $row = $null
     $out = { [pscustomobject]@{ Row = $row; Folders = $folders; Files = $files; Problems = $problems; Notes = $notes; DriverRoots = $driverRoots; PacksCopied = $packsCopied } }
-    # Relative to the content root: the stick gets the same folder name (Templates, or AnswerFiles on a content root
-    # not moved yet), and WinPE reads either.
-    $folder = Get-TemplateFolderName -Root $ContentRoot
+    $folder = 'Templates'
     $path = Join-ContentPath $ContentRoot "$folder\$name.xml"
     if (-not (Test-Path -LiteralPath $path)) { $problems += "Template $name is not in $ContentRoot\$folder."; return (& $out) }
     $files += "$folder\$name.xml"
@@ -288,27 +285,18 @@ function Get-MediaDriverPacks {
         if (@($existing | Where-Object { $key.StartsWith("$($_.ToLowerInvariant())\") }).Count) { continue }
         $full = Join-ContentPath $ContentRoot (Join-MediaRelative $DriverRoot, $path)
         $base = (Get-Item -LiteralPath $full).FullName.TrimEnd('\', '/')
-        # Each folder's size under this one, kept (Get-CachedFolderScan) and walked again only when the folder changed.
-        $found = Get-CachedFolderScan -Folder $base -Kind 'sizes' -Scan {
-            $sub = @{ '' = [int64]0 }
-            # .NET enumeration: several times faster than Get-ChildItem -Recurse on a share (the Media tab opened slowly).
-            $files = try { @([IO.DirectoryInfo]::new($base).EnumerateFiles('*', [IO.SearchOption]::AllDirectories)) }
-                     catch { @(Get-ChildItem -LiteralPath $full -Recurse -File -ErrorAction SilentlyContinue) }
-            foreach ($file in $files) {
-                # The file's folder relative to this one, then each folder above it up to this one.
-                $rel = $file.DirectoryName.Substring($base.Length).Replace('/', '\').ToLowerInvariant()
-                while ($true) {
-                    if (-not $sub.ContainsKey($rel)) { $sub[$rel] = [int64]0 }
-                    $sub[$rel] += $file.Length
-                    if (-not $rel) { break }
-                    $rel = $rel.Substring(0, $rel.LastIndexOf('\'))
-                }
+        # .NET enumeration: several times faster than Get-ChildItem -Recurse on a share (the Media tab opened slowly).
+        $files = try { @([IO.DirectoryInfo]::new($base).EnumerateFiles('*', [IO.SearchOption]::AllDirectories)) }
+                 catch { @(Get-ChildItem -LiteralPath $full -Recurse -File -ErrorAction SilentlyContinue) }
+        foreach ($file in $files) {
+            # The file's folder relative to the driver root, then each folder above it up to this one.
+            $rel = $key + $file.DirectoryName.Substring($base.Length).Replace('/', '\').ToLowerInvariant()
+            while ($rel.Length -ge $key.Length) {
+                if ($sizes.ContainsKey($rel)) { $sizes[$rel] += $file.Length }
+                $cut = $rel.LastIndexOf('\')
+                if ($cut -lt 0) { break }
+                $rel = $rel.Substring(0, $cut)
             }
-            @(foreach ($k in $sub.Keys) { [pscustomobject]@{ Path = $k; Size = [int64]$sub[$k] } })
-        }.GetNewClosure()
-        foreach ($f in @($found)) {
-            $rel = $key + $f.Path
-            if ($sizes.ContainsKey($rel)) { $sizes[$rel] += [int64]$f.Size }
         }
     }
     foreach ($row in $byPath.Values) {
@@ -336,8 +324,9 @@ function Get-StickContentChoice {
     <#
     .SYNOPSIS
         What a stick this tool built holds, to update it with the same content: the template names in its
-        Templates folder (AnswerFiles on a stick built before 2026-12-13), and the driver pack paths (Maker\Model) in its Drivers folder, as a folder or as the
-        one-file <Model>.wim. $null for a list that can't be read.
+        Templates folder, and the driver pack paths (Maker\Model) in its Drivers folder, as a folder or as the
+        one-file <Model>.wim. $null for a list that can't be read. OldTemplateFolder: the stick has no Templates folder
+        but the one used before 2026-12-13 (AnswerFiles), which nothing reads any more.
     #>
     param([Parameter(Mandatory)][string]$StickRoot)
     $answers = Get-TemplateFolder -Root $StickRoot
@@ -352,7 +341,8 @@ function Get-StickContentChoice {
             foreach ($w in [IO.Directory]::GetFiles($maker, '*.wim')) { "$m\$([IO.Path]::GetFileNameWithoutExtension($w))" }
         }
     })
-    [pscustomobject]@{ AnswerFiles = $names; DriverPacks = @($packs | Sort-Object -Unique) }
+    $oldFolder = -not [IO.Directory]::Exists($answers) -and [IO.Directory]::Exists([IO.Path]::Combine($StickRoot, 'AnswerFiles'))
+    [pscustomobject]@{ AnswerFiles = $names; DriverPacks = @($packs | Sort-Object -Unique); OldTemplateFolder = $oldFolder }
 }
 
 function Test-NetworkStick {
